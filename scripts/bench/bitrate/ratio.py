@@ -54,6 +54,38 @@ def stream_size(cw, ch, r):
     return int(round(h * 16 / 9 / 2)) * 2, h
 
 
+# ── the client ───────────────────────────────────────────────────────────────────────
+CLIENT_PROFILE = os.environ.get("MW_BENCH_CLIENT_PROFILE", os.path.join(dv.HERE, ".chrome-client"))
+
+
+def start_client(luid, port):
+    """The lab client Chrome: its own profile, pinned to a GPU, headless (no window on the
+    desk's screens), certificate of the --dev accepted."""
+    import subprocess
+    import urllib.request
+    os.makedirs(CLIENT_PROFILE, exist_ok=True)
+    args = [dv.CHROME, "--headless=new", "--user-data-dir=" + CLIENT_PROFILE, "--use-adapter-luid=" + luid,
+            "--mute-audio", "--no-first-run", "--no-default-browser-check", "--ignore-certificate-errors",
+            "--disable-features=Translate,CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding", "--disable-background-timer-throttling",
+            "--remote-debugging-port=%d" % port, "--window-size=1920,1080", "about:blank"]
+    p = subprocess.Popen(args)
+    end = time.time() + 20
+    while time.time() < end:
+        try:
+            urllib.request.urlopen("http://127.0.0.1:%d/json/version" % port, timeout=2).read()
+            return p
+        except Exception:  # noqa: BLE001
+            time.sleep(0.4)
+    raise SystemExit("no client CDP on %d" % port)
+
+
+def stop_client():
+    import subprocess
+    for pid in dv.chrome_pids(CLIENT_PROFILE):
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=0x08000000)
+
+
 # ── the virtual screen ───────────────────────────────────────────────────────────────
 class DEVMODEW(ctypes.Structure):
     _fields_ = [("dmDeviceName", wt.WCHAR * 32), ("dmSpecVersion", wt.WORD), ("dmDriverVersion", wt.WORD),
@@ -261,6 +293,8 @@ def main():
     ap.add_argument("--allow-nvidia-overlay", action="store_true")
     ap.add_argument("--allow-handwriting-canvas", action="store_true")
     ap.add_argument("--pair-dev", action="store_true")
+    ap.add_argument("--start-client", default="",
+                    help="LUID (high,low) to start the headless client Chrome on, stopped at the end")
     ap.add_argument("--dry", action="store_true", help="print the points and leave")
     a = ap.parse_args()
     cw, ch, pts = points(a)
@@ -288,6 +322,8 @@ def main():
         set_mode(a.vdd_device, cw, ch)
         time.sleep(3)
     print("virtual screen %s: %dx%d%s" % (a.vdd_device, cw, ch, " (was %dx%d)" % before if changed else ""), flush=True)
+    if a.start_client:
+        start_client(a.start_client, a.client_cdp)
     cl = drive.Driver(a.client_cdp)
     content = dv.Content(a.content_luid)
     try:
@@ -320,6 +356,9 @@ def main():
                         break
                     time.sleep(5)
     finally:
+        content.stop()
+        if a.start_client:
+            stop_client()
         if changed:
             restore_mode(a.vdd_device)
             print("virtual screen %s: back to its own mode" % a.vdd_device, flush=True)

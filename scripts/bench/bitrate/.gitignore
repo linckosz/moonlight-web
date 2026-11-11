@@ -7,4 +7,5 @@ plots/
 wiki/
 PAUSE
 .chrome-content/
+.chrome-client/
 __pycache__/
