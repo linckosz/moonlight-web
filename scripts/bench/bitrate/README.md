@@ -18,6 +18,7 @@ wiki, chapter 16 (`docs/wiki/16-Auto-Bitrate-Benchmarks.md`).
 | `latency.py` | Content age (host capture → client screen) at a few bitrates |
 | `score.py`, `verify.py`, `score_all.py`, `score_bg.py` | ffmpeg decode, VMAF NEG / PSNR / SSIM / MS-SSIM per frame, hardware frames against ffmpeg; `score_bg.py` runs it all at Idle priority with no window |
 | `selftest.py` | Offline check of the scoring on a synthetic x265 run |
+| `ratio.py`, `score_ratio.py` | The Balanced preset's ratio: the page at the client's size C on an existing virtual screen, a smaller stream S asked (the host scales it down), each frame scored after MWSR (Shader Upscaler's offline tool, `MW_MWSR_TOOL`) and bilinear back to C, at the Auto bitrate of S |
 | `plot.py`, `plot_main.py`, `wikitable.py`, `ltable.py`, `synth.py` | Curves, wiki tables, and the bitrate each quality target needs |
 | `fmtref.py` | References past SDR 4:2:0: full chroma (4:4:4) and BT.2020 PQ (HDR), with the highlights of the `hdrpeak` scenes |
 | `hdrcal.py` | Reads back the calibration bands of an HDR run: how much light the stream really carried, and the white level the scoring applies (`cal.json`) |
