@@ -88,6 +88,8 @@ void run_app_settings_tests()
     // Fallbacks when the file is empty / key absent.
     CHECK_EQ(s.httpPort(8080), quint16(8080));
     CHECK_EQ(s.httpsPort(8443), quint16(8443));
+    // A fresh install's preset is Balanced (frontend/js/util/StreamPreset.js).
+    CHECK_EQ(s.streamPreset(), QString("balanced"));
 
     // VDEXDEF (16/11/2026): a browser that never chose follows the admin's
     // box itself; the key an older server wrote false is ignored, then
@@ -121,6 +123,17 @@ void run_app_settings_tests()
     CHECK_EQ(s.streamHeight(), 1440);
     s.setStreamFps(120);
     CHECK_EQ(s.streamFps(), 120);
+    // A file that holds a setting a preset holds, and names no preset, comes
+    // from before presets: the browser reads which one its values are.
+    CHECK_EQ(s.streamPreset(), QString());
+    s.setStreamPreset("quality");
+    CHECK_EQ(s.streamPreset(), QString("quality"));
+    s.setStreamPreset("ultra");
+    CHECK_EQ(s.streamPreset(), QString("quality"));
+    // The presets' own resolution rules are modes the file keeps.
+    s.setStreamResolution("auto-balanced");
+    CHECK_EQ(s.streamResolution(), QString("auto-balanced"));
+    s.setStreamResolution("auto");
 
     // Video codec enum <-> string mapping.
     CHECK_EQ(AppSettings::videoCodecToString(VideoCodec::H264), QString("h264"));

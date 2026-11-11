@@ -640,6 +640,32 @@ void AppSettings::setStreamResolution(const QString& mode)
     writeAll(obj);
 }
 
+// ── Stream preset ───────────────────────────────────────────────────────────────
+
+static const QStringList kPresets = {"performance", "balanced", "quality", "custom"};
+
+QString AppSettings::streamPreset() const
+{
+    const QJsonObject obj = readAll();
+    const QString preset = obj.value("stream_preset").toString();
+    if (kPresets.contains(preset)) return preset;
+    // None named: a fresh install's file holds none of the settings a preset
+    // holds, and takes the default; a file from before presets lets the
+    // browser read which preset its values are.
+    for (const char* held :
+         {"stream_resolution", "stream_fps", "stream_bitrate_auto", "video_enhancement"})
+        if (obj.contains(QLatin1String(held))) return QString();
+    return QStringLiteral("balanced");
+}
+
+void AppSettings::setStreamPreset(const QString& preset)
+{
+    if (!kPresets.contains(preset)) return;
+    QJsonObject obj = readAll();
+    obj["stream_preset"] = preset;
+    writeAll(obj);
+}
+
 bool AppSettings::streamBitrateAuto() const
 {
     QJsonObject obj = readAll();

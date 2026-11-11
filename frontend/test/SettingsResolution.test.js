@@ -103,9 +103,10 @@ describe('SettingsView resolution', () => {
     });
 
     // The 0.3.1 migration: a "4:3" forced under 0.3.0 is Auto from the next
-    // save on, and never marked as a deliberate override.
+    // save on, and never marked as a deliberate override. Custom, so that the
+    // presets' own migration (SettingsPreset.test.js) stays out of it.
     it('saves the ratio as Auto whatever was stored, outside a debug build', async () => {
-        view._applySettings({ stream_aspect: '4:3', stream_height: 1440 });
+        view._applySettings({ stream_aspect: '4:3', stream_height: 1440, stream_preset: 'custom' });
         expect(view._streamAspect).toBe('4:3');
         view.render();
         view.bindEvents();
@@ -169,7 +170,11 @@ describe('SettingsView resolution', () => {
     });
 
     it('reads an unknown stored choice as Auto, the rung kept for later', () => {
-        view._applySettings({ stream_resolution: 'native', stream_height: 2160 });
+        view._applySettings({
+            stream_resolution: 'native',
+            stream_height: 2160,
+            stream_preset: 'custom',
+        });
         view.render();
         expect(select().value).toBe('auto');
         expect(view._streamHeight).toBe(2160);

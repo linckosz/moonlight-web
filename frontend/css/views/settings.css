@@ -1,7 +1,9 @@
 /* MoonlightWeb — Settings + Admin shared chrome (sections, headers) */
 
 .settings-view,
-.admin-view { width: 100%; }
+.admin-view {
+    width: 100%;
+}
 
 /* The page's title and its ✕ never scroll away: the way out of a long page
    stays one click (or, on a TV, one Back that never reaches the page) away.
@@ -89,9 +91,7 @@
    header instead, from where it sits at rest. */
 html.remote-nav .settings-header,
 html.remote-nav .admin-header {
-    top: calc(
-        var(--app-header-h, 64px) + var(--vh-pad) - var(--vh-lift) * var(--vh-p, 0)
-    );
+    top: calc(var(--app-header-h, 64px) + var(--vh-pad) - var(--vh-lift) * var(--vh-p, 0));
 }
 html.remote-nav:has(.settings-header, .admin-header) {
     scroll-padding-top: calc(var(--app-header-h, 64px) + 88px);
@@ -120,6 +120,19 @@ html.remote-nav:has(.settings-header, .admin-header) {
 .settings-section {
     padding: var(--space-5);
     margin-bottom: var(--space-5);
+}
+/* The preset's four buttons (Performance, Balanced, Quality, Custom), as in a
+   game's graphics settings: the chosen one in the accent colour, the others
+   secondary; two by two on a narrow screen. */
+.settings-preset-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: var(--space-2) 0;
+}
+.settings-preset-buttons .btn {
+    flex: 1 1 0;
+    min-width: 7.5em;
 }
 /* Power Saving: isolated block at the very bottom, set apart by a top divider. */
 .settings-section-powersave {
@@ -154,17 +167,24 @@ html.remote-nav:has(.settings-header, .admin-header) {
     color: var(--text-2);
     text-decoration: underline;
 }
-.settings-section-desc a:hover { color: var(--text-1); }
+.settings-section-desc a:hover {
+    color: var(--text-1);
+}
 
 /* Field block spacing inside a section (admin zeroes the first via inline style) */
-.settings-field { padding-top: var(--space-5); }
+.settings-field {
+    padding-top: var(--space-5);
+}
 
 /* A field frozen by Power Saving: clearly dimmed + a lock icon on its label so
    it reads as read-only rather than just subtly greyed. */
-.settings-field-locked { opacity: 0.45; cursor: not-allowed; }
+.settings-field-locked {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
 .settings-field-locked .settings-label::after,
 .settings-field-locked .settings-checkbox-text strong::after {
-    content: " 🔒";
+    content: ' 🔒';
     font-size: 0.9em;
 }
 
