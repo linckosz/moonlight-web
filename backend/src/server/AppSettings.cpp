@@ -620,8 +620,11 @@ void AppSettings::setStreamHeight(int height)
 // ── Stream resolution mode ──────────────────────────────────────────────────────
 
 // "host" was the short-lived choice of the 0.3.1 development builds; "auto"
-// covers it, and anything unknown lands there too.
-static const QStringList kResolutionModes = {"auto", "device", "custom", "fixed"};
+// covers it, and anything unknown lands there too. "auto-perf" and
+// "auto-balanced" are the rules of the Performance and Balanced presets
+// (frontend/js/util/StreamPreset.js), resolved by the browser at each launch.
+static const QStringList kResolutionModes = {"auto",   "auto-perf", "auto-balanced",
+                                             "device", "custom",    "fixed"};
 
 QString AppSettings::streamResolution() const
 {

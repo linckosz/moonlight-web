@@ -149,7 +149,9 @@ import {
     tvOverAsk,
     devicePixelSize,
     nearlySameStreamSize,
+    isAutoMode,
 } from './util/StreamResolution.js';
+import { migratePreset, migrateStoredPreset } from './util/StreamPreset.js';
 import {
     hardwareDecodeLimit,
     knownHardwareDecodeLimit,
@@ -392,6 +394,10 @@ export const MoonlightApp = {
         // A stored HEVC becomes « Auto » once, before anything reads it
         // (util/CodecAuto.js).
         migrateStoredCodecToAuto();
+        // Settings from before the presets get theirs, once: the defaults of
+        // then become the default preset, anything chosen stays as it was
+        // (util/StreamPreset.js).
+        migrateStoredPreset();
 
         // Measure this screen's refresh rate now, and again whenever the
         // window may have changed screen, so a launch can tell the native
@@ -2845,6 +2851,10 @@ export const MoonlightApp = {
                 console.warn('[MW] Failed to parse streaming settings from localStorage:', e);
             }
         }
+        // The preset's values over the ones it holds (util/StreamPreset.js):
+        // nothing stored yet is the default preset, as a first visit to
+        // Settings would make it.
+        streamingSettings = migratePreset(streamingSettings);
 
         // Session-only congestion-degradation overrides (bitrate/fps/transport).
         // They survive codec/HDR fallback relaunches within the same session and
@@ -3155,6 +3165,11 @@ export const MoonlightApp = {
                     // util/StreamResolution.js).
                     virtualDisplay: app?.isMadeForStream === true,
                     autoMaxHeight,
+                    // The presets' rules: Performance's ceiling follows where
+                    // the host sees this browser, Balanced works at the host's
+                    // shape as its last session here told it.
+                    lan: this._viewerOnLan === true,
+                    hostAspect: nativeHost ? loadHostAspect(host.uuid) : null,
                 },
             );
         this._fpsAuto = fpsAuto;
@@ -3172,9 +3187,9 @@ export const MoonlightApp = {
         const size = sizeAt(autoMaxHeightFor(this._autoCeilingBudget()));
         const budgeted = this._applyPixelBudget(streamingSettings, size, choice.mode, fpsAuto);
         const bounded = this._capToDecoder(budgeted, decodeLimit);
-        if (this._autoCeiling) this._autoCeiling.weigh(askAt, choice.mode === 'auto' || fpsAuto);
+        if (this._autoCeiling) this._autoCeiling.weigh(askAt, isAutoMode(choice.mode) || fpsAuto);
         this._applyResolvedSize(streamingSettings, bounded);
-        if (IS_TV) this._warnTvOverAsk(streamingSettings, choice.mode === 'auto' && fpsAuto);
+        if (IS_TV) this._warnTvOverAsk(streamingSettings, isAutoMode(choice.mode) && fpsAuto);
         // A gamescope session keeps the size it was started at (a new size
         // would only find it again, framed): turning the phone relaunches
         // nothing there.
@@ -3187,6 +3202,9 @@ export const MoonlightApp = {
             const o = this._degradeOverrides || {};
             if (o[key] !== undefined) streamingSettings[key] = o[key];
         }
+        // …and a preset's floor never asks more lines than that rung.
+        if (streamingSettings.stream_min_height > streamingSettings.stream_height)
+            streamingSettings.stream_min_height = streamingSettings.stream_height;
         // A bitrate the viewer set, under the administrator's ceiling.
         if (streamingSettings.stream_bitrate > 0)
             streamingSettings.stream_bitrate = limitBitrateKbps(streamingSettings.stream_bitrate);
@@ -3215,7 +3233,13 @@ export const MoonlightApp = {
                 ' → ' +
                 (size.height || 'native') +
                 (size.aspect ? ' @ ' + size.aspect : '') +
-                (size.fitBox ? (size.allowUpscale ? ' (box, may upscale)' : ' (box)') : ''),
+                (size.fitBox ? (size.allowUpscale ? ' (box, may upscale)' : ' (box)') : '') +
+                (streamingSettings.stream_min_height > 0
+                    ? ', floor ' + streamingSettings.stream_min_height + ' lines'
+                    : '') +
+                (streamingSettings.stream_preset
+                    ? ' — preset ' + streamingSettings.stream_preset
+                    : ''),
         );
 
         try {
@@ -3929,6 +3953,11 @@ export const MoonlightApp = {
         // mode "Match my screen" asks for: Auto's box.
         settings.stream_fallback_width = size.fallback ? size.fallback.width : 0;
         settings.stream_fallback_height = size.fallback ? size.fallback.height : 0;
+        // A preset's floor (util/StreamResolution.js, presetBox): the lines a
+        // native host keeps at its own shape — never more than this frame's,
+        // which the budget may have brought down.
+        settings.stream_min_height =
+            size.minHeight > 0 && size.height > 0 ? Math.min(size.minHeight, size.height) : 0;
         if (size.aspect) settings.stream_aspect = size.aspect;
         if (settings.stream_bitrate_auto !== false && !settings.power_save) {
             settings.stream_bitrate = this._autoBitrateFor(
@@ -4024,11 +4053,11 @@ export const MoonlightApp = {
      */
     _applyPixelBudget(settings, size, mode, fpsAuto) {
         delete settings.stream_fps_max;
-        if (mode !== 'auto' && !fpsAuto) return size;
+        if (!isAutoMode(mode) && !fpsAuto) return size;
         const bounded = fitPixelBudget(size, settings.stream_fps, {
             clientFps: measuredFps(),
             aspect: settings.stream_aspect,
-            resolutionNamed: mode !== 'auto',
+            resolutionNamed: !isAutoMode(mode),
             rateNamed: !fpsAuto,
             budget: this._autoCeilingBudget(),
         });
@@ -4102,12 +4131,12 @@ export const MoonlightApp = {
         return (budget) => {
             const size = sizeAt(autoMaxHeightFor(budget));
             const fit =
-                mode !== 'auto' && !fpsAuto
+                !isAutoMode(mode) && !fpsAuto
                     ? { size, fps }
                     : fitPixelBudget(size, fps, {
                           clientFps,
                           aspect,
-                          resolutionNamed: mode !== 'auto',
+                          resolutionNamed: !isAutoMode(mode),
                           rateNamed: !fpsAuto,
                           budget,
                       });
@@ -4244,6 +4273,10 @@ export const MoonlightApp = {
                     ' → ' +
                     (capped.aspect || capped.height + ' lines'),
             );
+        // A size held to a hard limit carries no preset floor: raised at a
+        // host shape other than the one assumed, the frame could cross that
+        // very limit. The box alone, then.
+        if ((admin.capped || changed) && capped.minHeight > 0) return { ...capped, minHeight: 0 };
         return capped;
     },
 
@@ -4311,6 +4344,8 @@ export const MoonlightApp = {
                     tv: IS_TV,
                     virtualDisplay: this._sizeOnVirtualDisplay === true,
                     autoMaxHeight,
+                    lan: this._viewerOnLan === true,
+                    hostAspect: host.backendType === 'native' ? loadHostAspect(host.uuid) : null,
                 },
             );
         const size = sizeAt(autoMaxHeightFor(this._autoCeilingBudget()));
@@ -4349,7 +4384,7 @@ export const MoonlightApp = {
         if (this._autoCeiling)
             this._autoCeiling.weigh(
                 this._autoCeilingAsk(sizeAt, settings, askedFps, choice.mode, fpsAuto, decodeLimit),
-                choice.mode === 'auto' || fpsAuto,
+                isAutoMode(choice.mode) || fpsAuto,
             );
         this._applyResolvedSize(settings, bounded);
         this._qualityRelaunch(this._transportIndex || 0);

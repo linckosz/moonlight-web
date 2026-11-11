@@ -88,7 +88,46 @@
  * limits, shrunk at its own shape when it does not fit.
  */
 
-export const RESOLUTION_MODES = ['auto', 'device', 'custom', 'fixed'];
+export const RESOLUTION_MODES = ['auto', 'auto-perf', 'auto-balanced', 'device', 'custom', 'fixed'];
+
+/**
+ * The modes that leave the size to us: Auto, and the rules of the
+ * Performance and Balanced presets (util/StreamPreset.js), which are Auto
+ * under a lower ceiling and Auto divided by a ratio. The pixel budget may
+ * cut them, the learned ceiling learns from them, the stream follows this
+ * screen with them — everything a size the viewer named is spared.
+ * @param {string} mode
+ */
+export function isAutoMode(mode) {
+    return mode === 'auto' || mode === 'auto-perf' || mode === 'auto-balanced';
+}
+
+/** Performance's ceiling (Bruno, 11/11/2026): 1080 lines where the host sees
+ *  this browser on its own network, 768 over the Internet. Never more than
+ *  the host's own display, nor than Auto's ceiling (720 on a TV). */
+export const PERFORMANCE_MAX_HEIGHT_LAN = 1080;
+export const PERFORMANCE_MAX_HEIGHT_INTERNET = 768;
+
+/** Balanced (Bruno, 11/11/2026): the host's picture as it sits on this
+ *  screen, divided by a ratio the Enhancer makes up again — never fewer than
+ *  1080 lines (the picture's own when smaller), never above the host's
+ *  display, at most ×4/3. */
+export const BALANCED_MIN_HEIGHT = 1080;
+export const BALANCED_MAX_RATIO = 4 / 3;
+
+/** Balanced's ratio, by where the host sees this browser. 1.25 for both
+ *  until the bench of the preset plan (§6) measures which one, once upscaled
+ *  by MWSR at the Auto bitrate of its size, comes closest to the screen's
+ *  own picture. */
+export const BALANCED_RATIO_LAN = 1.25;
+export const BALANCED_RATIO_INTERNET = 1.25;
+
+/** Balanced's ratio for this network, held to [1, BALANCED_MAX_RATIO].
+ *  @param {boolean} [lan] @param {number} [override] a bench's own */
+export function balancedRatio(lan, override) {
+    const r = override > 0 ? override : lan ? BALANCED_RATIO_LAN : BALANCED_RATIO_INTERNET;
+    return Math.min(BALANCED_MAX_RATIO, Math.max(1, r));
+}
 
 /** Bounds of a custom width or height, in pixels. 360 is the smallest frame a
  *  hardware encoder is guaranteed to take; 4096 is DCI 4K, the widest level
@@ -330,6 +369,92 @@ export function autoBox(device, touch, tv, maxHeight) {
     return capAutoHeight(device, autoCeiling(tv, maxHeight));
 }
 
+/** The ratio behind a "W:H" string (or a number), 0 when there is none. */
+function shapeOf(aspect) {
+    if (typeof aspect === 'number') return aspect > 0 ? aspect : 0;
+    return aspectRatio(aspect);
+}
+
+/**
+ * The frame a preset's rule asks of a native host, or null when there is no
+ * screen to measure against.
+ *
+ * Worked out at the host's shape — the one this browser remembers from its
+ * last session there (util/AspectRatio.js), 16:9 before any — since that is
+ * what the host will stream: first the host's picture as it would sit on
+ * this screen (fitted in it, or in a phone's MOBILE_AUTO_BOX), then
+ *   - `auto-perf`: that picture under Performance's ceiling for this network
+ *     (PERFORMANCE_MAX_HEIGHT_LAN / _INTERNET) and Auto's;
+ *   - `auto-balanced`: that picture divided by Balanced's ratio, never under
+ *     BALANCED_MIN_HEIGHT (nor above the picture, when it is smaller), under
+ *     Auto's ceiling.
+ * The host fits its display in that frame, never upscaled — its own size
+ * when smaller — and `minHeight` is the floor it raises a frame of another
+ * shape to (mw::native::SessionConfig::minFrameHeight): the frame's own
+ * lines for Performance, which promises exactly them, BALANCED_MIN_HEIGHT for
+ * Balanced.
+ *
+ * 2560×1440 screen, 4K host: Performance 1920×1080 on the LAN and 1366×768
+ * over the Internet, Balanced 2048×1152 (×1.25). 4K screen, 1440p host:
+ * Balanced asks 3072×1728 once the ceiling allows it, 2560×1440 under the
+ * first one, and the host streams its own 2560×1440 either way.
+ *
+ * @param {string} mode 'auto-perf' | 'auto-balanced'
+ * @param {{screen?: {width:number,height:number}|null, touch?: boolean,
+ *          tv?: boolean, lan?: boolean, hostAspect?: string|number|null,
+ *          maxHeight?: number, ratio?: number}} ctx
+ * @returns {{width:number, height:number, minHeight:number}|null}
+ */
+export function presetBox(mode, ctx) {
+    const c = ctx || {};
+    const area = c.touch ? MOBILE_AUTO_BOX : c.screen;
+    if (!area || !(area.width > 0) || !(area.height > 0)) return null;
+    const shape = shapeOf(c.hostAspect) || 16 / 9;
+    // The host's picture on this screen, upscaled if it must: what the
+    // viewer's eye gets, whatever the host's own size.
+    const onScreen =
+        area.width / area.height > shape ? area.height : Math.round(area.width / shape);
+    const ceiling = autoCeiling(c.tv, c.maxHeight);
+    let height;
+    let floor;
+    if (mode === 'auto-perf') {
+        const cap = c.lan ? PERFORMANCE_MAX_HEIGHT_LAN : PERFORMANCE_MAX_HEIGHT_INTERNET;
+        height = Math.min(onScreen, cap, ceiling);
+        floor = height;
+    } else {
+        floor = Math.min(onScreen, BALANCED_MIN_HEIGHT);
+        const target = onScreen / balancedRatio(c.lan, c.ratio);
+        // A multiple of 8, as the pixel budget gives: 1152, not 1150.
+        height = Math.min(Math.max(floor, Math.floor(target / 8) * 8), ceiling);
+        floor = Math.min(floor, height);
+    }
+    height &= ~1;
+    // The nearest even width: 1366 for 768 lines of 16:9, not 1364.
+    let width = Math.round((height * shape) / 2) * 2;
+    // As wide as every decoder takes (CUSTOM_SIZE_MAX), its shape kept.
+    if (width > CUSTOM_SIZE_MAX) {
+        width = CUSTOM_SIZE_MAX;
+        height = Math.round(CUSTOM_SIZE_MAX / shape) & ~1;
+        floor = Math.min(floor, height);
+    }
+    return { width, height, minHeight: floor & ~1 };
+}
+
+/** The height a preset's rule streams from a host that cannot say its
+ *  display's size (Sunshine, Apollo, Wolf), its width from the Auto ratio:
+ *  Performance's ceiling for this network, 1080 for Balanced — never more
+ *  than a TV's 720.
+ *  @param {string} mode @param {boolean} [tv] @param {boolean} [lan] */
+export function presetFixedHeight(mode, tv, lan) {
+    const lines =
+        mode === 'auto-perf'
+            ? lan
+                ? PERFORMANCE_MAX_HEIGHT_LAN
+                : PERFORMANCE_MAX_HEIGHT_INTERNET
+            : HOST_FALLBACK_HEIGHT;
+    return tv ? Math.min(lines, TV_AUTO_MAX_HEIGHT) : lines;
+}
+
 /**
  * The size to make "MoonlightWeb Virtual Display" at for this choice, or null
  * when this screen is unknown and there is nothing to measure against.
@@ -340,10 +465,15 @@ export function autoBox(device, touch, tv, maxHeight) {
  * at the size the stream wants, and making it 4K to then stream 1440p would
  * only hand the compositor three million pixels to throw away. Custom is the
  * typed pair, portrait included. A rung is its lines at this screen's shape.
+ * The presets' rules are presetBox's at this screen's own shape: the display
+ * is made at the size the rule streams, so Balanced's game draws the pixels
+ * the Enhancer makes up rather than ones the host would throw away.
  * @param {boolean} [tv] this screen is a TV's: Auto's ceiling is then 720 lines
  * @param {number} [maxHeight] a computer's ceiling (autoMaxHeightFor)
+ * @param {{lan?: boolean, ratio?: number}} [rule] the presets' network and
+ *        Balanced's ratio (balancedRatio when omitted)
  */
-export function virtualDisplaySize(choice, device, tv, maxHeight) {
+export function virtualDisplaySize(choice, device, tv, maxHeight, rule) {
     const c = choice || {};
     if (c.mode === 'custom')
         return fitModeBounds(
@@ -356,6 +486,17 @@ export function virtualDisplaySize(choice, device, tv, maxHeight) {
         const box = capAutoHeight(device, autoCeiling(tv, maxHeight));
         return box ? fitModeBounds(box.width, box.height) : null;
     }
+    if (c.mode === 'auto-perf' || c.mode === 'auto-balanced') {
+        const box = presetBox(c.mode, {
+            screen: device,
+            tv,
+            lan: !!(rule && rule.lan),
+            hostAspect: device.width / device.height,
+            maxHeight,
+            ratio: rule && rule.ratio,
+        });
+        return box ? fitModeBounds(box.width, box.height) : null;
+    }
     const lines = c.height > 0 ? c.height : HOST_FALLBACK_HEIGHT;
     return fitModeBounds((lines * device.width) / device.height, lines);
 }
@@ -366,16 +507,20 @@ export function virtualDisplaySize(choice, device, tv, maxHeight) {
  * @param {{mode:string, height:number, customWidth:number, customHeight:number}} choice
  *        the Settings choice; `height` is the `fixed` rung
  * @param {{nativeHost:boolean, touch?:boolean, tv?:boolean, virtualDisplay?:boolean,
- *          device?: {width:number,height:number}|null, autoMaxHeight?:number}} ctx
+ *          device?: {width:number,height:number}|null, autoMaxHeight?:number,
+ *          lan?:boolean, hostAspect?:string|null, ratio?:number}} ctx
  *        whether the host is MoonlightWeb's own native host, whether this is a
  *        phone or a tablet, or a TV (Auto's ceiling: TV_AUTO_MAX_HEIGHT),
  *        whether the app launched is "MoonlightWeb Virtual Display" (every
  *        choice then names an exact size, made to order — see
  *        virtualDisplaySize), this screen (devicePixelSize() when omitted),
- *        and a computer's own ceiling (AUTO_MAX_HEIGHT when omitted)
+ *        a computer's own ceiling (AUTO_MAX_HEIGHT when omitted), and for the
+ *        presets' rules (presetBox): whether the host sees this browser on
+ *        its own network, the host's shape remembered from its last session
+ *        (16:9 when none), and a ratio for Balanced other than its own
  * @returns {{height:number, aspect:string|null, fitBox:boolean, allowUpscale:boolean,
  *            matchDisplay:boolean, followsScreen:boolean,
- *            fallback:{width:number,height:number}|null}}
+ *            fallback:{width:number,height:number}|null, minHeight?:number}}
  *        `height` 0 = the host display's own size (native host only);
  *        `aspect` "W:H" fixes the width, null leaves it to the Auto ratio
  *        (probe / memory / the native host's own shape); `fitBox` tells a
@@ -383,18 +528,24 @@ export function virtualDisplaySize(choice, device, tv, maxHeight) {
  *        the height; `allowUpscale` lets it exceed its display for that;
  *        `matchDisplay` asks it to put its display in that very mode, and
  *        `fallback` is the box it fits instead when it cannot (Auto's);
- *        `followsScreen` says a change of THIS screen changes the request.
+ *        `followsScreen` says a change of THIS screen changes the request;
+ *        `minHeight`, the presets' rules only, the fewest lines the native
+ *        host keeps at its own shape (presetBox).
  */
 export function resolveStreamSize(choice, ctx) {
-    const c = choice || {};
+    const c =
+        /** @type {{mode?:string, height?:number, customWidth?:number, customHeight?:number}} */ (
+            choice || {}
+        );
     const nativeHost = !!(ctx && ctx.nativeHost);
     const touch = !!(ctx && ctx.touch);
     const tv = !!(ctx && ctx.tv);
+    const lan = !!(ctx && ctx.lan);
     const dev = ctx && ctx.device !== undefined ? ctx.device : devicePixelSize();
     // A phone or a tablet keeps its 1440 lines at any budget.
     const maxHeight = ctx && !touch ? ctx.autoMaxHeight : undefined;
     if (nativeHost && ctx && ctx.virtualDisplay) {
-        const made = virtualDisplaySize(c, dev, tv, maxHeight);
+        const made = virtualDisplaySize(c, dev, tv, maxHeight, { lan, ratio: ctx.ratio });
         if (made)
             return {
                 height: made.height,
@@ -441,6 +592,33 @@ export function resolveStreamSize(choice, ctx) {
                 fallback: null,
             };
         }
+        case 'auto-perf':
+        case 'auto-balanced': {
+            // A host that cannot say its size: a height, the width from the
+            // Auto ratio, as Auto does — the preset's own height.
+            if (!nativeHost) return fixed(presetFixedHeight(c.mode, tv, lan));
+            const box = presetBox(c.mode, {
+                screen: dev,
+                touch,
+                tv,
+                lan,
+                hostAspect: ctx && ctx.hostAspect,
+                maxHeight,
+                ratio: ctx && ctx.ratio,
+            });
+            // No screen to read: the preset's height at the host's shape.
+            if (!box) return fixed(presetFixedHeight(c.mode, tv, lan));
+            return {
+                height: box.height,
+                aspect: box.width + ':' + box.height,
+                fitBox: true,
+                allowUpscale: false,
+                matchDisplay: false,
+                followsScreen: !touch,
+                fallback: null,
+                minHeight: box.minHeight,
+            };
+        }
         case 'device':
             if (!dev) return fixed(c.height);
             return {
@@ -476,12 +654,15 @@ export function resolveStreamSize(choice, ctx) {
  * height and a "W:H" aspect (see util/AutoBitrate.js). `auto` counts this
  * screen under Auto's ceiling — the most the native host will send under it —
  * 1440p 16:9 on a phone or a tablet, and 1080p 16:9 when the screen is
- * unknown, the estimate's reference (720p on a TV). The pixel budget is
- * applied on top by the caller, which alone knows the frame rate
- * (fitPixelBudget).
+ * unknown, the estimate's reference (720p on a TV). The presets' rules count
+ * what presetBox asks of a 16:9 host — no host is known here — and their
+ * height alone when the screen is not. The pixel budget is applied on top by
+ * the caller, which alone knows the frame rate (fitPixelBudget).
  * @param {number} [maxHeight] a computer's ceiling (autoMaxHeightFor)
+ * @param {{lan?: boolean, ratio?: number}} [rule] the presets' network, and a
+ *        ratio for Balanced other than its own
  */
-export function bitrateReference(choice, device, touch, tv, maxHeight) {
+export function bitrateReference(choice, device, touch, tv, maxHeight, rule) {
     const c = choice || {};
     const dev = device !== undefined ? device : devicePixelSize();
     switch (c.mode) {
@@ -490,6 +671,20 @@ export function bitrateReference(choice, device, touch, tv, maxHeight) {
             const box = capAutoHeight(dev, autoCeiling(tv, maxHeight));
             if (box) return { height: box.height, aspect: box.width + ':' + box.height };
             return { height: tv ? TV_AUTO_MAX_HEIGHT : 1080, aspect: '16:9' };
+        }
+        case 'auto-perf':
+        case 'auto-balanced': {
+            const lan = !!(rule && rule.lan);
+            const box = presetBox(c.mode, {
+                screen: dev,
+                touch,
+                tv,
+                lan,
+                maxHeight: touch ? undefined : maxHeight,
+                ratio: rule && rule.ratio,
+            });
+            if (box) return { height: box.height, aspect: box.width + ':' + box.height };
+            return { height: presetFixedHeight(c.mode, tv, lan), aspect: '16:9' };
         }
         case 'device':
             if (dev) return { height: dev.height, aspect: dev.width + ':' + dev.height };

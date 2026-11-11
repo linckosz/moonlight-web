@@ -99,6 +99,7 @@ import {
     devicePixelSize,
     fitPixelBudget,
     autoMaxHeightFor,
+    isAutoMode,
     readResolutionChoice,
 } from '../util/StreamResolution.js';
 import { previewCeiling } from '../util/AutoCeiling.js';
@@ -875,12 +876,14 @@ export class SettingsView {
             undefined,
             tunnelHostId(),
         );
+        // The presets' rules read the network as a launch from here would.
         const ref = bitrateReference(
             choice,
             undefined,
             IS_HANDHELD,
             IS_TV,
             autoMaxHeightFor(budget),
+            { lan: this._viewerPath === 'lan' },
         );
         const aspect =
             choice.mode === 'fixed'
@@ -888,10 +891,10 @@ export class SettingsView {
                   this._streamAspect
                 : ref.aspect;
         const size = { height: ref.height, aspect };
-        if (choice.mode !== 'auto' && rateNamed) return { size, fps: rate };
+        if (!isAutoMode(choice.mode) && rateNamed) return { size, fps: rate };
         const bounded = fitPixelBudget(size, rate, {
             clientFps: measuredFps(),
-            resolutionNamed: choice.mode !== 'auto',
+            resolutionNamed: !isAutoMode(choice.mode),
             rateNamed,
             budget,
         });
