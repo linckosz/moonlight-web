@@ -22,11 +22,15 @@
   };
   // The page's barcode (content/bench.html), read from an NV12/I420 luma plane:
   // same cells and check bits as common.read_bar. null when unreadable.
+  // T.srcH: the height the page drew it at, when the host scaled the picture
+  // down to the stream (the preset ratio bench, ratio.py): the cells are then
+  // the page's, scaled — not the stream height's own.
   // 10-bit frames carry two bytes a sample, little-endian: P010 in the high bits, I420P10 /
   // I444P10 in the low ones; both are brought to the 8-bit scale.
   function readBar(b, layout, w, h, format) {
     const off = layout[0].offset, stride = layout[0].stride;
-    const c = 2 * Math.round(h / 120), q = Math.max(1, Math.floor(c / 4));
+    const c = T.srcH > 0 ? ((2 * Math.round(T.srcH / 120)) * h) / T.srcH : 2 * Math.round(h / 120);
+    const q = Math.max(1, Math.floor(c / 4));
     const wide = /P010|P10|P12/.test(format || ''), shift = format === 'P010' ? 8 : 2;
     // RGB frames (a 4:4:4 stream comes out of Chrome's decoder as BGRA): the barcode is black
     // and white, so the green byte reads it.
@@ -44,8 +48,8 @@
     };
     const bits = [];
     for (let k = 0; k < 24; k++) {
-      const cx = k * c + Math.floor(c / 2);
-      const top = mean(h - 2 * c + Math.floor(c / 2), cx), bot = mean(h - c + Math.floor(c / 2), cx);
+      const cx = Math.round(k * c + c / 2);
+      const top = mean(Math.round(h - 2 * c + c / 2), cx), bot = mean(Math.round(h - c + c / 2), cx);
       if (Math.abs(top - bot) < 40) return null;
       bits.push(top > bot ? 1 : 0);
     }
@@ -55,6 +59,7 @@
     return ch === ((((v & 255) + ((v >> 8) & 255)) ^ 0xa5) & 255) ? v : null;
   }
   const T = (window.__mwTap = {
+    srcH: 0,
     armed: false,
     waiting: false,
     startTs: null,

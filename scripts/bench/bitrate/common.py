@@ -51,16 +51,20 @@ def draw_bar(rgb, v):
     return rgb
 
 
-def read_bar(y):
-    """Frame number from a luma plane (HxW uint8, limited or full range). None if unreadable."""
+def read_bar(y, src_h=0):
+    """Frame number from a luma plane (HxW uint8, limited or full range). None if unreadable.
+    src_h: the height the page drew the barcode at, when the host scaled the picture down
+    to the stream (ratio.py): its cells, scaled to this plane, instead of this height's."""
     h = y.shape[0]
-    c = cell(h)
-    q = max(1, c // 4)
+    c = cell(src_h) * h / src_h if src_h > 0 else cell(h)
+    q = max(1, int(c // 4))
     bits = []
     for b in range(24):
-        cx = b * c + c // 2
-        top = float(y[h - 2 * c + c // 2 - q:h - 2 * c + c // 2 + q, cx - q:cx + q].mean())
-        bot = float(y[h - c + c // 2 - q:h - c + c // 2 + q, cx - q:cx + q].mean())
+        cx = int(round(b * c + c / 2))
+        ty = int(round(h - 2 * c + c / 2))
+        by = int(round(h - c + c / 2))
+        top = float(y[ty - q:ty + q, cx - q:cx + q].mean())
+        bot = float(y[by - q:by + q, cx - q:cx + q].mean())
         if abs(top - bot) < 40:
             return None
         bits.append(1 if top > bot else 0)
