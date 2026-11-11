@@ -341,7 +341,11 @@ bool select(const Capabilities& caps, const SessionConfig& config, Selection& ou
                   " asked of a " + std::to_string(out.display->width) + "x" +
                   std::to_string(out.display->height) + " display — streaming " +
                   std::to_string(shaped.width) + "x" + std::to_string(shaped.height) +
-                  (policy.fitBox                   ? ", the display's shape inside that box"
+                  // Taller than asked: only the preset's floor raises a frame.
+                  (shaped.height > asked.height
+                       ? ", raised to its floor of " + std::to_string(policy.minHeight) +
+                             " lines at the display's shape"
+                   : policy.fitBox                 ? ", the display's shape inside that box"
                    : shaped.height != asked.height ? ", the display's own size — never upscaled"
                                                    : ", the display's own shape"));
     } else if (policy.allowUpscale &&
@@ -502,6 +506,16 @@ FrameSize frameForDisplay(FrameSize display, FrameSize frame, FramePolicy policy
     if (!policy.allowUpscale && (out.width > display.width || out.height > display.height)) {
         out.width = display.width & ~1;
         out.height = display.height & ~1;
+    }
+
+    // The preset's floor, at the display's shape and never above its height:
+    // the box was sized for a shape the client remembered, and a display of
+    // another one fits inside it with fewer lines than the preset promises.
+    const int floorLines = std::min(policy.minHeight, display.height) & ~1;
+    if (floorLines > out.height) {
+        const int width = static_cast<int>(std::lround(floorLines * displayAspect));
+        out.width = std::min(width, display.width) & ~1;
+        out.height = floorLines;
     }
     return out;
 }

@@ -140,6 +140,9 @@ public:
         /// SessionConfig::fallbackWidth.
         int fallbackWidth = 0;
         int fallbackHeight = 0;
+        /// The fewest lines the frame may have, at the display's shape — see
+        /// SessionConfig::minFrameHeight. 0: no floor.
+        int minFrameHeight = 0;
         /// The client's screen, as the browser measured it: refresh in
         /// millihertz (0 = unknown) and whether it paints on vsync. A vsync
         /// client gets a cadence that divides its refresh — see

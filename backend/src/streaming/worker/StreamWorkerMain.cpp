@@ -879,10 +879,11 @@ int runStreamWorker(QCoreApplication& app)
     session->setCodecAuto(cfg["codecAuto"].toBool(false));
     // Absent (an older parent) → the rate set is the rate kept.
     session->setBitrateFollowsFrame(cfg["bitrateFollowsFrame"].toBool(false));
-    // Absent (an older parent) → the height is kept, today's behaviour.
+    // Absent (an older parent) → the height is kept, today's behaviour; no
+    // floor either.
     session->setFrameFit(cfg["fitRequestedBox"].toBool(false), cfg["allowUpscale"].toBool(false),
                          cfg["matchClientDisplay"].toBool(false), cfg["fallbackWidth"].toInt(0),
-                         cfg["fallbackHeight"].toInt(0));
+                         cfg["fallbackHeight"].toInt(0), cfg["minFrameHeight"].toInt(0));
     session->setBackend(backend);
     session->setClientUniqueId(cfg["clientUniqueId"].toString());
     session->setPreferResume(cfg["preferResume"].toBool(false));

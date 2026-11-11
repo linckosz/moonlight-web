@@ -339,6 +339,17 @@ struct SessionConfig
     int fallbackWidth = 0;
     int fallbackHeight = 0;
 
+    /// The fewest lines the frame may have, at the display's own shape: the
+    /// floor of the browser's Performance and Balanced presets (1080 lines for
+    /// Balanced, the preset's ceiling for Performance, which then streams
+    /// exactly that). The client sizes its box for the display's shape it
+    /// remembers; a display of another shape — the first session, a mode
+    /// changed under the stream — would fit inside that box with fewer lines
+    /// (a 16:9 display in a 16:10 box), and this puts them back. Never more
+    /// than the display's own height: the floor does not upscale. 0, the
+    /// default, sets no floor. See frameForDisplay().
+    int minFrameHeight = 0;
+
     /// The refresh rate a display this session makes for itself is created at
     /// — the portal's virtual monitor on Linux, made by the stream. 0 = the
     /// stream's own rate. The consumer sets it as it sets its own virtual

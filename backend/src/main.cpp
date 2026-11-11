@@ -5233,10 +5233,21 @@ int main(int argc, char* argv[])
                 pixelsLimited = qint64(reqWidth) * reqHeight;
             }
         }
+        // The Performance and Balanced presets' floor: the fewest lines the
+        // native host may stream, at its display's shape (see
+        // mw::native::SessionConfig::minFrameHeight). With a plain box only,
+        // and under the administrator's height ceiling. A width ceiling turns
+        // it off: raised at a shape this server does not know, the frame
+        // could come out wider than the ceiling.
+        int reqMinFrameH = reqFitBox && !reqMatchDisplay ? boxSide("stream_min_height") : 0;
+        if (limits.height > 0) reqMinFrameH = qMin(reqMinFrameH, limits.height & ~1);
+        if (limits.width > 0) reqMinFrameH = 0;
         qInfo() << "[Session] Aspect" << reqAspect << "→" << reqWidth << "x" << reqHeight
                 << (reqMatchDisplay ? "(box, the display's mode)"
                     : reqFitBox     ? (reqAllowUpscale ? "(box, may upscale)" : "(box)")
                                     : "");
+        if (reqMinFrameH > 0)
+            qInfo() << "[Session] Floor:" << reqMinFrameH << "lines at the display's shape";
         // Players joining this host's share inherit it (see g_HostAspect).
         if (reqAspect.contains(':')) g_HostAspect[host->uuid] = reqAspect;
 
@@ -5769,7 +5780,8 @@ int main(int argc, char* argv[])
             // The viewer's bitrate is "Auto": it follows a frame streamed
             // smaller than asked. One set by hand stays the one set.
             s->setBitrateFollowsFrame(reqBitrateAuto);
-            s->setFrameFit(reqFitBox, reqAllowUpscale, reqMatchDisplay, reqFallbackW, reqFallbackH);
+            s->setFrameFit(reqFitBox, reqAllowUpscale, reqMatchDisplay, reqFallbackW, reqFallbackH,
+                           reqMinFrameH);
             s->setClientKind(clientKind);
             s->setClientSameNetwork(clientSameNetwork);
             // See the worker path: the administrator-window gate.
@@ -5944,6 +5956,7 @@ int main(int argc, char* argv[])
             cfg["matchClientDisplay"] = reqMatchDisplay;
             cfg["fallbackWidth"] = reqFallbackW;
             cfg["fallbackHeight"] = reqFallbackH;
+            cfg["minFrameHeight"] = reqMinFrameH;
             // Whether the viewer may drive windows that run as administrator.
             // This route is the owner's: the auth gate lets through only a
             // local caller or a signed-in session (the PIN), and guests join

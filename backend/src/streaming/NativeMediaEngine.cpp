@@ -263,6 +263,7 @@ void NativeMediaEngine::startCapture(const StartParams& params)
     config.matchClientDisplay = params.matchClientDisplay;
     config.fallbackWidth = params.fallbackWidth;
     config.fallbackHeight = params.fallbackHeight;
+    config.minFrameHeight = params.minFrameHeight;
     // A display the session makes for itself (the portal's virtual monitor on
     // Linux) runs at the rate the server gives its own virtual display: the
     // same rule, MW_VDD_REFRESH included, so both platforms bench alike.

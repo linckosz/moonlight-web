@@ -730,6 +730,7 @@ void StreamSession::onLaunchResult(bool ok, const BackendError& err, const Media
         nativeParams.matchClientDisplay = m_MatchClientDisplay;
         nativeParams.fallbackWidth = m_FallbackWidth;
         nativeParams.fallbackHeight = m_FallbackHeight;
+        nativeParams.minFrameHeight = m_MinFrameHeight;
         // Who is on the other end, for the administrator-window gate.
         nativeParams.viewerAdmin = m_ViewerAdmin;
         nativeParams.defaultDesktopOnly = m_PlainHttp;

@@ -314,15 +314,19 @@ public:
     /// and whether a native stream may then be larger than the display — the
     /// browser's "Same as your device" / "Custom" resolutions. See
     /// mw::native::SessionConfig::fitRequestedBox and allowUpscale. Other
-    /// engines ignore both: they get the explicit width and height.
+    /// engines ignore both: they get the explicit width and height. The last
+    /// one is the fewest lines the frame may have, at the display's shape
+    /// (the Performance and Balanced presets) — see
+    /// mw::native::SessionConfig::minFrameHeight; native host only too.
     void setFrameFit(bool fitBox, bool allowUpscale, bool matchDisplay = false,
-                     int fallbackWidth = 0, int fallbackHeight = 0)
+                     int fallbackWidth = 0, int fallbackHeight = 0, int minFrameHeight = 0)
     {
         m_FitRequestedBox = fitBox;
         m_AllowUpscale = fitBox && allowUpscale;
         m_MatchClientDisplay = fitBox && matchDisplay;
         m_FallbackWidth = fallbackWidth;
         m_FallbackHeight = fallbackHeight;
+        m_MinFrameHeight = minFrameHeight > 0 ? minFrameHeight : 0;
     }
 
     /// The provider this session launches through. Required: set it before
@@ -691,6 +695,7 @@ private:
     bool m_MatchClientDisplay = false;
     int m_FallbackWidth = 0;
     int m_FallbackHeight = 0;
+    int m_MinFrameHeight = 0;
 
     /// The engine producing this session's media: MoonlightShim for a
     /// GameStream host, NativeMediaEngine for this machine's own screen.

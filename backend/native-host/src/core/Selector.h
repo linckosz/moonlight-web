@@ -99,9 +99,9 @@ struct FrameSize
     int height = 0;
 };
 
-/// How the size the client asked for is read — the two SessionConfig flags
-/// that qualify it, gathered so every caller of frameForDisplay() passes the
-/// same pair (see policyOf()).
+/// How the size the client asked for is read — the SessionConfig fields that
+/// qualify it, gathered so every caller of frameForDisplay() passes the same
+/// ones (see policyOf()).
 struct FramePolicy
 {
     /// The requested size is a box to fit, not a height to keep — see
@@ -110,6 +110,9 @@ struct FramePolicy
     /// The frame may be larger than the display — see
     /// SessionConfig::allowUpscale. Read only with fitBox.
     bool allowUpscale = false;
+    /// The fewest lines the frame may have, at the display's shape — see
+    /// SessionConfig::minFrameHeight. 0: no floor.
+    int minHeight = 0;
 };
 
 /// The frame a display of @p display should be streamed at, given the frame
@@ -129,6 +132,11 @@ struct FramePolicy
 /// size sets on purpose. Given the size the client asked for rather than the
 /// one the session has now, a display that shrank and grew back returns to
 /// that size.
+///
+/// With FramePolicy::minHeight, last: a frame that came out with fewer lines
+/// is raised to that many at the display's shape, never above the display's
+/// own height — a 16:9 display fitted in a 1728x1080 box streams 1920x1080
+/// under a 1080 floor rather than 1728x972, and a 900-line display its 900.
 ///
 /// Pure, shared by select() at the start of a session and by every platform
 /// session when the display changes mode under it.
@@ -176,7 +184,8 @@ FrameSize alignedToGrid(FrameSize frame, int blockWidth, int blockHeight);
 /// The FramePolicy a session's config asks for.
 inline FramePolicy policyOf(const SessionConfig& config)
 {
-    return FramePolicy{config.fitRequestedBox, config.fitRequestedBox && config.allowUpscale};
+    return FramePolicy{config.fitRequestedBox, config.fitRequestedBox && config.allowUpscale,
+                       config.minFrameHeight};
 }
 
 /// "Match my screen" could not be honoured: the config becomes Auto's — the

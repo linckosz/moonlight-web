@@ -625,6 +625,40 @@ void run_selector_tests()
         CHECK_EQ(f.width, 1364);
         CHECK_EQ(f.height, 766);
 
+        // The presets' floor (Performance, Balanced): the fewest lines, at the
+        // display's shape, never above the display's own height. A 16:10
+        // client's 1080-line box fits a 16:9 display at 1728x972; the floor
+        // puts the 1080 lines back, at the display's shape.
+        const FramePolicy floor1080{true, false, 1080};
+        f = frameForDisplay({1920, 1080}, {1728, 1080}, floor1080);
+        CHECK_EQ(f.width, 1920);
+        CHECK_EQ(f.height, 1080);
+        f = frameForDisplay({2560, 1440}, {1728, 1080}, floor1080);
+        CHECK_EQ(f.width, 1920);
+        CHECK_EQ(f.height, 1080);
+        // Balanced on a 1440p client of a 4K display: the box, as asked.
+        f = frameForDisplay({3840, 2160}, {2048, 1152}, floor1080);
+        CHECK_EQ(f.width, 2048);
+        CHECK_EQ(f.height, 1152);
+        // A display under the floor streams its own size: never upscaled.
+        f = frameForDisplay({1600, 900}, {1920, 1080}, floor1080);
+        CHECK_EQ(f.width, 1600);
+        CHECK_EQ(f.height, 900);
+        // An ultrawide display in a 16:9 box (the shape the client assumed
+        // before it knew): 1080 lines at its own shape, not 2048x856.
+        f = frameForDisplay({3440, 1440}, {2048, 1152}, floor1080);
+        CHECK_EQ(f.width, 2580);
+        CHECK_EQ(f.height, 1080);
+        // Performance over the Internet: 768 lines at the display's shape.
+        const FramePolicy floor768{true, false, 768};
+        f = frameForDisplay({2560, 1440}, {1228, 768}, floor768);
+        CHECK_EQ(f.width, 1364);
+        CHECK_EQ(f.height, 768);
+        // No floor, the default: the box rule alone, 1728x972.
+        f = frameForDisplay({1920, 1080}, {1728, 1080}, box);
+        CHECK_EQ(f.width, 1728);
+        CHECK_EQ(f.height, 972);
+
         // The policy is read off the session's config: upscaling means
         // nothing without a box.
         SessionConfig c;
@@ -633,6 +667,10 @@ void run_selector_tests()
         CHECK(!policyOf(c).allowUpscale);
         c.fitRequestedBox = true;
         CHECK(policyOf(c).allowUpscale);
+        // …and the floor with it, 0 (none) by default.
+        CHECK_EQ(policyOf(c).minHeight, 0);
+        c.minFrameHeight = 1080;
+        CHECK_EQ(policyOf(c).minHeight, 1080);
 
         // "Match my screen" that cannot be honoured becomes Auto: the
         // fallback box, no upscale, nothing to match — and nothing happens
