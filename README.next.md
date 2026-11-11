@@ -93,6 +93,8 @@ The browser decodes with **WebCodecs + WebGPU/canvas** and plays audio through i
 
 ### Stream settings
 
+**Presets, as in a game.** At the top of **Settings → Video**: **Performance** (latency first: at most 1080p on your local network, 768p over the Internet, no video enhancement), **Balanced** (video enhancement upscales a stream a little smaller than your screen, never below 1080p nor above the host's screen) and **Quality** (your screen's size and the host's, with video enhancement). Each one is read again at every launch, at home and away; changing the resolution, the frame rate, the bitrate or the enhancement by hand makes it **Custom**.
+
 From the in‑app overlay: **bitrate** (1–150 Mbps or auto), **resolution** (720p–2160p),\
 **FPS** (15–240), **codec** (auto / H.264 / HEVC / AV1 / **PyroWave (Wired LAN only)**, unsupported options greyed out),\
 **HDR**, **4:4:4 chroma**, **Mouse Gaming Mode** (pointer‑lock), perf stats and aspect ratio.
