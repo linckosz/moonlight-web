@@ -92,10 +92,10 @@ describe('SettingsView presets', () => {
         expect($('#settings-preset-desc').textContent).toContain('settings.presetBalancedDesc');
     });
 
-    it('gives settings from before presets theirs: the old defaults are Balanced', () => {
+    it('gives settings from before presets theirs: the old defaults are Quality', () => {
         open({ stream_resolution: 'auto', stream_fps: 0, video_enhancement: 'off' });
-        expect(pressed()).toEqual(['balanced']);
-        expect(view._streamResolution).toBe('auto-balanced');
+        expect(pressed()).toEqual(['quality']);
+        expect(view._streamResolution).toBe('auto');
         expect(view._videoEnhancement).toBe('on');
         // Anything chosen stays as it was, and is Custom.
         view = new SettingsView(document.getElementById('settings'), () => {});
@@ -212,7 +212,7 @@ describe('SettingsView presets', () => {
         expect(view._streamResolution).toBe('auto-balanced');
     });
 
-    it('goes back to Balanced with "Reset to defaults"', async () => {
+    it('goes back to Quality with "Reset to defaults"', async () => {
         open({
             stream_preset: 'custom',
             stream_fps: 120,
@@ -220,10 +220,11 @@ describe('SettingsView presets', () => {
             stream_height: 720,
         });
         await view._resetDefaults();
-        expect(view._preset).toBe('balanced');
+        expect(view._preset).toBe('quality');
         expect(stored()).toMatchObject({
-            stream_preset: 'balanced',
-            stream_resolution: 'auto-balanced',
+            stream_preset: 'quality',
+            stream_resolution: 'auto',
+            stream_fps: 0,
             video_enhancement: 'on',
         });
     });

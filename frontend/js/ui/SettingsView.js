@@ -1838,7 +1838,7 @@ export class SettingsView {
         // Bitrate follows the 1080p SDR 16:9 reference
         this._streamBitrateMbps = this._computeAutoBitrate(1080, '16:9', false, false);
         // Then the default preset's values over the four settings it holds
-        // (util/StreamPreset.js): Balanced turns the Enhancer above back on.
+        // (util/StreamPreset.js): Quality turns the Enhancer above back on.
         this._takeHeld(choosePreset(this._heldSettings(), DEFAULT_PRESET));
 
         await this._saveToStorage();

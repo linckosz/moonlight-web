@@ -88,8 +88,8 @@ void run_app_settings_tests()
     // Fallbacks when the file is empty / key absent.
     CHECK_EQ(s.httpPort(8080), quint16(8080));
     CHECK_EQ(s.httpsPort(8443), quint16(8443));
-    // A fresh install's preset is Balanced (frontend/js/util/StreamPreset.js).
-    CHECK_EQ(s.streamPreset(), QString("balanced"));
+    // A fresh install's preset is Quality (frontend/js/util/StreamPreset.js).
+    CHECK_EQ(s.streamPreset(), QString("quality"));
 
     // VDEXDEF (16/11/2026): a browser that never chose follows the admin's
     // box itself; the key an older server wrote false is ignored, then

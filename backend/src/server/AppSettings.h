@@ -450,7 +450,7 @@ public:
     // string "stream_preset": "performance", "balanced", "quality" or "custom".
     // A settings.json that names none and holds none of the settings a preset
     // holds (resolution, frame rate, bitrate, Enhancer) is a fresh install's:
-    // "balanced". One that names none but holds some of them comes from before
+    // "quality". One that names none but holds some of them comes from before
     // presets: "", and the browser works out which preset they are.
     QString streamPreset() const;
     void setStreamPreset(const QString& preset);

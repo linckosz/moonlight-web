@@ -48,8 +48,11 @@ import {
 export const PRESETS = ['performance', 'balanced', 'quality'];
 export const PRESET_CUSTOM = 'custom';
 
-/** A fresh install's preset, and "Reset to defaults"'s. */
-export const DEFAULT_PRESET = 'balanced';
+/** A fresh install's preset, and "Reset to defaults"'s: Quality (Bruno,
+ *  11/11/2026, on the ratio bench of the preset plan — no ratio of Balanced
+ *  came close to the screen's own picture at the Auto bitrate, LAN or
+ *  Internet, and the native stream never needed more of it). */
+export const DEFAULT_PRESET = 'quality';
 
 /** The settings a preset holds: changing one of them by hand is Custom.
  *  The codec, HDR, 4:4:4, tearing, sound and input are not a preset's. */

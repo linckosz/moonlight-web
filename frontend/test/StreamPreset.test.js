@@ -43,7 +43,7 @@ describe('presetValues', () => {
             video_enhancement: 'on',
         });
         expect(presetValues(PRESET_CUSTOM)).toBeNull();
-        expect(DEFAULT_PRESET).toBe('balanced');
+        expect(DEFAULT_PRESET).toBe('quality');
         expect(PRESETS).toEqual(['performance', 'balanced', 'quality']);
     });
 
@@ -97,14 +97,19 @@ describe('migratePreset', () => {
             video_enhancement: 'off',
             video_codec: 'auto',
         };
+        // Quality (Bruno, 11/11): Auto as it was, the enhancement on.
         expect(migratePreset(old)).toEqual({
             ...old,
-            stream_resolution: 'auto-balanced',
             video_enhancement: 'on',
-            stream_preset: 'balanced',
+            stream_preset: 'quality',
         });
         // Nothing stored at all is the same.
-        expect(migratePreset({})).toMatchObject({ stream_preset: 'balanced' });
+        expect(migratePreset({})).toMatchObject({ stream_preset: 'quality' });
+        // Another default can be asked for.
+        expect(migratePreset(old, 'balanced')).toMatchObject({
+            stream_resolution: 'auto-balanced',
+            stream_preset: 'balanced',
+        });
     });
 
     it('names Auto with the Enhancer Quality, and leaves anything chosen as it was', () => {
@@ -247,8 +252,9 @@ describe('migrateStoredPreset', () => {
         const s = storage(JSON.stringify({ stream_resolution: 'auto', video_enhancement: 'off' }));
         migrateStoredPreset(s);
         expect(JSON.parse(s.data['mw-streaming-settings'])).toMatchObject({
-            stream_preset: 'balanced',
-            stream_resolution: 'auto-balanced',
+            stream_preset: 'quality',
+            stream_resolution: 'auto',
+            video_enhancement: 'on',
         });
         migrateStoredPreset(s);
         expect(s.setItem).toHaveBeenCalledTimes(1);
