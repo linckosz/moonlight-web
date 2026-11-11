@@ -30,15 +30,19 @@
  * The network is read at every launch, so one preset serves home and away.
  * Frame rate and bitrate are Auto in all three.
  *
- * Which preset the settings are is read off their values (presetOf): one
- * changed by hand is Custom, and the same values put back are that preset
- * again. `stream_preset` is stored beside them for the server's defaults and
- * for the settings of before presets (migratePreset). While a preset is
- * chosen, the values Custom had are kept aside (`stream_custom_backup`), and
- * choosing Custom again puts them back (choosePreset).
+ * `stream_preset` names the one chosen; changing a setting it holds makes it
+ * Custom, which keeps the values of the moment and nothing else (Bruno's D6).
+ * The two rules of their own have no entry in the Resolution list (his D5):
+ * Custom turns them into the rung closest to what they stream here
+ * (toCustom).
  */
 
-import { readResolutionChoice } from './StreamResolution.js';
+import {
+    FIXED_HEIGHTS,
+    presetBox,
+    presetFixedHeight,
+    readResolutionChoice,
+} from './StreamResolution.js';
 
 /** The presets, in the order Settings shows them; Custom comes after. */
 export const PRESETS = ['performance', 'balanced', 'quality'];
@@ -56,15 +60,8 @@ export const PRESET_KEYS = [
     'video_enhancement',
 ];
 
-/** What Custom keeps aside while a preset is chosen: the held settings and
- *  what they bring along — a rung, a typed size, a bitrate set by hand. */
-const CUSTOM_KEYS = [
-    ...PRESET_KEYS,
-    'stream_height',
-    'stream_custom_width',
-    'stream_custom_height',
-    'stream_bitrate',
-];
+/** The resolution modes that are a preset's rule and nobody else's. */
+const RULE_MODES = ['auto-perf', 'auto-balanced'];
 
 const VALUES = {
     performance: {
@@ -109,8 +106,8 @@ function heldValues(settings) {
 }
 
 /**
- * Which preset these settings are: the one whose values they hold for every
- * setting a preset holds, Custom otherwise.
+ * The preset whose values these settings hold for every setting a preset
+ * holds, Custom otherwise. What settings that never named one are.
  * @param {object} settings
  * @returns {string} a preset, or PRESET_CUSTOM
  */
@@ -121,6 +118,17 @@ export function presetOf(settings) {
         if (PRESET_KEYS.every((k) => held[k] === values[k])) return preset;
     }
     return PRESET_CUSTOM;
+}
+
+/**
+ * The preset these settings are: the one they name, held to its values;
+ * the one their values are when they name none.
+ * @param {object} settings
+ */
+export function currentPreset(settings) {
+    const s = settings || {};
+    if (isPreset(s.stream_preset) || s.stream_preset === PRESET_CUSTOM) return s.stream_preset;
+    return presetOf(s);
 }
 
 /** Whether these settings are still the defaults of before presets: Auto
@@ -161,33 +169,55 @@ export function migratePreset(settings, defaultPreset = DEFAULT_PRESET) {
     return { ...s, stream_preset: presetOf(s) };
 }
 
+/** The rung of the Resolution list closest to @p lines; a tie goes to the
+ *  smaller one (latency first). */
+export function nearestRung(lines) {
+    let best = FIXED_HEIGHTS[0];
+    for (const rung of FIXED_HEIGHTS)
+        if (Math.abs(rung - lines) < Math.abs(best - lines)) best = rung;
+    return best;
+}
+
 /**
- * The settings once @p preset is chosen.
+ * Custom, from whatever the settings are: the values of the moment (D6), the
+ * rule of Performance or Balanced turned into the rung closest to what it
+ * streams here (D5: it has no entry in the Resolution list) — Balanced's
+ * 2048x1152 on a 1440p screen becomes 1080p, Performance's 768 lines over the
+ * Internet 720p. Quality's Auto is an entry of the list and stays.
  *
- * A preset puts its values over the held settings; when Custom was what
- * they were, its values are kept aside first. Custom puts the values kept
- * aside back, when there are any — otherwise the settings stay as they are,
- * and they are Custom as soon as one of them changes.
+ * Returns a new object; @p settings is not touched.
+ * @param {object} settings
+ * @param {{screen?: {width:number,height:number}|null, touch?: boolean,
+ *          tv?: boolean, lan?: boolean, maxHeight?: number}} [here]
+ *        this screen and network, as presetBox reads them
+ */
+export function toCustom(settings, here) {
+    const s = { ...(settings || {}) };
+    const mode = readResolutionChoice(s).mode;
+    if (RULE_MODES.includes(mode)) {
+        const h = here || {};
+        const box = presetBox(mode, h);
+        const lines = box ? box.height : presetFixedHeight(mode, h.tv, h.lan);
+        s.stream_resolution = 'fixed';
+        s.stream_height = nearestRung(lines);
+    }
+    s.stream_preset = PRESET_CUSTOM;
+    return s;
+}
+
+/**
+ * The settings once @p preset is chosen: a preset puts its values over the
+ * ones it holds; Custom keeps them (toCustom).
  *
  * Returns a new object; @p settings is not touched.
  * @param {object} settings
  * @param {string} preset
+ * @param {object} [here] this screen and network, for Custom (toCustom)
  */
-export function choosePreset(settings, preset) {
+export function choosePreset(settings, preset, here) {
+    if (preset === PRESET_CUSTOM) return toCustom(settings, here);
     const s = { ...(settings || {}) };
-    if (preset === PRESET_CUSTOM) {
-        const kept = s.stream_custom_backup;
-        if (kept && typeof kept === 'object')
-            for (const k of CUSTOM_KEYS) if (k in kept) s[k] = kept[k];
-        s.stream_preset = presetOf(s);
-        return s;
-    }
     if (!isPreset(preset)) return s;
-    if (presetOf(s) === PRESET_CUSTOM) {
-        const kept = {};
-        for (const k of CUSTOM_KEYS) if (k in s) kept[k] = s[k];
-        s.stream_custom_backup = kept;
-    }
     Object.assign(s, VALUES[preset]);
     s.stream_preset = preset;
     return s;

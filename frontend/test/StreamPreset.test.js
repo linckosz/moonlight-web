@@ -4,8 +4,9 @@
  *
  * The presets of Settings (Bruno, 11/11/2026): the values each gives the four
  * settings it holds, which preset a set of settings is, the settings of
- * before presets given their place once, and Custom kept aside while a
- * preset is tried.
+ * before presets given their place once, and Custom: the values of the
+ * moment (D6), a preset's own rule of resolution turned into the closest
+ * rung (D5).
  */
 import { describe, it, expect, vi } from 'vitest';
 import {
@@ -14,11 +15,16 @@ import {
     PRESET_CUSTOM,
     PRESET_KEYS,
     choosePreset,
+    currentPreset,
     migratePreset,
     migrateStoredPreset,
+    nearestRung,
     presetOf,
     presetValues,
+    toCustom,
 } from '../js/util/StreamPreset.js';
+
+const s1440 = { width: 2560, height: 1440 };
 
 describe('presetValues', () => {
     it('gives each preset its rule, Auto frame rate and bitrate, and its Enhancer', () => {
@@ -141,38 +147,87 @@ describe('choosePreset', () => {
         video_codec: 'hevc',
     };
 
-    it('puts the preset’s values in, Custom’s aside', () => {
+    it('puts the preset’s values in, and keeps nothing aside', () => {
         const s = choosePreset(custom, 'performance');
         expect(s).toMatchObject({ ...presetValues('performance'), stream_preset: 'performance' });
         // What the preset does not hold stays.
         expect(s.video_codec).toBe('hevc');
-        expect(s.stream_custom_backup).toMatchObject({
-            stream_resolution: 'fixed',
-            stream_height: 1440,
-            stream_fps: 120,
-            stream_bitrate: 50000,
+        expect(s.stream_custom_backup).toBeUndefined();
+    });
+
+    it('makes Custom of the values of the moment', () => {
+        // Quality's Auto is an entry of the list: it stays.
+        const q = choosePreset(presetValues('quality'), PRESET_CUSTOM, { screen: s1440 });
+        expect(q).toMatchObject({ ...presetValues('quality'), stream_preset: PRESET_CUSTOM });
+        // The rules of their own become the rung closest to what they stream here.
+        const b = choosePreset(presetValues('balanced'), PRESET_CUSTOM, {
+            screen: s1440,
+            lan: true,
         });
-    });
-
-    it('gives Custom back its values, after any number of presets tried', () => {
-        let s = choosePreset(custom, 'performance');
-        s = choosePreset(s, 'quality');
-        s = choosePreset(s, 'balanced');
-        // Moving between presets keeps the Custom of before, not a preset.
-        expect(s.stream_custom_backup.stream_resolution).toBe('fixed');
-        s = choosePreset(s, PRESET_CUSTOM);
-        expect(s).toMatchObject({ ...custom, stream_preset: PRESET_CUSTOM });
-    });
-
-    it('leaves the settings as they are for Custom with nothing kept aside', () => {
-        const s = choosePreset(presetValues('balanced'), PRESET_CUSTOM);
-        expect(s).toMatchObject(presetValues('balanced'));
-        // Values that are a preset's are that preset.
-        expect(s.stream_preset).toBe('balanced');
+        expect(b).toMatchObject({
+            stream_resolution: 'fixed',
+            stream_height: 1080,
+            video_enhancement: 'on',
+            stream_fps: 0,
+            stream_bitrate_auto: true,
+            stream_preset: PRESET_CUSTOM,
+        });
     });
 
     it('ignores a name it does not know', () => {
         expect(choosePreset(custom, 'ultra')).toEqual(custom);
+    });
+});
+
+describe('toCustom', () => {
+    it('turns Performance into its rung for this network', () => {
+        const perf = presetValues('performance');
+        expect(toCustom(perf, { screen: s1440, lan: true })).toMatchObject({
+            stream_resolution: 'fixed',
+            stream_height: 1080,
+            video_enhancement: 'off',
+        });
+        // 768 lines over the Internet: 720p.
+        expect(toCustom(perf, { screen: s1440, lan: false }).stream_height).toBe(720);
+        // No screen to read: the preset's height alone.
+        expect(toCustom(perf, { screen: null, lan: false }).stream_height).toBe(720);
+    });
+
+    it('turns Balanced on a 4K screen into 1440p, the rung its 1440 lines are', () => {
+        expect(
+            toCustom(presetValues('balanced'), { screen: { width: 3840, height: 2160 } })
+                .stream_height,
+        ).toBe(1440);
+    });
+
+    it('leaves a size the viewer named as it is', () => {
+        const named = {
+            stream_resolution: 'custom',
+            stream_custom_width: 1600,
+            stream_custom_height: 900,
+        };
+        expect(toCustom(named, {})).toEqual({ ...named, stream_preset: PRESET_CUSTOM });
+    });
+});
+
+describe('currentPreset and nearestRung', () => {
+    it('reads the preset named, or the one the values are', () => {
+        expect(currentPreset({ stream_preset: 'performance' })).toBe('performance');
+        expect(currentPreset({ ...presetValues('quality'), stream_preset: PRESET_CUSTOM })).toBe(
+            PRESET_CUSTOM,
+        );
+        expect(currentPreset(presetValues('balanced'))).toBe('balanced');
+        expect(currentPreset({ stream_resolution: 'fixed', stream_height: 720 })).toBe(
+            PRESET_CUSTOM,
+        );
+    });
+
+    it('takes the closest rung, the smaller on a tie', () => {
+        expect(nearestRung(1152)).toBe(1080);
+        expect(nearestRung(768)).toBe(720);
+        expect(nearestRung(1260)).toBe(1080);
+        expect(nearestRung(1728)).toBe(1440);
+        expect(nearestRung(2000)).toBe(2160);
     });
 });
 
