@@ -296,11 +296,32 @@ def main():
     ap.add_argument("--start-client", default="",
                     help="LUID (high,low) to start the headless client Chrome on, stopped at the end")
     ap.add_argument("--dry", action="store_true", help="print the points and leave")
+    ap.add_argument("--list-displays", action="store_true",
+                    help="list the native host's display cards (for --display-index) and leave")
     a = ap.parse_args()
     cw, ch, pts = points(a)
     for rule, r, sw, sh, kbps in pts:
         print("%-8s x%.3f  S %dx%d  %d kbps" % (rule, r, sw, sh, kbps))
     if a.dry:
+        return
+    if a.list_displays:
+        if a.start_client:
+            start_client(a.start_client, a.client_cdp)
+        try:
+            cl = drive.Driver(a.client_cdp)
+            if a.pair_dev:
+                print("pairing:", dv.pair_dev(cl, a.host_url), flush=True)
+            cl.navigate(a.host_url)
+            cl.wait_library(tries=15)
+            for k in range(8):
+                try:
+                    card, app = cl.pick_tile("display", index=k)
+                except Exception:  # noqa: BLE001  no more displays
+                    break
+                print("display index %d: app %s %r" % (k, app.get("appId"), app.get("name")), flush=True)
+        finally:
+            if a.start_client:
+                stop_client()
         return
     if not (a.vdd_device and a.display_index >= 0 and a.host_url and a.out):
         raise SystemExit("--vdd-device, --display-index, --host-url and --out are needed")
