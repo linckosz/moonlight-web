@@ -163,6 +163,26 @@ def check_bars_scaled(run, src_h):
     return out, [(fr["vis"]["w"], fr["vis"]["h"]) for fr in meta["frames"]]
 
 
+def windows_display_number(device):
+    """What Windows Settings numbers @p device: its GDI index's rank among the attached
+    displays, counting from 1 — the native host's own rule (WindowsProbe.cpp)."""
+    names = [m["dev"] for m in dv.monitors()]
+    idx = sorted(names, key=lambda n: int("".join(c for c in n if c.isdigit()) or 0))
+    return idx.index(device) + 1 if device in idx else 0
+
+
+def pick_display(cl, a):
+    """The virtual screen's card: by its Windows number when --display-index is not given."""
+    if a.display_index >= 0:
+        return cl.pick_tile("display", index=a.display_index)
+    want = "Display %d" % windows_display_number(a.vdd_device)
+    for k in range(8):
+        card, app = cl.pick_tile("display", index=k, tries=1)
+        if app.get("name") == want:
+            return card, app
+    raise drive.PassFailed("no card named %r for %s" % (want, a.vdd_device))
+
+
 def tag_of(a, cw, ch, sw, sh, rule, kbps):
     return "C%dx%d-S%dx%dp%d-%s-%s-%05d" % (cw, ch, sw, sh, a.fps, a.codec, rule, kbps)
 
@@ -181,7 +201,7 @@ def one(cl, content, a, cw, ch, sw, sh, rule, kbps, out):
         raise drive.PassFailed("no host card on the client page (PIN page?)")
     # the barcode is drawn at C and arrives at S
     cl.eval("window.__mwTap.srcH = %d" % ch)
-    card, app = cl.pick_tile("display", index=a.display_index)
+    card, app = pick_display(cl, a)
     mon = vdd_monitor(a.vdd_device, cw, ch)
     t_launch = time.time()
     cl.launch(card, app)
@@ -323,8 +343,8 @@ def main():
             if a.start_client:
                 stop_client()
         return
-    if not (a.vdd_device and a.display_index >= 0 and a.host_url and a.out):
-        raise SystemExit("--vdd-device, --display-index, --host-url and --out are needed")
+    if not (a.vdd_device and a.host_url and a.out):
+        raise SystemExit("--vdd-device, --host-url and --out are needed")
     # never the mode of a physical display: a virtual one only
     adapter = adapter_string(a.vdd_device)
     if "virtual" not in adapter.lower():
