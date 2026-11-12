@@ -590,6 +590,11 @@ export function resolveStreamSize(choice, ctx) {
                 // A phone's box is the same whichever way it is held.
                 followsScreen: !touch,
                 fallback: null,
+                // The box is this screen's shape, the picture the host streams
+                // in it the host's: the shape this browser remembers of it
+                // (null: none yet), which the pixel budget weighs that picture
+                // at (fitPixelBudget).
+                pictureAspect: (ctx && ctx.hostAspect) || null,
             };
         }
         case 'auto-perf':
@@ -769,7 +774,16 @@ function onScreenGrid(fits, floor, screenFps) {
  * arithmetic alone would give. Under a raised budget a standard height just
  * below is preferred, 1440 to the 1448 that 450 M gives at 120 fps.
  *
- * @param {{height:number, aspect:string|null}} size resolveStreamSize's answer
+ * Auto's box on a native host is this screen's shape, but what the host
+ * streams in it is its own picture: the budget weighs that picture, at the
+ * host's shape the size carries (`pictureAspect`, 16:9 when this browser
+ * remembers none, as the presets' rules), and a box it cuts takes that shape
+ * (Bruno, 12/11/2026). A 16:10 screen at 120 fps then gets 1920×1080 of a 16:9
+ * host — not the 1784×1004 a 1784×1160 box, cut at the screen's shape, leaves
+ * of it — and an ultrawide keeps its 120 fps for the 1920×1080 it gets anyway.
+ *
+ * @param {{height:number, aspect:string|null, fitBox?:boolean,
+ *          pictureAspect?:string|number|null}} size resolveStreamSize's answer
  * @param {number} fps the rate this launch asks for; 0 (unknown) counts as 60
  * @param {{device?: {width:number,height:number}|null, clientFps?:number,
  *          aspect?:string|null, resolutionNamed?:boolean,
@@ -782,19 +796,28 @@ function onScreenGrid(fits, floor, screenFps) {
  * @returns {{size:object, fps:number, capped:boolean}}
  */
 export function fitPixelBudget(size, fps, ctx) {
-    const s = /** @type {{height:number, aspect:string|null}} */ (size || {});
+    const s =
+        /** @type {{height:number, aspect:string|null, fitBox?:boolean, pictureAspect?:string|number|null}} */ (
+            size || {}
+        );
     const c = ctx || {};
     const budget = c.budget > 0 ? c.budget : PIXEL_RATE_BUDGET;
     const rate = fps > 0 ? fps : 60;
     const height = s.height;
-    const ratio = aspectRatio(s.aspect) || aspectRatio(c.aspect) || 16 / 9;
+    const boxRatio = aspectRatio(s.aspect) || aspectRatio(c.aspect) || 16 / 9;
     // Height 0 is "the host display's own size, whatever it is" — nothing
     // measured here to hold to a budget.
     if (!(height > 0)) return { size: s, fps, capped: false };
 
+    // Auto's box on a native host: its picture is weighed, at the host's shape.
+    const atHostShape = s.fitBox === true && 'pictureAspect' in s;
+    const ratio = atHostShape ? shapeOf(s.pictureAspect) || 16 / 9 : boxRatio;
+    // The picture's lines: the box's, or fewer when the host is wider than it.
+    const lines =
+        atHostShape && boxRatio < ratio ? Math.floor((height * boxRatio) / ratio) & ~1 : height;
     const widthFor = (h) => Math.round(h * ratio) & ~1;
     const pixelsAt = (h) => widthFor(h) * h;
-    if (pixelsAt(height) * rate <= budget) return { size: s, fps, capped: false };
+    if (pixelsAt(lines) * rate <= budget) return { size: s, fps, capped: false };
 
     const dev = c.device !== undefined ? c.device : devicePixelSize();
     const floorHeight = Math.min(
@@ -805,7 +828,7 @@ export function fitPixelBudget(size, fps, ctx) {
 
     // 1. The resolution, down to its floor: h × (h × ratio) × rate ≤ budget.
     //    A named one is the viewer's and is not ours to spend.
-    let h = height;
+    let h = lines;
     if (!c.resolutionNamed && h > floorHeight) {
         const room = Math.floor(Math.sqrt(budget / (ratio * rate)));
         const fits = room - (room % 8);
@@ -821,10 +844,11 @@ export function fitPixelBudget(size, fps, ctx) {
     if (!c.rateNamed && cost * f > budget && f > floorFps)
         f = onScreenGrid(Math.floor(budget / cost), floorFps, c.clientFps);
 
-    const capped = h !== height || f !== rate;
+    const capped = h !== lines || f !== rate;
     if (!capped) return { size: s, fps, capped: false };
     const out = { ...s, height: h };
-    // The size fixed the shape: it still does, at the new height.
-    if (s.aspect) out.aspect = widthFor(h) + ':' + h;
+    // The size fixed the shape: it still does, at the new height — the
+    // host's, for Auto's box.
+    if (s.aspect || atHostShape) out.aspect = widthFor(h) + ':' + h;
     return { size: out, fps: f, capped: true };
 }

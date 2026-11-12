@@ -111,6 +111,8 @@ describe('resolveStreamSize', () => {
             matchDisplay: false,
             followsScreen: true,
             fallback: null,
+            // No shape remembered of the host yet: the budget takes 16:9.
+            pictureAspect: null,
         });
         // No screen to read: the host's own size, whatever it is.
         expect(resolveStreamSize({ mode: 'auto' }, { nativeHost: true, device: null })).toEqual({
@@ -379,6 +381,7 @@ describe('Auto on a TV', () => {
             matchDisplay: false,
             followsScreen: true,
             fallback: null,
+            pictureAspect: null,
         });
         // A screen already at 720p is the box as it is.
         expect(
@@ -441,6 +444,72 @@ describe('Auto on a TV', () => {
             aspect: '16:9',
         });
         expect(bitrateReference({ mode: 'device' }, freebox, false, true).height).toBe(1080);
+    });
+});
+
+// Bruno's QualBox (12/11/2026), after the 16:10 bench of the preset plan: on a
+// 16:10 screen at 120 Hz, Quality (Auto) streamed 1784×1004 of a 16:9 host —
+// its 2216×1440 box cut to 1784×1160 at the screen's shape, the host's picture
+// then 1784×1004 in it — where Performance and Balanced, worked out at the
+// host's shape, got 1920×1080 for the same budget.
+describe("the pixel budget of Auto's box, at the host's shape", () => {
+    // A 16:10 Mac: 1800×1169 points at 2x, so Auto's box is 2216×1440.
+    const mac = { width: 3600, height: 2338 };
+    const box = (hostAspect) =>
+        resolveStreamSize({ mode: 'auto' }, { nativeHost: true, device: mac, hostAspect });
+
+    it('carries the shape this browser remembers of the host', () => {
+        expect(box('16:10')).toMatchObject({
+            height: 1440,
+            aspect: '2216:1440',
+            pictureAspect: '16:10',
+        });
+        expect(box(null).pictureAspect).toBeNull();
+    });
+
+    it("cuts the host's 16:9 picture, not the box: 1920×1080 at 120 fps", () => {
+        const out = fitPixelBudget(box(null), 120, { device: mac, clientFps: 120 });
+        expect(out.capped).toBe(true);
+        expect(out.fps).toBe(120);
+        expect(out.size).toMatchObject({ height: 1080, aspect: '1920:1080' });
+        // The box cut at the screen's own shape, as before: 1784×1160.
+        const plain = fitPixelBudget({ height: 1440, aspect: '2216:1440' }, 120, {
+            device: mac,
+            clientFps: 120,
+        });
+        expect(plain.size).toEqual({ height: 1160, aspect: '1784:1160' });
+    });
+
+    it('cuts at the shape remembered from the last session there', () => {
+        const out = fitPixelBudget(box('16:10'), 120, { device: mac, clientFps: 120 });
+        expect(out.size).toMatchObject({ height: 1136, aspect: '1818:1136' });
+        expect(1818 * 1136 * 120).toBeLessThanOrEqual(PIXEL_RATE_BUDGET);
+    });
+
+    it('lets a picture under the budget through, its box as it is', () => {
+        // At 85 fps the host's 2214×1246 is 234 Mpx/s; the box's corners
+        // would make it 271.
+        const auto = box(null);
+        const out = fitPixelBudget(auto, 85, { device: mac, clientFps: 120 });
+        expect(out.capped).toBe(false);
+        expect(out.size).toBe(auto);
+        expect(2216 * 1440 * 85).toBeGreaterThan(PIXEL_RATE_BUDGET);
+    });
+
+    it("keeps an ultrawide screen's 120 fps for the 1920×1080 it gets of a 16:9 host", () => {
+        const wide = { width: 3440, height: 1440 };
+        const auto = resolveStreamSize({ mode: 'auto' }, { nativeHost: true, device: wide });
+        const out = fitPixelBudget(auto, 120, { device: wide, clientFps: 120 });
+        expect(out.fps).toBe(120);
+        expect(out.size).toMatchObject({ height: 1080, aspect: '1920:1080' });
+    });
+
+    it("leaves the virtual display at this screen's shape: it is made at it", () => {
+        const made = resolveStreamSize(
+            { mode: 'auto' },
+            { nativeHost: true, virtualDisplay: true, device: mac },
+        );
+        expect('pictureAspect' in made).toBe(false);
     });
 });
 
