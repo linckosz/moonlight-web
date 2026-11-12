@@ -151,7 +151,7 @@ import {
     nearlySameStreamSize,
     isAutoMode,
 } from './util/StreamResolution.js';
-import { migratePreset, migrateStoredPreset } from './util/StreamPreset.js';
+import { bitratePresetOf, migratePreset, migrateStoredPreset } from './util/StreamPreset.js';
 import {
     hardwareDecodeLimit,
     knownHardwareDecodeLimit,
@@ -4197,7 +4197,8 @@ export const MoonlightApp = {
     },
 
     /** The estimate's bitrate, in kbps, for a frame of that size — the LAN
-     *  rule when the host sees this browser on its own network — under the
+     *  rule when the host sees this browser on its own network, the preset's
+     *  share of it (util/StreamPreset.js bitratePresetOf) — under the
      *  administrator's ceiling. */
     _autoBitrateFor(settings, height, aspect) {
         return limitBitrateKbps(
@@ -4207,6 +4208,7 @@ export const MoonlightApp = {
                 settings.chroma_444_enabled === true,
                 settings.hdr_enabled === true,
                 this._viewerOnLan === true,
+                bitratePresetOf(settings),
             ) * 1000,
         );
     },
@@ -5874,7 +5876,8 @@ export const MoonlightApp = {
             // restore a "Same as Host" (height 0) setting to its real value.
             if (this._originalStreamHeight === undefined) this._originalStreamHeight = curHeight;
             o.stream_height = next;
-            // Cap at the recommendation for the new height (never raise).
+            // Cap at the recommendation for the new height (never raise),
+            // the preset's share of it included.
             const autoKbps =
                 computeAutoBitrate(
                     next,
@@ -5882,6 +5885,7 @@ export const MoonlightApp = {
                     effective.chroma_444_enabled === true,
                     effective.hdr_enabled === true,
                     this._viewerOnLan === true,
+                    bitratePresetOf(effective),
                 ) * 1000;
             newBitrate = Math.max(2000, Math.min(newBitrate, autoKbps));
             toastKey = 'stream.degradeResolution';

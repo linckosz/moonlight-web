@@ -30,6 +30,7 @@ vi.mock('../js/i18n/i18n.js', () => ({
 }));
 
 import { SettingsView } from '../js/ui/SettingsView.js';
+import { bitratePresetOf } from '../js/util/StreamPreset.js';
 
 const STORAGE_KEY = 'mw-streaming-settings';
 const settle = () => new Promise((r) => setTimeout(r, 350)); // _autoSave debounces 300 ms
@@ -148,6 +149,46 @@ describe('SettingsView presets', () => {
             stream_fps: 60,
             video_enhancement: 'on',
         });
+    });
+
+    it('keeps, in Custom, the share of the Auto bitrate of the preset it left', async () => {
+        open({ stream_preset: 'quality' });
+        const quality = view._estimateBitrate();
+        change($('#settings-stream-fps'), '60');
+        await settle();
+        expect(pressed()).toEqual(['custom']);
+        expect(stored()).toMatchObject({
+            stream_preset: 'custom',
+            stream_bitrate_preset: 'quality',
+        });
+        // Quality's third more stays (Bruno's PB2): the rule as it is gives less.
+        const kept = view._estimateBitrate();
+        expect(kept).toBe(quality);
+        view._bitratePresetLeft = '';
+        expect(view._estimateBitrate()).toBeLessThan(kept);
+        // Read back as it was saved.
+        view = new SettingsView(document.getElementById('settings'), () => {});
+        open({ stream_preset: 'custom', stream_bitrate_preset: 'performance' });
+        expect(bitratePresetOf(view._heldSettings())).toBe('performance');
+    });
+
+    it('streams the Auto bitrate as it is under Power Saving, the share kept for after', async () => {
+        open({ stream_preset: 'quality' });
+        await view._togglePowerSave(true);
+        expect(view._bitratePresetLeft).toBe('quality');
+        // Power Saving spares the data: not Quality's third more (720p over
+        // the Internet: 6 Mbps, where Quality's share would make it 7).
+        const saving = view._estimateBitrate();
+        expect(saving).toBe(6);
+        view._bitratePresetLeft = '';
+        expect(view._estimateBitrate()).toBe(saving);
+        view._bitratePresetLeft = 'quality';
+        // A rate of the user's own meanwhile: Custom after, at Quality's share.
+        change($('#settings-stream-fps'), '30');
+        await settle();
+        await view._togglePowerSave(false);
+        expect(view._preset).toBe('custom');
+        expect(bitratePresetOf(view._heldSettings())).toBe('quality');
     });
 
     it('is Custom with the resolution picked, the rest of the preset kept', async () => {

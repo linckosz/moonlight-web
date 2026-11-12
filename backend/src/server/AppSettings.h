@@ -455,6 +455,13 @@ public:
     QString streamPreset() const;
     void setStreamPreset(const QString& preset);
 
+    // The preset Custom was left from, whose share of the Auto bitrate it keeps
+    // (frontend/js/util/StreamPreset.js bitratePresetOf, Bruno's PB2). Stored as
+    // JSON string "stream_bitrate_preset": "performance", "balanced" or
+    // "quality"; "" for none, which removes the key.
+    QString streamBitratePreset() const;
+    void setStreamBitratePreset(const QString& preset);
+
     // Whether the bitrate is the estimate's (resolution × frame rate × HDR),
     // following the streamed frame, or a value the user set. Stored as JSON
     // bool "stream_bitrate_auto", default true.

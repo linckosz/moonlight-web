@@ -666,6 +666,28 @@ void AppSettings::setStreamPreset(const QString& preset)
     writeAll(obj);
 }
 
+// One of the three presets: Custom is what it was left FOR, never a share.
+static bool isBitratePreset(const QString& preset)
+{
+    return preset != QLatin1String("custom") && kPresets.contains(preset);
+}
+
+QString AppSettings::streamBitratePreset() const
+{
+    const QString preset = readAll().value("stream_bitrate_preset").toString();
+    return isBitratePreset(preset) ? preset : QString();
+}
+
+void AppSettings::setStreamBitratePreset(const QString& preset)
+{
+    QJsonObject obj = readAll();
+    if (isBitratePreset(preset))
+        obj["stream_bitrate_preset"] = preset;
+    else
+        obj.remove("stream_bitrate_preset");
+    writeAll(obj);
+}
+
 bool AppSettings::streamBitrateAuto() const
 {
     QJsonObject obj = readAll();

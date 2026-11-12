@@ -66,18 +66,45 @@ function roundUpMbps(mbps) {
 const AUTO_HDR_RATIO = 1.2;
 
 /**
+ * Each preset's share of the rule above (Bruno, 12/11/2026): Balanced streams
+ * it as measured, Performance a third less, Quality a third more — on top of
+ * the pixels each preset's own resolution already counts. Applied with HDR's
+ * margin, before the rounding; util/StreamPreset.js bitratePresetOf() names
+ * the preset a launch streams at.
+ *
+ * Performance's third is ×2/3 as Bruno said it (PB1), not ×3/4, the exact
+ * inverse of Quality's ×4/3: at most 1 Mbps apart at the sizes Performance
+ * streams (768 lines over the Internet, 1080 at home), and the measured
+ * targets hold there (docs/wiki/16-Auto-Bitrate-Benchmarks.md).
+ */
+export const PRESET_BITRATE_RATIOS = Object.freeze({
+    performance: 2 / 3,
+    balanced: 1,
+    quality: 4 / 3,
+});
+
+/** The share of the rule for @p preset: 1 for anything that is not one. */
+export function presetBitrateRatio(preset) {
+    return Object.prototype.hasOwnProperty.call(PRESET_BITRATE_RATIOS, preset)
+        ? PRESET_BITRATE_RATIOS[preset]
+        : 1;
+}
+
+/**
  * Recommended bitrate (Mbps):
  *   9.5 × P^0.75 over the Internet, 20 × P^0.8 on the host's own network,
  *   P = the stream's pixels over 1920×1080's
  *   × 1.2 for HDR
+ *   × the preset's share (PRESET_BITRATE_RATIOS)
  * rounded up (roundUpMbps), clamped to [1, 150] Mbps.
  * "Same as Host" (height 0) uses 1080p. Neither the frame rate, the device,
  * 4:4:4 nor H.264 is a factor: the bench measured no frame-rate term worth
  * one, the Internet target already is what a phone on mobile data needs, and
  * 4:4:4 and H.264 reach the same picture at the same bitrate as HEVC 4:2:0.
  * @param {boolean} [lan] the host sees this browser on its own network
+ * @param {string} [preset] the preset streamed at: '' is the rule as it is
  */
-export function computeAutoBitrate(height, aspect, chroma444, hdr, lan = false) {
+export function computeAutoBitrate(height, aspect, chroma444, hdr, lan = false, preset = '') {
     const h = height > 0 ? height : 1080;
     // Pixel count = (h × aspectRatio) × h, normalised to 1920×1080.
     // Ultrawide (21:9, 32:9) therefore scales the bitrate up accordingly.
@@ -85,7 +112,7 @@ export function computeAutoBitrate(height, aspect, chroma444, hdr, lan = false) 
     // chroma444 adds nothing, measured: the full chroma of a desktop's text
     // and flat colours costs NVENC no more than 4:2:0, and the host's QP
     // floor stops a 4:4:4 stream short of the 4:2:0 one's bitrate.
-    const richRatio = hdr ? AUTO_HDR_RATIO : 1.0;
+    const richRatio = (hdr ? AUTO_HDR_RATIO : 1.0) * presetBitrateRatio(preset);
     const mbps =
         (lan
             ? AUTO_LAN_MBPS_1080P * Math.pow(pixelRatio, AUTO_LAN_PIXEL_EXPONENT)

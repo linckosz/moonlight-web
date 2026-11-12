@@ -5,11 +5,16 @@
  * The recommended bitrate: 9.5 Mbps at 1080p, growing with the pixels to the
  * power 0.75 (docs/wiki/16-Auto-Bitrate-Benchmarks.md) — 20 Mbps and the power
  * 0.8 on the host's own network — rounded up to the
- * slider's whole Mbps, ×1.2 for HDR — and nothing else: neither the frame
- * rate, the device nor 4:4:4 moves it.
+ * slider's whole Mbps, ×1.2 for HDR, and each preset's share of it — and
+ * nothing else: neither the frame rate, the device nor 4:4:4 moves it.
  */
 import { describe, it, expect } from 'vitest';
-import { aspectToNumber, computeAutoBitrate } from '../js/util/AutoBitrate.js';
+import {
+    PRESET_BITRATE_RATIOS,
+    aspectToNumber,
+    computeAutoBitrate,
+    presetBitrateRatio,
+} from '../js/util/AutoBitrate.js';
 
 describe('aspectToNumber', () => {
     it('reads "W:H" and falls back to 16:9', () => {
@@ -63,5 +68,49 @@ describe('computeAutoBitrate', () => {
         expect(computeAutoBitrate(4320, '32:9', true, true)).toBe(150);
         expect(computeAutoBitrate(2160, '16:9', false, true, true)).toBe(75); // 72.8
         expect(computeAutoBitrate(4320, '16:9', false, true, true)).toBe(150);
+    });
+});
+
+describe("each preset's share of the Auto bitrate (Bruno, 12/11/2026)", () => {
+    it('gives Performance two thirds, Balanced the rule, Quality a third more', () => {
+        expect(PRESET_BITRATE_RATIOS).toEqual({ performance: 2 / 3, balanced: 1, quality: 4 / 3 });
+        // Custom with no preset left, or a name that is none: the rule as it is.
+        for (const none of ['custom', '', undefined, 'ultra', 'toString'])
+            expect(presetBitrateRatio(none)).toBe(1);
+    });
+
+    // Performance / Balanced / Quality at one size: the table given to Bruno.
+    const at = (height, lan, hdr = false) =>
+        ['performance', 'balanced', 'quality'].map((p) =>
+            computeAutoBitrate(height, '16:9', false, hdr, lan, p),
+        );
+
+    it('applies the share before the rounding, over the Internet', () => {
+        expect(at(720, false)).toEqual([4, 6, 7]);
+        expect(at(768, false)).toEqual([4, 6, 8]); // Performance's own size
+        expect(at(1080, false)).toEqual([7, 10, 13]);
+        expect(at(1440, false)).toEqual([10, 15, 20]);
+        expect(at(2160, false)).toEqual([18, 27, 40]);
+    });
+
+    it("applies it on the host's own network", () => {
+        expect(at(720, true)).toEqual([7, 11, 14]);
+        expect(at(1080, true)).toEqual([14, 20, 27]); // Performance's own size
+        expect(at(1440, true)).toEqual([22, 35, 45]);
+        expect(at(2160, true)).toEqual([45, 65, 85]);
+    });
+
+    it("multiplies with HDR's fifth", () => {
+        expect(at(1080, false, true)).toEqual([8, 12, 16]);
+        expect(at(1080, true, true)).toEqual([16, 24, 35]);
+        expect(at(2160, false, true)).toEqual([22, 35, 45]);
+        expect(at(2160, true, true)).toEqual([50, 75, 100]);
+    });
+
+    it('is the rule as it is without a preset, and still never leaves [1, 150] Mbps', () => {
+        expect(computeAutoBitrate(1080, '16:9', false, false, true, '')).toBe(20);
+        expect(computeAutoBitrate(1080, '16:9', false, false, true, 'ultra')).toBe(20);
+        expect(computeAutoBitrate(144, '16:9', false, false, false, 'performance')).toBe(1);
+        expect(computeAutoBitrate(4320, '32:9', true, true, true, 'quality')).toBe(150);
     });
 });

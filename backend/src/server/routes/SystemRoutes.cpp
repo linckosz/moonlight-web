@@ -1440,6 +1440,7 @@ void registerSystemRoutes(HttpServer& server, AppSettings& appSettings, AuthMana
         // "" when the file comes from before presets: the browser reads which
         // preset its values are (frontend/js/util/StreamPreset.js).
         obj["stream_preset"] = appSettings.streamPreset();
+        obj["stream_bitrate_preset"] = appSettings.streamBitratePreset();
         obj["stream_custom_width"] = appSettings.streamCustomWidth();
         obj["stream_custom_height"] = appSettings.streamCustomHeight();
         obj["stream_bitrate_auto"] = appSettings.streamBitrateAuto();
@@ -1601,6 +1602,13 @@ void registerSystemRoutes(HttpServer& server, AppSettings& appSettings, AuthMana
         if (body.contains("stream_preset")) {
             appSettings.setStreamPreset(body["stream_preset"].toString());
             obj["stream_preset"] = appSettings.streamPreset();
+            obj["status"] = "saved";
+            hadChange = true;
+        }
+
+        if (body.contains("stream_bitrate_preset")) {
+            appSettings.setStreamBitratePreset(body["stream_bitrate_preset"].toString());
+            obj["stream_bitrate_preset"] = appSettings.streamBitratePreset();
             obj["status"] = "saved";
             hadChange = true;
         }

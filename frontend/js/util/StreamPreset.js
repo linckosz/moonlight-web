@@ -92,6 +92,32 @@ export function isPreset(name) {
     return PRESETS.includes(name);
 }
 
+/**
+ * Custom with the bitrate on Auto streams the share of the Auto bitrate of
+ * the preset it was left from (Bruno's PB2, 12/11/2026), as Custom keeps the
+ * values of the moment (his D6): changing the frame rate under Quality keeps
+ * Quality's third more. False would stream the Auto rule as it is.
+ */
+export const CUSTOM_KEEPS_PRESET_BITRATE = true;
+
+/**
+ * The preset whose share of the Auto bitrate these settings stream at
+ * (util/AutoBitrate.js PRESET_BITRATE_RATIOS): a preset's own; Custom's, the
+ * one it was left from (`stream_bitrate_preset`) while @p keepsLeft holds;
+ * '' — the rule as it is — otherwise, and always under Power Saving, which
+ * spares the battery and the data whatever preset it was turned on from.
+ * @param {object} settings
+ * @param {boolean} [keepsLeft]
+ * @returns {string}
+ */
+export function bitratePresetOf(settings, keepsLeft = CUSTOM_KEEPS_PRESET_BITRATE) {
+    const s = settings || {};
+    if (s.power_save === true) return '';
+    const preset = currentPreset(s);
+    if (isPreset(preset)) return preset;
+    return keepsLeft && isPreset(s.stream_bitrate_preset) ? s.stream_bitrate_preset : '';
+}
+
 /** The values @p preset gives the settings it holds, or null. */
 export function presetValues(preset) {
     return isPreset(preset) ? { ...VALUES[preset] } : null;
@@ -204,6 +230,9 @@ export function toCustom(settings, here) {
         s.stream_resolution = 'fixed';
         s.stream_height = nearestRung(lines);
     }
+    // The preset left, for its share of the Auto bitrate (bitratePresetOf);
+    // Custom left for Custom keeps the one it had.
+    if (isPreset(s.stream_preset)) s.stream_bitrate_preset = s.stream_preset;
     s.stream_preset = PRESET_CUSTOM;
     return s;
 }
@@ -223,6 +252,7 @@ export function choosePreset(settings, preset, here) {
     if (!isPreset(preset)) return s;
     Object.assign(s, VALUES[preset]);
     s.stream_preset = preset;
+    s.stream_bitrate_preset = preset;
     return s;
 }
 

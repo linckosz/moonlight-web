@@ -108,6 +108,7 @@ import {
     DEFAULT_PRESET,
     PRESETS,
     PRESET_CUSTOM,
+    bitratePresetOf,
     choosePreset,
     currentPreset,
     isPreset,
@@ -297,6 +298,9 @@ export class SettingsView {
         // it holds (resolution, frame rate, bitrate, Enhancer) is changed.
         // Custom until the settings are read: the values above are nobody's.
         this._preset = PRESET_CUSTOM;
+        // The preset Custom was left from, whose share of the Auto bitrate it
+        // keeps (util/StreamPreset.js bitratePresetOf); '' for none.
+        this._bitratePresetLeft = '';
         // Which virtual controller the host presents: 'auto' follows the pad we
         // detect, 'x360'/'ds4' force one. Shown only in debug builds — in
         // production the right behaviour is to guess correctly, and a visible
@@ -728,6 +732,9 @@ export class SettingsView {
         // (util/StreamPreset.js) — a first visit too, from the server's.
         const data = migratePreset(raw || {});
         this._preset = currentPreset(data);
+        this._bitratePresetLeft = isPreset(data.stream_bitrate_preset)
+            ? data.stream_bitrate_preset
+            : '';
         // The server's default is HEVC on a first visit: it moves to Auto
         // like a stored one (util/CodecAuto.js).
         this._videoCodec = codecAfterAutoMigration(data.video_codec) || CODEC_AUTO;
@@ -803,8 +810,8 @@ export class SettingsView {
         return aspectToNumber(aspect);
     }
 
-    _computeAutoBitrate(height, aspect, chroma444, hdr, lan = false) {
-        return limitBitrateMbps(computeAutoBitrate(height, aspect, chroma444, hdr, lan));
+    _computeAutoBitrate(height, aspect, chroma444, hdr, lan = false, preset = '') {
+        return limitBitrateMbps(computeAutoBitrate(height, aspect, chroma444, hdr, lan, preset));
     }
 
     /**
@@ -942,14 +949,16 @@ export class SettingsView {
         // 1440p120 the launch turns into 1080p120 recommends a bitrate for
         // pixels nobody ever sends.
         const bounded = this._budgetedStream(this._readResolutionChoice(), rate, chosen > 0);
-        // The LAN rule where the host sees this browser on its own network:
-        // what a launch from here will ask for (app.js _autoBitrateFor).
+        // The LAN rule where the host sees this browser on its own network,
+        // and the preset's share, none under Power Saving: what a launch from
+        // here will ask for (app.js _autoBitrateFor).
         return this._computeAutoBitrate(
             bounded.size.height,
             bounded.size.aspect,
             chroma444,
             hdr,
             this._viewerPath === 'lan',
+            bitratePresetOf({ ...this._heldSettings(), power_save: this._powerSave }),
         );
     }
 
@@ -1133,6 +1142,7 @@ export class SettingsView {
             stream_custom_width: this._customWidth,
             stream_custom_height: this._customHeight,
             stream_preset: this._preset,
+            stream_bitrate_preset: this._bitratePresetLeft,
             // Auto, always, outside a debug build — see _applySettings. A
             // ratio a debug build forces is marked as such, which is what
             // app.js looks for before honouring a stored ratio at launch.
@@ -1882,6 +1892,7 @@ export class SettingsView {
                 stream_preset: this._preset,
             };
             // Its values are nobody's preset: Custom, the row locked meanwhile.
+            if (isPreset(this._preset)) this._bitratePresetLeft = this._preset;
             this._preset = PRESET_CUSTOM;
             this._videoCodec = 'h264';
             this._hdrEnabled = false;
@@ -1960,6 +1971,7 @@ export class SettingsView {
             stream_bitrate: this._streamBitrateMbps * 1000,
             video_enhancement: this._videoEnhancement,
             stream_preset: this._preset,
+            stream_bitrate_preset: this._bitratePresetLeft,
         };
     }
 
@@ -1972,6 +1984,7 @@ export class SettingsView {
         if (s.stream_bitrate > 0) this._streamBitrateMbps = Math.round(s.stream_bitrate / 1000);
         this._videoEnhancement = s.video_enhancement === 'on' ? 'on' : 'off';
         this._preset = currentPreset(s);
+        this._bitratePresetLeft = isPreset(s.stream_bitrate_preset) ? s.stream_bitrate_preset : '';
     }
 
     /** This screen and network, as the presets' rules read them at a launch
@@ -2028,6 +2041,8 @@ export class SettingsView {
             this._fitToStreamLimits();
             if (was !== this._streamResolution) this._syncResolutionField();
         }
+        // Its share of the Auto bitrate stays (util/StreamPreset.js).
+        this._bitratePresetLeft = this._preset;
         this._preset = PRESET_CUSTOM;
         this._syncPresetRow();
     }

@@ -10,10 +10,12 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import {
+    CUSTOM_KEEPS_PRESET_BITRATE,
     DEFAULT_PRESET,
     PRESETS,
     PRESET_CUSTOM,
     PRESET_KEYS,
+    bitratePresetOf,
     choosePreset,
     currentPreset,
     migratePreset,
@@ -212,6 +214,59 @@ describe('toCustom', () => {
             stream_custom_height: 900,
         };
         expect(toCustom(named, {})).toEqual({ ...named, stream_preset: PRESET_CUSTOM });
+    });
+});
+
+describe('the preset whose share of the Auto bitrate the settings stream at', () => {
+    it("is a preset's own", () => {
+        for (const p of PRESETS)
+            expect(bitratePresetOf({ ...presetValues(p), stream_preset: p })).toBe(p);
+    });
+
+    it("keeps, in Custom, the share of the preset it was left from (Bruno's PB2)", () => {
+        expect(CUSTOM_KEEPS_PRESET_BITRATE).toBe(true);
+        const left = toCustom(
+            { ...presetValues('quality'), stream_preset: 'quality', stream_fps: 120 },
+            { screen: s1440 },
+        );
+        expect(left).toMatchObject({
+            stream_preset: PRESET_CUSTOM,
+            stream_bitrate_preset: 'quality',
+        });
+        expect(bitratePresetOf(left)).toBe('quality');
+        // Custom left for Custom keeps it; a preset chosen names its own.
+        expect(toCustom(left, {}).stream_bitrate_preset).toBe('quality');
+        expect(choosePreset(left, 'performance').stream_bitrate_preset).toBe('performance');
+    });
+
+    it('is the rule as it is for Custom left from none, or kept from none', () => {
+        expect(bitratePresetOf({ stream_preset: PRESET_CUSTOM })).toBe('');
+        expect(
+            bitratePresetOf({ stream_preset: PRESET_CUSTOM, stream_bitrate_preset: 'custom' }),
+        ).toBe('');
+        expect(
+            bitratePresetOf(
+                { stream_preset: PRESET_CUSTOM, stream_bitrate_preset: 'quality' },
+                false,
+            ),
+        ).toBe('');
+    });
+
+    it('is the rule as it is under Power Saving, whatever preset it was turned on from', () => {
+        expect(
+            bitratePresetOf({
+                stream_preset: PRESET_CUSTOM,
+                stream_bitrate_preset: 'quality',
+                power_save: true,
+            }),
+        ).toBe('');
+        expect(
+            bitratePresetOf({
+                ...presetValues('performance'),
+                stream_preset: 'performance',
+                power_save: true,
+            }),
+        ).toBe('');
     });
 });
 

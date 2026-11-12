@@ -130,6 +130,16 @@ void run_app_settings_tests()
     CHECK_EQ(s.streamPreset(), QString("quality"));
     s.setStreamPreset("ultra");
     CHECK_EQ(s.streamPreset(), QString("quality"));
+    // The preset Custom was left from, for its share of the Auto bitrate:
+    // one of the three, never Custom; "" removes it.
+    CHECK_EQ(s.streamBitratePreset(), QString());
+    s.setStreamBitratePreset("performance");
+    CHECK_EQ(s.streamBitratePreset(), QString("performance"));
+    s.setStreamBitratePreset("custom");
+    CHECK_EQ(s.streamBitratePreset(), QString());
+    s.setStreamBitratePreset("quality");
+    s.setStreamBitratePreset("");
+    CHECK_EQ(s.streamBitratePreset(), QString());
     // The presets' own resolution rules are modes the file keeps.
     s.setStreamResolution("auto-balanced");
     CHECK_EQ(s.streamResolution(), QString("auto-balanced"));
