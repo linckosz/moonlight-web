@@ -1535,7 +1535,7 @@ begin
          ewWaitUntilTerminated, rc);
   // End the logon task first so its supervisor cannot relaunch what we kill.
   Exec(ExpandConstant('{sys}\schtasks.exe'), '/End /TN "{#MyAppName}"', '', SW_HIDE, ewWaitUntilTerminated, rc);
-  Exec('taskkill.exe', '/IM "{#MyAppExe}" /F', '', SW_HIDE, ewWaitUntilTerminated, rc);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM "{#MyAppExe}" /F', '', SW_HIDE, ewWaitUntilTerminated, rc);
   // taskkill returns before Windows has actually torn the process down.
   Sleep(2000);
 end;
@@ -2409,7 +2409,7 @@ begin
     UnregisterWorkerService();
     // And the policy it pressed Ctrl+Alt+Suppr under, if ours alone.
     ReleaseSasPolicy();
-    Exec('taskkill.exe', '/IM "{#MyAppExe}" /F', '', SW_HIDE,
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM "{#MyAppExe}" /F', '', SW_HIDE,
          ewWaitUntilTerminated, rc);
     // Which ports: read once no server of this install runs any more (one
     // still running, 3 or 4, or not asked, -1, could open an entry after an
