@@ -82,24 +82,37 @@ func aDelete(uid string) string {
 	return `{"rrsets":[{"name":"` + uid + `.` + testZone + `","type":"A","changetype":"DELETE"}]}`
 }
 
-func TestOwnershipTOFU(t *testing.T) {
-	p := testProxy(t, 0)
+// own records @p uid as held by @p token, the way a claim made before owner
+// writes were refused left it in the store.
+func own(p *proxy, uid, token string) {
+	p.store.owners[uid] = p.store.hash(token)
+}
 
-	// First writer with a token claims the subdomain.
-	if code, msg := doPatch(p, "tokenA", "1.1.1.1", aReplace("ab12cd34")); code != 0 {
-		t.Fatalf("first claim rejected: %d %s", code, msg)
+func acmeReplace(uid string) string {
+	return `{"rrsets":[{"name":"_acme-challenge.` + uid + `.` + testZone +
+		`","type":"TXT","changetype":"REPLACE"}]}`
+}
+
+// Was TestOwnershipTOFU, where the owner could update its record: now no one can.
+func TestOwnerWritesAreRefused(t *testing.T) {
+	p := testProxy(t, 0)
+	own(p, "ab12cd34", "tokenA")
+
+	code, msg := doPatch(p, "tokenA", "1.1.1.1", aReplace("ab12cd34"))
+	if code != 403 || msg != ownerWritesRefusedMessage {
+		t.Fatalf("an owner's A update should be refused, got %d %q", code, msg)
 	}
-	// Same owner can update it.
-	if code, _ := doPatch(p, "tokenA", "1.1.1.1", aReplace("ab12cd34")); code != 0 {
-		t.Fatalf("owner update rejected: %d", code)
+	if code, _ := doPatch(p, "tokenA", "1.1.1.1", acmeReplace("ab12cd34")); code != 403 {
+		t.Fatalf("an owner's _acme-challenge update should be refused, got %d", code)
 	}
-	// A different token cannot overwrite it (hijack attempt).
 	if code, _ := doPatch(p, "tokenB", "2.2.2.2", aReplace("ab12cd34")); code != 403 {
-		t.Fatalf("hijack should be 403, got %d", code)
+		t.Fatalf("another token should be refused, got %d", code)
 	}
-	// No token at all is rejected too.
 	if code, _ := doPatch(p, "", "2.2.2.2", aReplace("ab12cd34")); code != 403 {
-		t.Fatalf("missing token should be 403, got %d", code)
+		t.Fatalf("no token should be refused, got %d", code)
+	}
+	if p.store.owners["ab12cd34"] != p.store.hash("tokenA") || len(p.store.owners) != 1 {
+		t.Fatalf("a refused write must leave the store as it was, store = %v", p.store.owners)
 	}
 }
 
@@ -110,57 +123,51 @@ func TestClaimRequiresToken(t *testing.T) {
 	}
 }
 
-func TestOnePerOwner(t *testing.T) {
+// Was TestOnePerOwner, which released a uid to claim another: the release stays,
+// the claim after it is refused.
+func TestDeleteByTheRecordedOwnerOnly(t *testing.T) {
 	p := testProxy(t, 0)
-	if code, _ := doPatch(p, "tokenA", "1.1.1.1", aReplace("ab12cd34")); code != 0 {
-		t.Fatalf("first claim rejected: %d", code)
+	own(p, "ab12cd34", "tokenA")
+	if code, _ := doPatch(p, "tokenB", "2.2.2.2", aDelete("ab12cd34")); code != 403 {
+		t.Fatalf("a delete by another token should be 403, got %d", code)
 	}
-	// Same owner claiming a second, different uid is refused.
-	if code, _ := doPatch(p, "tokenA", "1.1.1.1", aReplace("ffffffff")); code != 409 {
-		t.Fatalf("second subdomain should be 409, got %d", code)
+	if code, _ := doPatch(p, "", "2.2.2.2", aDelete("ab12cd34")); code != 403 {
+		t.Fatalf("a delete with no token should be 403, got %d", code)
 	}
-	// After releasing the first (A delete), the owner may claim a new one.
-	if code, _ := doPatch(p, "tokenA", "1.1.1.1", aDelete("ab12cd34")); code != 0 {
-		t.Fatalf("release rejected: %d", code)
+	if code, msg := doPatch(p, "tokenA", "1.1.1.1", aDelete("ab12cd34")); code != 0 {
+		t.Fatalf("the owner's delete rejected: %d %s", code, msg)
 	}
-	if code, _ := doPatch(p, "tokenA", "1.1.1.1", aReplace("ffffffff")); code != 0 {
-		t.Fatalf("claim after release rejected: %d", code)
+	if _, held := p.store.owners["ab12cd34"]; held {
+		t.Fatalf("deleting the A record must release the uid, store = %v", p.store.owners)
 	}
-}
-
-func TestQuota(t *testing.T) {
-	p := testProxy(t, 2) // 2 new claims per IP per hour
-	ip := "9.9.9.9"
-	if code, _ := doPatch(p, "t1", ip, aReplace("aaaaaaaa")); code != 0 {
-		t.Fatalf("claim 1 rejected: %d", code)
+	if code, _ := doPatch(p, "tokenA", "1.1.1.1", aReplace("ab12cd34")); code != 403 {
+		t.Fatalf("a claim after the release should be 403, got %d", code)
 	}
-	if code, _ := doPatch(p, "t2", ip, aReplace("bbbbbbbb")); code != 0 {
-		t.Fatalf("claim 2 rejected: %d", code)
-	}
-	if code, _ := doPatch(p, "t3", ip, aReplace("cccccccc")); code != 429 {
-		t.Fatalf("claim 3 should be 429, got %d", code)
-	}
-	// A different IP still has budget.
-	if code, _ := doPatch(p, "t4", "8.8.8.8", aReplace("dddddddd")); code != 0 {
-		t.Fatalf("other IP claim rejected: %d", code)
+	if code, _ := doPatch(p, "tokenA", "1.1.1.1", aReplace("ffffffff")); code != 403 {
+		t.Fatalf("a claim of another uid should be 403, got %d", code)
 	}
 }
 
-// One IPv6 subscriber holds a /64: a new address inside it buys no new budget,
-// while the next /64 — another subscriber — starts with a full one.
-func TestQuotaChargesAnIPv6SubscriberPerSlash64(t *testing.T) {
+// Was TestQuota and TestQuotaChargesAnIPv6SubscriberPerSlash64, where the first
+// claims from an address or a /64 passed: now every claim is refused before the
+// quota is asked, so none is counted either.
+func TestNewClaimsAreRefusedAndNeverCounted(t *testing.T) {
 	p := testProxy(t, 2)
-	if code, _ := doPatch(p, "t1", "2001:db8:1:2::1", aReplace("aaaaaaaa")); code != 0 {
-		t.Fatalf("claim 1 rejected: %d", code)
+	for i, c := range []struct{ token, ip, uid string }{
+		{"t1", "9.9.9.9", "aaaaaaaa"},
+		{"t2", "9.9.9.9", "bbbbbbbb"},
+		{"t3", "2001:db8:1:2::1", "cccccccc"},
+		{"t4", "2001:db8:1:3::1", "dddddddd"},
+	} {
+		if code, _ := doPatch(p, c.token, c.ip, aReplace(c.uid)); code != 403 {
+			t.Fatalf("claim %d should be 403, got %d", i+1, code)
+		}
 	}
-	if code, _ := doPatch(p, "t2", "2001:db8:1:2::2", aReplace("bbbbbbbb")); code != 0 {
-		t.Fatalf("claim 2 rejected: %d", code)
+	if len(p.store.owners) != 0 {
+		t.Fatalf("a refused claim must record nothing, store = %v", p.store.owners)
 	}
-	if code, _ := doPatch(p, "t3", "2001:db8:1:2:ffff::3", aReplace("cccccccc")); code != 429 {
-		t.Fatalf("claim 3 from the same /64 should be 429, got %d", code)
-	}
-	if code, _ := doPatch(p, "t4", "2001:db8:1:3::1", aReplace("dddddddd")); code != 0 {
-		t.Fatalf("claim from the next /64 rejected: %d", code)
+	if len(p.quota.hits) != 0 {
+		t.Fatalf("a refused claim must not be counted, quota = %v", p.quota.hits)
 	}
 }
 
@@ -231,35 +238,76 @@ func serveClaim(p *proxy, owner, uid string) *httptest.ResponseRecorder {
 	return w
 }
 
-func TestOwnershipRecordedOnlyWhenPowerDNSAccepts(t *testing.T) {
-	// PowerDNS refuses the write: nothing may be claimed. Claiming anyway would
-	// strand the uid — its owner would hold a subdomain that has no record, and
-	// the one-uid-per-owner rule would then refuse them every other one, with
-	// nothing to delete to get out of it.
-	p, _ := testProxyUpstream(t, http.StatusUnprocessableEntity)
-	if w := serveClaim(p, "tokenA", "ab12cd34"); w.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("upstream status should be relayed, got %d", w.Code)
+// servePatch sends @p body through the whole ServeHTTP path with the restricted
+// key, and @p owner as X-MW-Owner unless it is empty.
+func servePatch(p *proxy, owner, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest("PATCH", "/api/v1/servers/localhost/zones/"+testZone, strings.NewReader(body))
+	r.Header.Set("X-API-Key", "restricted-key")
+	if owner != "" {
+		r.Header.Set("X-MW-Owner", owner)
 	}
-	if len(p.store.owners) != 0 {
-		t.Fatalf("a refused write must claim nothing, store = %v", p.store.owners)
+	r.Header.Set("X-Forwarded-For", "1.1.1.1")
+	w := httptest.NewRecorder()
+	p.ServeHTTP(w, r)
+	return w
+}
+
+// Was TestOwnershipRecordedOnlyWhenPowerDNSAccepts, where an accepted claim was
+// recorded: now a claim, or any write, is refused before PowerDNS is called.
+func TestWritesNeverReachPowerDNS(t *testing.T) {
+	calls := 0
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(up.Close)
+	p, _ := testProxyUpstream(t, http.StatusNoContent)
+	p.cfg.upstream = up.URL
+	own(p, "ab12cd34", "tokenA")
+
+	if w := serveClaim(p, "tokenB", "ffffffff"); w.Code != http.StatusForbidden {
+		t.Fatalf("a new claim should be 403, got %d", w.Code)
+	}
+	if w := serveClaim(p, "tokenA", "ab12cd34"); w.Code != http.StatusForbidden {
+		t.Fatalf("an owner's update should be 403, got %d", w.Code)
+	}
+	if w := servePatch(p, "tokenA", acmeReplace("ab12cd34")); w.Code != http.StatusForbidden {
+		t.Fatalf("an owner's _acme-challenge update should be 403, got %d", w.Code)
+	}
+	// The restricted key alone, with no owner: no write and no delete.
+	if w := servePatch(p, "", aReplace("ab12cd34")); w.Code != http.StatusForbidden {
+		t.Fatalf("the key alone should not write, got %d", w.Code)
+	}
+	if w := servePatch(p, "", aDelete("ab12cd34")); w.Code != http.StatusForbidden {
+		t.Fatalf("the key alone should not delete, got %d", w.Code)
+	}
+	if calls != 0 {
+		t.Fatalf("a refused request reached PowerDNS %d time(s)", calls)
+	}
+	if len(p.store.owners) != 1 || p.store.owners["ab12cd34"] != p.store.hash("tokenA") {
+		t.Fatalf("the store must be as it was, store = %v", p.store.owners)
 	}
 
-	// An accepted write does record it.
-	p2, _ := testProxyUpstream(t, http.StatusNoContent)
-	if w := serveClaim(p2, "tokenA", "ab12cd34"); w.Code != http.StatusNoContent {
-		t.Fatalf("accepted write should be 204, got %d", w.Code)
+	// The owner's delete is the one request still forwarded, and releases the uid.
+	if w := servePatch(p, "tokenA", aDelete("ab12cd34")); w.Code != http.StatusNoContent {
+		t.Fatalf("the owner's delete should be forwarded, got %d", w.Code)
 	}
-	if p2.store.owners["ab12cd34"] != p2.store.hash("tokenA") {
-		t.Fatalf("accepted write must record ownership, store = %v", p2.store.owners)
+	if calls != 1 {
+		t.Fatalf("the owner's delete should reach PowerDNS once, got %d", calls)
+	}
+	if _, held := p.store.owners["ab12cd34"]; held {
+		t.Fatalf("an accepted delete must release the uid, store = %v", p.store.owners)
 	}
 }
 
+// Was TestUnreachableUpstreamClaimsNothing, which expected a 502: the claim is
+// now refused before the upstream is tried.
 func TestUnreachableUpstreamClaimsNothing(t *testing.T) {
 	p, up := testProxyUpstream(t, http.StatusNoContent)
-	up.Close() // the request never reaches PowerDNS
+	up.Close() // the request would never reach PowerDNS
 
-	if w := serveClaim(p, "tokenA", "ab12cd34"); w.Code != http.StatusBadGateway {
-		t.Fatalf("unreachable upstream should be 502, got %d", w.Code)
+	if w := serveClaim(p, "tokenA", "ab12cd34"); w.Code != http.StatusForbidden {
+		t.Fatalf("a claim should be 403 before any upstream call, got %d", w.Code)
 	}
 	if len(p.store.owners) != 0 {
 		t.Fatalf("nothing may be claimed, store = %v", p.store.owners)
@@ -268,10 +316,9 @@ func TestUnreachableUpstreamClaimsNothing(t *testing.T) {
 
 // ── Sub-domain retirement ───────────────────────────────────────────────────
 //
-// The promise being tested is not "new registrations are refused" — it is the
-// pair. Refusing new names is worthless if it also breaks the names already out
-// there, because those have to keep working until February 2027 on installs
-// nobody can update remotely.
+// Owner writes are refused whatever the registration setting: the tests below
+// were written for the closed registration, which kept existing names writable,
+// and now expect every write refused, and a name nobody owns locked.
 
 // A PowerDNS stand-in that knows which uids exist, so the existence check has
 // something truthful to ask. It answers PATCHes with 204.
@@ -317,9 +364,9 @@ func TestClosedRegistrationRefusesNewNames(t *testing.T) {
 	if code != http.StatusForbidden {
 		t.Fatalf("a name that does not exist should be refused, got %d", code)
 	}
-	// The message is the whole point of refusing here rather than earlier: an
-	// 0.2.x instance shows this text to someone who cannot read a log.
-	for _, want := range []string{"0.3.0", "local network", "February 2027"} {
+	// An 0.2.x instance shows this text to someone who cannot read a log. It
+	// is now the refusal of every write, which no longer promises a date.
+	for _, want := range []string{"0.3.0", "local network", "only deleted"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("refusal should mention %q, got %q", want, msg)
 		}
@@ -329,48 +376,43 @@ func TestClosedRegistrationRefusesNewNames(t *testing.T) {
 	}
 }
 
-func TestClosedRegistrationKeepsExistingNamesWorking(t *testing.T) {
-	// The zone has this sub-domain but the store has no owner for it — exactly
-	// the state of every name registered before ownership was recorded. It must
-	// still be updatable, and updating it records the owner from then on.
+// Was TestClosedRegistrationKeepsExistingNamesWorking. The zone has this
+// sub-domain but the store has no owner for it, the state of every name
+// registered before ownership was recorded: it is now locked, for every token.
+func TestUnownedLegacyNameIsLocked(t *testing.T) {
 	p := testProxyZone(t, true, "ab12cd34")
-	if code, msg := doPatch(p, "tokenA", "1.1.1.1", aReplace("ab12cd34")); code != 0 {
-		t.Fatalf("an existing sub-domain must still be updatable: %d %s", code, msg)
+	for _, token := range []string{"tokenA", "tokenB", ""} {
+		if code, _ := doPatch(p, token, "1.1.1.1", aReplace("ab12cd34")); code != 403 {
+			t.Fatalf("an unowned name's update (token %q) should be 403, got %d", token, code)
+		}
+		if code, _ := doPatch(p, token, "1.1.1.1", acmeReplace("ab12cd34")); code != 403 {
+			t.Fatalf("an unowned name's _acme-challenge (token %q) should be 403, got %d", token, code)
+		}
+		if code, _ := doPatch(p, token, "1.1.1.1", aDelete("ab12cd34")); code != 403 {
+			t.Fatalf("an unowned name's delete (token %q) should be 403, got %d", token, code)
+		}
 	}
-	if p.store.owners["ab12cd34"] != p.store.hash("tokenA") {
-		t.Fatalf("the update should record ownership, store = %v", p.store.owners)
-	}
-	// And its certificate must keep renewing: the ACME challenge is a TXT under
-	// a uid whose A record exists, and the check never looks at TXT names.
-	acme := `{"rrsets":[{"name":"_acme-challenge.ab12cd34.` + testZone +
-		`","type":"TXT","changetype":"REPLACE"}]}`
-	if code, msg := doPatch(p, "tokenA", "1.1.1.1", acme); code != 0 {
-		t.Fatalf("certificate renewal must survive the closure: %d %s", code, msg)
-	}
-	// So must releasing it.
-	if code, msg := doPatch(p, "tokenA", "1.1.1.1", aDelete("ab12cd34")); code != 0 {
-		t.Fatalf("deleting an owned sub-domain must still work: %d %s", code, msg)
+	if len(p.store.owners) != 0 {
+		t.Fatalf("nothing may be recorded, store = %v", p.store.owners)
 	}
 }
 
-func TestOpenRegistrationIsTheDefault(t *testing.T) {
-	// A config with the field unset — a missing variable, or a test like this
-	// one — must leave the door as it is today. Closing by accident would strand
-	// every new install with no way to diagnose it.
+// Was TestOpenRegistrationIsTheDefault, where an open registration let a claim
+// through: the setting no longer opens anything.
+func TestOpenRegistrationNoLongerWrites(t *testing.T) {
 	p := testProxyZone(t, false)
-	if code, msg := doPatch(p, "tokenA", "1.1.1.1", aReplace("ab12cd34")); code != 0 {
-		t.Fatalf("registration should be open by default: %d %s", code, msg)
+	if code, _ := doPatch(p, "tokenA", "1.1.1.1", aReplace("ab12cd34")); code != 403 {
+		t.Fatalf("a claim should be 403 with registration open too, got %d", code)
 	}
 }
 
-func TestClosedRegistrationAllowsWhenTheZoneCannotBeAsked(t *testing.T) {
-	// PowerDNS unreachable. The choice here is between refusing someone who can
-	// do nothing about it and letting a registration through during an outage;
-	// the second is recoverable, the first is not.
+// Was TestClosedRegistrationAllowsWhenTheZoneCannotBeAsked, which let a claim
+// through during an outage: refused before the zone is asked.
+func TestClaimRefusedWhenTheZoneCannotBeAsked(t *testing.T) {
 	p := testProxyZone(t, true)
 	p.cfg.upstream = "http://127.0.0.1:1" // nothing listens
-	if code, msg := doPatch(p, "tokenA", "1.1.1.1", aReplace("ab12cd34")); code != 0 {
-		t.Fatalf("an unanswerable existence check must not refuse: %d %s", code, msg)
+	if code, _ := doPatch(p, "tokenA", "1.1.1.1", aReplace("ab12cd34")); code != 403 {
+		t.Fatalf("a claim should be 403 without asking the zone, got %d", code)
 	}
 }
 

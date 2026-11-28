@@ -498,6 +498,14 @@ const subdomainClosedMessage = "This machine cannot be published under its own "
 	"unaffected and keeps working on this version. Sub-domains registered before " +
 	"this change keep working until February 2027."
 
+// ownerWritesRefusedMessage answers every create or update: no record is
+// written through this gateway any more, and a legacy one can only be deleted
+// by its recorded owner. Shown by a 0.2.x client like the message above.
+const ownerWritesRefusedMessage = "Owner writes are refused: this machine's " +
+	"sub-domain can no longer be created or updated, only deleted. MoonlightWeb " +
+	"0.3.0 and later reach your machine without any DNS record; update to use " +
+	"internet access. Streaming over your local network is unaffected."
+
 // zoneHasA reports whether {uid}.{zone} already has an A record.
 //
 // The owner store cannot answer this. It records ownership on first write, so
@@ -610,12 +618,19 @@ func (p *proxy) checkPatch(r *http.Request, body []byte) (commit func(), code in
 		if ct != "REPLACE" && ct != "DELETE" {
 			return noop, http.StatusForbidden, "changetype not allowed: " + rr.ChangeType
 		}
+		// No record is created or changed through this gateway any more: a
+		// write is refused before anything is claimed or forwarded. What is
+		// left is deleting, by the recorded owner only.
+		if ct == "REPLACE" {
+			return noop, http.StatusForbidden, ownerWritesRefusedMessage
+		}
 
 		existing := p.store.owners[uid]
 
 		if ct == "DELETE" {
 			if existing == "" {
-				continue // nothing owns it — idempotent delete, allow
+				// Nobody provably owns it: nobody may delete it.
+				return noop, http.StatusForbidden, "no recorded owner for " + uid
 			}
 			if subtle.ConstantTimeCompare([]byte(otHash), []byte(existing)) != 1 {
 				return noop, http.StatusForbidden, "not the owner of " + uid
