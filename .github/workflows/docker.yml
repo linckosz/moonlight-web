@@ -166,6 +166,20 @@ jobs:
         if: ${{ inputs.release_tag != '' }}
         run: git checkout "$GITHUB_SHA" -- Dockerfile .dockerignore
 
+      # The image is built from a context without .git, where the configure can
+      # only check that a submodule's files are there, not that they are the
+      # commit's: this is where that is asked. "-" not checked out, "+" another
+      # commit than the pinned one, "U" in conflict.
+      - name: Check the submodules are checked out at their pinned commits
+        run: |
+          st="$(git submodule status --recursive)"
+          printf '%s\n' "$st"
+          [ -n "$st" ] || { echo "::error::no submodule checked out"; exit 1; }
+          if printf '%s\n' "$st" | grep -q '^[-+U]'; then
+            echo "::error::a submodule is missing or not at its pinned commit"
+            exit 1
+          fi
+
       - id: rev
         run: |
           echo "full=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"

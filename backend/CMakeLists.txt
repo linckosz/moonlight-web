@@ -171,14 +171,58 @@ add_subdirectory(third_party/moonlight-common-c)
 # lines an earlier one wrote, and the earlier one then no longer reverses on a tree
 # holding both: REQUIRED_BY names that later patch, and if it reverses, both are in.
 find_package(Git REQUIRED)
+# The nearest folder at or above @p path that holds a .git (a repository, a
+# worktree or a submodule), into @p out; empty when there is none up to the root.
+function(mw_enclosing_git path out)
+    file(REAL_PATH "${path}" p)
+    while(TRUE)
+        if(EXISTS "${p}/.git")
+            set(${out} "${p}" PARENT_SCOPE)
+            return()
+        endif()
+        get_filename_component(parent "${p}" DIRECTORY)
+        if(parent STREQUAL p OR parent STREQUAL "")
+            break()
+        endif()
+        set(p "${parent}")
+    endwhile()
+    set(${out} "" PARENT_SCOPE)
+endfunction()
 function(mw_apply_patch dir patch)
     cmake_parse_arguments(PARSE_ARGV 2 ARG "" "REQUIRED_BY" "")
     set(patches "${CMAKE_CURRENT_SOURCE_DIR}/third_party/patches")
+    file(RELATIVE_PATH sub "${CMAKE_CURRENT_SOURCE_DIR}" "${dir}")
+    # Every file the patches change must be in the folder, whatever holds it: an
+    # empty or partly copied submodule stops here, not at a call a patch adds.
+    foreach(in_tree IN ITEMS ${ARG_REQUIRED_BY} ${patch})
+        file(STRINGS "${patches}/${in_tree}" olds REGEX "^--- a/")
+        foreach(old IN LISTS olds)
+            string(REGEX REPLACE "^--- a/([^\t\r]*).*$" "\\1" old "${old}")
+            if(NOT EXISTS "${dir}/${old}")
+                message(FATAL_ERROR "${dir} lacks ${old}, which ${in_tree} changes: the "
+                                    "submodule is not all there. Check it out, then configure "
+                                    "again:\n"
+                                    "  git -C \"${CMAKE_CURRENT_SOURCE_DIR}\" submodule update "
+                                    "--init --recursive \"${sub}\"")
+            endif()
+        endforeach()
+    endforeach()
     # The checks below mean something only in the submodule's own repository. A
     # submodule never checked out is a plain folder inside ours: git then reads the
     # patch's paths from our root, ignores them all as outside the folder, and
     # "--reverse --check" passes on nothing, so the patch is taken as applied and
     # the build fails much later, at a call the patch was there to add.
+    #
+    # Sources with no repository at all — the Docker build context, which carries
+    # no .git — are the one other case: there git works on the folder's files as
+    # `patch` would, and the checks below hold. Taken only when no .git is found
+    # above the folder or above this project, never on a setting.
+    mw_enclosing_git("${dir}" dir_git)
+    mw_enclosing_git("${CMAKE_CURRENT_SOURCE_DIR}" src_git)
+    set(no_repo_at_all FALSE)
+    if(dir_git STREQUAL "" AND src_git STREQUAL "")
+        set(no_repo_at_all TRUE)
+    endif()
     execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${dir}" rev-parse --show-toplevel
                     RESULT_VARIABLE no_repo OUTPUT_VARIABLE top ERROR_QUIET
                     OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -186,8 +230,10 @@ function(mw_apply_patch dir patch)
     if(no_repo EQUAL 0)
         file(REAL_PATH "${top}" top)
     endif()
-    if(NOT no_repo EQUAL 0 OR NOT top STREQUAL want)
-        file(RELATIVE_PATH sub "${CMAKE_CURRENT_SOURCE_DIR}" "${dir}")
+    if(no_repo_at_all AND NOT no_repo EQUAL 0)
+        message(STATUS "${sub}: no git repository around the sources, ${patch} is "
+                       "checked against the folder's files")
+    elseif(NOT no_repo EQUAL 0 OR NOT top STREQUAL want)
         message(FATAL_ERROR "${dir} is not a checked-out submodule, so ${patch} cannot be "
                             "applied to it. Check the submodules out, then configure again:\n"
                             "  git -C \"${CMAKE_CURRENT_SOURCE_DIR}\" submodule update --init "
