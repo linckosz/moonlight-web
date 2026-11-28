@@ -36,7 +36,6 @@ if ! $PDNSUTIL list-all-zones 2>/dev/null | grep -qx "$MW_DOMAIN"; then
     $PDNSUTIL add-record "$MW_DOMAIN" stream A "$MW_PUBLIC_IP"
     $PDNSUTIL add-record "$MW_DOMAIN" ns1 A  "$MW_PUBLIC_IP"
     $PDNSUTIL add-record "$MW_DOMAIN" ns2 A  "$MW_PUBLIC_IP"
-    $PDNSUTIL add-record "$MW_DOMAIN" api A  "$MW_PUBLIC_IP"
     $PDNSUTIL add-record "$MW_DOMAIN" dnsapi A "$MW_PUBLIC_IP"
     $PDNSUTIL add-record "$MW_DOMAIN" updates A "$MW_PUBLIC_IP"
     $PDNSUTIL add-record "$MW_DOMAIN" metrics A "$MW_PUBLIC_IP"
@@ -66,7 +65,6 @@ ensure_a() {  # ensure_a <name>  — add an A record to MW_PUBLIC_IP if absent
 NEED_RECTIFY=0
 ensure_a @      # apex   — presentation site
 ensure_a www    # www    — presentation site
-ensure_a api    # api    — PowerDNS REST API (direct, compatibility)
 ensure_a dnsapi # dnsapi — restricted DNS-registration API (mw-proxy, 0.2.0+)
 ensure_a stats  # stats  — Umami analytics dashboard
 ensure_a updates # updates — update relay / version census (mw-proxy, 0.3.0+)
@@ -99,7 +97,7 @@ ensure_aaaa() {  # ensure_aaaa <name>  — add an AAAA record to MW_PUBLIC_IP6 i
     fi
 }
 if [ -n "$MW_PUBLIC_IP6" ]; then
-    for n in @ www api dnsapi stats updates metrics stream stream.dev ns1 ns2; do
+    for n in @ www dnsapi stats updates metrics stream stream.dev ns1 ns2; do
         ensure_aaaa "$n"
     done
 fi
