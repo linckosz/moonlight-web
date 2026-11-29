@@ -145,6 +145,7 @@ void run_svcfind_tests();
 void run_host_key_vault_tests();
 void run_owner_handoff_tests();
 void run_owner_link_wait_tests();
+void run_owner_link_open_tests();
 void run_local_request_tests();
 void run_quit_server_tests();
 void run_router_quit_tests();
@@ -337,6 +338,7 @@ int main(int argc, char** argv)
     run_host_key_vault_tests();
     run_owner_handoff_tests();
     run_owner_link_wait_tests();
+    run_owner_link_open_tests();
     run_local_request_tests();
     run_quit_server_tests();
     run_router_quit_tests();

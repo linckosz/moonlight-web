@@ -35,7 +35,7 @@ Each one talks to the running server and exits: `0` when it was done, `1` otherw
 | `--clear-admin-password` | Removes that password: only this machine opens the admin page, and the machines that had unlocked it are signed out of it. Asks for confirmation, or `--yes`. | `admin_password` |
 | `--enable-internet` | Turns the Internet link on: prints the consent text and asks for `yes` on the terminal, or `--yes`. Then says whether a UPnP router answered, or what to forward by hand. Refused on a LAN-only instance (`MW_LAN_ONLY`). | `internet_access_enabled`, `internet_consent` |
 | `--yes` | With `--enable-internet` or `--clear-admin-password`: agree without a question, for a script or an unattended install. | — |
-| `--open-link` | Opens the server's page in the browser, signed in as this machine's owner. | — |
+| `--open-link` | Opens the server's page in the browser, signed in as this machine's owner. When no such link can be had, it opens the admin page without signing in (not under `--dev`), and says why in `moonlightweb-openlink.log`, beside the server's log. | — |
 | `--print-link` | Prints the link `--open-link` would open instead. It works once, for ten minutes: send it through a pipe, never into a file. | — |
 | `--max-allowed-frame-rate <fps>` | The administrator's frame rate: no stream goes above it, whatever each viewer's Settings say. `0` lifts it. | `max_allowed_frame_rate` |
 | `--max-allowed-bitrate <mbps>` | The administrator's bitrate, in Mbps. `0` lifts it. | `max_allowed_bitrate` |

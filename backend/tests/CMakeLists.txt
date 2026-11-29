@@ -176,6 +176,7 @@ add_executable(run_tests
     test_host_key_vault.cpp
     test_owner_handoff.cpp
     test_owner_link_wait.cpp
+    test_owner_link_open.cpp
     test_local_request.cpp
     test_quit_server.cpp
     test_quit_signals.cpp

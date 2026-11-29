@@ -100,6 +100,7 @@
 #include "server/ControlTunnel.h"
 #include "server/LocalChannel.h"
 #include "server/LocalRequest.h"
+#include "server/OwnerLinkOpen.h"
 #include "server/OwnerLinkWait.h"
 #include "server/QuitServer.h"
 #include "common/QuitSignals.h"
@@ -1321,53 +1322,48 @@ static void waitMs(int ms)
 // browser is given this machine's handoff page instead (open=1), with a nonce
 // made for the account this command runs as, which that page trades for the
 // link (server/OwnerHandoff.h). Neither is ever written to a log.
-static int runOwnerLinkCommand(quint16 persistedHttpsPort, bool print)
+//
+// @p fallback: when the owner's link could not be opened, open this machine's
+// admin page without a key instead, once (server/OwnerLinkOpen.h). The
+// installer's last page has nobody to read why nothing opened.
+static int runOwnerLinkCommand(quint16 persistedHttpsPort, bool print, bool fallback)
 {
     QTextStream out(stdout);
-    if (!serverRunning()) {
-        out << notRunningText(persistedHttpsPort);
-        out.flush();
-        return 1;
-    }
-    const bool booth = localRequest(QStringLiteral("/api/auth/status"), QByteArray(), 5000)
-                           .json.value("admin_locked")
-                           .toBool(false);
-    QStringList query;
-    if (!print) query << QStringLiteral("open=1");
-    if (!booth) query << QStringLiteral("p=/admin");
-    const QString target =
-        QStringLiteral("/api/server/remote-link") +
-        (query.isEmpty() ? QString() : QLatin1Char('?') + query.join(QLatin1Char('&')));
-
-    // The internet link takes a moment to come up after a start: while it is
-    // only "not yet", ask again rather than settle for this machine's address.
-    QString url;
-    for (int attempt = 0; attempt < 30 && url.isEmpty(); ++attempt) {
-        if (attempt > 0) waitMs(700);
+    OwnerLinkOpen::Deps deps;
+    deps.running = [] { return serverRunning(); };
+    deps.booth = [] {
+        return localRequest(QStringLiteral("/api/auth/status"), QByteArray(), 5000)
+            .json.value("admin_locked")
+            .toBool(false);
+    };
+    deps.ask = [](const QString& target) {
         const LocalReply reply = localRequest(target, QByteArray(), 5000);
-        if (!reply.ok) {
-            out << "Failed: "
-                << (reply.error.isEmpty() ? QStringLiteral("HTTP %1").arg(reply.httpStatus)
-                                          : reply.error)
-                << "\n";
-            out.flush();
-            return 1;
-        }
-        url = reply.json.value("url").toString();
-        if (url.isEmpty() && !reply.json.value("pending").toBool(false)) break;
-    }
-    if (url.isEmpty()) {
-        out << "No link could be made.\n";
+        OwnerLinkOpen::Reply r;
+        r.ok = reply.ok;
+        r.httpStatus = reply.httpStatus;
+        r.error = reply.error;
+        r.url = reply.json.value("url").toString();
+        r.pending = reply.json.value("pending").toBool(false);
+        return r;
+    };
+    deps.pause = [](int ms) { waitMs(ms); };
+    deps.open = [](const QString& url) { mw::openInBrowser(url); };
+    deps.say = [&out](const QString& text) {
+        out << text;
         out.flush();
-        return 1;
-    }
-    if (print) {
-        out << url << "\n";
-        out.flush();
-        return 0;
-    }
-    mw::openInBrowser(url);
-    return 0;
+    };
+    deps.log = [](bool warning, const QString& line) {
+        if (warning)
+            Logger::warning(line);
+        else
+            Logger::info(line);
+    };
+    OwnerLinkOpen::Options options;
+    options.print = print;
+    options.fallback = fallback;
+    options.fallbackUrl = OwnerLinkOpen::keylessAdminUrl(persistedHttpsPort);
+    options.notRunningText = notRunningText(persistedHttpsPort);
+    return OwnerLinkOpen::run(deps, options);
 }
 
 // `moonlightweb --wait-link`: returns once the running server knows which link
@@ -1989,24 +1985,21 @@ static int surfaceRunningServer(QApplication& app, bool autostart, quint16 persi
 {
     if (!hasGuiSession()) return 0;
     if (!autostart) {
-        const quint16 p = persistedHttpsPort;
-        const QString base = p == 443 ? QStringLiteral("https://localhost")
-                                      : QStringLiteral("https://localhost:%1").arg(p);
+        const QString adminUrl = OwnerLinkOpen::keylessAdminUrl(persistedHttpsPort);
         // Prefer redirecting an already-open tab (no duplicate). Only when the
         // running instance can't be reached do we open the admin page here.
-        Logger::info("Asking the running instance to surface the admin page: " + base);
+        Logger::info("Asking the running instance to surface the admin page: " + adminUrl);
         const FocusAnswer focus = requestFocusAdmin();
         if (focus == FocusAnswer::Unreachable) {
             Logger::info("Running instance unreachable — opening the admin page directly");
-            mw::openInBrowser(base + QStringLiteral("/admin"));
+            mw::openInBrowser(adminUrl);
         } else if (focus == FocusAnswer::OpenHere) {
             // The handoff page, for this process's account, as --open-link
             // opens it; what it opens when no link can be made: the address
             // without a key.
             Logger::info("The running instance has no desktop here — opening the page from "
                          "this session");
-            if (runOwnerLinkCommand(p, false) != 0)
-                mw::openInBrowser(base + QStringLiteral("/admin"));
+            runOwnerLinkCommand(persistedHttpsPort, false, /*fallback=*/true);
         }
     }
     return runTrayClient(app, ownerHidden);
@@ -2190,8 +2183,9 @@ int main(int argc, char* argv[])
         QString workerDataDir;
         QString workerLogReader;
         bool probe = false, worker = false, transient = false, vdisplay = false, vhid = false;
-        bool service = false;
+        bool service = false, openLink = false;
         for (int i = 1; i < argc; ++i) {
+            if (qstrcmp(argv[i], "--open-link") == 0) openLink = true;
             // --log <path> and --log=<path>, the two spellings QCommandLineParser
             // accepts; read here so the very first line lands in the right file.
             if (qstrcmp(argv[i], "--log") == 0 && i + 1 < argc)
@@ -2280,6 +2274,15 @@ int main(int argc, char* argv[])
         } else if (vhid) {
             // The HID driver's install, the same way.
             Logger::instance()->setLogFile(logDir + QStringLiteral("/moonlightweb-vhid.log"));
+        } else if (openLink) {
+            // Run by the installer's last page, with nobody to read what it
+            // prints: why it opened what it opened goes here (OwnerLinkOpen.h),
+            // the cause alone, never a link. Its own file, as moonlightweb.log
+            // is the server's, where a run of its own read as a start. Qt's own
+            // lines can carry the page it failed to hand over, nonce included:
+            // they go through OwnerLinkOpen::qtLineForLog before this file.
+            qInstallMessageHandler(OwnerLinkOpen::qtMessageHandler);
+            Logger::instance()->setLogFile(logDir + QStringLiteral("/moonlightweb-openlink.log"));
         } else if (!transient) {
             Logger::instance()->setLogFile(logDir + QStringLiteral("/moonlightweb.log"));
         }
@@ -2809,7 +2812,12 @@ int main(int argc, char* argv[])
     if (parser.isSet(enableInternetOption))
         return runEnableInternetCommand(targetHttpsPort(), parser.isSet(yesOption));
     if (parser.isSet(openLinkOption) || parser.isSet(printLinkOption))
-        return runOwnerLinkCommand(targetHttpsPort(), parser.isSet(printLinkOption));
+        // The keyless page instead of nothing, for a person who clicked to
+        // open the admin page: never for a printed link, an isolated --dev
+        // instance or an automatic launch, where nobody asked for a page.
+        return runOwnerLinkCommand(targetHttpsPort(), parser.isSet(printLinkOption),
+                                   !parser.isSet(printLinkOption) && !parser.isSet(devOption) &&
+                                       !parser.isSet(autostartOption));
     if (parser.isSet(waitLinkOption)) return runWaitLinkCommand();
     if (parser.isSet(localRequestOption))
         return runLocalRequestCommand(parser.value(localRequestOption));

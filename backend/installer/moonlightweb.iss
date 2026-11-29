@@ -110,6 +110,12 @@ WizardSmallImageFile=..\..\frontend\assets\logo-512.png
 UninstallDisplayIcon={app}\{#MyAppExe}
 UninstallDisplayName={#MyAppName}
 PrivilegesRequired=admin
+; Setup keeps its own log, "Setup Log <date> #<n>.txt" in the %TEMP% of the
+; account it runs as, so that a step that went wrong on someone's machine
+; leaves a trace to read. The rule for that file: no Log() in [Code] ever
+; writes a link, a key (#k=), a token, a PIN, a claim code or an address; and
+; no secret is ever taken as a /PARAM, since Inno writes its command line there.
+SetupLogging=yes
 ; Do NOT let Inno's Restart Manager pass deal with the running MoonlightWeb.
 ; That pass happens while "Preparing to Install", i.e. BEFORE ssInstall — before
 ; StopRunningInstance() gets its turn — and it is looking at a process that may
@@ -265,6 +271,9 @@ Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 ; minutes, and this page can stay open longer than that. As the person who
 ; started Setup (runasoriginaluser), whose browser it is. Not offered when this
 ; Setup started no server (ServerWasStarted): there is no page to open yet.
+; When no link can be had, the program opens the admin page without one and
+; says why in its own log, moonlightweb-openlink.log (server/OwnerLinkOpen.h):
+; nobody reads what it prints here.
 Filename: "{app}\{#MyAppExe}"; Parameters: "--open-link"; WorkingDir: "{app}"; Description: "{cm:RunAdmin}"; Flags: postinstall skipifsilent nowait runasoriginaluser; Check: ServerWasStarted
 
 [Code]
