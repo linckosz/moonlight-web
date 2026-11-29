@@ -370,7 +370,7 @@ Nothing is published: **no DNS record, no certificate, ports 80/443 stay closed*
 
 The browser loads a few kilobytes of entry page, opens WebRTC straight to your machine, checks its identity key, then loads the interface and API over that connection. Video never touches the server. The entry page is [published byte for byte](https://app.moonlightweb.top) and [checked on a schedule](.github/workflows/bootstrap-watch.yml).
 
-**Installs from v0.2.4 or earlier** keep their `「id」.moonlightweb.top` sub‑domain and forwards **until February 2027**, as the admin page notes.
+**Installs from v0.2.4 or earlier** keep their `「id」.moonlightweb.top` sub‑domain and forwards. Sub‑domains registered by v0.2.x are not cut off **before January 2027**. After that, each one keeps working until its current certificate expires.
 
 <div align="center">
 
@@ -541,7 +541,7 @@ cmd //c backend/build_msvc.bat
 
 Linux and macOS work too; the file lists what differs.
 
-**DNS stack (rendezvous server).** [`deploy/powerdns/`](deploy/powerdns/) is a turnkey Docker stack (dnsdist + PowerDNS + Caddy) a fork can run for its own users. It also serves v0.2.4 sub‑domains until **February 2027**.\
+**DNS stack (rendezvous server).** [`deploy/powerdns/`](deploy/powerdns/) is a turnkey Docker stack (dnsdist + PowerDNS + Caddy) a fork can run for its own users. It also serves the sub‑domains of v0.2.x installs: they are not cut off **before January 2027**. After that, each one keeps working until its current certificate expires.\
 Install on a small Linux VM with `sudo ./install.sh`, open ports 53 (UDP/TCP), 80 and 443, register your nameservers, then set `MW_DOMAIN` in the app's `.env`. See [`deploy/powerdns/README.md`](deploy/powerdns/README.md).
 
 ---

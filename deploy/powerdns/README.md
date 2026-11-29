@@ -3,7 +3,9 @@
 > ⚠️ **Retirement.** The per-instance-subdomain mechanism this stack served is
 > retired for new MoonlightWeb installs; only instances that registered a
 > subdomain before the retirement still write here, and the author's shared
-> instance shuts that role down in **February 2027**. The box keeps its other
+> instance shuts that role down in **January 2027**: sub-domains registered by
+> v0.2.x are not cut off before then. After that, each one keeps working until
+> its current certificate expires. The box keeps its other
 > roles (marketing site, stats, update relay) beyond that date, and the stack
 > remains usable by a fork that wants to run the mechanism for its own users.
 
@@ -1126,7 +1128,7 @@ they are not the same one:
 | When | What happens | What does not |
 |---|---|---|
 | **The day 0.3.0 is published** | No NEW sub-domain can be created | Every existing one keeps resolving, updating and renewing |
-| **February 2027** | The service stops | — |
+| **January 2027** | The service stops | Each sub-domain keeps working until its current certificate expires |
 
 The first date is this switch, in `.env`:
 

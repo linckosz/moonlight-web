@@ -100,7 +100,7 @@
         {
           "@type": "Question",
           "name": "How do I play over the Internet, away from home?",
-          "acceptedAnswer": {"@type": "Answer", "text": "Streams are direct, peer-to-peer WebRTC between your browser and your PC. Your PC holds one outgoing connection to an introduction server and is reached at a link of its own - no public sub-domain, no exposed web ports; instances that already hold a sub-domain keep it until February 2027. You can also bring your own domain and certificate."}
+          "acceptedAnswer": {"@type": "Answer", "text": "Streams are direct, peer-to-peer WebRTC between your browser and your PC. Your PC holds one outgoing connection to an introduction server and is reached at a link of its own - no public sub-domain, no exposed web ports; sub-domains registered by v0.2.x are not cut off before January 2027, and each one then keeps working until its current certificate expires. You can also bring your own domain and certificate."}
         },
         {
           "@type": "Question",
@@ -221,7 +221,7 @@
   <h2 data-i18n="h2.internet">互联网远程游玩与安全</h2>
   <details>
     <summary data-i18n="q12.s">我如何在外地通过互联网游玩？</summary>
-    <div class="a" data-i18n-html="q12.a"><p>串流是浏览器与 PC 之间点对点的 WebRTC 直连。你的电脑会保持一条到介绍服务器的出站连接，并通过一个专属链接被访问——没有公开子域名、不暴露 Web 端口；已持有子域名的安装可继续使用至 2027 年 2 月。你也可以使用自己的域名和证书。</p></div>
+    <div class="a" data-i18n-html="q12.a"><p>串流是浏览器与 PC 之间点对点的 WebRTC 直连。你的电脑会保持一条到介绍服务器的出站连接，并通过一个专属链接被访问——没有公开子域名、不暴露 Web 端口；由 v0.2.x 注册的子域名在 2027 年 1 月之前不会被停用，此后每个子域名都会继续工作，直到其当前证书到期。你也可以使用自己的域名和证书。</p></div>
   </details>
   <details>
     <summary data-i18n="q13.s">它安全吗？我的串流去了哪里？</summary>

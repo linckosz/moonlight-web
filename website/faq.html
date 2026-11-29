@@ -99,7 +99,7 @@
         {
           "@type": "Question",
           "name": "How do I play over the Internet, away from home?",
-          "acceptedAnswer": {"@type": "Answer", "text": "Streams are direct, peer-to-peer WebRTC between your browser and your PC. Your PC holds one outgoing connection to an introduction server and is reached at a link of its own - no public sub-domain, no exposed web ports; instances that already hold a sub-domain keep it until February 2027. You can also bring your own domain and certificate."}
+          "acceptedAnswer": {"@type": "Answer", "text": "Streams are direct, peer-to-peer WebRTC between your browser and your PC. Your PC holds one outgoing connection to an introduction server and is reached at a link of its own - no public sub-domain, no exposed web ports; sub-domains registered by v0.2.x are not cut off before January 2027, and each one then keeps working until its current certificate expires. You can also bring your own domain and certificate."}
         },
         {
           "@type": "Question",
@@ -264,8 +264,9 @@
     <summary data-i18n="q12.s">How do I play over the Internet, away from home?</summary>
     <div class="a" data-i18n-html="q12.a"><p>Streams are direct, peer-to-peer WebRTC between your browser and your PC. Your PC holds one
       outgoing connection to an introduction server and is reached at a link of its own — no public
-      sub-domain, no exposed web ports; instances that already hold a sub-domain keep it until
-      February 2027. You can also bring your own domain and certificate.</p></div>
+      sub-domain, no exposed web ports; sub-domains registered by v0.2.x are not cut off before
+      January 2027, and each one then keeps working until its current certificate expires. You can
+      also bring your own domain and certificate.</p></div>
   </details>
   <details>
     <summary data-i18n="q13.s">Is it secure? Where does my stream go?</summary>

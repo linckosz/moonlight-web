@@ -47,9 +47,10 @@ Transparency logs, so **the existence of those instances and their hostnames
 are public information, permanently** — CT logs are immutable, and retiring the
 mechanism stops new entries but cannot remove past ones. That is inherent to
 publicly trusted TLS, not specific to this project. Those installs keep their
-subdomain, certificate renewals and 80/443 forwards unchanged until the shared
-DNS service **shuts down in February 2027**; disabling internet access from the
-admin page ends all of it at any time.
+subdomain and 80/443 forwards. Sub-domains registered by v0.2.x are **not cut
+off before January 2027**. After that, each one keeps working until its current
+certificate expires. Disabling internet access from the admin page ends all of
+it at any time.
 
 ## In scope
 

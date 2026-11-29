@@ -121,9 +121,10 @@ bash scripts/run-tests.sh
 Reaching a machine from outside its LAN goes through the rendezvous server,
 which lives on a domain you own. [`deploy/powerdns/`](deploy/powerdns/) ships a
 turnkey Docker stack (dnsdist + PowerDNS + Caddy) that serves it — and that
-still answers for the per-instance sub-domains v0.2.4 clients registered, until
-that mechanism's announced shutdown in February 2027. Nothing in the app writes
-to it any more.
+still answers for the per-instance sub-domains v0.2.x clients registered.
+Sub-domains registered by v0.2.x are not cut off before January 2027. After
+that, each one keeps working until its current certificate expires. Nothing in
+the app writes to it any more.
 
 Install on a small Linux VM with `sudo ./install.sh`, open ports 53 (UDP/TCP),
 80 and 443, register your nameservers at your registrar, then point the app at

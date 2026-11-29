@@ -276,8 +276,9 @@ and certificate.
 **A container upgraded from v0.2.4 or earlier** stops using the
 `moonlightweb.top` sub-domain it once registered: this version registers no
 name, renews no certificate and forwards no web port. The sub-domain keeps
-resolving — that is the DNS server's doing, not the container's — until the
-shared service shuts down in February 2027. Nothing has to be reconfigured;
+resolving — that is the DNS server's doing, not the container's: sub-domains
+registered by v0.2.x are not cut off before January 2027. Nothing has to be
+reconfigured;
 the consent checkbox is asked once more, because the wording it was ticked
 under described a mechanism that no longer runs.
 

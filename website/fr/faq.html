@@ -100,7 +100,7 @@
         {
           "@type": "Question",
           "name": "How do I play over the Internet, away from home?",
-          "acceptedAnswer": {"@type": "Answer", "text": "Streams are direct, peer-to-peer WebRTC between your browser and your PC. Your PC holds one outgoing connection to an introduction server and is reached at a link of its own - no public sub-domain, no exposed web ports; instances that already hold a sub-domain keep it until February 2027. You can also bring your own domain and certificate."}
+          "acceptedAnswer": {"@type": "Answer", "text": "Streams are direct, peer-to-peer WebRTC between your browser and your PC. Your PC holds one outgoing connection to an introduction server and is reached at a link of its own - no public sub-domain, no exposed web ports; sub-domains registered by v0.2.x are not cut off before January 2027, and each one then keeps working until its current certificate expires. You can also bring your own domain and certificate."}
         },
         {
           "@type": "Question",
@@ -221,7 +221,7 @@
   <h2 data-i18n="h2.internet">Jeu sur Internet et sécurité</h2>
   <details>
     <summary data-i18n="q12.s">Comment jouer sur Internet, loin de chez moi ?</summary>
-    <div class="a" data-i18n-html="q12.a"><p>Le flux est une connexion WebRTC directe, pair-à-pair, entre votre navigateur et votre PC. Votre PC maintient une connexion sortante vers un serveur d’introduction et se rejoint par un lien qui lui est propre — sans sous-domaine public, sans port web exposé ; les installations qui détiennent déjà un sous-domaine le conservent jusqu’en février 2027. Vous pouvez aussi utiliser votre propre domaine et certificat.</p></div>
+    <div class="a" data-i18n-html="q12.a"><p>Le flux est une connexion WebRTC directe, pair-à-pair, entre votre navigateur et votre PC. Votre PC maintient une connexion sortante vers un serveur d’introduction et se rejoint par un lien qui lui est propre — sans sous-domaine public, sans port web exposé ; les sous-domaines enregistrés par la v0.2.x ne sont pas coupés avant janvier 2027, et chacun continue ensuite de fonctionner jusqu’à l’expiration de son certificat actuel. Vous pouvez aussi utiliser votre propre domaine et certificat.</p></div>
   </details>
   <details>
     <summary data-i18n="q13.s">Est-ce sécurisé ? Où va mon stream ?</summary>
