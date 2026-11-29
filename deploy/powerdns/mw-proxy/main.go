@@ -71,7 +71,7 @@ type config struct {
 	//
 	// The retirement, expressed as one switch. Existing sub-domains are
 	// untouched by it: their A record still follows a changing home IP and
-	// their certificate still renews, right up to the February 2027 shutdown.
+	// their certificate still renews, right up to the January 2027 shutdown.
 	// Only the creation of a name that does not exist yet is refused.
 	//
 	// Deliberately a switch and not a date. It is flipped the day 0.3.0 is
@@ -496,8 +496,9 @@ const subdomainClosedMessage = "This machine cannot be published under its own "
 	"introduction service: your machine is reached at a moonlightweb.top address " +
 	"without any DNS record or certificate being created in your name. Update to " +
 	"0.3.0 or later to use internet access. Streaming over your local network is " +
-	"unaffected and keeps working on this version. Sub-domains registered before " +
-	"this change keep working until February 2027."
+	"unaffected and keeps working on this version. Sub-domains registered by " +
+	"v0.2.x are not cut off before January 2027. After that, each one keeps " +
+	"working until its current certificate expires."
 
 // ownerWritesRefusedMessage answers every create or update: no record is
 // written through this gateway any more, and a legacy one can only be deleted

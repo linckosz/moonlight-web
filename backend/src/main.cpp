@@ -728,18 +728,20 @@ static QString notRunningText(quint16 persistedPort)
 // audit log records the exact words that were shown — same contract as the
 // wizard's checkbox text (frontend/js/ui/SetupView.js).
 static const char* kCliInternetConsent =
-    "MoonlightWeb will make this machine reachable from outside your local "
-    "network. While the link is on, your router is asked (UPnP) to open a "
-    "streaming port during each session, and whoever connects reaches this "
-    "machine directly - each side of a peer-to-peer connection sees the "
-    "other's public IP address. A future update will add an outgoing "
-    "connection to the MoonlightWeb introduction server, which then sees this "
-    "machine's public IP address and when it is online. No public DNS record "
-    "is created, no certificate is issued for this machine, and ports 80/443 "
-    "are not opened. You can turn the link off at any time from the Admin "
-    "page. (An instance that already holds a moonlightweb.top sub-domain "
-    "keeps it, and its existing behaviour, until the announced shutdown of "
-    "the DNS service in February 2027.)";
+    "By enabling Internet Access, you allow MoonlightWeb to stream from outside "
+    "your local network, in a highly secure way. Streaming is direct, from this "
+    "PC to the browser you invited. While a session runs, your router is asked "
+    "(UPnP) to open a single port, closed again when the session ends. It "
+    "carries nothing but the encrypted stream, and every connection on it has "
+    "to authenticate first. A rendezvous server introduces the two sides, so "
+    "nothing about this PC is published. No public DNS record, no certificate "
+    "for this machine, and ports 80/443 stay closed. Your public IP address is "
+    "listed nowhere: only that server and whoever holds the link you sent ever "
+    "see it. To learn its own public address, this PC asks a MoonlightWeb STUN "
+    "server, or a public one (Google, Cloudflare) as a fallback. You can turn "
+    "this off at any time from the Admin page. Sub-domains registered by "
+    "v0.2.x are not cut off before January 2027. After that, each one keeps "
+    "working until its current certificate expires.";
 
 // stdin is a terminal — i.e. there is a human who can answer a prompt.
 static bool stdinIsInteractive()
@@ -8493,7 +8495,7 @@ int main(int argc, char* argv[])
     // It used to be the public sub-domain, and a legacy instance still has one.
     // It is not offered here any more, for the reason the entry points below
     // give at length: two live addresses for one machine is an invitation to
-    // hand out the one that stops working in February 2027 — and a share link is
+    // hand out the one that stops renewing in January 2027 — and a share link is
     // precisely the address that leaves this machine and lives in somebody
     // else's chat window for weeks.
     //
@@ -9584,7 +9586,7 @@ int main(int argc, char* argv[])
     // machine should use the same address as everyone else. That reasoning is
     // gone: everyone else now arrives through the rendezvous, which deliberately
     // grants no local privilege (see HttpServer's Arrival::Tunnel), and the
-    // sub-domain is a legacy path being retired in February 2027. Sending the
+    // sub-domain is a legacy path that stops renewing in January 2027. Sending the
     // owner to a dying address — with the host key in the query string, and
     // therefore in browser history — to reach a page that is one hop away is
     // three costs for no benefit. The rendezvous address is what the exceptions

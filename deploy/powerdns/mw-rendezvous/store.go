@@ -3,7 +3,7 @@
 // The claim model is lifted from mw-proxy: Trust On First Use, with only
 // HMAC_S(token) on disk so a leak of the file yields no usable credential. It is
 // a SEPARATE store with a SEPARATE secret, on purpose — the mw-proxy token
-// authorises a DNS zone claim and dies with the sub-domain mechanism in February
+// authorises a DNS zone claim and dies with the sub-domain mechanism in January
 // 2027, while this one authorises a rendezvous line. Recycling one token for both
 // would merge two unrelated authorisations and outlive the one that should end.
 package main

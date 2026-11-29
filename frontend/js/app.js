@@ -1301,7 +1301,7 @@ export const MoonlightApp = {
      *
      * The order is the one AdminView and the share links already use, and for
      * the same reason: two live addresses for one machine is an invitation to
-     * hand out the one that stops working in February 2027. The sub-domain is
+     * hand out the one that stops renewing in January 2027. The sub-domain is
      * only offered while there is nothing better.
      *
      * `remote` says whether the address reaches beyond this LAN — callers use it
