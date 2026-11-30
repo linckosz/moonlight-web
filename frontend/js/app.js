@@ -3215,8 +3215,11 @@ export const MoonlightApp = {
             streamingSettings.stream_aspect_forced === true
                 ? streamingSettings.stream_aspect
                 : 'auto';
-        if (size.aspect) {
-            streamingSettings.stream_aspect = size.aspect;
+        // The shape the budget and the decoder left (`bounded`), not Auto's box
+        // before them: 1080 lines at the box's 2216:1440 made a 16:10 screen's
+        // Quality stream 1662x934 of a 16:9 host (30/11/2026).
+        if (bounded.aspect) {
+            streamingSettings.stream_aspect = bounded.aspect;
             // The native host still states the shape it settled on, and that
             // is worth remembering for the next fixed-rung launch.
             this._aspectAuto = nativeHost;
