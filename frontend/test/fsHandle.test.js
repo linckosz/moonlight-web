@@ -268,3 +268,61 @@ describe('the header brought down, laid out as out of fullscreen (#62)', () => {
         expect(v._fitGamingHelpers).toHaveBeenCalled();
     });
 });
+
+describe("the handle, never on the controller's round button (#62)", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        document.body.innerHTML = '';
+    });
+
+    /**
+     * A 1024-px-wide area, the handle drawn at the top (44×20 at handleLeft,2:
+     * the centre by default), and the controller's round button at `button`,
+     * or no controller.
+     */
+    function onScreen(button, handleLeft = 490) {
+        const v = view();
+        const area = v._rootEl.querySelector('.stream-canvas-area');
+        vi.spyOn(area, 'getBoundingClientRect').mockReturnValue(
+            /** @type {DOMRect} */ ({ left: 0, top: 0, width: 1024, height: 768 }),
+        );
+        if (button) v._touchPadView = { isVisible: () => true, toggleRect: () => button };
+        v._enterCssFallbackFullscreen();
+        const handle = v._rootEl.querySelector('.stream-fs-handle');
+        vi.spyOn(handle, 'getBoundingClientRect').mockReturnValue(
+            /** @type {DOMRect} */ ({ left: handleLeft, top: 2, width: 44, height: 20 }),
+        );
+        v._placeFsHandle();
+        return handle;
+    }
+
+    it('keeps its place with no controller', () => {
+        const handle = onScreen(null);
+        expect(handle.style.left).toBe('');
+    });
+
+    it('keeps its place when the button is elsewhere', () => {
+        const handle = onScreen({ x: 480, y: 60, w: 64, h: 64 });
+        expect(handle.style.left).toBe('');
+    });
+
+    it('goes beside the button, on its left, when it would cover it', () => {
+        const handle = onScreen({ x: 480, y: 0, w: 64, h: 64 });
+        expect(handle.style.left).toBe(`${480 - 6 - 22}px`);
+    });
+
+    it('goes on its right when there is no room on its left', () => {
+        const handle = onScreen({ x: 20, y: 0, w: 64, h: 64 }, 30);
+        expect(handle.style.left).toBe(`${20 + 64 + 6 + 22}px`);
+    });
+
+    it('is placed again when the controller moves its button', () => {
+        const v = view();
+        v._enterCssFallbackFullscreen();
+        v._placeFsHandle = vi.fn();
+        v._touchPadHandle = document.createElement('button');
+        v._touchPadPref = () => 1;
+        v._placeTouchPadHandle();
+        expect(v._placeFsHandle).toHaveBeenCalledTimes(1);
+    });
+});

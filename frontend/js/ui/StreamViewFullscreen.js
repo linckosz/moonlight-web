@@ -16,7 +16,7 @@
  */
 
 import { t } from '../i18n/i18n.js';
-import { IS_MOBILE_OR_TABLET, IS_IOS, IS_STANDALONE } from '../util/BrowserDetect.js';
+import { IS_MOBILE_OR_TABLET, IS_TABLET, IS_IOS, IS_STANDALONE } from '../util/BrowserDetect.js';
 
 /** @typedef {import('./StreamView.js').StreamView} StreamViewInstance */
 
@@ -40,6 +40,23 @@ const FS_BAR_MS = 4000;
  * leaving fullscreen on iOS.
  */
 const FS_DROPPED_MS = 1000;
+
+/**
+ * On an iPad the handle's top edge sits this far from the top of the page, in
+ * CSS px (#62), whatever the safe area says (it changes with the status bar).
+ * Measured on an iPad held sideways (1024×768, status bar shown, controller
+ * up, 01/12/2026): iPadOS's multitasking dots end about 11 px down, the
+ * controller's round button starts at 52.9 px. As low as it goes under the
+ * dots while staying clear of the button, as measured on an iPad: the 20 px
+ * handle at 29 ends about 4 px above the button, further on the larger iPads.
+ * At the very top a finger meant for it caught the dots. It keeps
+ * FS_HANDLE_GAP from the round button wherever a layout brings that button
+ * higher. Its size as the CSS draws it, for a handle not laid out yet.
+ */
+const FS_HANDLE_IPAD_TOP = 29;
+const FS_HANDLE_GAP = 6;
+const FS_HANDLE_WIDTH = 44;
+const FS_HANDLE_HEIGHT = 20;
 
 /**
  * Whether this device can be held in landscape by the page itself.
@@ -540,18 +557,61 @@ export class StreamViewFullscreen {
                 });
             }
         }
-        if (this._hideFsHandle || this._fsHandleEl) return;
-        const handle = document.createElement('button');
-        handle.type = 'button';
-        handle.className = 'stream-fs-handle';
-        handle.title = t('stream.fsHandle');
-        handle.setAttribute('aria-label', t('stream.fsHandle'));
-        handle.addEventListener('click', (e) => {
-            e.stopPropagation();
-            this._showFsBar();
-        });
-        area.appendChild(handle);
-        this._fsHandleEl = handle;
+        if (this._hideFsHandle) return;
+        if (!this._fsHandleEl) {
+            const handle = document.createElement('button');
+            handle.type = 'button';
+            handle.className = 'stream-fs-handle';
+            handle.title = t('stream.fsHandle');
+            handle.setAttribute('aria-label', t('stream.fsHandle'));
+            handle.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this._showFsBar();
+            });
+            area.appendChild(handle);
+            this._fsHandleEl = handle;
+        }
+        this._placeFsHandle();
+    }
+
+    /**
+     * Where the handle sits (#62). On an iPad, FS_HANDLE_IPAD_TOP from the top
+     * of the page, between iPadOS's multitasking dots and the controller's round
+     * button, whether the controller is up or not; elsewhere at the top, as the
+     * CSS has it. It never
+     * covers the controller's round button: where it would, it goes beside that
+     * button, on its left (on its right when there is no room), at the same
+     * height. Placed again whenever the controller places its button
+     * (_placeTouchPadHandle) or the page is reshaped (_setupMediaRectInvalidation).
+     * @this {StreamViewInstance}
+     */
+    _placeFsHandle() {
+        const handle = this._fsHandleEl;
+        if (!handle) return;
+        handle.style.top = '';
+        handle.style.left = '';
+        const parent = handle.parentElement;
+        if (!parent || !this._fsBarAllowed()) return;
+        if (IS_IOS && IS_TABLET) handle.style.top = `${FS_HANDLE_IPAD_TOP}px`;
+        const pad = this._touchPadView;
+        const button = pad && pad.isVisible() ? pad.toggleRect() : null;
+        if (!button) return;
+        const area = parent.getBoundingClientRect();
+        const box = handle.getBoundingClientRect();
+        const w = box.width || FS_HANDLE_WIDTH;
+        const h = box.height || FS_HANDLE_HEIGHT;
+        const top = box.top - area.top;
+        const left = box.left - area.left;
+        const over =
+            left < button.x + button.w &&
+            left + w > button.x &&
+            top < button.y + button.h &&
+            top + h > button.y;
+        if (!over) return;
+        // The CSS centres the handle on its `left` (translateX(-50%)).
+        let centre = button.x - FS_HANDLE_GAP - w / 2;
+        if (centre - w / 2 < 0) centre = button.x + button.w + FS_HANDLE_GAP + w / 2;
+        handle.style.left = Math.round(centre) + 'px';
     }
 
     /**

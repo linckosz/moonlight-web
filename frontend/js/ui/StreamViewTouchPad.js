@@ -387,6 +387,8 @@ export class StreamViewTouchPad {
         handle.style.width = rect ? rect.w + 'px' : '';
         handle.style.height = rect ? rect.h + 'px' : '';
         handle.style.opacity = rect ? String(this._touchPadPref('opacity')) : '';
+        // The fullscreen handle never sits on this button (#62).
+        if (typeof this._placeFsHandle === 'function') this._placeFsHandle();
     }
 
     /**

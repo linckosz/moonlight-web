@@ -5,11 +5,12 @@
 /* global document, performance */
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { t } from '../js/i18n/i18n.js';
+import { layoutTouchPad } from '../js/stream/TouchPadState.js';
 
 // An iPad: iOS, a tablet, no landscape lock.
 vi.mock('../js/util/BrowserDetect.js', async (importOriginal) => {
     const real = await importOriginal();
-    return { ...real, IS_IOS: true, IS_MOBILE_OR_TABLET: true };
+    return { ...real, IS_IOS: true, IS_TABLET: true, IS_MOBILE_OR_TABLET: true };
 });
 
 const { StreamView } = await import('../js/ui/StreamView.js');
@@ -136,4 +137,54 @@ describe('a native fullscreen the browser takes back at once, on iOS', () => {
         expect(v._syncOrientationState()).toBe(true);
         expect(v._exitMobileFullscreen).toHaveBeenCalledTimes(1);
     });
+});
+
+describe("the handle on an iPad, between iPadOS's dots and the controller (#62)", () => {
+    afterEach(() => {
+        document.body.innerHTML = '';
+    });
+
+    it('sits 29 px from the top of the page, with the controller or not', () => {
+        for (const pad of [null, { isVisible: () => true, toggleRect: () => null }]) {
+            const v = view();
+            v._touchPadView = pad;
+            v._enterCssFallbackFullscreen();
+            expect(v._rootEl.querySelector('.stream-fs-handle').style.top).toBe('29px');
+            document.body.innerHTML = '';
+        }
+    });
+
+    // An iPad (1024×768: the button ~53 px down), and the
+    // 11-inch and 12.9-inch iPads held sideways.
+    for (const [width, height] of [
+        [1024, 768],
+        [1180, 820],
+        [1366, 1024],
+    ]) {
+        it(`stays above the controller's round button on a ${width}×${height} iPad`, () => {
+            const layout = layoutTouchPad({
+                width,
+                height,
+                insets: { top: 20, bottom: 20, left: 0, right: 0 },
+            });
+            const button = layout.toggle;
+            const v = view();
+            v._touchPadView = { isVisible: () => true, toggleRect: () => button };
+            const area = v._rootEl.querySelector('.stream-canvas-area');
+            vi.spyOn(area, 'getBoundingClientRect').mockReturnValue(
+                /** @type {DOMRect} */ ({ left: 0, top: 0, width, height }),
+            );
+            v._enterCssFallbackFullscreen();
+            const handle = v._rootEl.querySelector('.stream-fs-handle');
+            // Where the CSS then draws it: 44×20, centred, 29 px down.
+            vi.spyOn(handle, 'getBoundingClientRect').mockReturnValue(
+                /** @type {DOMRect} */ ({ left: width / 2 - 22, top: 29, width: 44, height: 20 }),
+            );
+            v._placeFsHandle();
+            // At least 3 px clear of the button's top.
+            expect(parseFloat(handle.style.top) + 20).toBeLessThanOrEqual(button.y - 3);
+            // No overlap left to dodge: it stays centred.
+            expect(handle.style.left).toBe('');
+        });
+    }
 });

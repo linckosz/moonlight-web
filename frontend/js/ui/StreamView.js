@@ -5691,8 +5691,10 @@ export class StreamView {
         if (this._mediaRectListeners) return;
         const onChange = () => {
             this._invalidateMediaRect();
-            // The picture moved on the glass; the pointer drawn over it must too.
+            // The picture moved on the glass; the pointer drawn over it must too,
+            // and the fullscreen handle that sits above it (#62).
             this._placeClientCursor();
+            this._placeFsHandle();
         };
         const opts = { passive: true, capture: true };
         /** @type {Array<[EventTarget, string, AddEventListenerOptions|undefined]>} */
