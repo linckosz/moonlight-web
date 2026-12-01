@@ -316,6 +316,22 @@ export class StreamViewFullscreen {
     }
 
     /**
+     * The keyboard asked in native fullscreen on iOS (#62). iPadOS has no
+     * keyboard in an element's fullscreen: it left fullscreen as the field took
+     * the focus and put the keyboard away at once, the button left lit. The
+     * button now only leaves fullscreen, as the page's own exit, and the field
+     * is not focused, so the button stays dark; out of fullscreen it opens the
+     * keyboard as anywhere.
+     * @returns {boolean} true when it left fullscreen instead of opening it.
+     * @this {StreamViewInstance}
+     */
+    _leaveFullscreenForKeyboard() {
+        if (!IS_IOS || !this._touchFullscreen || !document.fullscreenElement) return false;
+        this._leaveNativeFullscreen();
+        return true;
+    }
+
+    /**
      * Leave native fullscreen because the page asks: such an exit is never
      * taken for the browser's own (_leaveTouchFullscreen).
      * @this {StreamViewInstance}

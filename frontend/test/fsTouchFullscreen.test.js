@@ -220,3 +220,45 @@ describe('the soft keyboard and fullscreen on iOS (#62)', () => {
         expect(v._hideVirtualKeyboard).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('the keyboard button in native fullscreen on iOS (#62)', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        delete document.fullscreenElement;
+        delete document.exitFullscreen;
+        document.body.innerHTML = '';
+    });
+
+    it('only leaves fullscreen: no focus, so the button stays dark', () => {
+        const v = view();
+        Object.defineProperty(document, 'fullscreenElement', {
+            configurable: true,
+            get: () => document.documentElement,
+        });
+        document.exitFullscreen = vi.fn(() => Promise.resolve());
+        v._enterTouchFullscreen();
+        v._kbdCapture = document.createElement('textarea');
+        document.body.appendChild(v._kbdCapture);
+        v._mouseAllowed = true;
+        v._resetKbdCapture = () => {};
+        const focus = vi.spyOn(v._kbdCapture, 'focus');
+        v._showVirtualKeyboard();
+        expect(document.exitFullscreen).toHaveBeenCalledTimes(1);
+        expect(v._fsExitAsked).toBe(true);
+        expect(focus).not.toHaveBeenCalled();
+        // The page's own exit: no "the browser left" word when it ends.
+        v._leaveTouchFullscreen();
+        expect(v._showTransientHint).not.toHaveBeenCalled();
+    });
+
+    it('opens the keyboard out of fullscreen as before', () => {
+        const v = view();
+        v._kbdCapture = document.createElement('textarea');
+        document.body.appendChild(v._kbdCapture);
+        v._mouseAllowed = true;
+        v._resetKbdCapture = () => {};
+        const focus = vi.spyOn(v._kbdCapture, 'focus');
+        v._showVirtualKeyboard();
+        expect(focus).toHaveBeenCalledTimes(1);
+    });
+});

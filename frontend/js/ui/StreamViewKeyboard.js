@@ -607,6 +607,14 @@ export class StreamViewKeyboard {
     _showVirtualKeyboard() {
         // A guest without keyboard: the 3-finger tap opens nothing either.
         if (!this._kbdCapture || !this._mouseAllowed) return;
+        // iPadOS has no keyboard in an element's fullscreen: there the button
+        // only leaves fullscreen, and the field is not focused (#62).
+        if (
+            typeof this._leaveFullscreenForKeyboard === 'function' &&
+            this._leaveFullscreenForKeyboard()
+        ) {
+            return;
+        }
         this._resetKbdCapture();
         try {
             this._kbdCapture.focus({ preventScroll: true });
