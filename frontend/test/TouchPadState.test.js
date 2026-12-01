@@ -850,10 +850,38 @@ describe('a layout a viewer arranged', () => {
             expect(centre(byId(left, id))[0]).toBeCloseTo(W - centre(byId(plain, id))[0]);
         }
         for (const id of ['stick-left', 'stick-right']) {
-            expect(byId(left, id).restX).toBeCloseTo(W - byId(plain, id).restX);
-            expect(byId(left, id).x).toBe(byId(plain, id).x);
+            const stick = byId(left, id);
+            const before = byId(plain, id);
+            expect(stick.restX).toBeCloseTo(W - before.restX);
+            // The zone goes with its ring (#65).
+            expect(stick.x).toBeCloseTo(W - before.x - before.w);
+            expect(stickAt(left.controls, stick.restX, stick.restY)).toBe(stick);
         }
         expect(onScreen(left, W, H)).toBe(true);
+    });
+
+    it('drives each stick from where a left-handed layout draws it (#65)', () => {
+        const left = layoutTouchPad({ width: W, height: H, preset: 'left' });
+        const leftStick = byId(left, 'stick-left');
+        const rightStick = byId(left, 'stick-right');
+        expect(leftStick.restX).toBeGreaterThan(W / 2);
+        expect(stickAt(left.controls, W * 0.9, H * 0.8)).toBe(leftStick);
+        expect(stickAt(left.controls, W * 0.1, H * 0.8)).toBe(rightStick);
+    });
+
+    it('leaves a stick moved in a left-handed layout where it was put (#65)', () => {
+        const left = layoutTouchPad({
+            width: W,
+            height: H,
+            preset: 'left',
+            overrides: {
+                'stick-left': { x: 0.8, y: 0.7, s: 1 },
+                'stick-right': { x: 0.2, y: 0.7, s: 1 },
+            },
+        });
+        expect(byId(left, 'stick-left').restX).toBeCloseTo(W * 0.8);
+        expect(byId(left, 'stick-left').restY).toBeCloseTo(H * 0.7);
+        expect(byId(left, 'stick-right').restX).toBeCloseTo(W * 0.2);
     });
 
     it('pulls a compact layout inward and draws less', () => {

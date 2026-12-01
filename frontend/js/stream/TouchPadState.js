@@ -653,18 +653,20 @@ function tunedToggle({ controls, toggle, preset, overrides, w, h, d, left, right
  * A preset's own arrangement, applied to the layout as built. `left` mirrors
  * everything a right-handed thumb reaches for; `compact` pulls the whole
  * arrangement a little inward and shrinks what it draws, for hands that cannot
- * reach the edges. The zones of the sticks stay where they are: a side is a
- * side whatever the preset, and only the ring's rest moves.
+ * reach the edges.
+ *
+ * A stick's zone goes with its ring in `left` (#65): the left stick is then
+ * driven from the right of the screen, beside the cross, as on a pad held the
+ * other way round. A zone left behind put each ring over the other stick's
+ * zone, and a ring dragged in the editor jumped back across the screen.
+ * `compact` keeps the zones where they are and only moves the rings' rest.
  */
 function applyPreset(controls, preset, w, h) {
     if (preset === 'left') {
         for (const c of controls) {
             const centre = centreOf(c);
             const x = w - centre.x;
-            if (c.kind === 'stick') {
-                c.restX = w - c.restX;
-                continue;
-            }
+            if (c.kind === 'stick') c.restX = w - c.restX;
             c.x = x - c.w / 2;
             if (c.cx !== undefined) c.cx = x;
         }
