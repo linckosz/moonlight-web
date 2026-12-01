@@ -330,6 +330,9 @@ private:
     /// earlier look says nothing of that ask.
     uint32_t m_Look443 = 0;
     uint32_t m_Opening443 = 0;
+    /// A line was just said of why 443 is no longer wanted: the next look
+    /// tells the guard so (Situation::toldOff), and the guard says no other.
+    bool m_Told443 = false;
     bool m_StaleRefused = false;
     QHash<quint64, Pending> m_Pending;
     quint64 m_NextToken = 1;

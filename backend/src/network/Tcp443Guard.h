@@ -119,6 +119,10 @@ struct Situation
     /// The number of the look this was asked for, told back with what came
     /// of it (RouterPortAllocator): nothing to the guard.
     uint32_t look = 0;
+    /// Not wanted, and the caller has just said so in a line of its own (no
+    /// browser on it, a setting off, nothing came of the ask): an entry taken
+    /// off for that alone is not said again. Without it, the keeper says it.
+    bool toldOff = false;
 };
 
 enum class Outcome
@@ -455,7 +459,10 @@ private:
     void retire();
     /// ...with what it wrote taken off: by this host's own doing, or because
     /// the address browsers reach it at is another (`moved`, at `nowMs`).
-    void giveUp(QList<Line>& out, bool moved, uint64_t nowMs);
+    /// `unwanted`: no longer asked for, with the router still to be asked,
+    /// and the caller said why in a line of its own (Situation::toldOff):
+    /// nothing is said here of an entry the router let go of.
+    void giveUp(QList<Line>& out, bool moved, bool unwanted, uint64_t nowMs);
     /// After begin() or after(): the next dial to have made, or the end.
     void goOn(const Step& step, uint64_t nowMs, bool dialled, QList<Line>& out);
     /// The dial that waits is given to the dialler, once it has none.
@@ -495,7 +502,11 @@ class Waiting
 public:
     void put(const Situation& now, bool ask)
     {
+        // What the caller said of a look this one replaces holds for it too,
+        // while 443 is still not wanted: the line is not said twice
+        const bool told = m_Waits && m_Now.toldOff;
         m_Now = now;
+        if (!now.wanted) m_Now.toldOff = now.toldOff || told;
         m_Ask = ask;
         m_Waits = true;
     }

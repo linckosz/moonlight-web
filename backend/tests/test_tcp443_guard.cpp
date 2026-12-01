@@ -1526,6 +1526,124 @@ void toProof(Watch& w)
     CHECK(w.box.has443() && w.notes.lines.size() == 1 && w.keeper.leadsTo() == 0);
 }
 
+/// LOG443: a removal leaves one line. No longer asked for, and the caller
+/// said why in a line of its own (toldOff: no browser on it, a setting off,
+/// nothing came of the ask): the keeper says nothing of an entry the router
+/// let go of. Not told (any other way it comes to be unwanted), a change of
+/// what it stood on, or UPnP off: said by the keeper, once.
+void oneLine()
+{
+    SECTION("Tcp443Guard: an entry taken off is said once, by the caller or by the keeper");
+    // A look as the allocator makes it right after its own line
+    const auto told = [](Watch& w, uint64_t nowMs) {
+        Situation now;
+        now.wanted = false;
+        now.toldOff = true;
+        now.publicAddress = kPublic;
+        now.blockPort = kBlock;
+        now.leaseSec = 3600;
+        w.lookAt(now, true, nowMs);
+    };
+    {
+        // Held, then no longer asked for, told: taken off, and nothing said here
+        Watch w;
+        w.look(true);
+        const qsizetype infos = w.infos.size();
+        told(w, 1000);
+        CHECK(w.keeper.leadsTo() == 0 && !w.box.has443() && w.notes.lines.isEmpty());
+        CHECK(w.box.removes == 1 && w.infos.size() == infos && w.warnings.isEmpty());
+        // Looked at again: nothing more to take off, nothing more said
+        w.look(true, false, kBlock, 2000);
+        CHECK(w.box.removes == 1 && w.infos.size() == infos && w.warnings.isEmpty());
+    }
+    {
+        // Not told (no line of the caller's): the keeper says it, once, and
+        // a removal is never silent
+        Watch w;
+        w.look(true);
+        const qsizetype infos = w.infos.size();
+        w.look(true, false, kBlock, 1000);
+        CHECK(!w.box.has443() && w.warnings.isEmpty() && w.infos.size() == infos + 1);
+        CHECK(w.infos.last().contains(QStringLiteral("is taken off")));
+        w.look(true, false, kBlock, 2000);
+        CHECK(w.infos.size() == infos + 1);
+    }
+    {
+        // Told, on a router that keeps it: the warning is said, once
+        Watch w;
+        w.look(true);
+        const qsizetype infos = w.infos.size();
+        w.box.refusesRemove = true;
+        told(w, 1000);
+        CHECK(w.box.has443() && w.keeper.removalRefused() && w.infos.size() == infos);
+        CHECK(w.warnings.size() == 1 &&
+              w.warnings.first().contains(QStringLiteral("could not be taken off")));
+        w.look(true, false, kBlock, 2000);
+        CHECK(w.warnings.size() == 1 && w.infos.size() == infos);
+    }
+    {
+        // Written, not proved yet, then told: taken off, nothing said here.
+        // Not told: said here, once.
+        Watch w;
+        toProof(w);
+        const qsizetype infos = w.infos.size();
+        told(w, 1000);
+        CHECK(!w.keeper.running() && !w.box.has443() && w.notes.lines.isEmpty());
+        CHECK(w.infos.size() == infos && w.warnings.isEmpty());
+        Watch v;
+        toProof(v);
+        const qsizetype before = v.infos.size();
+        v.look(true, false, kBlock, 1000);
+        CHECK(!v.keeper.running() && !v.box.has443() && v.warnings.isEmpty());
+        CHECK(v.infos.size() == before + 1);
+    }
+    {
+        // What it stood on changed (the shared port lost its hole): one line
+        Watch w;
+        w.look(true);
+        const qsizetype infos = w.infos.size();
+        w.look(true, true, 0, 1000);
+        CHECK(!w.box.has443() && w.warnings.isEmpty() && w.infos.size() == infos + 1);
+        CHECK(w.infos.last().contains(QStringLiteral("is taken off")));
+        // UPnP or Internet Access off: one line too, here, told or not
+        Watch v;
+        v.look(true);
+        const qsizetype before = v.infos.size();
+        Situation off;
+        off.wanted = false;
+        off.toldOff = true;
+        off.publicAddress = kPublic;
+        off.blockPort = kBlock;
+        v.lookAt(off, false, 1000);
+        CHECK(!v.box.has443() && v.warnings.isEmpty() && v.infos.size() == before + 1);
+        CHECK(v.infos.last().contains(QStringLiteral("is taken off")));
+    }
+    {
+        // A told look replaced while it waits by one that is not: still
+        // told while 443 is unwanted; wanted again, nothing is kept of it
+        Situation off;
+        off.wanted = false;
+        off.toldOff = true;
+        Situation later = off;
+        later.toldOff = false;
+        Waiting latest;
+        Situation now;
+        bool ask = false;
+        latest.put(off, true);
+        latest.put(later, true);
+        CHECK(latest.take(now, ask) && ask && now.toldOff);
+        Situation on = later;
+        on.wanted = true;
+        latest.put(off, true);
+        latest.put(on, true);
+        CHECK(latest.take(now, ask) && now.wanted && !now.toldOff);
+        // Not told at all: not told after
+        latest.put(later, true);
+        latest.put(later, true);
+        CHECK(latest.take(now, ask) && !now.toldOff);
+    }
+}
+
 /// The keeper while its dials are made elsewhere: one run, one dial, and an
 /// answer that moves the run it was asked for and no other.
 void dialling()
@@ -2070,6 +2188,7 @@ void run_tcp443_guard_tests()
     adminNotice();
     stuck();
     keeping();
+    oneLine();
     dialling();
     waiting();
 }

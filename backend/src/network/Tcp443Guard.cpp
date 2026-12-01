@@ -500,15 +500,16 @@ void Keeper::retire()
     m_Next = Dial{};
 }
 
-void Keeper::giveUp(QList<Line>& out, bool moved, uint64_t nowMs)
+void Keeper::giveUp(QList<Line>& out, bool moved, bool unwanted, uint64_t nowMs)
 {
     if (m_Run == 0) return;
     retire();
     switch (m_Guard.abandon()) {
     // Nothing was written, and nothing is said
     case Guard::Abandoned::Nothing: break;
+    // No longer asked for: the caller has said so, and one line is enough
     case Guard::Abandoned::Undone:
-        out.append({false, QStringLiteral("TCP 443: %1").arg(takenOffText())});
+        if (!unwanted) out.append({false, QStringLiteral("TCP 443: %1").arg(takenOffText())});
         break;
     // The router keeps what it was to take off: whoever switched something
     // off is not told it is gone
@@ -633,7 +634,8 @@ QList<Keeper::Line> Keeper::look(Situation now, bool ask, uint64_t nowMs)
         if (ask && now.wanted && now.blockPort == m_Stands.blockPort &&
             now.publicAddress == m_Stands.publicAddress)
             return out;
-        giveUp(out, now.publicAddress != m_Stands.publicAddress, nowMs);
+        giveUp(out, now.publicAddress != m_Stands.publicAddress, ask && !now.wanted && now.toldOff,
+               nowMs);
     }
     // An entry the router would not let go of at this address, before this
     // look: read again, nothing written, until it is seen to be gone (the
@@ -662,8 +664,13 @@ QList<Keeper::Line> Keeper::look(Situation now, bool ask, uint64_t nowMs)
             m_Pace.anew();
         }
         if (verdict.outcome == Outcome::Held) return out;
-        // The router's doing is a warning; this host's own is not
-        out.append({stands || stays, QStringLiteral("TCP 443: %1").arg(verdict.said)});
+        // The router's doing is a warning; this host's own is not. No longer
+        // asked for, with the router still to be asked, let go of, and the
+        // caller said why in a line of its own (toldOff): one line is
+        // enough. One the router keeps is said all the same.
+        const bool unwanted = ask && !now.wanted && now.toldOff;
+        if (stays || !unwanted)
+            out.append({stands || stays, QStringLiteral("TCP 443: %1").arg(verdict.said)});
         m_Left.clear();
         // No longer held: what stands now may be asked for in this same
         // look, when a run is due

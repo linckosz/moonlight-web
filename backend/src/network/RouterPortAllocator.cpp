@@ -871,7 +871,12 @@ void RouterPortAllocator::onDiscovered(bool ok, const QString& publicIp, const Q
 
 void RouterPortAllocator::consider443()
 {
-    if (!m_Probe443 || !m_Worker || m_State != GatewayState::Ready || m_Closing.load()) return;
+    if (!m_Probe443 || !m_Worker || m_State != GatewayState::Ready || m_Closing.load()) {
+        // No look follows the line: what a later look takes off is said by
+        // the guard, rather than by nobody
+        m_Told443 = false;
+        return;
+    }
     mw::tcp443::Situation now;
     // The router may be asked while UPnP and Internet Access are on. Off, an
     // entry that is held is taken back, as every hole is, and nothing else.
@@ -880,8 +885,21 @@ void RouterPortAllocator::consider443()
     // (need443(), Tcp443Demand). A switch that went off ends the demand: a
     // browser has to ask again once it is back on.
     const bool allowed = tcp443Allowed();
-    if (!allowed && m_Demand443.off()) armGrace443();
+    if (!allowed && m_Demand443.off()) {
+        // The one line said of it: the guard says nothing more of an entry
+        // it takes off because it is no longer asked for. UPnP or Internet
+        // Access off is said by the guard, as for every hole.
+        if (ask) {
+            Logger::info(QStringLiteral("[UPNP] TCP 443: a setting it needs is off, no longer "
+                                        "asked for; taken off if held"));
+            m_Told443 = true;
+        }
+        armGrace443();
+    }
     now.wanted = allowed && m_Demand443.wanted();
+    // Said once, for the look that follows the line, and only while unwanted
+    now.toldOff = m_Told443 && !now.wanted;
+    m_Told443 = false;
     now.look = ++m_Look443;
     if (m_PublicAddress) now.publicAddress = m_PublicAddress();
     // Where it would lead: the shared block port, once the router forwards it
@@ -918,6 +936,7 @@ void RouterPortAllocator::onTcp443(quint16 leadsTo, bool staleRemovalRefused, ui
         if (leadsTo == 0)
             Logger::info(QStringLiteral("[UPNP] TCP 443: not held, not asked for again for %1 s")
                              .arg(mw::tcp443::Demand::kRetryMs / 1000));
+        m_Told443 = true;
         consider443();
     }
     armGrace443();
@@ -1329,6 +1348,7 @@ void RouterPortAllocator::armGrace443()
                     Logger::info(QStringLiteral("[UPNP] TCP 443: no browser on it for %1 min, "
                                                 "taken off")
                                      .arg(mw::tcp443::Demand::kGraceMs / 60000));
+                m_Told443 = true;
                 consider443();
             }
             armGrace443();
