@@ -255,11 +255,14 @@ export class StreamViewKeyboard {
 
         cap.addEventListener('focus', () => {
             this._kbdVisible = true;
+            // Not seen open yet for this focus (_handleViewportResize).
+            this._kbdSeenOpen = false;
             if (this._kbdBtn) this._kbdBtn.classList.add('active');
             this._touchPadKeyboardChanged();
         });
         cap.addEventListener('blur', () => {
             this._kbdVisible = false;
+            this._kbdSeenOpen = false;
             this._kbdBlurAt = performance.now(); // for the toggle-button race
             if (this._kbdBtn) this._kbdBtn.classList.remove('active');
             this._touchPadKeyboardChanged();
@@ -643,6 +646,8 @@ export class StreamViewKeyboard {
         const kbHeight =
             Math.max(this._layoutHeight, window.innerHeight) - vv.height - vv.offsetTop;
         if (kbHeight > KB_OPEN_THRESHOLD) {
+            // Seen open while the capture field has the focus (below).
+            if (this._kbdVisible) this._kbdSeenOpen = true;
             // Release `bottom` (set by inset:0) so `height` actually applies.
             this.streamEl.style.bottom = 'auto';
             this.streamEl.style.top = vv.offsetTop + 'px';
@@ -673,6 +678,16 @@ export class StreamViewKeyboard {
             kept.atY = this._panY;
             this._refreshKbdInset();
         } else {
+            // iPadOS puts its keyboard away without taking the focus from the
+            // field (a turn of the device, its own hide key, a fullscreen
+            // request): the button stayed lit over no keyboard (#62). A keyboard
+            // seen open, now gone, lets the field go too, and the button and the
+            // keys bar with it. A hardware or floating keyboard never raised the
+            // visible area, so it never counts as closed here.
+            if (this._kbdVisible && this._kbdSeenOpen) {
+                this._kbdSeenOpen = false;
+                this._hideVirtualKeyboard();
+            }
             // iOS Safari can hand over a page whose visible area starts inside
             // the layout viewport rather than at its top — seen after an update,
             // when the page arrives through the entry page. Every fixed element

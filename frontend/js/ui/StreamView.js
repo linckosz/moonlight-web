@@ -1969,6 +1969,8 @@ export class StreamView {
         this._kbdBtn = null;
         this._kbdCapture = null;
         this._kbdVisible = false;
+        // The soft keyboard was seen taking room during this focus (#62).
+        this._kbdSeenOpen = false;
         this._kbdBlurAt = 0; // timestamp of last capture blur
         this._onViewportResize = null; // VisualViewport handler (keyboard push-up)
         // A Mac's invisible key field, where its dead keys compose (see

@@ -1106,6 +1106,7 @@
         "fsHandle": "Show the controls",
         "fsThreeFingerHint": "Tap with three fingers to show the controls.",
         "fsDroppedHint": "The browser left full screen: tap Fullscreen again.",
+        "fsRefusedHint": "Full screen was refused: tap Fullscreen again.",
         "exitFullscreenHint": "Press {{combo}} to exit fullscreen",
         "volume": "Volume",
         "mute": "Mute",

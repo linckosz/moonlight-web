@@ -237,6 +237,9 @@ export class StreamViewFullscreen {
             return false;
         }
         this._lastLandscape = landscape;
+        // iPadOS puts the soft keyboard away on a turn, the focus left on the
+        // field: the field lets it go too, so the keyboard button goes dark (#62).
+        if (IS_IOS && this._kbdVisible) this._hideVirtualKeyboard();
 
         if (!landscape) this._exitMobileFullscreen();
         else if (this._fullscreenOnStart && this._fullscreenOnStartDone) {
@@ -471,11 +474,16 @@ export class StreamViewFullscreen {
      * Priority:
      *   1. document.documentElement.requestFullscreen() — standard Fullscreen API.
      *   2. _enterCssFallbackFullscreen() — fake fullscreen via CSS when the API
-     *      is unavailable or rejected (iOS Safari, non-user-gesture calls).
+     *      is unavailable (iPhone) or rejected elsewhere than iOS (non-user-gesture
+     *      calls).
+     * The soft keyboard is put away first: iPadOS refused fullscreen with it up,
+     * and closed it without telling the page (#62). A refusal on iOS, where the
+     * CSS fullscreen keeps the browser's bars, says to try again instead.
      * @this {StreamViewInstance}
      */
     _requestFullscreen() {
         if (this._cssFullscreen) return;
+        if (this._kbdVisible) this._hideVirtualKeyboard();
 
         if (document.documentElement.requestFullscreen) {
             document.documentElement
@@ -485,7 +493,8 @@ export class StreamViewFullscreen {
                 })
                 .catch((err) => {
                     console.warn('[StreamView] requestFullscreen failed:', err.message);
-                    this._enterCssFallbackFullscreen();
+                    if (IS_IOS) this._showTransientHint(t('stream.fsRefusedHint'), FS_BAR_MS);
+                    else this._enterCssFallbackFullscreen();
                 });
             return;
         }

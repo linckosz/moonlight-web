@@ -323,3 +323,31 @@ describe('touch keyboard bar placement', () => {
         expect(shown(v)).toBe(false);
     });
 });
+
+describe('a soft keyboard iPadOS puts away, the focus left on the field (#62)', () => {
+    it('lets the field go once a keyboard seen open is gone', () => {
+        const v = view();
+        v._hideVirtualKeyboard = vi.fn();
+        viewport(800, 800);
+        v._handleViewportResize();
+        v._kbdVisible = true;
+        viewport(800, 450);
+        v._handleViewportResize();
+        expect(v._hideVirtualKeyboard).not.toHaveBeenCalled();
+        // Turned, or hidden by its own key: the area is whole again, focus kept.
+        viewport(800, 800);
+        v._handleViewportResize();
+        expect(v._hideVirtualKeyboard).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves a hardware keyboard alone: it never took room', () => {
+        const v = view();
+        v._hideVirtualKeyboard = vi.fn();
+        viewport(800, 800);
+        v._handleViewportResize();
+        v._kbdVisible = true;
+        v._handleViewportResize();
+        v._handleViewportResize();
+        expect(v._hideVirtualKeyboard).not.toHaveBeenCalled();
+    });
+});

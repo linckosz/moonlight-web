@@ -188,3 +188,35 @@ describe("the handle on an iPad, between iPadOS's dots and the controller (#62)"
         });
     }
 });
+
+describe('the soft keyboard and fullscreen on iOS (#62)', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        delete document.documentElement.requestFullscreen;
+        document.body.innerHTML = '';
+    });
+
+    it('puts the keyboard away before asking, and says to try again when refused', async () => {
+        const v = view();
+        v._kbdVisible = true;
+        v._hideVirtualKeyboard = vi.fn();
+        document.documentElement.requestFullscreen = vi.fn(() => Promise.reject(new Error('no')));
+        v._requestFullscreen();
+        expect(v._hideVirtualKeyboard).toHaveBeenCalledTimes(1);
+        expect(v._hideVirtualKeyboard.mock.invocationCallOrder[0]).toBeLessThan(
+            document.documentElement.requestFullscreen.mock.invocationCallOrder[0],
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(v._showTransientHint).toHaveBeenCalledWith(t('stream.fsRefusedHint'), 4000);
+        expect(v._cssFullscreen).toBe(false);
+    });
+
+    it('lets the keyboard go on a turn', () => {
+        const v = view({ landscape: false });
+        v._kbdVisible = true;
+        v._hideVirtualKeyboard = vi.fn();
+        expect(v._syncOrientationState()).toBe(true);
+        expect(v._hideVirtualKeyboard).toHaveBeenCalledTimes(1);
+    });
+});

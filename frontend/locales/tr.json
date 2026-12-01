@@ -1106,6 +1106,7 @@
         "fsHandle": "Denetimleri göster",
         "fsThreeFingerHint": "Denetimleri göstermek için üç parmakla dokunun.",
         "fsDroppedHint": "Tarayıcı tam ekrandan çıktı: Tam ekran düğmesine yeniden dokunun.",
+        "fsRefusedHint": "Tam ekran reddedildi: Tam ekran düğmesine yeniden dokunun.",
         "exitFullscreenHint": "Tam ekrandan çıkmak için {{combo}} tuşlarına basın",
         "volume": "Ses düzeyi",
         "mute": "Sessize al",
