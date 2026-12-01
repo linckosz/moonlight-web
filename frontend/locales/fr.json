@@ -995,6 +995,7 @@
         "signalAcquired": "SIGNAL ACQUIS",
         "fullscreen": "Plein écran",
         "enterFullscreen": "Passer en plein écran",
+        "exitFullscreen": "Quitter le plein écran",
         "clickToCapture": "Cliquez pour capturer souris & clavier",
         "pointerLockRefused": "Ce navigateur ne verrouille pas la souris : les clics arrivent au jeu, mais la rotation s'arrête au bord de l'écran.",
         "pointerLockRefusedLookFree": "Ce navigateur ne verrouille pas la souris : quand un jeu cache le pointeur, il reçoit ses mouvements à la place.",

@@ -995,6 +995,7 @@
         "signalAcquired": "SİNYAL ALINDI",
         "fullscreen": "Tam ekran",
         "enterFullscreen": "Tam ekrana geç",
+        "exitFullscreen": "Tam ekrandan çık",
         "clickToCapture": "Fareyi ve klavyeyi yakalamak için tıklayın",
         "pointerLockRefused": "Bu tarayıcı fareyi kilitlemez: tıklamalar oyuna ulaşır ama döndürme ekran kenarında durur.",
         "pointerLockRefusedLookFree": "Bu tarayıcı fareyi kilitlemez: bir oyun işaretçiyi gizlediğinde bunun yerine fare hareketini alır.",

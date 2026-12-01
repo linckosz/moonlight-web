@@ -995,6 +995,7 @@
         "signalAcquired": "已获取信号",
         "fullscreen": "全屏",
         "enterFullscreen": "进入全屏",
+        "exitFullscreen": "退出全屏",
         "clickToCapture": "点击以捕获鼠标和键盘",
         "pointerLockRefused": "此浏览器无法锁定鼠标：点击可以传到游戏，但视角转动会在屏幕边缘停止。",
         "pointerLockRefusedLookFree": "此浏览器无法锁定鼠标：当游戏隐藏指针时，游戏将改为接收鼠标的移动。",

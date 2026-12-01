@@ -995,6 +995,7 @@
         "signalAcquired": "SIGNAL ACQUIRED",
         "fullscreen": "Fullscreen",
         "enterFullscreen": "Enter fullscreen",
+        "exitFullscreen": "Exit fullscreen",
         "clickToCapture": "Click to capture mouse & keyboard",
         "pointerLockRefused": "This browser won't lock the mouse: clicks reach the game, but turning stops at the screen edge.",
         "pointerLockRefusedLookFree": "This browser won't lock the mouse: when a game hides the pointer, it gets mouse movement instead.",

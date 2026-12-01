@@ -6,6 +6,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { StreamView } from '../js/ui/StreamView.js';
 import { gestureRows } from '../js/util/shortcutsHelp.js';
+import { t } from '../js/i18n/i18n.js';
 
 /**
  * #62: in CSS fullscreen (iOS) the header is gone. A handle at the top, or a
@@ -134,6 +135,21 @@ describe('the CSS-fullscreen way back to the header', () => {
         v._showFsBar();
         v._exitCssFallbackFullscreen();
         expect(v._fsBarShown()).toBe(false);
+    });
+
+    it('labels the header button as the way out while fullscreen lasts', () => {
+        const v = view();
+        const btn = document.createElement('button');
+        btn.innerHTML = '<span class="fs-label"></span>';
+        v._mobileFsBtn = btn;
+        v._updateGamingOverlay = () => {};
+        v._positionStatsOverlay = () => {};
+        v._enterCssFallbackFullscreen();
+        expect(btn.querySelector('.fs-label').textContent).toBe(t('stream.exitFullscreen'));
+        expect(btn.title).toBe(t('stream.exitFullscreen'));
+        v._exitCssFallbackFullscreen();
+        expect(btn.querySelector('.fs-label').textContent).toBe(t('stream.fullscreen'));
+        expect(btn.title).toBe(t('stream.enterFullscreen'));
     });
 
     it('names the three-finger tap that brings the controls', () => {

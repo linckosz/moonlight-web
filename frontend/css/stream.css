@@ -1950,6 +1950,11 @@ body.streaming-active::after {
 .stream-input-gate:not([hidden]) ~ .stream-fs-handle {
     display: none;
 }
+/* The header brought down keeps its Fullscreen button, as the way out
+   (StreamViewFullscreen._labelFsButton): hidden with the header otherwise. */
+.stream-fs-bar .btn-stream-fs {
+    display: inline-flex !important;
+}
 .stream-css-fs .stream-canvas-area {
     position: fixed !important;
     inset: 0 !important;

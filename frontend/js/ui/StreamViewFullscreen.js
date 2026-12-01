@@ -386,8 +386,9 @@ export class StreamViewFullscreen {
     /**
      * Enter CSS-based "fake" fullscreen when the Fullscreen API is unavailable
      * (iOS Safari canvas mode). Hides the header and stretches the canvas to
-     * cover the viewport. No exit button: desktop uses the keyboard combo and
-     * mobile auto-exits when rotating back to portrait.
+     * cover the viewport. Desktop leaves it with the keyboard combo; on mobile,
+     * turning back to portrait leaves it, and so does the header's button,
+     * once the handle has brought the header down (#62).
      * @this {StreamViewInstance}
      */
     _enterCssFallbackFullscreen() {
@@ -401,8 +402,10 @@ export class StreamViewFullscreen {
         const streamView = this._rootEl || document.getElementById('stream-view');
         if (streamView) streamView.classList.add('stream-css-fs');
 
-        // Hide the header fullscreen button
+        // Hide the header fullscreen button: it shows again, as the way out,
+        // in the header the handle brings down (CSS .stream-fs-bar).
         if (this._mobileFsBtn) this._mobileFsBtn.style.display = 'none';
+        this._labelFsButton(true);
 
         // iOS blocks the Fullscreen API on canvas, so the browser chrome stays
         // visible. Hint the user that an installed PWA is the only true path.
@@ -709,7 +712,10 @@ export class StreamViewFullscreen {
             !!document.fullscreenElement ||
             (this.videoEl && this.videoEl.webkitDisplayingFullscreen) ||
             this._cssFullscreen;
+        this._labelFsButton(!!inFullscreen);
         if (inFullscreen) {
+            // Out of sight with the header; shown again, as the way out, in the
+            // header the handle brings down (CSS .stream-fs-bar, #62).
             this._mobileFsBtn.style.display = 'none';
         } else if (!IS_MOBILE_OR_TABLET) {
             // Desktop: always available
@@ -722,5 +728,21 @@ export class StreamViewFullscreen {
         // and the stats card (under the header vs top corner).
         this._updateGamingOverlay();
         this._positionStatsOverlay();
+    }
+
+    /**
+     * The header's button says which way it goes: into fullscreen, or out of
+     * it from the header brought down over the picture (#62).
+     * @param {boolean} inFullscreen
+     * @this {StreamViewInstance}
+     */
+    _labelFsButton(inFullscreen) {
+        if (!this._mobileFsBtn) return;
+        const label = this._mobileFsBtn.querySelector('.fs-label');
+        if (label)
+            label.textContent = t(inFullscreen ? 'stream.exitFullscreen' : 'stream.fullscreen');
+        this._mobileFsBtn.title = t(
+            inFullscreen ? 'stream.exitFullscreen' : 'stream.enterFullscreen',
+        );
     }
 }
