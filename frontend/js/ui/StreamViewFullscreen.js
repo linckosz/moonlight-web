@@ -34,6 +34,14 @@ const ORIENTATION_SYNC_DELAYS = [60, 160, 320, 600];
 const FS_BAR_MS = 4000;
 
 /**
+ * A native fullscreen that ends sooner than this after it began, without the
+ * page asking (_fsExitAsked), was taken back by the browser (iPad Chrome, #62),
+ * in ms. The same span keeps the orientation read while it settles from
+ * leaving fullscreen on iOS.
+ */
+const FS_DROPPED_MS = 1000;
+
+/**
  * Whether this device can be held in landscape by the page itself.
  *
  * screen.orientation.lock() works on Android browsers, and only while the page
@@ -195,6 +203,22 @@ export class StreamViewFullscreen {
     _syncOrientationState() {
         const landscape = this._isDeviceLandscape();
         if (landscape === this._lastLandscape) return false;
+        // iOS, just after going fullscreen: the read can say portrait while
+        // the page is still being reshaped (#62, iPad Chrome). Not applied
+        // then; a look once that moment is over keeps a real turn upright.
+        const settling = performance.now() - (this._touchFsEnteredAt || 0);
+        if (!landscape && IS_IOS && this._touchFullscreen && settling < FS_DROPPED_MS) {
+            if (!this._orientationSettleTimer) {
+                this._orientationSettleTimer = setTimeout(
+                    () => {
+                        this._orientationSettleTimer = null;
+                        this._scheduleOrientationSync();
+                    },
+                    FS_DROPPED_MS - settling + 50,
+                );
+            }
+            return false;
+        }
         this._lastLandscape = landscape;
 
         if (!landscape) this._exitMobileFullscreen();
@@ -220,7 +244,16 @@ export class StreamViewFullscreen {
     _holdLandscape() {
         if (!IS_MOBILE_OR_TABLET || this._standby) return;
         lockLandscape().then((held) => {
-            if (!held && !this._isDeviceLandscape()) this._exitMobileFullscreen();
+            if (held || this._isDeviceLandscape()) return;
+            // iOS has no lock at all, and what it reads as the orientation at
+            // the moment the page goes fullscreen is not one to act on (#62,
+            // iPad Chrome): turning the device upright still leaves fullscreen
+            // (_syncOrientationState).
+            if (IS_IOS) {
+                console.info('[StreamView] Fullscreen entered while reading portrait: kept');
+                return;
+            }
+            this._exitMobileFullscreen();
         });
     }
 
@@ -233,13 +266,19 @@ export class StreamViewFullscreen {
     _enterTouchFullscreen() {
         if (this._touchFullscreen || this._standby || !this._rootEl) return;
         this._touchFullscreen = true;
+        this._touchFsEnteredAt = performance.now();
+        this._fsExitAsked = false;
         this._rootEl.classList.add('stream-touch-fs');
         this._mountFsHandle();
         if (this._hideFsHandle) this._showTransientHint(t('stream.fsThreeFingerHint'), FS_BAR_MS);
     }
 
     /**
-     * Out of native fullscreen: the header and its handle go with it.
+     * Out of native fullscreen. A browser on iOS that gave it and took it back
+     * at once, without the page asking (iPad Chrome, #62), leaves the page as
+     * it was and says to tap Fullscreen again: a new tap is a new gesture, and
+     * that one holds. The CSS fullscreen would not do: there it keeps the
+     * browser's bars and only looks like fullscreen.
      * @this {StreamViewInstance}
      */
     _leaveTouchFullscreen() {
@@ -247,6 +286,26 @@ export class StreamViewFullscreen {
         this._touchFullscreen = false;
         if (this._rootEl) this._rootEl.classList.remove('stream-touch-fs');
         this._hideFsBar();
+        const dropped = performance.now() - this._touchFsEnteredAt < FS_DROPPED_MS;
+        const asked = this._fsExitAsked;
+        this._fsExitAsked = false;
+        if (IS_IOS && dropped && !asked && !this._quitting) {
+            console.warn('[StreamView] The browser left fullscreen at once: tap again');
+            this._showTransientHint(t('stream.fsDroppedHint'), FS_BAR_MS);
+        }
+    }
+
+    /**
+     * Leave native fullscreen because the page asks: such an exit is never
+     * taken for the browser's own (_leaveTouchFullscreen).
+     * @this {StreamViewInstance}
+     */
+    _leaveNativeFullscreen() {
+        if (!document.fullscreenElement) return;
+        this._fsExitAsked = true;
+        document.exitFullscreen().catch((err) => {
+            console.warn('[StreamView] exitFullscreen failed:', err && err.message);
+        });
     }
 
     /** @this {StreamViewInstance} */
@@ -266,6 +325,8 @@ export class StreamViewFullscreen {
      */
     _teardownOrientation() {
         this._clearOrientationSync();
+        if (this._orientationSettleTimer) clearTimeout(this._orientationSettleTimer);
+        this._orientationSettleTimer = null;
         if (this._onOrientationChange) {
             if (this._orientationMql) {
                 this._orientationMql.removeEventListener('change', this._onOrientationChange);
@@ -628,7 +689,7 @@ export class StreamViewFullscreen {
             this._keyboardLocked = false;
         }
         if (document.fullscreenElement) {
-            document.exitFullscreen().catch(() => {});
+            this._leaveNativeFullscreen();
         } else if (this._cssFullscreen) {
             this._exitCssFallbackFullscreen();
         }
@@ -713,9 +774,7 @@ export class StreamViewFullscreen {
         }
 
         // Standard Fullscreen API exit
-        if (document.fullscreenElement) {
-            document.exitFullscreen().catch(() => {});
-        }
+        this._leaveNativeFullscreen();
     }
 
     /**

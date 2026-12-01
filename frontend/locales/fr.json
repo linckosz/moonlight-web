@@ -1105,6 +1105,7 @@
         "iosFullscreenHint": "Pour un vrai plein écran : Partager → Sur l'écran d'accueil, puis lancez Moonlight depuis l'icône.",
         "fsHandle": "Afficher les commandes",
         "fsThreeFingerHint": "Touchez avec trois doigts pour afficher les commandes.",
+        "fsDroppedHint": "Le navigateur a quitté le plein écran : touchez encore Plein écran.",
         "exitFullscreenHint": "Appuyez sur {{combo}} pour quitter le plein écran",
         "volume": "Volume",
         "micMute": "Couper mon micro",

@@ -1997,8 +1997,13 @@ export class StreamView {
         // CSS fallback fullscreen (when Fullscreen API fails, e.g. iOS canvas)
         this._cssFullscreen = false;
         // Native fullscreen on a phone or a tablet, which has the same way back
-        // to the header (#62, StreamViewFullscreen).
+        // to the header (#62), and when it began (StreamViewFullscreen).
         this._touchFullscreen = false;
+        this._touchFsEnteredAt = 0;
+        // Set by the page's own exits, so the browser's are told apart (#62).
+        this._fsExitAsked = false;
+        // A portrait read held back while iOS settles a new fullscreen.
+        this._orientationSettleTimer = null;
         // Its way back to the header (#62): the handle at the top, the header
         // brought down over the picture, and the timer that puts it away.
         /** @type {HTMLButtonElement | null} */
@@ -13703,9 +13708,7 @@ export class StreamView {
      */
     toggleFullscreen() {
         if (document.fullscreenElement) {
-            document.exitFullscreen().catch((err) => {
-                console.warn('[StreamView] exitFullscreen failed:', err.message);
-            });
+            this._leaveNativeFullscreen();
         } else if (this._cssFullscreen) {
             this._exitCssFallbackFullscreen();
         } else {
@@ -14720,9 +14723,7 @@ export class StreamView {
         if (!retire) {
             this._exitCssFallbackFullscreen();
             this._exitMobileFullscreen();
-            if (document.fullscreenElement) {
-                document.exitFullscreen().catch(() => {});
-            }
+            this._leaveNativeFullscreen();
         }
 
         this.stopRenderLoop();
