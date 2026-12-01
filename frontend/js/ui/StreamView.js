@@ -4700,7 +4700,8 @@ export class StreamView {
      * streamed enough for it (util/supportNudge.js decides, and Settings can
      * hide it for good). The official cup alone, white outline and yellow
      * coffee, with no button around it: over a game, anything more draws the
-     * eye. CSS drops it from a phone held upright, where the bar has no room.
+     * eye. CSS drops it from a small screen, and it gives way to the mark on
+     * its left where the bar is tight (streamBrandFit.js).
      *
      * A <button>, not a link: this overlay is a trackpad, and its touch layer
      * lets only buttons through. It opens the page in a new tab, so the stream
@@ -7082,7 +7083,7 @@ export class StreamView {
         const brand = /** @type {HTMLElement | null} */ (
             this._rootEl?.querySelector('.stream-header .stream-brand') ?? null
         );
-        if (!fsVisible) fitStreamBrand(brand, null);
+        if (!fsVisible) fitStreamBrand(brand, null, this._supportBtn);
 
         if (fsVisible) {
             const gap = 12;
@@ -7121,7 +7122,7 @@ export class StreamView {
                 vol.style.left = Math.round(rb.left - gap - micSpan - hr.left) + 'px';
             }
             // The mark on the left stops a gap short of the whole group.
-            fitStreamBrand(brand, rb.left - left - gap);
+            fitStreamBrand(brand, rb.left - left - gap, this._supportBtn);
             if (dock) {
                 el.style.left = Math.round(rb.right + gap) + 'px';
                 el.style.top = Math.round(rb.top + rb.height / 2) + 'px';

@@ -30,6 +30,10 @@
  *   4. the whole name, last, once too little of it is left to be read; the
  *      mark keeps its place so the buttons do not move.
  * Without a name, the title goes once it does not fit.
+ *
+ * The owner's Buy me a coffee cup, when the bar carries it, gives way before
+ * any of that but the version: if the mark would lose its title or any of the
+ * machine's name with the cup shown, and less without it, the cup goes.
  */
 
 /**
@@ -63,12 +67,44 @@ export function planStreamBrand(m) {
  * Fits the bar's mark within its 40 % and left of `limit` (a viewport x;
  * null when nothing sits in the middle of the bar). Measured from scratch
  * each time, so a part hidden by the last pass is weighed again once there is
- * room for it.
+ * room for it — the cup too.
  * @param {HTMLElement | null | undefined} brand  the bar's .stream-brand
  * @param {number | null} limit
+ * @param {HTMLElement | null} [cup]  the bar's Buy me a coffee button
  */
-export function fitStreamBrand(brand, limit) {
-    if (!brand) return;
+export function fitStreamBrand(brand, limit, cup = null) {
+    if (cup) cup.style.display = '';
+    const plan = fitOnce(brand, limit);
+    // No cup, the CSS hides it (a small screen), or the mark loses nothing.
+    if (!cup || !plan || !(cup.getBoundingClientRect().width > 0)) return;
+    const hasName = !!brand?.querySelector('.instance-name');
+    if (plan.title && (plan.name === 'full' || !hasName)) return;
+    cup.style.display = 'none';
+    const without = fitOnce(brand, limit);
+    if (without && kept(without) > kept(plan)) return;
+    // Taking the cup away gave the mark nothing back: it stays.
+    cup.style.display = '';
+    fitOnce(brand, limit);
+}
+
+/**
+ * How much of the title and the name a plan keeps. The version does not
+ * count: it is the one part the cup does not give way to.
+ * @param {{name: 'full' | 'cut' | 'none', title: boolean}} plan
+ */
+function kept(plan) {
+    return (plan.title ? 1 : 0) + (plan.name === 'full' ? 2 : plan.name === 'cut' ? 1 : 0);
+}
+
+/**
+ * One pass of the fit, with the cup as it is.
+ * @param {HTMLElement | null | undefined} brand
+ * @param {number | null} limit
+ * @returns {ReturnType<typeof planStreamBrand> | null}  null when the mark is
+ *   not laid out
+ */
+function fitOnce(brand, limit) {
+    if (!brand) return null;
     const titleEl = /** @type {HTMLElement | null} */ (brand.querySelector('.stream-brand-title'));
     const nameBox = /** @type {HTMLElement | null} */ (brand.querySelector('.instance-menu'));
     const nameEl = /** @type {HTMLElement | null} */ (brand.querySelector('.instance-name'));
@@ -79,10 +115,10 @@ export function fitStreamBrand(brand, limit) {
     if (nameBox) nameBox.style.display = '';
     if (versionEl) versionEl.style.display = '';
     const bar = brand.parentElement;
-    if (!titleEl || !bar) return;
+    if (!titleEl || !bar) return null;
     const box = brand.getBoundingClientRect();
     // Hidden by the CSS (a narrow bar) or the header gone (fullscreen).
-    if (!(box.width > 0)) return;
+    if (!(box.width > 0)) return null;
     // The CSS's own 40 % cap cuts the name too, with or without a limit.
     const bs = getComputedStyle(bar);
     const barWidth =
@@ -112,4 +148,5 @@ export function fitStreamBrand(brand, limit) {
     // Nothing left to show. Not display: the mark's margin is what keeps the
     // buttons on the right.
     if (!plan.title && plan.name === 'none') brand.style.visibility = 'hidden';
+    return plan;
 }

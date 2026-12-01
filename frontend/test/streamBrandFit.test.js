@@ -3,8 +3,13 @@
  * GPLv3 — see repository LICENSE.
  */
 import { describe, it, expect, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 
 import { MIN_NAME_TEXT_PX, fitStreamBrand, planStreamBrand } from '../js/ui/streamBrandFit.js';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
  * The stream bar's mark (title, machine, version) gives up room to the
@@ -188,5 +193,136 @@ describe('the mark on the bar', () => {
         fitStreamBrand(b.brand, 200);
         expect(b.brand.style.visibility).toBe('');
         expect(b.version.style.display).toBe('');
+    });
+});
+
+/**
+ * The owner's Buy me a coffee cup gives way to the mark: seen leftmost, with
+ * the title cut (a phone held sideways, an iPad, 30/11/2026).
+ */
+describe('the Buy me a coffee cup beside the mark', () => {
+    afterEach(() => {
+        document.body.innerHTML = '';
+    });
+
+    /** The bar, with a 32 px cup and its 12 px margin `before` the mark or after it. */
+    function withCup(before) {
+        const b = bar();
+        const cup = document.createElement('button');
+        cup.className = 'stream-support-btn';
+        if (before) b.brand.before(cup);
+        else b.brand.after(cup);
+        at(cup, 104, 32);
+        // A cup ahead of the mark pushes it right by its width and margin.
+        const shown = () => cup.style.display !== 'none';
+        b.brand.getBoundingClientRect = () => {
+            const left = before && shown() ? 148 : 104;
+            return {
+                left,
+                right: left + 300,
+                top: 0,
+                bottom: 30,
+                width: 300,
+                height: 30,
+                x: left,
+                y: 0,
+            };
+        };
+        cup.getBoundingClientRect = () => {
+            const width = shown() ? 32 : 0;
+            return {
+                left: 104,
+                right: 104 + width,
+                top: 0,
+                bottom: 30,
+                width,
+                height: 30,
+                x: 104,
+                y: 0,
+            };
+        };
+        return { ...b, cup };
+    }
+
+    it('stays when only the version has to go', () => {
+        const b = withCup(true);
+        // Without the cup the mark keeps everything; with it, all but the version.
+        fitStreamBrand(b.brand, 148 + 229, b.cup);
+        expect(b.cup.style.display).toBe('');
+        expect(b.title.style.display).toBe('');
+        expect(b.box.style.display).toBe('');
+    });
+
+    it('goes when it would cost the mark its title', () => {
+        const b = withCup(true);
+        fitStreamBrand(b.brand, 340, b.cup);
+        expect(b.cup.style.display).toBe('none');
+        expect(b.title.style.display).toBe('');
+        expect(b.box.style.display).toBe('');
+        expect(b.brand.style.maxWidth).toBe('');
+    });
+
+    it('goes when it would cut the name', () => {
+        const b = withCup(true);
+        // With the cup: 72 px, the name cut. Without: 116 px, the whole name.
+        fitStreamBrand(b.brand, 220, b.cup);
+        expect(b.cup.style.display).toBe('none');
+        expect(b.box.style.display).toBe('');
+        expect(b.brand.style.maxWidth).toBe('');
+    });
+
+    it('stays when taking it away gives the mark nothing back', () => {
+        const b = withCup(false);
+        fitStreamBrand(b.brand, 331, b.cup);
+        expect(b.cup.style.display).toBe('');
+        expect(b.title.style.display).toBe('none');
+    });
+
+    it('comes back once there is room again', () => {
+        const b = withCup(true);
+        fitStreamBrand(b.brand, 340, b.cup);
+        expect(b.cup.style.display).toBe('none');
+        fitStreamBrand(b.brand, 700, b.cup);
+        expect(b.cup.style.display).toBe('');
+        expect(b.title.style.display).toBe('');
+    });
+
+    it('is left alone where the CSS hides it', () => {
+        const b = withCup(true);
+        b.cup.getBoundingClientRect = () => ({
+            left: 0,
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: 0,
+            height: 0,
+            x: 0,
+            y: 0,
+        });
+        fitStreamBrand(b.brand, 340, b.cup);
+        expect(b.cup.style.display).toBe('');
+    });
+});
+
+describe('the Buy me a coffee cup on a small screen', () => {
+    const css = readFileSync(join(root, 'css', 'stream.css'), 'utf8').replace(
+        /\/\*[\s\S]*?\*\//g,
+        '',
+    );
+    const blocks = [...css.matchAll(/@media([^{]+)\{([^@]*?\})\s*\}/g)]
+        .map((m) => ({ cond: m[1].trim(), body: m[2] }))
+        .filter((b) => b.body.includes('.stream-support-btn'));
+
+    it('is hidden whichever way the screen is held, keyboard open or not', () => {
+        const hide = blocks.filter((b) => /display:\s*none/.test(b.body));
+        expect(hide).toHaveLength(1);
+        expect(hide[0].cond).toContain('(max-width: 767px)');
+        expect(hide[0].cond).toContain('(max-height: 520px)');
+        // An open iPhone keyboard leaves the page wider than tall.
+        expect(hide[0].cond).not.toContain('orientation');
+    });
+
+    it('is never moved ahead of the other controls', () => {
+        expect(blocks.some((b) => /order:/.test(b.body))).toBe(false);
     });
 });

@@ -1258,9 +1258,9 @@ body.streaming-active::after {
 /* The owner's "Buy me a coffee" button (StreamView._mountSupportButton): the
    official cup alone — white outline, yellow coffee — with no button around
    it, first of the bar's right-hand controls; the wordmark or a frame would
-   draw the eye over a game. A phone held upright has no room for it; turned
-   sideways it goes first even ahead of the keyboard button, which otherwise
-   heads the bar on a touch screen. */
+   draw the eye over a game. A small screen never shows it, whichever way it
+   is held; elsewhere it gives way to the mark whenever it would cost the mark
+   its title or its machine's name (streamBrandFit.js). */
 .stream-support-btn {
     display: inline-flex;
     align-items: center;
@@ -1278,13 +1278,11 @@ body.streaming-active::after {
 .stream-support-btn:focus-visible {
     opacity: 1;
 }
-/* With the mark hidden, put it ahead of the keyboard button too. */
-@media (max-width: 767px) {
-    .stream-header .stream-support-btn {
-        order: -1;
-    }
-}
-@media (max-width: 767px) and (orientation: portrait) {
+/* A small screen: under the bar's tablet width, or no taller than a phone held
+   sideways (the app header's 520). No orientation in the query: an iPhone's
+   open keyboard leaves the page wider than tall, which read as landscape and
+   brought the cup back (30/11/2026). */
+@media (max-width: 767px), (max-height: 520px) {
     .stream-header .stream-support-btn {
         display: none;
     }
