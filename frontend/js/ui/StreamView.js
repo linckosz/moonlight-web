@@ -7075,9 +7075,17 @@ export class StreamView {
         // collapses to 0. Docking off a 0-rect would slam the card to top-left
         // over the stats card. Only dock when the button is actually laid out.
         const r = fsBtn && fsBtn.isConnected ? fsBtn.getBoundingClientRect() : null;
-        const fsVisible = !!r && r.width > 0 && r.height > 0 && fsBtn.style.display !== 'none';
+        // The header brought down over a fullscreen picture shows the button
+        // although its inline display is 'none' (CSS .stream-fs-bar, #62): the
+        // middle and the mark are then laid out as in the header out of
+        // fullscreen. Only the reminder stays over the picture, where it is
+        // when the header goes up again a few seconds later.
+        const fsBar = !!this._rootEl?.classList.contains('stream-fs-bar');
+        const fsVisible =
+            !!r && r.width > 0 && r.height > 0 && (fsBtn.style.display !== 'none' || fsBar);
         const dock =
             fsVisible &&
+            !fsBar &&
             !!el &&
             el.classList.contains('visible') &&
             !el.classList.contains('user-moved');

@@ -572,12 +572,15 @@ export class StreamViewFullscreen {
     }
 
     /**
-     * Bring the header down over the fullscreen picture for FS_BAR_MS.
+     * Bring the header down over the fullscreen picture for FS_BAR_MS, laid
+     * out as out of fullscreen: its middle and its mark are fitted again now
+     * that it is there (_positionGamingOverlay), so both headers read the same.
      * @this {StreamViewInstance}
      */
     _showFsBar() {
         if (!this._fsBarAllowed() || !this._rootEl) return;
         this._rootEl.classList.add('stream-fs-bar');
+        this._updateGamingOverlay();
         this._armFsBarTimer();
     }
 
@@ -610,7 +613,11 @@ export class StreamViewFullscreen {
     _hideFsBar() {
         if (this._fsBarTimer) clearTimeout(this._fsBarTimer);
         this._fsBarTimer = null;
-        if (this._rootEl) this._rootEl.classList.remove('stream-fs-bar');
+        if (!this._fsBarShown()) return;
+        this._rootEl.classList.remove('stream-fs-bar');
+        // The middle goes back to its fullscreen state: volume hidden, the
+        // reminder over the picture.
+        this._updateGamingOverlay();
     }
 
     /**

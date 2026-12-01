@@ -210,3 +210,61 @@ describe('the way back to the header in native fullscreen on a touch screen (#62
         expect(v._rootEl.classList.contains('stream-touch-fs')).toBe(false);
     });
 });
+
+describe('the header brought down, laid out as out of fullscreen (#62)', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+        document.body.innerHTML = '';
+    });
+
+    it('lays the header out again when it comes down and when it goes up', () => {
+        vi.useFakeTimers();
+        const v = view();
+        v._updateGamingOverlay = vi.fn();
+        v._enterCssFallbackFullscreen();
+        v._showFsBar();
+        expect(v._updateGamingOverlay).toHaveBeenCalledTimes(1);
+        vi.advanceTimersByTime(4100);
+        expect(v._fsBarShown()).toBe(false);
+        expect(v._updateGamingOverlay).toHaveBeenCalledTimes(2);
+    });
+
+    it('counts the button as laid out there, with the volume, but keeps the reminder off it', () => {
+        const v = view();
+        const fsBtn = document.createElement('button');
+        fsBtn.style.display = 'none'; // as fullscreen leaves it inline
+        v._rootEl.querySelector('.stream-header').appendChild(fsBtn);
+        vi.spyOn(fsBtn, 'getBoundingClientRect').mockReturnValue(
+            /** @type {DOMRect} */ ({
+                left: 300,
+                right: 400,
+                top: 4,
+                bottom: 34,
+                width: 100,
+                height: 30,
+            }),
+        );
+        const vol = document.createElement('div');
+        vol.hidden = true;
+        v._rootEl.querySelector('.stream-header').appendChild(vol);
+        const reminder = document.createElement('div');
+        reminder.className = 'visible';
+        Object.assign(v, {
+            _mobileFsBtn: fsBtn,
+            _volumeCtl: vol,
+            _micBtn: null,
+            _gamingOverlay: reminder,
+            _fitGamingHelpers: vi.fn(() => 0),
+        });
+        v._enterCssFallbackFullscreen();
+        // Up: the button is not laid out, the volume stays hidden.
+        expect(v._positionGamingOverlay()).toBe(false);
+        expect(vol.hidden).toBe(true);
+        // Down: laid out as out of fullscreen, the reminder not docked.
+        v._rootEl.classList.add('stream-fs-bar');
+        expect(v._positionGamingOverlay()).toBe(false);
+        expect(vol.hidden).toBe(false);
+        expect(v._fitGamingHelpers).toHaveBeenCalled();
+    });
+});
