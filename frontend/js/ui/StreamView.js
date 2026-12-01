@@ -1996,6 +1996,9 @@ export class StreamView {
 
         // CSS fallback fullscreen (when Fullscreen API fails, e.g. iOS canvas)
         this._cssFullscreen = false;
+        // Native fullscreen on a phone or a tablet, which has the same way back
+        // to the header (#62, StreamViewFullscreen).
+        this._touchFullscreen = false;
         // Its way back to the header (#62): the handle at the top, the header
         // brought down over the picture, and the timer that puts it away.
         /** @type {HTMLButtonElement | null} */

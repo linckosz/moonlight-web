@@ -1518,8 +1518,12 @@ body.streaming-active::after {
 :-webkit-full-screen .touch-pad-handle {
     display: inline-flex;
 }
-/* Not in CSS fullscreen (iOS): the top of the picture is the header's handle
-   there (.stream-fs-handle), and the header it brings holds the same button. */
+/* Not in fullscreen on a touch screen (CSS fullscreen, or native on a phone or
+   a tablet): the top of the picture is the header's handle there
+   (.stream-fs-handle), and the header it brings holds the same button (#62). */
+.stream-touch-fs .touch-pad-handle:not(.is-with-pad) {
+    display: none;
+}
 .touch-pad-handle.is-with-pad {
     display: inline-flex;
     padding-bottom: 8px;
@@ -1903,8 +1907,10 @@ body.streaming-active::after {
     display: none !important;
 }
 /* The header brought back over the picture (#62): a three-finger tap or the
-   handle below, for a few seconds (StreamViewFullscreen._showFsBar). */
-.stream-css-fs.stream-fs-bar .stream-header {
+   handle below, for a few seconds (StreamViewFullscreen._showFsBar). Native
+   fullscreen on a phone or a tablet has it too (.stream-touch-fs). */
+.stream-css-fs.stream-fs-bar .stream-header,
+.stream-touch-fs.stream-fs-bar .stream-header {
     display: flex !important;
     position: fixed;
     top: 0;
@@ -1943,10 +1949,12 @@ body.streaming-active::after {
     border-bottom: 1.5px solid rgba(255, 255, 255, 0.7);
     transform: translateX(-50%) rotate(45deg);
 }
-.stream-css-fs .stream-fs-handle {
+.stream-css-fs .stream-fs-handle,
+.stream-touch-fs .stream-fs-handle {
     display: block;
 }
 .stream-css-fs.stream-fs-bar .stream-fs-handle,
+.stream-touch-fs.stream-fs-bar .stream-fs-handle,
 .stream-input-gate:not([hidden]) ~ .stream-fs-handle {
     display: none;
 }

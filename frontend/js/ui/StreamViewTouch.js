@@ -657,10 +657,11 @@ export class StreamViewTouch {
             if (this._touchMaxFingers >= 4 && this._touchPadAvailable()) {
                 this._toggleTouchPad(); // 4-finger tap → on-screen controller
             } else if (this._touchMaxFingers >= 3) {
-                // 3-finger tap → keyboard. In CSS fullscreen, where the header is
-                // gone, the first one brings the header down and the next one,
-                // while it is still there, opens the keyboard (#62).
-                if (this._cssFullscreen && !this._fsBarShown()) this._showFsBar();
+                // 3-finger tap → keyboard. In fullscreen on a touch screen, where
+                // the header is gone, the first one brings the header down and the
+                // next one, while it is still there, opens the keyboard (#62).
+                const fs = this._cssFullscreen || this._touchFullscreen;
+                if (fs && !this._fsBarShown()) this._showFsBar();
                 else this._toggleVirtualKeyboard();
             } else if (this._touchMaxFingers === 2) {
                 this._sendMouseButton(3, true);

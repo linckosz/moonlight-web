@@ -110,16 +110,24 @@ export class StreamViewFullscreen {
         // 3. window.orientationchange — legacy fallback for those iOS versions.
         window.addEventListener('orientationchange', this._onOrientationChange);
 
-        // Fullscreen change listener (button visibility, and the landscape
-        // lock that goes with fullscreen on a phone).
+        // Fullscreen change listener (button visibility, the landscape lock
+        // that goes with fullscreen on a phone, and the way back to the header).
         this._onFullscreenChange = () => {
-            if (document.fullscreenElement) this._holdLandscape();
-            else this._releaseLandscape();
+            if (document.fullscreenElement) {
+                this._holdLandscape();
+                this._enterTouchFullscreen();
+            } else {
+                this._releaseLandscape();
+                this._leaveTouchFullscreen();
+            }
             this._updateMobileFsButtonVisibility();
         };
         // The launch click may have gone fullscreen before this view existed
         // ("Start streams in fullscreen", app.js _enterLaunchFullscreen).
-        if (document.fullscreenElement) this._holdLandscape();
+        if (document.fullscreenElement) {
+            this._holdLandscape();
+            this._enterTouchFullscreen();
+        }
         document.addEventListener('fullscreenchange', this._onFullscreenChange);
         if (this.videoEl) {
             this.videoEl.addEventListener('webkitbeginfullscreen', this._onFullscreenChange);
@@ -214,6 +222,31 @@ export class StreamViewFullscreen {
         lockLandscape().then((held) => {
             if (!held && !this._isDeviceLandscape()) this._exitMobileFullscreen();
         });
+    }
+
+    /**
+     * Native fullscreen on a phone or a tablet (iPad Safari, Android): the
+     * header is gone there as in CSS fullscreen, so the same handle brings it
+     * back, and the header it brings holds the controller's button (#62).
+     * @this {StreamViewInstance}
+     */
+    _enterTouchFullscreen() {
+        if (this._touchFullscreen || this._standby || !this._rootEl) return;
+        this._touchFullscreen = true;
+        this._rootEl.classList.add('stream-touch-fs');
+        this._mountFsHandle();
+        if (this._hideFsHandle) this._showTransientHint(t('stream.fsThreeFingerHint'), FS_BAR_MS);
+    }
+
+    /**
+     * Out of native fullscreen: the header and its handle go with it.
+     * @this {StreamViewInstance}
+     */
+    _leaveTouchFullscreen() {
+        if (!this._touchFullscreen) return;
+        this._touchFullscreen = false;
+        if (this._rootEl) this._rootEl.classList.remove('stream-touch-fs');
+        this._hideFsBar();
     }
 
     /** @this {StreamViewInstance} */
@@ -427,9 +460,10 @@ export class StreamViewFullscreen {
     }
 
     /**
-     * The way back to the header in CSS fullscreen (#62): a small see-through
-     * tab at the top of the picture, unless the settings hide it. A tap on it,
-     * or a three-finger tap anywhere, brings the header down (_showFsBar).
+     * The way back to the header in CSS fullscreen, and in native fullscreen on
+     * a phone or a tablet (#62): a small see-through tab at the top of the
+     * picture, unless the settings hide it. A tap on it, or a three-finger tap
+     * anywhere, brings the header down (_showFsBar).
      * @this {StreamViewInstance}
      */
     _mountFsHandle() {
@@ -468,11 +502,20 @@ export class StreamViewFullscreen {
     }
 
     /**
-     * Bring the header down over the CSS-fullscreen picture for FS_BAR_MS.
+     * Whether the header is gone and the handle is its way back: CSS
+     * fullscreen, or native fullscreen on a phone or a tablet (#62).
+     * @this {StreamViewInstance}
+     */
+    _fsBarAllowed() {
+        return !!(this._cssFullscreen || this._touchFullscreen);
+    }
+
+    /**
+     * Bring the header down over the fullscreen picture for FS_BAR_MS.
      * @this {StreamViewInstance}
      */
     _showFsBar() {
-        if (!this._cssFullscreen || !this._rootEl) return;
+        if (!this._fsBarAllowed() || !this._rootEl) return;
         this._rootEl.classList.add('stream-fs-bar');
         this._armFsBarTimer();
     }
@@ -486,7 +529,7 @@ export class StreamViewFullscreen {
         if (this._fsBarTimer) clearTimeout(this._fsBarTimer);
         this._fsBarTimer = setTimeout(() => {
             this._fsBarTimer = null;
-            if (!this._cssFullscreen) return this._hideFsBar();
+            if (!this._fsBarAllowed()) return this._hideFsBar();
             if (this._fsBarHeld()) this._armFsBarTimer();
             else this._hideFsBar();
         }, FS_BAR_MS);

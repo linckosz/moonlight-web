@@ -159,3 +159,54 @@ describe('the CSS-fullscreen way back to the header', () => {
         }
     });
 });
+
+describe('the way back to the header in native fullscreen on a touch screen (#62)', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+        document.body.innerHTML = '';
+    });
+
+    it('puts the same handle at the top, and it brings the header down', () => {
+        const v = view();
+        v._enterTouchFullscreen();
+        expect(v._rootEl.classList.contains('stream-touch-fs')).toBe(true);
+        const handle = v._rootEl.querySelector('.stream-fs-handle');
+        expect(handle).not.toBeNull();
+        handle.click();
+        expect(v._fsBarShown()).toBe(true);
+    });
+
+    it('brings the header down at the first three-finger tap', () => {
+        vi.useFakeTimers();
+        const v = view();
+        v._enterTouchFullscreen();
+        threeFingerTap(v);
+        expect(v._fsBarShown()).toBe(true);
+        expect(v._toggleVirtualKeyboard).not.toHaveBeenCalled();
+    });
+
+    it('says once where the header went when the settings hide the handle', () => {
+        const v = view({ hideHandle: true });
+        v._enterTouchFullscreen();
+        expect(v._rootEl.querySelector('.stream-fs-handle')).toBeNull();
+        expect(v._showTransientHint).toHaveBeenCalledWith(t('stream.fsThreeFingerHint'), 4000);
+    });
+
+    it('lets the header and the handle go when fullscreen ends', () => {
+        const v = view();
+        v._enterTouchFullscreen();
+        v._showFsBar();
+        v._leaveTouchFullscreen();
+        expect(v._rootEl.classList.contains('stream-touch-fs')).toBe(false);
+        expect(v._fsBarShown()).toBe(false);
+        v._showFsBar();
+        expect(v._fsBarShown()).toBe(false);
+    });
+
+    it('leaves a standby view alone', () => {
+        const v = view();
+        v._standby = true;
+        v._enterTouchFullscreen();
+        expect(v._rootEl.classList.contains('stream-touch-fs')).toBe(false);
+    });
+});
