@@ -157,6 +157,13 @@ void run_lan_http_tests()
     CHECK(route("GET", "/api/hosts/abc-123/apps"));
     CHECK(route("POST", "/api/hosts/abc-123/start"));
     CHECK(route("POST", "/api/hosts/abc-123/quit"));
+    // The app a host runs, closed from the TV ("Quit and launch", "Close the app").
+    CHECK(route("POST", "/api/hosts/abc-123/stop-session"));
+    // Asked by the page before each launch, Stop and stop-session, and as a
+    // stream starts.
+    CHECK(route("POST", "/api/hosts/abc-123/launch-proof"));
+    CHECK(route("POST", "/api/hosts/abc-123/quit-ticket"));
+    CHECK(!route("GET", "/api/hosts/abc-123/launch-proof"));
     CHECK(route("GET", "/api/hosts/abc-123/stream-state"));
     CHECK(route("GET", "/api/lan-http/status"));
     CHECK(route("POST", "/api/lan-http/pair"));
@@ -193,7 +200,6 @@ void run_lan_http_tests()
     CHECK(!route("GET", "/api/server/status"));
     CHECK(!route("GET", "/api/server/stream-activity"));
     CHECK(!route("POST", "/api/server/stream-disconnect"));
-    CHECK(!route("POST", "/api/hosts/abc-123/stop-session"));
     CHECK(!route("POST", "/api/hosts/abc-123/pair"));
     CHECK(!route("POST", "/api/hosts/manual"));
     CHECK(!route("POST", "/api/hosts/scan"));
@@ -331,9 +337,10 @@ void run_lan_http_tests()
              QStringList({"GET /api/health", "GET /api/server/hostname", "GET /api/hosts",
                           "GET /api/hosts/*/apps", "GET /api/hosts/*/running-app",
                           "GET /api/hosts/*/stream-state", "POST /api/hosts/*/start",
-                          "POST /api/hosts/*/quit", "GET /api/settings/streaming",
-                          "GET /api/lan-http/status", "POST /api/lan-http/pair",
-                          "GET /api/lan-http/pair/*"}));
+                          "POST /api/hosts/*/quit", "POST /api/hosts/*/stop-session",
+                          "POST /api/hosts/*/launch-proof", "POST /api/hosts/*/quit-ticket",
+                          "GET /api/settings/streaming", "GET /api/lan-http/status",
+                          "POST /api/lan-http/pair", "GET /api/lan-http/pair/*"}));
     CHECK(openRoute("/api/health"));
     CHECK(openRoute("/api/lan-http/status"));
     CHECK(openRoute("/api/lan-http/pair"));
@@ -387,7 +394,7 @@ void run_lan_http_tests()
         Headers h{{"cookie", "mw_lan_http=T"}, {"origin", origin}};
         for (const auto& [method, path] :
              QList<QPair<QString, QString>>{{"GET", "/api/admin/settings"},
-                                            {"POST", "/api/hosts/h/stop-session"},
+                                            {"POST", "/api/hosts/h/wol"},
                                             {"GET", "/api/auth/status"},
                                             {"POST", "/api/lan-http/approve/x"},
                                             {"GET", "/api/server/stream-activity"}}) {
@@ -464,8 +471,9 @@ void run_lan_http_tests()
             CHECK_EQ(id, QStringLiteral("x"));
             ++named;
         }
-        // apps, running-app, stream-state, start, quit.
-        CHECK_EQ(named, 5);
+        // apps, running-app, stream-state, start, quit, stop-session,
+        // launch-proof, quit-ticket.
+        CHECK_EQ(named, 8);
     }
 
     SECTION("LanHttp — this machine's own host, on Windows, and no other (#42, SR 13/11)");

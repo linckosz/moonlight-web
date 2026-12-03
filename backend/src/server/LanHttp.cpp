@@ -161,8 +161,15 @@ struct Route
 };
 
 // What a TV on plain HTTP needs to show the hosts, start or resume a stream,
-// follow it and leave it, and to sign itself in and out. Nothing that reads
-// or changes the server, another device, a share, the logs or a credential.
+// follow it and leave it, close the app a host runs (stop-session: "Quit and
+// launch", "Close the app"), and to sign itself in and out. Nothing that
+// reads or changes the server, a share, the logs or a credential.
+// stop-session alone reaches beyond the TV's own stream: it ends every stream
+// on the host, whoever started it (a home's choice: the people at home are
+// the ones who would be cut off). A launch, a Stop and stop-session each ask
+// for their proof first, and a stream that starts for its quit ticket: a TV
+// is never asked to sign one (LaunchGate answers {required:false}), but
+// without these routes none of them goes out.
 // A route of the server's that is not here answers 404 on this path, however
 // it is guarded elsewhere: a later route is refused here until it is named.
 const Route kRoutes[] = {
@@ -174,6 +181,9 @@ const Route kRoutes[] = {
     {"GET", "/api/hosts/*/stream-state"},
     {"POST", "/api/hosts/*/start"},
     {"POST", "/api/hosts/*/quit"},
+    {"POST", "/api/hosts/*/stop-session"},
+    {"POST", "/api/hosts/*/launch-proof"},
+    {"POST", "/api/hosts/*/quit-ticket"},
     {"GET", "/api/settings/streaming"},
     {"GET", "/api/lan-http/status"},
     {"POST", "/api/lan-http/pair"},
