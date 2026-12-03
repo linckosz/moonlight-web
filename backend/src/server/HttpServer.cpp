@@ -1454,8 +1454,7 @@ void HttpServer::serveRequest(HttpRequest req, Arrival arrival, ResponseCallback
         });
     }
 
-    if (m_AdminLocked &&
-        RequestGuard::lockedByNoAdmin(req.method, req.path, m_BoothShare, m_BoothPin)) {
+    if (m_AdminLocked && RequestGuard::lockedByNoAdmin(req.method, req.path, m_BoothShare)) {
         QJsonObject obj;
         obj["error"] = "admin_locked";
         respond(HttpResponse::json(obj, 403));
@@ -1468,7 +1467,7 @@ void HttpServer::serveRequest(HttpRequest req, Arrival arrival, ResponseCallback
         noteAnsweredByAddress(req.method, req.path, isAuthenticated(req));
     req.adminLocked = m_AdminLocked;
     req.boothShare = m_AdminLocked && m_BoothShare;
-    req.boothPin = m_AdminLocked && m_BoothPin;
+    req.multiSession = m_MultiSession;
     req.isLocal = decision.adminPrivilege;
     req.isHostMachine = decision.hostMachine;
     // This machine and nothing else: hostMachine also counts a host-key
@@ -2263,9 +2262,9 @@ void HttpServer::serveLanHttp(HttpRequest req, ResponseCallback respond)
     req.tunnelKey.clear();
     req.adminLocked = m_AdminLocked;
     req.boothShare = false;
-    // A stream PIN is proved with a browser's pairing key, which a device on
-    // plain HTTP has none of: the booth's PIN routes stay shut to it.
-    req.boothPin = false;
+    // A join is proved with a browser's pairing key, which a device on plain
+    // HTTP has none of: it starts and stops its own stream, and joins nobody's.
+    req.multiSession = false;
 
     if (m_AdminLocked && RequestGuard::lockedByNoAdmin(req.method, req.path, false)) {
         QJsonObject obj;

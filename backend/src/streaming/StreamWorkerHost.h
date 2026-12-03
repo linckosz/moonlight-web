@@ -185,8 +185,8 @@ public:
     /// Graceful local teardown ({"cmd":"quit"}), hard-kill after 5s.
     void requestQuit();
     /// Notify the browser it was taken over, then teardown (worker side).
-    /// @p detail: how and by whom, in a booth whose streams have PINs
-    /// (TakeoverNotice); only what a notice may carry is sent.
+    /// @p detail: how and by whom (TakeoverNotice); only what a notice may
+    /// carry is sent.
     void notifyTakenOver(const QJsonObject& detail = QJsonObject());
     /// Notify the browser its device was revoked, then teardown (worker side).
     void notifyRevoked();
@@ -234,8 +234,8 @@ public:
 
     /// When somebody last used this stream (a key, the mouse, a finger, a
     /// pad its policy let through), as its worker reported it, give or take
-    /// InputActivity::kReportMs; 0 until somebody does. For a booth's idle
-    /// take-over (booth_stream_pin).
+    /// InputActivity::kReportMs; 0 until somebody does. For the idle timeout
+    /// (session_idle_timeout_minutes).
     qint64 lastInputMs() const { return m_LastInputMs; }
     /// When this stream's worker was made, in ms since the epoch.
     qint64 createdMs() const { return m_CreatedMs; }

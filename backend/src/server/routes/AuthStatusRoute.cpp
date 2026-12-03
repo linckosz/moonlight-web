@@ -42,8 +42,6 @@ void registerAuthStatusRoute(RestRouter& router, AuthManager& authManager, AuthS
         obj["admin_locked"] = req.adminLocked;
         // share_in_booth_mode: the booth still offers Share during a stream.
         if (req.adminLocked) obj["booth_share"] = req.boothShare;
-        // booth_stream_pin: a stream carries its own PIN in place of Share.
-        if (req.adminLocked) obj["booth_pin"] = req.boothPin;
         // Signed in by where it is, never asked a PIN: an admin, or the booth's
         // own machine. Not to be confused with req.hostTrusted, whether the Host
         // header names this machine.
@@ -97,6 +95,15 @@ void registerAuthStatusRoute(RestRouter& router, AuthManager& authManager, AuthS
         }
 
         obj["requires_pin"] = !trustedWithoutPin;
+        // multi_session_enabled (issue #68): a device that opens an app someone
+        // streams joins that stream, with the PIN when one is set. Said to a
+        // caller who may stream here, never the PIN itself.
+        if (obj["authenticated"].toBool()) {
+            obj["multi_session"] = req.multiSession;
+            if (req.multiSession)
+                obj["multi_session_pin_required"] =
+                    deps.multiSessionPinSet && deps.multiSessionPinSet();
+        }
         obj["active_sessions"] = authManager.activeSessionCount();
         obj["cert_auth_enabled"] = authManager.certAuthEnabled();
         // Tells the frontend to offer the admin page behind a password prompt.

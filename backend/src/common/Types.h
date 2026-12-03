@@ -92,8 +92,9 @@ struct HttpRequest
                                 // stream (isHostMachine) without administering.
     bool boothShare = false;    // Under --noadmin, share_in_booth_mode lets the
                                 // one streaming invite guests (issue #40).
-    bool boothPin = false;      // Under --noadmin, booth_stream_pin: a stream is
-                                // joined, or taken over, with its own PIN.
+    bool multiSession = false;  // multi_session_enabled (issue #68): a device
+                                // signed in joins someone else's stream instead
+                                // of ending it. Never on plain HTTP.
     bool isThisMachine = false; // Asked from this machine itself: loopback under
                                 // a local name with no proxy, or the local
                                 // channel. Unlike isHostMachine, never a host-key

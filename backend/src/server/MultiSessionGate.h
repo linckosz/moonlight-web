@@ -23,31 +23,30 @@
 #include <QString>
 
 /**
- * Whether a request may end, replace or join someone else's stream in a booth
- * whose streams have PINs (booth_stream_pin, issue #68).
+ * Whether a request may go on where somebody else is already streaming the
+ * host, with several devices on one stream (multi_session_enabled, issue #68).
+ *
+ * Nobody's stream is ever ended, replaced or taken over by somebody else's
+ * request: a start where someone else streams is told to join instead, and
+ * a second leg, a start again after a crash, a Stop or a stop-session that
+ * would reach someone else's stream are refused, nothing touched.
  *
  * Pure: the caller says who asks, what for, and whose streams the request
- * would reach on that host; this says yes, yes because nobody used the stream
- * for a while, only with the stream's PIN, or no. Nothing here starts, ends or
- * looks anything up.
- *
- * What a request is let through on is what it answers for: a take-over ends
- * every stream of the others in reach (Decision::othersSlots), not only the
- * ones a start would have ended anyway.
+ * would reach on that host; this says yes, join, or no. Nothing here starts,
+ * ends or looks anything up.
  *
  * In this order, the first that applies decides:
  *  - the key off: as without it;
  *  - nobody's stream in reach, or only the caller's own: as without it;
- *  - a second leg or a start again after a crash, from anyone else: no;
- *  - this machine: yes, whatever is in reach;
- *  - a caller nobody can name (no session, not this machine): no;
- *  - a quit of someone else's stream: no;
- *  - a stream nobody can be told apart from (an Unknown owner): no;
- *  - streams of more than one other person: no, no one PIN opens them all;
- *  - the stream unused for the idle time: yes, and its owner is told;
- *  - otherwise: only with that stream's PIN.
+ *  - a Stop or stop-session from the administrator (this machine, or an admin
+ *    unlock; never a TV on plain HTTP nor the tunnel): as without it — a stuck
+ *    stream has a way out without a restart. Never a start: the administrator
+ *    joins like anyone;
+ *  - a start (fresh, or the same start on the next transport): join instead;
+ *  - a second leg or a start again after a crash: no;
+ *  - a Stop or stop-session: no.
  */
-namespace BoothGate {
+namespace MultiSessionGate {
 
 /// What the request does to the host's streams.
 enum class Action
@@ -62,10 +61,9 @@ enum class Action
 
 enum class Verdict
 {
-    Allow,     ///< go ahead, as without the key
-    AllowIdle, ///< someone else's stream, unused for the idle time: go ahead, they are told
-    NeedPin,   ///< someone else's stream: only with its PIN
-    Refuse,    ///< someone else's stream, and no PIN opens this
+    Allow,  ///< go ahead, as without the key
+    Join,   ///< someone else streams there: join that stream instead
+    Refuse, ///< someone else's stream, and this request may not reach it
 };
 
 /// Why, for the tests and the logs (never anybody's token).
@@ -74,28 +72,25 @@ enum class Why
     KeyOff,
     NothingInReach,
     SameOwner,
-    ThisMachine,
-    Idle,
-    PinRequired,
+    Administrator,
+    InUse,
     OwnerOnly,
     ReconnectRefused,
-    NobodyKnown,
-    SeveralOwners,
 };
 
-/// A stream the request would reach: whose it is, the key its PIN is kept
-/// under, and the slot it streams in.
+/// A stream the request would reach: whose it is, what it streams, and the
+/// slot it streams in.
 struct Stream
 {
     StreamOwner owner;
-    QString key;
+    int appId = 0;
     /// -1 for one in no slot: a start not up yet, the stream this process runs itself.
     int slot = -1;
 };
 
 struct Input
 {
-    /// booth_stream_pin, in a booth (HttpRequest::boothPin).
+    /// multi_session_enabled (HttpRequest::multiSession).
     bool keyOn = false;
     /// Who asks (StreamOwner::of(req.isThisMachine, token)).
     StreamOwner requester;
@@ -103,30 +98,26 @@ struct Input
     /// The streams the request would end, replace or share on that host,
     /// one entry per slot (a standby leg is its stream again).
     QList<Stream> inReach;
-    qint64 nowMs = 0;
-    /// The last input on the streams of others in reach, their guests'
-    /// included, or their start when nobody has touched them yet. 0 or less:
-    /// not known, which is never idle.
-    qint64 lastActivityMs = 0;
-    /// booth_takeover_idle_minutes; 0: a stream is never idle.
-    int idleMinutes = 0;
+    /// The administrator's way out (SeatClaims::adminEscape): ends a stream,
+    /// never starts one.
+    bool administrator = false;
 };
 
 struct Decision
 {
     Verdict verdict = Verdict::Refuse;
     Why why = Why::OwnerOnly;
-    /// NeedPin and AllowIdle: the key of the stream taken over, whose PIN it is.
-    QString streamKey;
-    /// The slots of the others' streams in reach, each once, in order. A
-    /// request let through on them ends them all, the taken-over owner told.
-    QList<int> othersSlots;
+    /// Join: the app of the first stream of someone else's in reach, the one
+    /// the page offers to join.
+    int appId = 0;
+    /// The index in Input::inReach of that stream, -1 when none.
+    int firstOther = -1;
 
-    bool allowed() const { return verdict == Verdict::Allow || verdict == Verdict::AllowIdle; }
+    bool allowed() const { return verdict == Verdict::Allow; }
     /// The error on the wire, empty when allowed.
     QString code() const;
     /// The status it goes with, 200 when allowed.
-    int status(Action action) const;
+    int status() const;
 };
 
 /// Whether a quit reaches the stream a page of @p slotUniqueId started. A quit
@@ -136,12 +127,9 @@ struct Decision
 /// browser's (as the quit itself picks them).
 bool quitReaches(bool endsTheApp, const QString& quitUniqueId, const QString& slotUniqueId);
 
-/// Whether a stream last used at @p lastActivityMs is idle at @p nowMs.
-bool idle(qint64 nowMs, qint64 lastActivityMs, int idleMinutes);
-
 Decision decide(const Input& in);
 
 /// The verdict's name, for logs.
 const char* whyName(Why why);
 
-} // namespace BoothGate
+} // namespace MultiSessionGate

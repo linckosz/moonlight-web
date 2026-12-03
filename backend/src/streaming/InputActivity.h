@@ -19,8 +19,8 @@
 
 // Whether somebody is using a stream: a key, the mouse, a finger, a pad.
 //
-// A booth whose streams have PINs (booth_stream_pin, issue #68) lets a stream
-// nobody used for a while be taken over without its PIN. "Used" is read here,
+// A stream nobody used for a while may be ended (session_idle_timeout_minutes,
+// issue #68). "Used" is read here,
 // on the messages the host acts on, after the input policy let them through:
 // a view-only guest's presses never count, and neither does what a page sends
 // on its own (heartbeats, keyframe requests, link reports, the held-input

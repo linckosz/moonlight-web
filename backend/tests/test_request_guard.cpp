@@ -929,46 +929,21 @@ void run_request_guard_tests()
     CHECK(lockedByNoAdmin("POST", "/api/update/start", true));
     CHECK(lockedByNoAdmin("POST", "/api/system/restart", true));
 
-    // booth_stream_pin (issue #68): the stream PIN's routes, shut whatever the
-    // verb unless the booth asked for them, share_in_booth_mode or not.
+    // Several devices on one stream (multi_session_enabled, issue #68):
+    // joining someone's stream on a host is playing on it, and stays open,
+    // share_in_booth_mode or not. The share links follow share_in_booth_mode
+    // alone, as before. The stream PIN's routes of 0.5.0 are gone: their
+    // area is no door of the guard's (the router answers 404).
     for (const bool share : {false, true}) {
-        CHECK(lockedByNoAdmin("POST", "/api/booth/join", share, false));
-        CHECK(lockedByNoAdmin("POST", "/api/booth/pin", share, false));
-        CHECK(lockedByNoAdmin("GET", "/api/booth/pin", share, false));
-        CHECK(lockedByNoAdmin("HEAD", "/api/booth/anything", share, false));
-        CHECK(lockedByNoAdmin("POST", "/api/booth", share, false));
-        CHECK(!lockedByNoAdmin("POST", "/api/booth/join", share, true));
-        CHECK(!lockedByNoAdmin("POST", "/api/booth/pin", share, true));
-        // A whole segment, not a prefix: /api/boothx is another area.
-        CHECK(!lockedByNoAdmin("GET", "/api/boothx/pin", share, false));
-    }
-    // With it on, the PIN replaces the links: no row is opened or read again,
-    // no guest's PIN is asked, and a lifetime means nothing. What the one
-    // streaming does to a guest who joined by the PIN goes on.
-    for (const bool share : {false, true}) {
-        CHECK(lockedByNoAdmin("POST", "/api/share/slots/2/activate", share, true));
-        CHECK(lockedByNoAdmin("POST", "/api/share/slots/2/credentials", share, true));
-        CHECK(lockedByNoAdmin("POST", "/api/share/slots/2/ttl", share, true));
-        CHECK(lockedByNoAdmin("POST", "/api/share/slots/2/some-future-route", share, true));
-        CHECK(lockedByNoAdmin("POST", "/api/share/slots", share, true));
-        CHECK(lockedByNoAdmin("POST", "/api/share/player/pin", share, true));
-        CHECK(!lockedByNoAdmin("POST", "/api/share/slots/2/permissions", share, true));
-        CHECK(!lockedByNoAdmin("POST", "/api/share/slots/2/name", share, true));
-        CHECK(!lockedByNoAdmin("POST", "/api/share/slots/2/deactivate", share, true));
-        // The proof's challenge, the guest's own routes and the owner's reads.
-        CHECK(!lockedByNoAdmin("POST", "/api/share/owner-proof", share, true));
-        CHECK(!lockedByNoAdmin("POST", "/api/share/player/join", share, true));
-        CHECK(!lockedByNoAdmin("POST", "/api/share/player/leave", share, true));
-        CHECK(!lockedByNoAdmin("GET", "/api/share/status", share, true));
-        // Nothing else of the booth opens with it.
-        CHECK(lockedByNoAdmin("POST", "/api/auth/validate", share, true));
-        CHECK(lockedByNoAdmin("POST", "/api/auth/pin/start", share, true));
-        CHECK(lockedByNoAdmin("POST", "/api/hosts/manual", share, true));
-        CHECK(lockedByNoAdmin("POST", "/api/hosts/uuid-1/pair", share, true));
-        CHECK(lockedByNoAdmin("POST", "/api/server/stream-disconnect", share, true));
-        CHECK(lockedByNoAdmin("POST", "/api/system/restart", share, true));
-        CHECK(!lockedByNoAdmin("POST", "/api/hosts/uuid-1/start", share, true));
-        CHECK(!lockedByNoAdmin("POST", "/api/hosts/uuid-1/stop-session", share, true));
+        CHECK(!lockedByNoAdmin("POST", "/api/hosts/uuid-1/join", share));
+        CHECK(lockedByNoAdmin("POST", "/api/hosts/uuid-1/join/extra", share));
+        CHECK(lockedByNoAdmin("POST", "/api/share/slots/2/activate", share) == !share);
+        CHECK(lockedByNoAdmin("POST", "/api/share/player/pin", share) == !share);
+        CHECK(!lockedByNoAdmin("POST", "/api/share/player/join", share));
+        CHECK(!lockedByNoAdmin("POST", "/api/share/player/leave", share));
+        CHECK(!lockedByNoAdmin("POST", "/api/share/owner-proof", share));
+        CHECK(lockedByNoAdmin("POST", "/api/auth/validate", share));
+        CHECK(lockedByNoAdmin("POST", "/api/hosts/manual", share));
     }
 
     SECTION("RequestGuard — this machine, not a host session over the public domain");
@@ -1063,13 +1038,10 @@ void run_request_guard_tests()
     // What may be asked over the channel: the routes of the tray icon, the
     // command line and a second launch, each with its verb.
     CHECK(localChannelRoute("GET", "/api/health"));
-    // A booth's stream PIN routes are never this channel's (issue #68): this
-    // machine reads its own stream's PIN from its browser, not from a script.
-    for (const char* method : {"GET", "POST"}) {
-        CHECK(!localChannelRoute(method, "/api/booth/join"));
-        CHECK(!localChannelRoute(method, "/api/booth/pin"));
-        CHECK(!localChannelRoute(method, "/api/booth"));
-    }
+    // Joining someone's stream is never this channel's (issue #68): a device
+    // joins from its browser, signed in, never from a script.
+    for (const char* method : {"GET", "POST"})
+        CHECK(!localChannelRoute(method, "/api/hosts/uuid-1/join"));
     // What this machine can capture and encode, for a script's request: the
     // read alone, never the routes that change its displays.
     CHECK(localChannelRoute("GET", "/api/native/status"));

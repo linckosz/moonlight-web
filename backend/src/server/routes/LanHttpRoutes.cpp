@@ -132,7 +132,7 @@ Approver approverOf(Context& c, const HttpRequest& req)
         return {refusal(403, "not_allowed")};
     }
     const HouseLink::Links links{c.deps.localSubnets, c.deps.thisMachine};
-    if (req.localChannel || req.adminLocked || req.boothShare || req.boothPin ||
+    if (req.localChannel || req.adminLocked || req.boothShare ||
         !HouseLink::fromThisHousesLink(links, req))
         return {notAllowedShort()};
     switch (c.auth.shortApprovalState(token)) {

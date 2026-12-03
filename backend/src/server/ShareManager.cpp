@@ -206,7 +206,7 @@ QList<ShareManager::SlotStatus> ShareManager::status()
         const Slot* s = &m_Slots[slot];
         SlotStatus st;
         st.slot = slot;
-        // A booth's guest goes by the machine that joined, not by the row's
+        // A joined device goes by the machine that joined, not by the row's
         // label, which stays the owner's for the next invitation.
         st.name = s->activation.booth ? s->activation.label : s->name;
         st.booth = s->activation.booth;
@@ -335,7 +335,7 @@ bool ShareManager::activateBound(int slot, const QString& hostUuid, int appId,
 
     // Not saved: share.json has nothing to say about it (see save()).
     emit slotChanged(slot);
-    Logger::info(QStringLiteral("[Share] Slot %1 joined by a booth's stream PIN on host %2 "
+    Logger::info(QStringLiteral("[Share] Slot %1 given to a device joining the stream on host %2 "
                                 "(access=%3)")
                      .arg(slot)
                      .arg(hostUuid, act.permissions.accessLevel()));
@@ -591,7 +591,7 @@ ShareManager::PinOutcome ShareManager::redeemPin(const QString& token, const QSt
 
     int slot = -1;
     Slot* s = slotForTokenHash(hash(token), &slot);
-    // A booth's guest has no PIN of its own to redeem: its link answers no PIN,
+    // A joined device has no PIN of its own to redeem: its link answers no PIN,
     // and tries against it count towards nothing (they cannot end it either).
     if (s && s->activation.booth) s = nullptr;
     const bool matched =
@@ -699,7 +699,7 @@ void ShareManager::setStreaming(int slot, bool streaming)
     // Nothing freezes here any more: the policy follows the owner's board for
     // the whole life of the stream (see permissionsChanged).
     emit slotChanged(slot);
-    // A booth guest's picture gone: the PIN they read changes (issue #68).
+    // A joined device's picture gone (issue #68).
     if (!streaming && s->activation.booth) emit boothGuestStreamEnded(slot);
 }
 
@@ -865,7 +865,7 @@ void ShareManager::save()
         obj[QStringLiteral("name")] = s.name;
         obj[QStringLiteral("lastPermissions")] = s.lastPermissions.toJson();
         obj[QStringLiteral("lastTtlSecs")] = s.lastTtlSecs;
-        // A booth's guest lives as long as the stream it joined, which a
+        // A joined device's seat lives as long as the stream it joined, which a
         // restart ends: it is never written, so never brought back.
         if (s.activation.live() && !s.activation.booth) {
             QJsonObject act;

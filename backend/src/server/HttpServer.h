@@ -302,9 +302,10 @@ public:
     /// share_in_booth_mode: under --noadmin, the share slots and a guest's PIN
     /// are let through (issue #40).
     void setBoothShare(bool allowed) { m_BoothShare = allowed; }
-    /// booth_stream_pin: under --noadmin, a stream is joined or taken over with
-    /// its own PIN, and the booth's PIN routes (/api/booth/*) are let through.
-    void setBoothPin(bool on) { m_BoothPin = on; }
+    /// multi_session_enabled: a device already signed in joins the stream
+    /// someone else is watching instead of ending it (issue #68), in admin
+    /// mode and under --noadmin alike.
+    void setMultiSession(bool on) { m_MultiSession = on; }
     AuthManager* authManager() const { return m_AuthManager; }
 
     /// Check whether the request carries a valid session cookie.
@@ -497,7 +498,7 @@ private:
     AuthManager* m_AuthManager = nullptr;
     bool m_AdminLocked = false;
     bool m_BoothShare = false;
-    bool m_BoothPin = false;
+    bool m_MultiSession = false;
 
     /// Per-run secret required on admin writes (see adminKeyMatches). Generated
     /// in the constructor, never written to disk.

@@ -683,9 +683,6 @@ void run_lan_http_routes_tests()
         req.boothShare = true;
         turnedAway(req);
         req = s.phone("GET", path, phone);
-        req.boothPin = true;
-        turnedAway(req);
-        req = s.phone("GET", path, phone);
         req.adminLocked = true;
         turnedAway(req);
         // The administrator turned it off.

@@ -304,29 +304,38 @@ public:
 
     bool shareInBoothMode() const;
 
-    // ── A booth's stream PIN (issue #68) ─────────────────────────────────────
+    // ── Several devices on one stream (issue #68) ────────────────────────────
     //
-    // Under --noadmin, each stream gets a PIN of its own, shown to whoever is
-    // watching it. A device this booth already knows enters it to join that
-    // stream as a guest, or to start another one in its place. Replaces the
-    // share links while it is on (share_in_booth_mode or not).
+    // A device already signed in that opens an app someone is streaming joins
+    // that stream instead of ending it: nobody's stream is ever ended by
+    // somebody else's. Everyone on a stream has the same level, the one who
+    // started it included. In admin mode and under --noadmin alike.
     //
     // File-only settings (no UI, no write route), seeded so they can be found,
     // read once at startup:
-    //   "booth_stream_pin"             bool, DEFAULT false — only a real true;
-    //   "booth_join_level"             "viewer" | "gamer" | "desktop" | "full",
-    //                                  DEFAULT "viewer" — anything else reads as
-    //                                  "viewer";
-    //   "booth_takeover_idle_minutes"  0..240, DEFAULT 15 — how long a stream may
-    //                                  go without any input before another device
-    //                                  may start in its place without its PIN; 0
-    //                                  never. Anything else reads as 15.
+    //   "multi_session_enabled"         bool, DEFAULT false — only a real true;
+    //   "multi_session_pin"             "" (DEFAULT: no PIN) or six digits that
+    //                                   whoever joins a stream already up types,
+    //                                   on top of being signed in. Never shown.
+    //                                   Anything else reads as no PIN;
+    //   "multi_session_level"           "viewer" | "gamer" | "desktop" | "full",
+    //                                   DEFAULT "full". Anything else reads as
+    //                                   "viewer", the least;
+    //   "session_idle_timeout_minutes"  0..1440, DEFAULT 30 — a stream nobody
+    //                                   used that long ends, under --noadmin
+    //                                   only; 0 never. Anything else reads as 30.
+    //
+    // The keys of 0.5.0 (booth_stream_pin, booth_join_level,
+    // booth_takeover_idle_minutes) leave the file at startup, with a log line.
 
-    bool boothStreamPin() const;
-    QString boothJoinLevel() const;
-    int boothTakeoverIdleMinutes() const;
-    static constexpr int kBoothTakeoverIdleMinutes = 15;
-    static constexpr int kBoothTakeoverIdleMaxMinutes = 240;
+    bool multiSessionEnabled() const;
+    QString multiSessionPin() const;
+    QString multiSessionLevel() const;
+    int sessionIdleTimeoutMinutes() const;
+    static constexpr int kSessionIdleTimeoutMinutes = 30;
+    static constexpr int kSessionIdleTimeoutMaxMinutes = 1440;
+    /// Six digits, nothing else: what multi_session_pin must hold to count.
+    static bool isMultiSessionPin(const QString& pin);
 
     // ── How long a remembered device stays signed in (issue #60) ─────────────
     //

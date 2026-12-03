@@ -170,6 +170,10 @@ void run_lan_http_tests()
     CHECK(route("GET", "/api/lan-http/pair/0123456789abcdef"));
     // Signing a TV out is done in Active Sessions, not by the TV.
     CHECK(!route("POST", "/api/lan-http/logout"));
+    // Joining someone's stream (issue #68) is proved with a browser's pairing
+    // key, which a TV on plain HTTP has none of: never on its path.
+    CHECK(!route("POST", "/api/hosts/abc-123/join"));
+    CHECK(!route("POST", "/api/booth/join"));
     // Static files are read, never written.
     CHECK(!route("POST", "/index.html"));
     CHECK(!route("PUT", "/js/app.js"));

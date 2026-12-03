@@ -111,9 +111,8 @@
 #include "server/AuthManager.h"
 #include "server/NetClassify.h"
 #include "server/RequestGuard.h"
-#include "server/BoothGate.h"
-#include "streaming/TakeoverNotice.h"
-#include "server/BoothPin.h"
+#include "server/MultiSessionGate.h"
+#include "server/MultiSessionPin.h"
 #include "server/OwnerProof.h"
 #include "server/ShareManager.h"
 #include "server/SeatClaims.h"
@@ -124,7 +123,7 @@
 #include "server/AppLinks.h"
 #include "server/routes/AppLinkRoutes.h"
 #include "server/routes/AuthRoutes.h"
-#include "server/routes/BoothRoutes.h"
+#include "server/routes/JoinRoutes.h"
 #include "server/routes/HostRoutes.h"
 #include "server/routes/HostAppRoutes.h"
 #include "server/routes/ShareRoutes.h"
@@ -1941,10 +1940,10 @@ static constexpr int kHostCancelGraceMs = 10000;
 // healthy stream: the page learns it only when its link times out, a few
 // seconds later, then asks why and starts the stream again (StreamEnds).
 static constexpr int kCrashGraceMs = 20000;
-// How long a start a booth's gate let through stays in reach of the next one
-// before its worker is in its slot (BoothPendingStart): a launch that never
-// answers in that time is not held against anyone.
-static constexpr qint64 kBoothPendingMs = 2 * 60 * 1000;
+// How long a start the multi-session gate let through stays in reach of the
+// next one before its worker is in its slot (GatePendingStart): a launch that
+// never answers in that time is not held against anyone.
+static constexpr qint64 kGatePendingMs = 2 * 60 * 1000;
 
 // Where a slot's two signaling ports live, and how many slots fit:
 // planSlotPorts() in server/SlotPortPlan.h.
@@ -3041,16 +3040,17 @@ int main(int argc, char* argv[])
     server.setBoothShare(boothShare);
     if (boothShare)
         Logger::info("[Auth] Booth mode: sharing during a stream stays on (share_in_booth_mode)");
-    const bool boothPin = adminLocked && appSettings.boothStreamPin();
-    server.setBoothPin(boothPin);
-    if (boothPin)
-        Logger::info(
-            QStringLiteral("[Auth] Booth mode: a stream is joined or taken over with its "
-                           "own PIN (booth_stream_pin; joiners as %1, idle escape %2)")
-                .arg(appSettings.boothJoinLevel(),
-                     appSettings.boothTakeoverIdleMinutes() > 0
-                         ? QStringLiteral("%1 min").arg(appSettings.boothTakeoverIdleMinutes())
-                         : QStringLiteral("off")));
+    // Several devices on one stream (issue #68): in admin mode and under
+    // --noadmin alike. Never the PIN in the log, only whether one is set.
+    const bool multiSession = appSettings.multiSessionEnabled();
+    server.setMultiSession(multiSession);
+    if (multiSession)
+        Logger::info(QStringLiteral("[Auth] Several devices on one stream: a device signed in "
+                                    "joins the stream it opens (multi_session_enabled; level %1, "
+                                    "%2)")
+                         .arg(appSettings.multiSessionLevel(),
+                              appSettings.multiSessionPin().isEmpty() ? QStringLiteral("no PIN")
+                                                                      : QStringLiteral("PIN set")));
     // The machine's name for a signed-in session only: the entry link alone
     // does not say whose machine is behind it (HomeScreenShell.h).
     server.setHomeScreenIdentity([&appSettings, &authManager, &server](const HttpRequest& req) {
@@ -3141,38 +3141,15 @@ int main(int argc, char* argv[])
     qInfo() << "[Session] Stream slots: reserved" << kTotalSlots << "max" << kMaxSlots
             << "— slot 0 signaling" << signalingPort << ", slots 1.. from" << kSlotPlan.extraBase;
 
-    // ── A booth's stream PINs (booth_stream_pin, issue #68) ───────────────────
-    // One PIN per owner stream, kept under a key naming its host, its app and
-    // who started it: the standby leg of a quality switch is the same stream and
-    // keeps it, a stream someone else starts gets one of its own. The PINs of
-    // streams that ended go whenever a slot is let go.
-    BoothPin boothPins;
+    // ── Several devices on one stream (multi_session_enabled, issue #68) ─────
+    // The tries at multi_session_pin, whoever makes them (MultiSessionPin): the
+    // PIN itself is the settings file's.
+    MultiSessionPin joinPins;
     const auto isOwnerSlot = [](int i) { return i < kOwnerSlots || i >= kTotalSlots; };
-    const auto boothStreamKey = [](const SessionPool::Slot& sl) -> QString {
-        // Who, as a digest: a session's token, nothing for this machine, and
-        // the browser's id for an owner nobody knows (two such are two keys).
-        const QByteArray who = sl.owner.kind == StreamOwner::Kind::Session ? sl.owner.token.toUtf8()
-                               : sl.owner.kind == StreamOwner::Kind::Unknown
-                                   ? sl.clientUniqueId.toUtf8()
-                                   : QByteArray();
-        return QStringLiteral("%1|%2|%3:%4")
-            .arg(sl.hostUuid)
-            .arg(sl.appId)
-            .arg(QLatin1String(StreamOwner::kindName(sl.owner.kind)),
-                 QString::fromLatin1(
-                     QCryptographicHash::hash(who, QCryptographicHash::Sha256).toHex()));
-    };
-    const auto liveBoothKeys = [&g_Pool, isOwnerSlot, boothStreamKey]() {
-        QSet<QString> keys;
-        for (int i = 0; i < g_Pool.size(); ++i)
-            if (isOwnerSlot(i) && g_Pool.at(i).worker && !g_Pool.at(i).hostUuid.isEmpty())
-                keys.insert(boothStreamKey(g_Pool.at(i)));
-        return keys;
-    };
     // Starts the gate let through whose worker is not in its slot yet (a launch
     // takes seconds): the next start finds them in reach as if they were up,
-    // until they answer, or for kBoothPendingMs at most.
-    struct BoothPendingStart
+    // until they answer, or for kGatePendingMs at most.
+    struct GatePendingStart
     {
         QString hostUuid;
         int appId = 0;
@@ -3180,13 +3157,8 @@ int main(int argc, char* argv[])
         StreamOwner owner;
         qint64 sinceMs = 0;
     };
-    QHash<quint64, BoothPendingStart> boothPendingStarts;
-    quint64 boothPendingSeq = 0;
-    // The PIN check of a start or a stop that would take someone else's stream
-    // over (boothTakeoverRefusal), set below once what it needs exists.
-    std::function<std::optional<HttpResponse>(const HttpRequest&, const QJsonObject&,
-                                              const BoothTakeover&)>
-        boothTakeover;
+    QHash<quint64, GatePendingStart> gatePendingStarts;
+    quint64 gatePendingSeq = 0;
 
     // Thin names kept over the pool: they read better at the call sites and
     // leave the slot arithmetic in one place.
@@ -3561,11 +3533,11 @@ int main(int argc, char* argv[])
     // down. Suppresses the slot's normal ended-cleanup (no Sunshine /cancel:
     // take-over and standby-restart both want the Sunshine session kept alive
     // for the /resume that follows). The host object self-deletes on exit.
-    // @p takeoverDetail: what a take-over notice says beyond itself, in a booth
-    // whose streams have PINs (TakeoverNotice); empty everywhere else.
-    auto detachWorkerSlot = [&g_Pool, &authManager, &g_StreamEnds, &historyEnd, &boothPins,
-                             liveBoothKeys](int i, bool takenOver, bool sessionEnded = false,
-                                            const QJsonObject& takeoverDetail = QJsonObject()) {
+    // @p takeoverDetail: what a take-over notice says beyond itself
+    // (TakeoverNotice); empty everywhere else.
+    auto detachWorkerSlot = [&g_Pool, &authManager, &g_StreamEnds,
+                             &historyEnd](int i, bool takenOver, bool sessionEnded = false,
+                                          const QJsonObject& takeoverDetail = QJsonObject()) {
         SessionPool::Slot& sl = g_Pool.at(i);
         StreamWorkerHost* old = g_Pool.workerAs<StreamWorkerHost>(i);
         const QString token = sl.sessionToken;
@@ -3585,8 +3557,6 @@ int main(int argc, char* argv[])
         sl.sessionToken.clear();
         sl.owner = StreamOwner{};
         sl.appId = 0;
-        // A stream gone takes its PIN along; the standby leg of the same one keeps it.
-        boothPins.retainOnly(liveBoothKeys());
         if (onVirtualDisplay) VirtualDisplayJob::instance().releaseSoon();
         if (g_RestoreKeptSoon && !VirtualDisplayJob::keptDisplay().isEmpty())
             g_RestoreKeptSoon(kKeptReleaseGraceMs);
@@ -4547,10 +4517,10 @@ int main(int argc, char* argv[])
                             : StreamEnds::name(StreamEnds::State::Unknown)}});
     });
 
-    // ── A booth's take-over gate (booth_stream_pin, issue #68) ───────────────
-    // The machine a stream's owner streams from, as a prompt or a notice names
-    // it. Never the session's token.
-    const auto boothOwnerName = [&authManager](const StreamOwner& owner) -> QString {
+    // ── The multi-session gate (multi_session_enabled, issue #68) ────────────
+    // The machine a stream's owner streams from, as the page's offer to join
+    // names it. Never the session's token.
+    const auto streamOwnerName = [&authManager](const StreamOwner& owner) -> QString {
         switch (owner.kind) {
         case StreamOwner::Kind::Session: return authManager.sessionMachineName(owner.token);
         case StreamOwner::Kind::ThisMachine: return QSysInfo::machineHostName();
@@ -4558,124 +4528,85 @@ int main(int argc, char* argv[])
         }
         return QString();
     };
-    // When somebody last used the streams of @p keys on @p hostUuid: their own
-    // input, or their start until there is some, and the input of the guests
-    // on that host, which only counts once their level let it through (their
-    // arrival does not). 0 when none of them is there.
-    const auto boothLastActivity =
-        [&g_Pool, isOwnerSlot, boothStreamKey](const QString& hostUuid, const QSet<QString>& keys) {
-            qint64 last = 0;
-            for (int i = 0; i < g_Pool.size(); ++i) {
-                const SessionPool::Slot& sl = g_Pool.at(i);
-                if (!g_Pool.live(i) || sl.hostUuid != hostUuid) continue;
-                const auto* w = g_Pool.workerAs<StreamWorkerHost>(i);
-                if (!w) continue;
-                if (!isOwnerSlot(i))
-                    last = qMax(last, w->lastInputMs());
-                else if (keys.contains(boothStreamKey(sl)))
-                    last = qMax(last, qMax(w->createdMs(), w->lastInputMs()));
-            }
-            return last;
-        };
-    // What the gate says of a request on @p hostUuid, and whose stream is in
-    // the way when it is someone else's.
-    struct BoothCall
+    // What the gate says of a request on a host, and the machine of the
+    // first stream of someone else's in reach.
+    struct GateCall
     {
-        BoothGate::Decision decision;
+        MultiSessionGate::Decision decision;
         StreamOwner requester;
-        BoothTakeover target; ///< the first stream of someone else's in reach
+        QString ownerName;
     };
     // The streams of @p hostUuid a request reaches are every owner stream up
     // there, a start let through a moment ago that is not up yet, and the
     // stream this process runs itself when streams do not run in workers;
     // @p reaches leaves out one the request cannot touch (a slot as a start
     // would leave it, an index of -1 for the two not in a slot).
-    const auto boothGate =
-        [&g_Pool, &appSettings, &boothPendingStarts, &g_ActiveRelay, &g_ActiveMediaTrackRelay,
-         &g_ActiveStreamRelay, &g_ActiveHostUuid, &g_ActiveSessionToken, &g_ActiveClientUniqueId,
-         isOwnerSlot, boothStreamKey, boothOwnerName, boothLastActivity](
-            const HttpRequest& req, const QString& hostUuid, BoothGate::Action action,
-            const std::function<bool(const SessionPool::Slot&, int)>& reaches) {
-            BoothCall call;
-            call.requester =
-                StreamOwner::of(req.isThisMachine, HttpServer::streamTokenFromRequest(req));
-            BoothGate::Input in;
-            in.keyOn = req.boothPin;
-            in.requester = call.requester;
-            in.action = action;
-            in.nowMs = QDateTime::currentMSecsSinceEpoch();
-            in.idleMinutes = appSettings.boothTakeoverIdleMinutes();
-            QList<int> apps;
-            const auto add = [&in, &apps, &boothStreamKey](const SessionPool::Slot& sl, int slot) {
-                in.inReach.append({sl.owner, boothStreamKey(sl), slot});
-                apps.append(sl.appId);
-            };
-            for (int i = 0; in.keyOn && i < g_Pool.size(); ++i) {
-                const SessionPool::Slot& sl = g_Pool.at(i);
-                if (isOwnerSlot(i) && g_Pool.live(i) && sl.hostUuid == hostUuid && reaches(sl, i))
-                    add(sl, i);
-            }
-            for (const BoothPendingStart& p : boothPendingStarts) {
-                if (!in.keyOn || p.hostUuid != hostUuid || in.nowMs - p.sinceMs > kBoothPendingMs)
-                    continue;
-                SessionPool::Slot pending;
-                pending.hostUuid = p.hostUuid;
-                pending.appId = p.appId;
-                pending.clientUniqueId = p.clientUniqueId;
-                pending.owner = p.owner;
-                if (reaches(pending, -1)) add(pending, -1);
-            }
-            if (in.keyOn && g_ActiveHostUuid == hostUuid &&
-                (g_ActiveRelay || g_ActiveMediaTrackRelay || g_ActiveStreamRelay)) {
-                // Who started it was never kept: its session, or nobody known.
-                SessionPool::Slot inProcess;
-                inProcess.hostUuid = hostUuid;
-                inProcess.clientUniqueId = g_ActiveClientUniqueId;
-                inProcess.sessionToken = g_ActiveSessionToken;
-                inProcess.owner = StreamOwner::of(false, g_ActiveSessionToken);
-                if (reaches(inProcess, -1)) add(inProcess, -1);
-            }
-
-            QSet<QString> others;
-            for (int k = 0; k < in.inReach.size(); ++k) {
-                if (in.inReach.at(k).owner.sameAs(call.requester)) continue;
-                if (others.isEmpty()) {
-                    call.target.hostUuid = hostUuid;
-                    call.target.streamKey = in.inReach.at(k).key;
-                    call.target.ownerName = boothOwnerName(in.inReach.at(k).owner);
-                    call.target.appId = apps.at(k);
-                }
-                others.insert(in.inReach.at(k).key);
-            }
-            in.lastActivityMs = boothLastActivity(hostUuid, others);
-            call.decision = BoothGate::decide(in);
-            if (!others.isEmpty())
-                qInfo() << "[Booth] A request on host" << hostUuid
-                        << "reaching another's stream:" << BoothGate::whyName(call.decision.why);
-            return call;
+    const auto streamGate = [&g_Pool, &gatePendingStarts, &g_ActiveRelay, &g_ActiveMediaTrackRelay,
+                             &g_ActiveStreamRelay, &g_ActiveHostUuid, &g_ActiveSessionToken,
+                             &g_ActiveClientUniqueId, isOwnerSlot, streamOwnerName](
+                                const HttpRequest& req, const QString& hostUuid,
+                                MultiSessionGate::Action action,
+                                const std::function<bool(const SessionPool::Slot&, int)>& reaches) {
+        GateCall call;
+        call.requester =
+            StreamOwner::of(req.isThisMachine, HttpServer::streamTokenFromRequest(req));
+        MultiSessionGate::Input in;
+        in.keyOn = req.multiSession;
+        in.requester = call.requester;
+        in.action = action;
+        // The administrator's way out ends a stream, never starts one
+        // (MultiSessionGate): the same rule as a device's own seat.
+        in.administrator = SeatClaims::adminEscape(req);
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        const auto add = [&in](const SessionPool::Slot& sl, int slot) {
+            in.inReach.append({sl.owner, sl.appId, slot});
         };
-    // The answer to give when the gate does not let a request through as it
-    // is: nullopt when it goes on, the PIN it needed having held (and moved).
-    const auto boothRefusal =
-        [&boothTakeover](const HttpRequest& req, const QJsonObject& body, const BoothCall& call,
-                         BoothGate::Action action) -> std::optional<HttpResponse> {
-        if (call.decision.allowed()) return std::nullopt;
-        if (call.decision.verdict == BoothGate::Verdict::NeedPin && boothTakeover)
-            return boothTakeover(req, body, call.target);
-        return HttpResponse::json(QJsonObject{{QStringLiteral("error"), call.decision.code()}},
-                                  call.decision.status(action));
-    };
+        for (int i = 0; in.keyOn && i < g_Pool.size(); ++i) {
+            const SessionPool::Slot& sl = g_Pool.at(i);
+            if (isOwnerSlot(i) && g_Pool.live(i) && sl.hostUuid == hostUuid && reaches(sl, i))
+                add(sl, i);
+        }
+        for (const GatePendingStart& p : gatePendingStarts) {
+            if (!in.keyOn || p.hostUuid != hostUuid || nowMs - p.sinceMs > kGatePendingMs) continue;
+            SessionPool::Slot pending;
+            pending.hostUuid = p.hostUuid;
+            pending.appId = p.appId;
+            pending.clientUniqueId = p.clientUniqueId;
+            pending.owner = p.owner;
+            if (reaches(pending, -1)) add(pending, -1);
+        }
+        if (in.keyOn && g_ActiveHostUuid == hostUuid &&
+            (g_ActiveRelay || g_ActiveMediaTrackRelay || g_ActiveStreamRelay)) {
+            // Who started it was never kept: its session, or nobody known.
+            SessionPool::Slot inProcess;
+            inProcess.hostUuid = hostUuid;
+            inProcess.clientUniqueId = g_ActiveClientUniqueId;
+            inProcess.sessionToken = g_ActiveSessionToken;
+            inProcess.owner = StreamOwner::of(false, g_ActiveSessionToken);
+            if (reaches(inProcess, -1)) add(inProcess, -1);
+        }
 
-    // What the owner of a stream the gate let go is told beyond "taken over":
-    // with its PIN, or after the idle time, and by which machine. Nothing when
-    // it was not someone else's, or this machine took it.
-    const auto boothNoticeFor = [&appSettings, boothOwnerName](const BoothCall& call) {
-        const QString by = boothOwnerName(call.requester);
-        if (call.decision.verdict == BoothGate::Verdict::NeedPin)
-            return TakeoverNotice::withPin(by);
-        if (call.decision.verdict == BoothGate::Verdict::AllowIdle)
-            return TakeoverNotice::afterIdle(by, appSettings.boothTakeoverIdleMinutes());
-        return QJsonObject();
+        call.decision = MultiSessionGate::decide(in);
+        if (call.decision.firstOther >= 0)
+            call.ownerName = streamOwnerName(in.inReach.at(call.decision.firstOther).owner);
+        if (call.decision.why != MultiSessionGate::Why::KeyOff &&
+            call.decision.why != MultiSessionGate::Why::NothingInReach &&
+            call.decision.why != MultiSessionGate::Why::SameOwner)
+            qInfo() << "[Join] A request on host" << hostUuid
+                    << "reaching another's stream:" << MultiSessionGate::whyName(call.decision.why);
+        return call;
+    };
+    // The answer to give when the gate does not let a request through: a
+    // start is told whose stream is there and what it streams, so the page
+    // offers to join it. nullopt when it goes on.
+    const auto gateRefusal = [](const GateCall& call) -> std::optional<HttpResponse> {
+        if (call.decision.allowed()) return std::nullopt;
+        QJsonObject obj{{QStringLiteral("error"), call.decision.code()}};
+        if (call.decision.verdict == MultiSessionGate::Verdict::Join) {
+            obj[QStringLiteral("owner")] = call.ownerName;
+            obj[QStringLiteral("app_id")] = call.decision.appId;
+        }
+        return HttpResponse::json(obj, call.decision.status());
     };
 
     // Phase 5: Start streaming — launch app + RTSP handshake
@@ -4688,8 +4619,8 @@ int main(int argc, char* argv[])
                             &quitsPerDevice, &quitDeviceApp, &releaseSeatIfIdle, &slotSignalingPort,
                             &slotWsPath, &anyOtherSlotLive, &reapCoopSession, &server, &appSettings,
                             &authManager, &sessionMetrics, &routerPorts, stunServer, &historyBegin,
-                            &historyEnd, &boothGate, &boothRefusal, &boothNoticeFor,
-                            &boothPendingStarts, &boothPendingSeq,
+                            &historyEnd, &streamGate, &gateRefusal, &gatePendingStarts,
+                            &gatePendingSeq,
                             &seatRefusal](const HttpRequest& req, ResponseCallback respond) {
         QString uuid = req.pathParams.value("id");
         if (uuid.isEmpty()) {
@@ -4919,44 +4850,39 @@ int main(int argc, char* argv[])
                    g_Pool.at(i).appId != 0 && g_Pool.at(i).appId != reqAppId;
         };
 
-        // ── A booth's stream PINs (booth_stream_pin, issue #68) ────────────────
+        // ── Several devices on one stream (multi_session_enabled, issue #68) ──
         // Someone else's stream on this host stays theirs: a start that would
-        // end, replace or share it needs its PIN, unless the gate says
-        // otherwise (BoothGate). Asked before anything is counted, claimed or
-        // torn down; the start then holds its place until it answers.
-        QJsonObject boothNotice; // what the owners of the streams let go are told
-        StreamOwner boothRequester;
-        QList<int> boothTakes; // their slots the gate counted, all ended below
-        if (req.boothPin) {
-            const BoothGate::Action action =
-                standby                                            ? BoothGate::Action::Standby
-                : !body.value("reconnect_of").toString().isEmpty() ? BoothGate::Action::Reconnect
-                : body.value("transport_index").toInt(0) > 0       ? BoothGate::Action::Fallback
-                                                                   : BoothGate::Action::Fresh;
+        // end, replace or share it is told to join it instead
+        // (MultiSessionGate). Asked before anything is counted, claimed or torn
+        // down; the start then holds its place until it answers.
+        if (req.multiSession) {
+            using GateAction = MultiSessionGate::Action;
+            const GateAction action =
+                standby                                            ? GateAction::Standby
+                : !body.value("reconnect_of").toString().isEmpty() ? GateAction::Reconnect
+                : body.value("transport_index").toInt(0) > 0       ? GateAction::Fallback
+                                                                   : GateAction::Fresh;
             // Every owner stream of this host, but one this start leaves beside
             // it: another device's own session upstream, or another app where
             // apps run side by side.
             const QString device = sanitizeClientUniqueId(reqDevice);
-            const BoothCall call =
-                boothGate(req, uuid, action, [&](const SessionPool::Slot& sl, int) {
+            const GateCall call =
+                streamGate(req, uuid, action, [&](const SessionPool::Slot& sl, int) {
                     if (backendIsMultiUser && !sl.clientUniqueId.isEmpty() &&
                         sl.clientUniqueId != device)
                         return false;
                     return !(backendConcurrentApps && sl.appId != 0 && sl.appId != reqAppId);
                 });
-            if (auto refused = boothRefusal(req, body, call, action)) {
+            if (auto refused = gateRefusal(call)) {
                 respond(*refused);
                 return;
             }
-            boothNotice = boothNoticeFor(call);
-            boothRequester = call.requester;
-            boothTakes = call.decision.othersSlots;
             // In reach of the next start from here until this one answers.
-            const quint64 pendingId = ++boothPendingSeq;
-            boothPendingStarts.insert(pendingId, {uuid, reqAppId, device, call.requester,
-                                                  QDateTime::currentMSecsSinceEpoch()});
-            respond = [respond, pendingId, &boothPendingStarts](HttpResponse r) {
-                boothPendingStarts.remove(pendingId);
+            const quint64 pendingId = ++gatePendingSeq;
+            gatePendingStarts.insert(pendingId, {uuid, reqAppId, device, call.requester,
+                                                 QDateTime::currentMSecsSinceEpoch()});
+            respond = [respond, pendingId, &gatePendingStarts](HttpResponse r) {
+                gatePendingStarts.remove(pendingId);
                 respond(std::move(r));
             };
         }
@@ -5125,27 +5051,14 @@ int main(int argc, char* argv[])
                 // Reclaiming it would end a stream the user is still watching in
                 // another tab, which is exactly what the take-over must not do.
                 if (slotStreamsAnotherApp(i)) continue;
-                // Its owner told why, when the booth's gate let it go.
-                const QJsonObject detail =
-                    g_Pool.at(i).owner.sameAs(boothRequester) ? QJsonObject() : boothNotice;
-                StreamWorkerHost* w = detachWorkerSlot(i, true, false, detail);
+                StreamWorkerHost* w = detachWorkerSlot(i, true);
                 // Serialize the new worker behind whichever child still holds
                 // the ports for the slot we are about to use.
                 if (i == reqSlot) previousWorker = w;
             }
             // Slot claimed above kOwnerSlots (a second host): only its own
             // remnant is in the way.
-            if (reqSlot >= kOwnerSlots)
-                previousWorker = detachWorkerSlot(
-                    reqSlot, true, false,
-                    g_Pool.at(reqSlot).owner.sameAs(boothRequester) ? QJsonObject() : boothNotice);
-            // A booth: whatever of someone else's the gate let this start
-            // through on ends with it, a stream of theirs beside slots 0 and 1
-            // too, its owner told why. What was protected is what is taken.
-            for (const int i : boothTakes) {
-                if (!g_Pool.live(i) || g_Pool.at(i).hostUuid != uuid) continue;
-                detachWorkerSlot(i, true, false, boothNotice);
-            }
+            if (reqSlot >= kOwnerSlots) previousWorker = detachWorkerSlot(reqSlot, true);
         }
         if (!standby && g_ActiveRelay) {
             DataChannelRelay* old = g_ActiveRelay;
@@ -7117,9 +7030,9 @@ int main(int argc, char* argv[])
                               &g_LiveSunshineUids, &g_DualSupport, &g_SingleSessionHosts,
                               &dropPendingHostCancel, &detachWorkerSlot, &appOutlivesStream,
                               &anyOtherSlotLive, &endPlayerSessions, &quitsPerDevice,
-                              &quitDeviceApp, &releaseSeatIfIdle, &reapCoopSession, &boothGate,
-                              &boothRefusal, &seatRefusal](const HttpRequest& req,
-                                                           const ResponseCallback& respond) {
+                              &quitDeviceApp, &releaseSeatIfIdle, &reapCoopSession, &streamGate,
+                              &gateRefusal, &seatRefusal](const HttpRequest& req,
+                                                          const ResponseCallback& respond) {
             QString uuid = req.pathParams.value("id");
             qInfo() << "[quit] ENTER — uuid=" << uuid << "relay=" << g_ActiveRelay.data()
                     << "relay valid=" << (!g_ActiveRelay.isNull());
@@ -7179,24 +7092,25 @@ int main(int argc, char* argv[])
             // records it. Empty for localhost.
             const QString quitSessionToken = HttpServer::streamTokenFromRequest(req);
 
-            // A booth whose streams have PINs: a Stop ends the caller's own
-            // streams only, unless it comes from this machine (BoothGate). The
-            // browser's id is the page's word, so it never names a stream to
-            // end on its own: one it reaches that is someone else's refuses
+            // Several devices on one stream: a Stop ends the caller's own
+            // streams only, unless the administrator asks (MultiSessionGate).
+            // The browser's id is the page's word, so it never names a stream
+            // to end on its own: one it reaches that is someone else's refuses
             // the whole Stop, its /cancel included. And a Stop that ends the
             // host's app for everyone (the host-wide /cancel below) reaches
             // every stream there, whatever id it names. Asked before anything
             // of the host is touched or remembered.
-            if (req.boothPin) {
+            if (req.multiSession) {
                 const bool endsTheApp =
                     !keepHostSession && host->takesHostCancel() && !quitsPerDevice(host->uuid);
-                const BoothCall call = boothGate(
-                    req, host->uuid, BoothGate::Action::Quit,
-                    [endsTheApp, &quitUniqueId](const SessionPool::Slot& sl, int) {
-                        return BoothGate::quitReaches(endsTheApp, quitUniqueId, sl.clientUniqueId);
-                    });
-                if (auto refused = boothRefusal(req, qbody, call, BoothGate::Action::Quit)) {
-                    qInfo() << "[quit] Refused: it reaches another's stream in a booth";
+                const GateCall call =
+                    streamGate(req, host->uuid, MultiSessionGate::Action::Quit,
+                               [endsTheApp, &quitUniqueId](const SessionPool::Slot& sl, int) {
+                                   return MultiSessionGate::quitReaches(endsTheApp, quitUniqueId,
+                                                                        sl.clientUniqueId);
+                               });
+                if (auto refused = gateRefusal(call)) {
+                    qInfo() << "[quit] Refused: it reaches another's stream";
                     respond(*refused);
                     return;
                 }
@@ -7529,48 +7443,35 @@ int main(int argc, char* argv[])
         "/api/hosts/:id/stop-session",
         launchGate.guardStop([&computerManager, &g_Pool, &g_LiveSunshineUids, &detachWorkerSlot,
                               &endPlayerSessions, &quitsPerDevice, &quitDeviceApp,
-                              &releaseSeatIfIdle, &boothGate, &boothRefusal, &boothNoticeFor,
-                              &seatRefusal](const HttpRequest& req,
-                                            const ResponseCallback& respond) {
+                              &releaseSeatIfIdle, &streamGate, &gateRefusal, &seatRefusal](
+                                 const HttpRequest& req, const ResponseCallback& respond) {
             NvComputer* host = computerManager.getHost(req.pathParams.value("id"));
             if (!host) {
                 respond(HttpResponse::error(404, "Host not found"));
                 return;
             }
 
-            // A booth whose streams have PINs: someone else's streams on this
-            // host end with their PIN, from this machine, or once nobody used
-            // them for the idle time (BoothGate). Where each device has a seat
-            // of its own, the asking device's seat only.
-            QJsonObject boothNotice;
-            StreamOwner boothRequester;
-            QList<int> boothTakes;
-            if (req.boothPin) {
+            // Several devices on one stream: someone else's streams on this host
+            // are never ended by this, unless the administrator asks
+            // (MultiSessionGate). Where each device has a seat of its own, the
+            // asking device's seat only.
+            if (req.multiSession) {
                 const QJsonObject body = QJsonDocument::fromJson(req.body).object();
                 const QString seat =
                     quitsPerDevice(host->uuid)
                         ? sanitizeClientUniqueId(body["client_uniqueid"].toString())
                         : QString();
-                const BoothCall call =
-                    boothGate(req, host->uuid, BoothGate::Action::StopSession,
-                              [&seat](const SessionPool::Slot& sl, int) {
-                                  return seat.isEmpty() || sl.clientUniqueId == seat;
-                              });
-                if (auto refused = boothRefusal(req, body, call, BoothGate::Action::StopSession)) {
+                const GateCall call =
+                    streamGate(req, host->uuid, MultiSessionGate::Action::StopSession,
+                               [&seat](const SessionPool::Slot& sl, int) {
+                                   return seat.isEmpty() || sl.clientUniqueId == seat;
+                               });
+                if (auto refused = gateRefusal(call)) {
                     respond(*refused);
                     return;
                 }
-                boothNotice = boothNoticeFor(call);
-                boothRequester = call.requester;
-                boothTakes = call.decision.othersSlots;
             }
-            // A stream of someone else's the gate let go: its owner is told why.
-            const auto endSlot = [&](int i) {
-                if (!boothNotice.isEmpty() && !g_Pool.at(i).owner.sameAs(boothRequester))
-                    detachWorkerSlot(i, true, false, boothNotice);
-                else
-                    detachWorkerSlot(i, false);
-            };
+            const auto endSlot = [&](int i) { detachWorkerSlot(i, false); };
 
             // A host where each device has its own seat: "Quit" is the asking
             // device's, on its seat. Its streams end, its seat's app is quit
@@ -7623,10 +7524,6 @@ int main(int argc, char* argv[])
             endPlayerSessions(host->uuid, ShareManager::EndReason::OwnerStop);
             for (int i : g_Pool.slotsOnHost(host->uuid, kOwnerSlots))
                 endSlot(i);
-            // And every other slot of someone else's the gate counted: a stream
-            // of theirs beside slots 0 and 1 ends here too, told why.
-            for (const int i : boothTakes)
-                if (g_Pool.live(i) && g_Pool.at(i).hostUuid == host->uuid) endSlot(i);
 
             // Sunshine's /cancel is keyed by the uniqueid that launched the
             // session, so every live one has to be named. The set is emptied
@@ -8705,15 +8602,15 @@ int main(int argc, char* argv[])
             readyThenStart();
     };
 
-    // ── A booth's stream PIN (booth_stream_pin, issue #68) ────────────────────
-    // The owner stream of a host, as the PIN routes need it: on a named app when
-    // one is (two people may stream two apps of a native host side by side).
-    const auto boothStreamOf = [&g_Pool, &computerManager, isOwnerSlot,
-                                boothStreamKey](const QString& hostUuid, int appId) {
-        BoothRoutesDeps::Stream s;
+    // ── Several devices on one stream (multi_session_enabled, issue #68) ─────
+    // The owner stream of a host, as the join route needs it: on a named app
+    // when one is (two people may stream two apps of a native host side by side).
+    const auto joinStreamOf = [&g_Pool, &computerManager, isOwnerSlot](const QString& hostUuid,
+                                                                       int appId) {
+        JoinRoutesDeps::Stream s;
         if (NvComputer* host = computerManager.getHost(hostUuid)) {
             const QString backend = host->backendType;
-            // Each device has its own session there: nothing is taken over.
+            // Each device has its own session there: there is nobody's to join.
             s.supported = backend != QLatin1String("wolf") && backend != QLatin1String("multiseat");
         }
         for (int i = 0; i < g_Pool.size(); ++i) {
@@ -8721,7 +8618,6 @@ int main(int argc, char* argv[])
             if (!isOwnerSlot(i) || !sl.worker || sl.hostUuid != hostUuid) continue;
             if (appId > 0 && sl.appId != appId) continue;
             s.live = true;
-            s.key = boothStreamKey(sl);
             s.appId = sl.appId;
             s.owner = sl.owner;
             break;
@@ -8730,64 +8626,36 @@ int main(int argc, char* argv[])
     };
     auto ownerProofs = std::make_shared<OwnerProof>();
     shareDeps.proofs = ownerProofs;
-    shareDeps.boothPinFor = [&shareManager, &boothPins, boothStreamOf,
-                             liveBoothKeys](int slot) -> std::pair<QString, qint64> {
-        const BoothRoutesDeps::Stream s =
-            boothStreamOf(shareManager.hostForSlot(slot), shareManager.appForSlot(slot));
-        if (!s.live || !s.supported) return {};
-        boothPins.retainOnly(liveBoothKeys());
-        if (!boothPins.has(s.key)) boothPins.mint(s.key);
-        return {boothPins.read(s.key), static_cast<qint64>(boothPins.generation(s.key))};
-    };
-    shareDeps.boothManages = [&shareManager, boothStreamOf](const HttpRequest& req, int slot) {
-        const BoothRoutesDeps::Stream s =
-            boothStreamOf(shareManager.hostForSlot(slot), shareManager.appForSlot(slot));
-        return s.live && s.owner.sameAs(StreamOwner::of(req.isThisMachine,
-                                                        HttpServer::sessionTokenFromRequest(req)));
-    };
-    shareDeps.boothGuestGone = [&boothPins, boothStreamOf](const QString& hostUuid, int appId) {
-        const BoothRoutesDeps::Stream s = boothStreamOf(hostUuid, appId);
-        if (s.live && boothPins.has(s.key)) boothPins.rotate(s.key, BoothPin::Reason::Departed);
-    };
-    QObject::connect(&shareManager, &ShareManager::boothGuestStreamEnded, qApp,
-                     [&shareManager, guestGone = shareDeps.boothGuestGone](int slot) {
-                         guestGone(shareManager.hostForSlot(slot), shareManager.appForSlot(slot));
-                     });
 
     registerShareRoutes(server, shareManager, shareDeps);
 
-    BoothRoutesDeps boothDeps;
-    boothDeps.sessionToken = [](const HttpRequest& req) {
+    JoinRoutesDeps joinDeps;
+    joinDeps.sessionToken = [](const HttpRequest& req) {
         return HttpServer::sessionTokenFromRequest(req);
     };
-    boothDeps.pairingKey = [&authManager](const QString& token) {
+    joinDeps.pairingKey = [&authManager](const QString& token) {
         return authManager.sessionPairingKey(token);
     };
-    boothDeps.machineName = [&authManager](const QString& token) {
+    joinDeps.machineName = [&authManager](const QString& token) {
         return authManager.sessionMachineName(token);
     };
-    boothDeps.hostKeyId = [&appSettings]() {
+    joinDeps.hostKeyId = [&appSettings]() {
         return PairingCrypto::keyId(appSettings.hostSigningPublicKey());
     };
     // The caller the server trusts: through a proxy on this machine, the
     // visitor it names; through the tunnel, the address ICE settled on.
-    boothDeps.addressKey = [](const HttpRequest& req) {
+    joinDeps.addressKey = [](const HttpRequest& req) {
         return AuthManager::rateLimitKey(
             AuthManager::attemptAddress(req.clientAddress, req.headers));
     };
-    boothDeps.reportAuthFailure = [&server](const QString& address) {
+    joinDeps.reportAuthFailure = [&server](const QString& address) {
         server.reportAuthFailure(address);
     };
-    boothDeps.ownerStream = boothStreamOf;
-    boothDeps.liveStreamKeys = liveBoothKeys;
-    boothDeps.joinLevel = [&appSettings]() { return appSettings.boothJoinLevel(); };
-    boothDeps.nowMs = []() { return QDateTime::currentMSecsSinceEpoch(); };
-    registerBoothRoutes(*server.router(), shareManager, boothPins, *ownerProofs, boothDeps);
-    boothTakeover = [&boothPins, ownerProofs, boothDeps](const HttpRequest& req,
-                                                         const QJsonObject& body,
-                                                         const BoothTakeover& target) {
-        return boothTakeoverRefusal(boothPins, *ownerProofs, boothDeps, req, body, target);
-    };
+    joinDeps.ownerStream = joinStreamOf;
+    joinDeps.pin = [&appSettings]() { return appSettings.multiSessionPin(); };
+    joinDeps.level = [&appSettings]() { return appSettings.multiSessionLevel(); };
+    joinDeps.nowMs = []() { return QDateTime::currentMSecsSinceEpoch(); };
+    registerJoinRoutes(*server.router(), shareManager, joinPins, *ownerProofs, joinDeps);
 
     // Diagnostics: the browsers' console (debug mode) and the "Download logs"
     // archive. Static: its thread must be joined after the event loop, and

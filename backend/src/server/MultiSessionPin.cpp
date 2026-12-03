@@ -15,12 +15,11 @@
  * this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include "server/BoothPin.h"
+#include "server/MultiSessionPin.h"
 
 #include <QByteArray>
 #include <QCryptographicHash>
 #include <QDateTime>
-#include <QRandomGenerator>
 
 namespace {
 
@@ -39,101 +38,21 @@ QString addressBucket(const QString& addressKey)
 
 } // namespace
 
-BoothPin::BoothPin()
+MultiSessionPin::MultiSessionPin()
     : m_Clock([]() { return QDateTime::currentSecsSinceEpoch(); })
-    , m_Generator([]() {
-        const quint32 n = QRandomGenerator::system()->bounded(1000000u);
-        return QStringLiteral("%1").arg(n, kDigits, 10, QLatin1Char('0'));
-    })
 {}
 
-void BoothPin::setClockForTesting(std::function<qint64()> nowSecs)
+void MultiSessionPin::setClockForTesting(std::function<qint64()> nowSecs)
 {
     m_Clock = std::move(nowSecs);
 }
 
-void BoothPin::setGeneratorForTesting(std::function<QString()> next)
-{
-    m_Generator = std::move(next);
-}
-
-qint64 BoothPin::now() const
+qint64 MultiSessionPin::now() const
 {
     return m_Clock();
 }
 
-QString BoothPin::fresh(const QString& unlike)
-{
-    // A change is a change: the new PIN never repeats the one it replaces, so
-    // "the PIN changed" is always true for whoever read the old one.
-    QString pin = m_Generator();
-    for (int i = 0; i < 16 && pin == unlike; ++i)
-        pin = m_Generator();
-    return pin;
-}
-
-QString BoothPin::mint(const QString& key)
-{
-    Entry e;
-    e.pin = fresh(m_Pins.value(key).pin);
-    e.reason = Reason::Minted;
-    m_Pins.insert(key, e);
-    return e.pin;
-}
-
-void BoothPin::forget(const QString& key)
-{
-    m_Pins.remove(key);
-}
-
-bool BoothPin::has(const QString& key) const
-{
-    return m_Pins.contains(key);
-}
-
-QString BoothPin::read(const QString& key) const
-{
-    return m_Pins.value(key).pin;
-}
-
-QString BoothPin::rotate(const QString& key, Reason why)
-{
-    auto it = m_Pins.find(key);
-    if (it == m_Pins.end()) return QString();
-    it->pin = fresh(it->pin);
-    it->failures = 0;
-    it->generation++;
-    it->reason = why;
-    return it->pin;
-}
-
-void BoothPin::retainOnly(const QSet<QString>& live)
-{
-    for (auto it = m_Pins.begin(); it != m_Pins.end();) {
-        if (live.contains(it.key()))
-            ++it;
-        else
-            it = m_Pins.erase(it);
-    }
-}
-
-int BoothPin::heldFor(const QString& sessionKey, const QString& addressKey)
-{
-    purge();
-    return qMax(lockout(sessionBucket(sessionKey)), lockout(addressBucket(addressKey)));
-}
-
-quint64 BoothPin::generation(const QString& key) const
-{
-    return m_Pins.value(key).generation;
-}
-
-BoothPin::Reason BoothPin::lastReason(const QString& key) const
-{
-    return m_Pins.value(key).reason;
-}
-
-int BoothPin::lockout(const QString& bucket) const
+int MultiSessionPin::lockout(const QString& bucket) const
 {
     const auto it = m_Buckets.constFind(bucket);
     if (it == m_Buckets.constEnd()) return 0;
@@ -141,7 +60,7 @@ int BoothPin::lockout(const QString& bucket) const
     return left > 0 ? static_cast<int>(left) : 0;
 }
 
-int BoothPin::remaining(const QString& bucket) const
+int MultiSessionPin::remaining(const QString& bucket) const
 {
     const int failures = m_Buckets.value(bucket).failures;
     if (failures < kTier1) return kTier1 - failures;
@@ -150,7 +69,7 @@ int BoothPin::remaining(const QString& bucket) const
     return 0;
 }
 
-void BoothPin::fail(const QString& bucket)
+void MultiSessionPin::fail(const QString& bucket)
 {
     Bucket& b = m_Buckets[bucket];
     const qint64 t = now();
@@ -164,7 +83,15 @@ void BoothPin::fail(const QString& bucket)
         b.lockoutUntil = t + kLockoutShortSecs;
 }
 
-void BoothPin::purge()
+int MultiSessionPin::globalLockout() const
+{
+    if (m_Recent.size() < kGlobalFailures) return 0;
+    // Shut until the oldest wrong try in the window has left it.
+    const qint64 left = m_Recent.first() + kGlobalWindowSecs - now();
+    return left > 0 ? static_cast<int>(left) : 0;
+}
+
+void MultiSessionPin::purge()
 {
     const qint64 t = now();
     for (auto it = m_Buckets.begin(); it != m_Buckets.end();) {
@@ -173,9 +100,18 @@ void BoothPin::purge()
         else
             ++it;
     }
+    while (!m_Recent.isEmpty() && t - m_Recent.first() >= kGlobalWindowSecs)
+        m_Recent.removeFirst();
 }
 
-bool BoothPin::samePin(const QString& a, const QString& b)
+int MultiSessionPin::heldFor(const QString& sessionKey, const QString& addressKey)
+{
+    purge();
+    return qMax(globalLockout(),
+                qMax(lockout(sessionBucket(sessionKey)), lockout(addressBucket(addressKey))));
+}
+
+bool MultiSessionPin::samePin(const QString& a, const QString& b)
 {
     // In a time that depends only on the longer input.
     const QByteArray ba = a.toUtf8();
@@ -190,33 +126,31 @@ bool BoothPin::samePin(const QString& a, const QString& b)
     return diff == 0 && !a.isEmpty();
 }
 
-BoothPin::Outcome BoothPin::check(const QString& key, const QString& pin, const QString& sessionKey,
-                                  const QString& addressKey)
+MultiSessionPin::Outcome MultiSessionPin::check(const QString& expected, const QString& typed,
+                                                const QString& sessionKey,
+                                                const QString& addressKey)
 {
     purge();
     Outcome out;
-    const auto entry = m_Pins.find(key);
-    if (entry == m_Pins.end()) {
-        out.result = Result::NoStream;
+    if (expected.isEmpty()) {
+        out.result = Result::NoPin;
         return out;
     }
 
     const QString s = sessionBucket(sessionKey);
     const QString a = addressBucket(addressKey);
-    const int shut = qMax(lockout(s), lockout(a));
+    const int shut = qMax(globalLockout(), qMax(lockout(s), lockout(a)));
     if (shut > 0) {
         out.result = Result::RateLimited;
         out.lockoutSeconds = shut;
         return out;
     }
 
-    QString typed = pin;
-    typed.remove(QLatin1Char(' '));
-    if (samePin(typed, entry->pin)) {
-        // Both buckets stay as they are: they count tries at every stream, and
-        // one stream's PIN, which a member reads, must not reopen them for
-        // guesses at another's — nor one device's success open a neighbour's
-        // address. They age out instead (purge()).
+    QString entered = typed;
+    entered.remove(QLatin1Char(' '));
+    if (samePin(entered, expected)) {
+        // No bucket is emptied: one device's success must not open its
+        // neighbour's address, nor the window for everybody.
         out.result = Result::Ok;
         out.remainingAttempts = qMin(remaining(s), remaining(a));
         return out;
@@ -224,12 +158,9 @@ BoothPin::Outcome BoothPin::check(const QString& key, const QString& pin, const 
 
     fail(s);
     fail(a);
+    m_Recent.append(now());
     out.result = Result::Wrong;
     out.remainingAttempts = qMin(remaining(s), remaining(a));
-    out.lockoutSeconds = qMax(lockout(s), lockout(a));
-    if (++entry->failures >= kFailuresBeforeRotation) {
-        rotate(key, Reason::Failures);
-        out.rotated = true;
-    }
+    out.lockoutSeconds = qMax(globalLockout(), qMax(lockout(s), lockout(a)));
     return out;
 }

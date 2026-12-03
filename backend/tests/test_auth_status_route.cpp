@@ -46,6 +46,7 @@ struct Server
     RestRouter router;
     QString name = QStringLiteral("Living-room PC");
     QStringList located; // addresses a session was looked up for
+    bool pinSet = false; // multi_session_pin set
 
     Server()
     {
@@ -56,7 +57,7 @@ struct Server
             router, *auth,
             {cookieToken,
              [this](const QString&, const QString& address) { located.append(address); },
-             [this]() { return name; }});
+             [this]() { return name; }, [this]() { return pinSet; }});
     }
 
     HttpResponse send(HttpRequest req)
@@ -216,27 +217,55 @@ void testASessionIsReadAsBefore()
 
 void testABoothSaysWhatItOffers()
 {
-    SECTION("auth status: a booth says whether it shares, and whether by a stream PIN");
+    SECTION("auth status: a booth says whether it shares");
     Server s;
-    // Not a booth: neither word, whatever the request carries.
+    // Not a booth: not said, whatever the request carries.
     HttpRequest open = direct(QStringLiteral("192.168.1.174"));
     open.boothShare = true;
-    open.boothPin = true;
     const QJsonObject notBooth = s.status(open);
     CHECK(!notBooth.value("admin_locked").toBool(true));
     CHECK(!notBooth.contains("booth_share"));
+    // The stream PIN of 0.5.0 is no more: never said.
     CHECK(!notBooth.contains("booth_pin"));
 
-    // A booth: both said, as the server set them (issue #40, issue #68).
-    for (const bool pin : {false, true}) {
+    // A booth: said, as the server set it (issue #40).
+    for (const bool share : {false, true}) {
         HttpRequest booth = direct(QStringLiteral("192.168.1.174"));
         booth.adminLocked = true;
-        booth.boothPin = pin;
+        booth.boothShare = share;
         const QJsonObject answer = s.status(booth);
         CHECK(answer.value("admin_locked").toBool());
-        CHECK(answer.contains("booth_share"));
-        CHECK(answer.contains("booth_pin"));
-        CHECK_EQ(answer.value("booth_pin").toBool(!pin), pin);
+        CHECK_EQ(answer.value("booth_share").toBool(!share), share);
+        CHECK(!answer.contains("booth_pin"));
+    }
+}
+
+void testSeveralDevicesOnOneStream()
+{
+    SECTION("auth status: several devices on one stream, said to who may stream");
+    Server s;
+    s.pinSet = true;
+    // Not signed in: nothing said of it.
+    HttpRequest stranger = direct(QStringLiteral("192.168.1.174"));
+    stranger.multiSession = true;
+    const QJsonObject outside = s.status(stranger);
+    CHECK(!outside.value("authenticated").toBool(true));
+    CHECK(!outside.contains("multi_session"));
+    CHECK(!outside.contains("multi_session_pin_required"));
+
+    // Signed in (the administrator here): whether it is on, and whether a PIN
+    // is asked when it is. Never the PIN itself.
+    for (const bool on : {false, true}) {
+        for (const bool pin : {false, true}) {
+            s.pinSet = pin;
+            HttpRequest admin = direct(QStringLiteral("127.0.0.1"));
+            admin.isLocal = true;
+            admin.multiSession = on;
+            const QJsonObject answer = s.status(admin);
+            CHECK_EQ(answer.value("multi_session").toBool(!on), on);
+            CHECK(answer.contains("multi_session_pin_required") == on);
+            if (on) CHECK_EQ(answer.value("multi_session_pin_required").toBool(!pin), pin);
+        }
     }
 }
 
@@ -248,4 +277,5 @@ void run_auth_status_route_tests()
     testTheSameAnswerForEveryoneElse();
     testASessionIsReadAsBefore();
     testABoothSaysWhatItOffers();
+    testSeveralDevicesOnOneStream();
 }

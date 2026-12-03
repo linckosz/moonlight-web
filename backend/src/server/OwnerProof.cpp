@@ -137,8 +137,8 @@ void OwnerProof::dropScope(const QString& scope)
 
 bool OwnerProof::isBoothAction(const QString& action)
 {
-    return action == QLatin1String("booth_join") || action == QLatin1String("booth_takeover") ||
-           action == QLatin1String("booth_pin_read") || action == QLatin1String("booth_pin_new");
+    // Historical name, used by the multi-session join (JoinRoutes).
+    return action == QLatin1String("booth_join");
 }
 
 QByteArray OwnerProof::boothMessage(const QString& hostId, const QByteArray& nonce,

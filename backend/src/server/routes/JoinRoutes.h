@@ -1,0 +1,84 @@
+/*
+ * MoonlightWeb — browser-based Sunshine/GameStream client.
+ * Copyright (C) 2026 Bruno Martin <brunoocto@gmail.com>
+ *
+ * This program is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the Free
+ * Software Foundation, either version 3 of the License, or (at your option)
+ * any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along with
+ * this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#pragma once
+
+#include "common/Types.h"
+#include "server/ShareManager.h"
+#include "server/StreamOwner.h"
+
+#include <QByteArray>
+#include <QString>
+
+#include <functional>
+
+class MultiSessionPin;
+class OwnerProof;
+class RestRouter;
+
+/// What the join route takes from the server around it, as functions: the
+/// tests stand in for the server.
+struct JoinRoutesDeps
+{
+    /// The raw session cookie a request carries (HttpServer::sessionTokenFromRequest).
+    std::function<QString(const HttpRequest&)> sessionToken;
+    /// The pairing key bound to a session, empty when it has none. Read for
+    /// every request, through the tunnel too: a join's proof is always asked.
+    std::function<QByteArray(const QString& token)> pairingKey;
+    /// The name a session's machine goes by (AuthManager::sessionMachineName).
+    std::function<QString(const QString& token)> machineName;
+    /// This host's MW-BIND-v1 identity, part of what a proof signs.
+    std::function<QString()> hostKeyId;
+    /// The address bucket a request counts in: AuthManager::rateLimitKey on
+    /// the address the server trusts for it (AuthManager::attemptAddress), so
+    /// a request carried in by a local proxy or the tunnel counts as its real
+    /// caller, never as 127.0.0.1 for everybody.
+    std::function<QString(const HttpRequest&)> addressKey;
+    /// A failed proof, for ConnectionGuard. A wrong PIN is never reported.
+    std::function<void(const QString& clientAddress)> reportAuthFailure;
+    /// The stream someone is watching on a host, as the join needs it.
+    struct Stream
+    {
+        bool live = false;     ///< an owner stream of that host is up
+        bool supported = true; ///< false on a host that gives each device its own session
+        int appId = -1;
+        StreamOwner owner; ///< who started it
+    };
+    /// The owner stream of @p hostUuid, on @p appId when one is named (>0).
+    std::function<Stream(const QString& hostUuid, int appId)> ownerStream;
+    /// multi_session_pin: empty when none is set (AppSettings::multiSessionPin).
+    std::function<QString()> pin;
+    /// The level everyone on a stream has (AppSettings::multiSessionLevel).
+    std::function<QString()> level;
+    /// Milliseconds since the epoch, for the proofs' challenges.
+    std::function<qint64()> nowMs;
+};
+
+/// The permissions a level names ("viewer", "gamer", "desktop", "full");
+/// anything else is a viewer's.
+ShareManager::Permissions multiSessionPermissionsFor(const QString& level);
+/// The opaque digest a joined seat's holder goes by: never the session's token.
+QString multiSessionHolderOf(const QString& sessionToken);
+
+/// POST /api/hosts/:id/join — {app_id?, pin?, owner_proof} (issue #68): a
+/// device already signed in joins the stream someone else is watching on that
+/// host. Only while multi_session_enabled is on (HttpRequest::multiSession), to
+/// a signed-in session that proves its pairing key for that action on that
+/// host, and with multi_session_pin when one is set. The PIN only ever travels
+/// in the POST body, never in a URL, a log or an answer.
+void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin& pins,
+                        OwnerProof& proofs, JoinRoutesDeps deps);

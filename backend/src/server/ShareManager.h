@@ -205,13 +205,16 @@ public:
     bool activate(int slot, const QString& hostUuid, int appId, qint64 ttlSecs, QString& outToken,
                   QString& outPin, SlotStatus& outStatus);
 
-    // ── A booth's stream PIN (issue #68) ─────────────────────────────────────
+    // ── Several devices on one stream (multi_session_enabled, issue #68) ─────
+    //
+    // A signed-in device that joins someone else's stream holds a seat of its
+    // own here. The names say "booth": the stream PIN of 0.5.0 opened them.
 
     /// The lowest player slot with nothing shared on it, -1 when every one is
-    /// taken. A booth join takes a free slot; it never replaces an invitation.
+    /// taken. A join takes a free slot; it never replaces an invitation.
     int freeSlot();
 
-    /// Open @p slot for a device that just proved a booth's stream PIN: bound to
+    /// Open @p slot for a signed-in device that just joined the stream: bound to
     /// that device at once, with no PIN of its own, at @p perms, named @p label
     /// (the joining machine's name). Hands back the link token (the guest
     /// page's address) and the mw_player cookie. Never written to share.json:
@@ -222,10 +225,10 @@ public:
                        const QString& label, const QString& userAgent, QString& outToken,
                        QString& outCookie);
 
-    /// Whether @p slot's live activation was opened by a booth's stream PIN.
+    /// Whether @p slot's live activation is a joined device's seat.
     bool isBooth(int slot);
 
-    /// Who holds a booth seat: an opaque, stable digest of the joining session
+    /// Who holds a joined seat: an opaque, stable digest of the joining session
     /// (never its token), set once with markHolder(). One session holds at most
     /// one seat per host: boothSeatOf() finds it, so a second join hands the
     /// same seat back instead of filling the room.
@@ -233,8 +236,8 @@ public:
     int boothSeatOf(const QString& hostUuid, const QString& holder);
     /// The same seat handed back to its holder: its link token, and a fresh
     /// cookie in place of the one it had (the browser that joined again keeps
-    /// one device's seat, never two). False when @p slot holds no booth seat or
-    /// the token is no longer known (a restart, which ends booth seats anyway).
+    /// one device's seat, never two). False when @p slot holds no joined seat or
+    /// the token is no longer known (a restart, which ends joined seats anyway).
     bool reissueBound(int slot, QString& outToken, QString& outCookie);
 
     /// The raw link token and PIN of a live activation, so the owner reopening
@@ -404,8 +407,7 @@ signals:
     /// The owner picked another height for the guests' picture.
     void feedHeightChanged(int height);
 
-    /// The stream of a guest who joined by a booth's stream PIN went down: the
-    /// PIN of the stream they joined changes (issue #68).
+    /// The stream of a joined device went down (issue #68).
     void boothGuestStreamEnded(int slot);
 
 private:

@@ -686,16 +686,50 @@ void AppSettings::seedDocumentedDefaults()
         obj["share_in_booth_mode"] = false;
         changed = true;
     }
-    if (!obj.contains("booth_stream_pin")) {
-        obj["booth_stream_pin"] = false;
+    // 0.5.0's stream PIN is gone: several devices share a stream by
+    // multi_session_enabled now. Its keys leave the file, said once; nothing
+    // of them is carried over, the new key being a decision of its own.
+    {
+        const bool wasOn = obj.value("booth_stream_pin").toBool(false);
+        bool dropped = false;
+        for (const char* key :
+             {"booth_stream_pin", "booth_join_level", "booth_takeover_idle_minutes"}) {
+            if (!obj.contains(QLatin1String(key))) continue;
+            obj.remove(QLatin1String(key));
+            dropped = true;
+        }
+        if (dropped) {
+            Logger::info(
+                QString("%1: booth_stream_pin, booth_join_level and "
+                        "booth_takeover_idle_minutes removed — several devices share a stream "
+                        "with multi_session_enabled now%2")
+                    .arg(QFileInfo(m_FilePath).fileName(),
+                         wasOn ? QStringLiteral(" (booth_stream_pin was on; "
+                                                "multi_session_enabled is off until set)")
+                               : QString()));
+            changed = true;
+        }
+    }
+    if (!obj.contains("multi_session_enabled")) {
+        obj["multi_session_enabled"] = false;
         changed = true;
     }
-    if (!obj.contains("booth_join_level")) {
-        obj["booth_join_level"] = QStringLiteral("viewer");
+    if (!obj.contains("multi_session_pin")) {
+        obj["multi_session_pin"] = QString();
+        changed = true;
+    } else {
+        const QJsonValue pin = obj.value("multi_session_pin");
+        if (!(pin.isString() && (pin.toString().isEmpty() || isMultiSessionPin(pin.toString()))))
+            // Never the value itself: it may be the PIN with a typo.
+            Logger::warning(QFileInfo(m_FilePath).fileName() +
+                            ": multi_session_pin is not six digits — read as no PIN");
+    }
+    if (!obj.contains("multi_session_level")) {
+        obj["multi_session_level"] = QStringLiteral("full");
         changed = true;
     }
-    if (!obj.contains("booth_takeover_idle_minutes")) {
-        obj["booth_takeover_idle_minutes"] = kBoothTakeoverIdleMinutes;
+    if (!obj.contains("session_idle_timeout_minutes")) {
+        obj["session_idle_timeout_minutes"] = kSessionIdleTimeoutMinutes;
         changed = true;
     }
     if (!obj.contains("stream_worker_enabled")) {
@@ -1346,31 +1380,50 @@ bool AppSettings::shareInBoothMode() const
     return readAll().value("share_in_booth_mode").toBool(false);
 }
 
-bool AppSettings::boothStreamPin() const
+bool AppSettings::multiSessionEnabled() const
 {
-    // Only a real true: letting another device end someone's stream is a decision.
-    return readAll().value("booth_stream_pin").toBool(false);
+    // Only a real true: letting other devices onto someone's stream is a decision.
+    return readAll().value("multi_session_enabled").toBool(false);
 }
 
-QString AppSettings::boothJoinLevel() const
+bool AppSettings::isMultiSessionPin(const QString& pin)
 {
-    // Whatever is not one of the four reads as the least a guest can do.
+    if (pin.size() != 6) return false;
+    for (const QChar& c : pin)
+        if (c < QLatin1Char('0') || c > QLatin1Char('9')) return false;
+    return true;
+}
+
+QString AppSettings::multiSessionPin() const
+{
+    // Six digits or no PIN at all: a value that is neither never becomes a
+    // PIN nobody can type, nor a weaker one.
+    const QJsonValue v = readAll().value("multi_session_pin");
+    return v.isString() && isMultiSessionPin(v.toString()) ? v.toString() : QString();
+}
+
+QString AppSettings::multiSessionLevel() const
+{
+    // Absent: the default, full. Present but not one of the four: the least a
+    // device can do, so a typo never gives more than was meant.
     static const QStringList levels = {QStringLiteral("viewer"), QStringLiteral("gamer"),
                                        QStringLiteral("desktop"), QStringLiteral("full")};
-    const QString level = readAll().value("booth_join_level").toString();
+    const QJsonObject obj = readAll();
+    if (!obj.contains("multi_session_level")) return QStringLiteral("full");
+    const QString level = obj.value("multi_session_level").toString();
     return levels.contains(level) ? level : QStringLiteral("viewer");
 }
 
-int AppSettings::boothTakeoverIdleMinutes() const
+int AppSettings::sessionIdleTimeoutMinutes() const
 {
     // A whole number from 0 to the cap. 0 is a decision (never); anything the
     // file holds that is not a whole number in range reads as the default, so
-    // a typo never turns the escape off nor sets it to a few seconds.
-    const QJsonValue v = readAll().value("booth_takeover_idle_minutes");
-    if (!v.isDouble()) return kBoothTakeoverIdleMinutes;
+    // a typo never turns the timeout off nor sets it to a few seconds.
+    const QJsonValue v = readAll().value("session_idle_timeout_minutes");
+    if (!v.isDouble()) return kSessionIdleTimeoutMinutes;
     const double d = v.toDouble();
-    if (!(d >= 0.0 && d <= kBoothTakeoverIdleMaxMinutes) || d != std::floor(d))
-        return kBoothTakeoverIdleMinutes;
+    if (!(d >= 0.0 && d <= kSessionIdleTimeoutMaxMinutes) || d != std::floor(d))
+        return kSessionIdleTimeoutMinutes;
     return static_cast<int>(d);
 }
 

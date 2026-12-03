@@ -364,8 +364,8 @@ add_executable(mw-server
     src/server/RestRouter.cpp
     src/server/ShareManager.cpp
     src/server/GuestProfile.cpp
-    src/server/BoothPin.cpp
-    src/server/BoothGate.cpp
+    src/server/MultiSessionPin.cpp
+    src/server/MultiSessionGate.cpp
     src/server/OwnerProof.cpp
     src/server/SessionPool.cpp
     src/server/ServerRestart.cpp
@@ -384,7 +384,7 @@ add_executable(mw-server
     src/server/HostAppLauncher.cpp
     src/server/LauncherDetect.cpp
     src/server/routes/ShareRoutes.cpp
-    src/server/routes/BoothRoutes.cpp
+    src/server/routes/JoinRoutes.cpp
     src/server/routes/SystemRoutes.cpp
     src/server/routes/LogRoutes.cpp
     src/server/routes/ErrorRoutes.cpp
@@ -869,9 +869,9 @@ if(MW_BUILD_TESTS)
         tests/test_lan_http.cpp
         tests/test_api_csrf.cpp
         tests/test_share_manager.cpp
-        tests/test_booth_pin.cpp
-        tests/test_booth_routes.cpp
-        tests/test_booth_gate.cpp
+        tests/test_multi_session_pin.cpp
+        tests/test_join_routes.cpp
+        tests/test_multi_session_gate.cpp
         # The guard on the ViGEmBus install notice: header-only pure logic, so
         # it verifies here without a driver, a network or the native module.
         tests/test_gamepad_driver.cpp
@@ -904,16 +904,16 @@ if(MW_BUILD_TESTS)
         # purpose, so the credentials guarding a shareable link are verified on
         # every platform like the rest of the security units.
         src/server/ShareManager.cpp
-        # A booth's stream PINs: when one changes, and the buckets every try is
-        # held to (issue #68). Pure Qt Core, like the share links.
-        src/server/BoothPin.cpp
-        # And the routes around them, driven through the router as the server
-        # registers them.
-        src/server/routes/BoothRoutes.cpp
+        # Several devices on one stream (issue #68): the buckets every try at
+        # multi_session_pin is held to. Pure Qt Core, like the share links.
+        src/server/MultiSessionPin.cpp
+        # And the join route, driven through the router as the server
+        # registers it.
+        src/server/routes/JoinRoutes.cpp
         # The quitting state its join refuses on (common/QuitSignals.h).
         src/common/QuitSignals.cpp
-        # Who may end, replace or join someone else's stream there.
-        src/server/BoothGate.cpp
+        # Who may start, stop or join where someone else streams.
+        src/server/MultiSessionGate.cpp
         src/server/RestRouter.cpp
         src/server/StreamOwner.cpp
         # Which device a seat of its own belongs to: who lists, starts on,

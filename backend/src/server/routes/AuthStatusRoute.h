@@ -38,6 +38,9 @@ struct AuthStatusDeps
     /// What this install calls itself (AppSettings::displayName), said to a
     /// caller on this LAN.
     std::function<QString()> displayName;
+    /// Whether multi_session_pin is set: joining a stream asks for it. Never
+    /// the PIN itself.
+    std::function<bool()> multiSessionPinSet;
 };
 
 /// Register GET /api/auth/status: what this browser may do here, asked by the

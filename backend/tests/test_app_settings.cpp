@@ -822,63 +822,101 @@ void run_app_settings_tests()
         s.seedDocumentedDefaults();
     }
 
-    // A booth's stream PIN (issue #68): off unless a real true, joiners as
-    // viewers unless one of the four levels is named, and the idle escape at
-    // 15 minutes unless a whole number from 0 to 240 is.
+    // Several devices on one stream (issue #68): off unless a real true, no PIN
+    // unless six digits, everyone at full unless one of the four levels is
+    // named (anything else: viewer), and the idle timeout at 30 minutes
+    // unless a whole number from 0 to 1440 is.
     {
         QJsonObject obj = s.readAll();
-        CHECK(obj.contains("booth_stream_pin"));
-        CHECK(obj.contains("booth_join_level"));
-        CHECK(obj.contains("booth_takeover_idle_minutes"));
-        CHECK(!s.boothStreamPin());
-        CHECK(s.boothJoinLevel() == QStringLiteral("viewer"));
-        CHECK_EQ(s.boothTakeoverIdleMinutes(), 15);
+        CHECK(obj.contains("multi_session_enabled"));
+        CHECK(obj.contains("multi_session_pin"));
+        CHECK(obj.contains("multi_session_level"));
+        CHECK(obj.contains("session_idle_timeout_minutes"));
+        CHECK(!s.multiSessionEnabled());
+        CHECK(s.multiSessionPin().isEmpty());
+        CHECK(s.multiSessionLevel() == QStringLiteral("full"));
+        CHECK_EQ(s.sessionIdleTimeoutMinutes(), 30);
 
-        obj["booth_stream_pin"] = true;
+        obj["multi_session_enabled"] = true;
         s.writeAll(obj);
-        CHECK(s.boothStreamPin());
+        CHECK(s.multiSessionEnabled());
         s.seedDocumentedDefaults(); // a seed never undoes the owner's word
-        CHECK(s.boothStreamPin());
-        obj["booth_stream_pin"] = "true";
+        CHECK(s.multiSessionEnabled());
+        for (const QJsonValue notTrue : {QJsonValue(QStringLiteral("true")), QJsonValue(1)}) {
+            obj["multi_session_enabled"] = notTrue;
+            s.writeAll(obj);
+            CHECK(!s.multiSessionEnabled());
+        }
+
+        obj["multi_session_pin"] = QStringLiteral("048213");
         s.writeAll(obj);
-        CHECK(!s.boothStreamPin());
-        obj["booth_stream_pin"] = 1;
-        s.writeAll(obj);
-        CHECK(!s.boothStreamPin());
+        CHECK(s.multiSessionPin() == QStringLiteral("048213"));
+        for (const QJsonValue bad :
+             {QJsonValue(QStringLiteral("48213")), QJsonValue(QStringLiteral("0482130")),
+              QJsonValue(QStringLiteral("04821a")), QJsonValue(QStringLiteral("048 213")),
+              QJsonValue(48213), QJsonValue(true)}) {
+            obj["multi_session_pin"] = bad;
+            s.writeAll(obj);
+            CHECK(s.multiSessionPin().isEmpty());
+        }
+        CHECK(AppSettings::isMultiSessionPin(QStringLiteral("000000")));
+        CHECK(!AppSettings::isMultiSessionPin(QString()));
 
         for (const char* level : {"viewer", "gamer", "desktop", "full"}) {
-            obj["booth_join_level"] = QString::fromLatin1(level);
+            obj["multi_session_level"] = QString::fromLatin1(level);
             s.writeAll(obj);
-            CHECK(s.boothJoinLevel() == QString::fromLatin1(level));
+            CHECK(s.multiSessionLevel() == QString::fromLatin1(level));
         }
         for (const QJsonValue bad :
              {QJsonValue(QStringLiteral("Full")), QJsonValue(QStringLiteral("admin")),
               QJsonValue(QString()), QJsonValue(3), QJsonValue(true)}) {
-            obj["booth_join_level"] = bad;
+            obj["multi_session_level"] = bad;
             s.writeAll(obj);
-            CHECK(s.boothJoinLevel() == QStringLiteral("viewer"));
+            CHECK(s.multiSessionLevel() == QStringLiteral("viewer"));
         }
 
-        for (const int m : {0, 1, 15, 240}) {
-            obj["booth_takeover_idle_minutes"] = m;
+        for (const int m : {0, 1, 30, 1440}) {
+            obj["session_idle_timeout_minutes"] = m;
             s.writeAll(obj);
-            CHECK_EQ(s.boothTakeoverIdleMinutes(), m);
+            CHECK_EQ(s.sessionIdleTimeoutMinutes(), m);
         }
-        for (const QJsonValue bad : {QJsonValue(-1), QJsonValue(241), QJsonValue(2.5),
+        for (const QJsonValue bad : {QJsonValue(-1), QJsonValue(1441), QJsonValue(2.5),
                                      QJsonValue(QStringLiteral("0")), QJsonValue(false)}) {
-            obj["booth_takeover_idle_minutes"] = bad;
+            obj["session_idle_timeout_minutes"] = bad;
             s.writeAll(obj);
-            CHECK_EQ(s.boothTakeoverIdleMinutes(), 15);
+            CHECK_EQ(s.sessionIdleTimeoutMinutes(), 30);
         }
 
-        obj.remove("booth_stream_pin");
-        obj.remove("booth_join_level");
-        obj.remove("booth_takeover_idle_minutes");
+        obj.remove("multi_session_enabled");
+        obj.remove("multi_session_pin");
+        obj.remove("multi_session_level");
+        obj.remove("session_idle_timeout_minutes");
         s.writeAll(obj);
-        CHECK(!s.boothStreamPin());
-        CHECK(s.boothJoinLevel() == QStringLiteral("viewer"));
-        CHECK_EQ(s.boothTakeoverIdleMinutes(), 15);
+        CHECK(!s.multiSessionEnabled());
+        CHECK(s.multiSessionPin().isEmpty());
+        CHECK(s.multiSessionLevel() == QStringLiteral("full"));
+        CHECK_EQ(s.sessionIdleTimeoutMinutes(), 30);
         s.seedDocumentedDefaults();
+    }
+
+    // The stream PIN's keys of 0.5.0 leave the file at the next start, and
+    // nothing of them is carried over: booth_stream_pin on does not turn
+    // several devices on one stream on.
+    {
+        QJsonObject obj = s.readAll();
+        obj["booth_stream_pin"] = true;
+        obj["booth_join_level"] = QStringLiteral("full");
+        obj["booth_takeover_idle_minutes"] = 5;
+        s.writeAll(obj);
+        s.seedDocumentedDefaults();
+        const QJsonObject after = s.readAll();
+        CHECK(!after.contains("booth_stream_pin"));
+        CHECK(!after.contains("booth_join_level"));
+        CHECK(!after.contains("booth_takeover_idle_minutes"));
+        CHECK(!s.multiSessionEnabled());
+        // The others are kept, share_in_booth_mode among them.
+        CHECK(after.contains("share_in_booth_mode"));
+        CHECK(after.contains("multi_session_enabled"));
     }
 
     // The native host is offered unless someone says otherwise — and an absent

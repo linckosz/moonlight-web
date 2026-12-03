@@ -182,7 +182,8 @@ void run_owner_proof_tests()
         CHECK(!full.issue(QStringLiteral("newcomer"), t0 + OwnerProof::kLifetimeMs).isEmpty());
     }
 
-    // ── A booth's stream PIN (issue #68) ────────────────────────────────────
+    // ── Joining someone's stream (issue #68) ─────────────────────────────────
+    // The label and the action keep the names 0.5.0's stream PIN signed under.
 
     SECTION("booth proof — the signed bytes, as the page builds them");
     // The same vector is pinned in frontend/test/shareOwnerProof.test.js.
@@ -215,15 +216,27 @@ void run_owner_proof_tests()
             return p;
         };
 
-        for (const char* action :
-             {"booth_join", "booth_takeover", "booth_pin_read", "booth_pin_new"}) {
-            const QString act = QString::fromLatin1(action);
+        {
+            const QString act = QStringLiteral("booth_join");
             CHECK(OwnerProof::isBoothAction(act));
             const QJsonObject p = signBooth(b, fresh(), act, host);
             CHECK(proofs.checkBooth(s, b.spki, kHostId, act, host, p, t0) == R::Ok);
             // Spent.
             CHECK(proofs.checkBooth(s, b.spki, kHostId, act, host, p, t0) == R::Refused);
         }
+        // The stream PIN's other actions of 0.5.0 are gone: none is signed for.
+        for (const char* gone : {"booth_takeover", "booth_pin_read", "booth_pin_new"}) {
+            const QString act = QString::fromLatin1(gone);
+            CHECK(!OwnerProof::isBoothAction(act));
+            CHECK(proofs.checkBooth(s, b.spki, kHostId, act, host, signBooth(b, fresh(), act, host),
+                                    t0) == R::Refused);
+        }
+        // A proof made for another action (a launch, a Stop) never stands for
+        // a join, even under this label.
+        for (const char* other : {"launch", "stop", "stop-session"})
+            CHECK(proofs.checkBooth(s, b.spki, kHostId, QStringLiteral("booth_join"), host,
+                                    signBooth(b, fresh(), QString::fromLatin1(other), host),
+                                    t0) == R::Refused);
         // An action of the board's is no booth action, and the label keeps them
         // apart both ways: a board proof never opens a booth action, and the
         // reverse.
@@ -238,10 +251,7 @@ void run_owner_proof_tests()
         CHECK(proofs.check(s, b.spki, kHostId, QStringLiteral("booth_join"), 0,
                            signBooth(b, fresh(), QStringLiteral("booth_join"), QStringLiteral("0")),
                            t0) == R::Refused);
-        // Another action, another host, another host key, another browser.
-        CHECK(proofs.checkBooth(s, b.spki, kHostId, QStringLiteral("booth_takeover"), host,
-                                signBooth(b, fresh(), QStringLiteral("booth_join"), host),
-                                t0) == R::Refused);
+        // Another host, another host key, another browser.
         CHECK(proofs.checkBooth(s, b.spki, kHostId, QStringLiteral("booth_join"), host,
                                 signBooth(b, fresh(), QStringLiteral("booth_join"),
                                           QStringLiteral("host-uuid-B")),

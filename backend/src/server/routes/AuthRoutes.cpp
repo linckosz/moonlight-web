@@ -469,7 +469,8 @@ void registerAuthRoutes(HttpServer& server, AuthManager& authManager, GeoIpServi
                      authManager.setSessionGeo(token, city, country);
                  });
          },
-         [&settings]() { return settings.displayName(); }});
+         [&settings]() { return settings.displayName(); },
+         [&settings]() { return !settings.multiSessionPin().isEmpty(); }});
 
     // POST /api/auth/logout — end *this* browser's session.
     //

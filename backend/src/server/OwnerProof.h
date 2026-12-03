@@ -97,16 +97,19 @@ public:
     Result check(const QString& session, const QByteArray& spki, const QString& hostId,
                  const QString& action, int slot, const QJsonObject& proof, qint64 nowMs);
 
-    // ── A booth's stream PIN (issue #68) ─────────────────────────────────────
+    // ── Joining someone's stream (issue #68) ─────────────────────────────────
     //
-    // The same proof for what a booth's stream PIN opens, under a label of its
-    // own and bound to the stream's host rather than to a row: a signature made
-    // for the board never stands for one of these, nor one booth action for
-    // another, nor one host for another. Challenges come from the same issue().
+    // The same proof for a device that joins the stream someone else watches
+    // on a host (multi_session_enabled), under a label of its own and bound to
+    // that host rather than to a row: a signature made for the board never
+    // stands for one of these, nor one host for another. Challenges come from
+    // the same issue(). The label and the action keep the names 0.5.0's stream
+    // PIN signed them under: a proof a client already makes still holds.
 
     static constexpr char kBoothLabel[] = "MW-BIND-v1|booth";
 
-    /// What a booth's proof may be made for. Anything else is refused unsigned.
+    /// What such a proof may be made for: "booth_join", a join. Anything else
+    /// is refused unsigned.
     static bool isBoothAction(const QString& action);
 
     /// The bytes the browser signs for @p action on @p hostUuid's stream:

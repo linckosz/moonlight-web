@@ -669,15 +669,9 @@ AdminTokenReply adminTokenReply(const Decision& decision, const Context& ctx, bo
     return AdminTokenReply::Deny;
 }
 
-bool lockedByNoAdmin(const QString& method, const QString& path, bool shareAllowed,
-                     bool boothPinAllowed)
+bool lockedByNoAdmin(const QString& method, const QString& path, bool shareAllowed)
 {
     const QStringList seg = path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
-    // The stream PIN's doors, read or write alike: a GET there would still be
-    // a PIN route, and a booth that did not ask for them has none.
-    if (seg.size() >= 2 && seg[0] == QLatin1String("api") && seg[1] == QLatin1String("booth"))
-        return !boothPinAllowed;
-
     if (method == QLatin1String("GET") || method == QLatin1String("HEAD")) return false;
 
     if (seg.size() < 2 || seg[0] != QLatin1String("api")) return false;
@@ -704,19 +698,6 @@ bool lockedByNoAdmin(const QString& method, const QString& path, bool shareAllow
         return seg.size() == 3 && doors.contains(seg[2]);
     }
     if (area == QLatin1String("share")) {
-        if (boothPinAllowed) {
-            // The stream PIN replaces the links, share_in_booth_mode or not:
-            // a row is never opened or its link read again, and no guest's PIN
-            // is asked. Level, name and removal of a guest who joined by the
-            // PIN go on; those routes check that the one streaming asks.
-            static const QStringList owners = {QStringLiteral("permissions"),
-                                               QStringLiteral("name"),
-                                               QStringLiteral("deactivate")};
-            if (seg.size() >= 3 && seg[2] == QLatin1String("slots"))
-                return seg.size() != 5 || !owners.contains(seg[4]);
-            return seg.size() == 4 && seg[2] == QLatin1String("player") &&
-                   seg[3] == QLatin1String("pin");
-        }
         if (shareAllowed) return false;
         if (seg.size() >= 3 && seg[2] == QLatin1String("slots")) return true;
         return seg.size() == 4 && seg[2] == QLatin1String("player") &&
@@ -725,13 +706,15 @@ bool lockedByNoAdmin(const QString& method, const QString& path, bool shareAllow
     if (area == QLatin1String("hosts")) {
         if (seg.size() == 3) return true; // scan, manual, DELETE /api/hosts/:id
         // What a booth still does with a host it was given: wake it, play on it,
-        // and sign those for the browser its session was paired with
-        // (LaunchGate). An allow-list, so a route added later is locked until
-        // it says otherwise.
+        // join someone's stream on it (it answers only with
+        // multi_session_enabled on), and sign those for the browser its
+        // session was paired with (LaunchGate). An allow-list, so a route added
+        // later is locked until it says otherwise.
         static const QStringList play = {
             QStringLiteral("wol"),          QStringLiteral("start"),
             QStringLiteral("quit"),         QStringLiteral("stop-session"),
-            QStringLiteral("launch-proof"), QStringLiteral("quit-ticket")};
+            QStringLiteral("launch-proof"), QStringLiteral("quit-ticket"),
+            QStringLiteral("join")};
         return seg.size() != 4 || !play.contains(seg[3]);
     }
     return false;
