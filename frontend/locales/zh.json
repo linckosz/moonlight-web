@@ -1226,9 +1226,9 @@
         "hdrFallback": "HDR 不可用——已切换到不含 HDR 的 {{to}}",
         "chroma444Fallback": "不支持 4:4:4 — 已切换为 H.264 4:2:0",
         "tvOverAsk": "这台电视可能跟不上 {{height}}p {{fps}} fps——自动模式会选择 {{autoHeight}}p {{autoFps}} fps。",
-        "webrtcOff": "This browser has WebRTC turned off. Through the Internet link, MoonlightWeb streams only over WebRTC, so it can't stream here. Turn WebRTC back on in the browser's privacy settings, or open this page in another browser.",
-        "webrtcRelayOnly": "This browser only lets WebRTC go through relay servers. Through the Internet link, MoonlightWeb streams directly over WebRTC, with no relay, so it can't stream here. Allow direct WebRTC connections in the browser's settings (in Firefox-based browsers, set media.peerconnection.ice.relay_only to false in about:config), or open this page in another browser.",
-        "webrtcWss": "This browser's WebRTC settings rule WebRTC out, so this stream goes over WebSocket, which can be slower. Allowing WebRTC in the browser gives the faster path."
+        "webrtcOff": "此浏览器已关闭 WebRTC。通过互联网连接时，MoonlightWeb 只通过 WebRTC 串流，因此无法在这里串流。请在浏览器的隐私设置中重新开启 WebRTC，或在其他浏览器中打开此页面。",
+        "webrtcRelayOnly": "此浏览器只允许 WebRTC 经由中继服务器传输。通过互联网连接时，MoonlightWeb 通过 WebRTC 直接串流，不经过中继，因此无法在这里串流。请在浏览器设置中允许 WebRTC 直接连接（在基于 Firefox 的浏览器中，于 about:config 将 media.peerconnection.ice.relay_only 设为 false），或在其他浏览器中打开此页面。",
+        "webrtcWss": "此浏览器的 WebRTC 设置排除了 WebRTC，因此本次串流通过 WebSocket 进行，速度可能较慢。在浏览器中允许 WebRTC 可以走更快的路径。"
     },
     "permission": {
         "videoCapture": {

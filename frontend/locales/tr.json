@@ -1226,9 +1226,9 @@
         "hdrFallback": "HDR kullanılamıyor — HDR'siz {{to}} sürümüne geçildi",
         "chroma444Fallback": "4:4:4 kullanılamıyor — 4:2:0'da H.264'e geçildi",
         "tvOverAsk": "Bu TV, {{fps}} fps'de {{height}}p ile başa çıkamayabilir — Otomatik, {{autoFps}} fps'de {{autoHeight}}p seçiyor.",
-        "webrtcOff": "This browser has WebRTC turned off. Through the Internet link, MoonlightWeb streams only over WebRTC, so it can't stream here. Turn WebRTC back on in the browser's privacy settings, or open this page in another browser.",
-        "webrtcRelayOnly": "This browser only lets WebRTC go through relay servers. Through the Internet link, MoonlightWeb streams directly over WebRTC, with no relay, so it can't stream here. Allow direct WebRTC connections in the browser's settings (in Firefox-based browsers, set media.peerconnection.ice.relay_only to false in about:config), or open this page in another browser.",
-        "webrtcWss": "This browser's WebRTC settings rule WebRTC out, so this stream goes over WebSocket, which can be slower. Allowing WebRTC in the browser gives the faster path."
+        "webrtcOff": "Bu tarayıcıda WebRTC kapalı. İnternet bağlantısı üzerinden MoonlightWeb yalnızca WebRTC ile yayın yapar, bu yüzden burada yayın yapamaz. WebRTC'yi tarayıcının gizlilik ayarlarından yeniden açın veya bu sayfayı başka bir tarayıcıda açın.",
+        "webrtcRelayOnly": "Bu tarayıcı WebRTC'nin yalnızca aktarma sunucuları üzerinden geçmesine izin veriyor. İnternet bağlantısı üzerinden MoonlightWeb, aktarma olmadan, doğrudan WebRTC ile yayın yapar, bu yüzden burada yayın yapamaz. Tarayıcının ayarlarından doğrudan WebRTC bağlantılarına izin verin (Firefox tabanlı tarayıcılarda about:config içinde media.peerconnection.ice.relay_only değerini false yapın) veya bu sayfayı başka bir tarayıcıda açın.",
+        "webrtcWss": "Bu tarayıcının WebRTC ayarları WebRTC'yi dışarıda bırakıyor, bu yüzden bu yayın WebSocket üzerinden gidiyor; bu daha yavaş olabilir. Tarayıcıda WebRTC'ye izin vermek daha hızlı yolu sağlar."
     },
     "permission": {
         "videoCapture": {
