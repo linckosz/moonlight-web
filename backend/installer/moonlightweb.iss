@@ -142,11 +142,18 @@ Name: "zh"; MessagesFile: "ChineseSimplified.isl"
 
 [CustomMessages]
 ; Shown after an uninstall that may have left port forwards on the router
-; (QuitServer below). The English one stands for every language that has none
-; of its own.
-RouterEntriesLeft=Some port forwards MoonlightWeb made may still be on your router. To remove them, open your router's port forwarding (UPnP) page and delete the entries named MoonlightWeb.
-fr.RouterEntriesLeft=Des redirections de ports créées par MoonlightWeb peuvent rester sur votre box. Pour les retirer, ouvrez la page de redirection de ports (UPnP) de votre box et supprimez les entrées nommées MoonlightWeb.
-zh.RouterEntriesLeft=MoonlightWeb 创建的部分端口转发可能仍保留在您的路由器上。如需删除，请打开路由器的端口转发（UPnP）页面，并删除名为 MoonlightWeb 的条目。
+; (QuitServer below): RouterPortsLeft when the server's record names them (%1,
+; one per line), RouterEntriesLeft when nothing says which. The English one
+; stands for every language that has none of its own.
+RouterEntriesLeft=Some port forwards MoonlightWeb made may still be on your router. MoonlightWeb no longer uses them. To remove them, open your router's port forwarding (UPnP) page and delete the entries whose name starts with MoonlightWeb.
+fr.RouterEntriesLeft=Des redirections de ports créées par MoonlightWeb sont peut-être encore sur votre box. MoonlightWeb ne s'en sert plus. Pour les retirer, ouvrez la page de redirection de ports (UPnP) de votre box et supprimez les entrées dont le nom commence par MoonlightWeb.
+zh.RouterEntriesLeft=MoonlightWeb 创建的部分端口转发可能仍保留在您的路由器上。MoonlightWeb 已不再使用它们。如需删除，请打开路由器的端口转发（UPnP）页面，并删除名称以 MoonlightWeb 开头的条目。
+RouterPortsLeft=These port forwards MoonlightWeb made may still be on your router:%n%n%1%nMoonlightWeb no longer uses them. To remove them, open your router's port forwarding (UPnP) page and delete the entries whose name starts with MoonlightWeb.
+fr.RouterPortsLeft=Ces redirections de ports créées par MoonlightWeb sont peut-être encore sur votre box :%n%n%1%nMoonlightWeb ne s'en sert plus. Pour les retirer, ouvrez la page de redirection de ports (UPnP) de votre box et supprimez les entrées dont le nom commence par MoonlightWeb.
+zh.RouterPortsLeft=MoonlightWeb 创建的以下端口转发可能仍保留在您的路由器上：%n%n%1%nMoonlightWeb 已不再使用它们。如需删除，请打开路由器的端口转发（UPnP）页面，并删除名称以 MoonlightWeb 开头的条目。
+RouterPortsMore=and %1 more
+fr.RouterPortsMore=et %1 autres
+zh.RouterPortsMore=另有 %1 条
 ; InternetPageBody keeps the literal product name in both editions: it is the
 ; consent the app's own setup wizard shows word for word, and the text recorded
 ; as agreed to (frontend/test/InternetConsentText.test.js holds the two together).
@@ -1986,10 +1993,232 @@ begin
   end;
 end;
 
+// --- The record of router entries (router_holes.json) ----------------------
+// Read by the uninstall when the server could not say what it left: which
+// ports the warning names, or no warning at all when the record holds none.
+
+const
+  // The record's own limits (RouterHoles.h: kFileMax, kHolesMax).
+  RouterRecordMaxBytes = 65536;
+  RouterRecordMaxLines = 512;
+  // Ports named in the warning; past them, "and N more".
+  RouterPortsShown = 12;
+  FileAttributeReparsePoint = $400;
+  InvalidFileAttributes = $FFFFFFFF;
+
+function GetFileAttributesW(lpFileName: String): Cardinal;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
+
+// There, and not a junction, a symbolic link or a mount point. The same
+// refusal as the server's own count of the record (QuitServer.cpp, lookAt).
+// The uninstall runs elevated on a file its user can write, and a link could
+// be put in place between this look and the read: accepted, as nothing but a
+// port and a protocol from a record of 64 KiB at most ever comes out of it.
+function ThereAndNoLink(const path: String): Boolean;
+var
+  attributes: Cardinal;
+begin
+  attributes := GetFileAttributesW(path);
+  Result := (attributes <> InvalidFileAttributes) and
+            ((attributes and FileAttributeReparsePoint) = 0);
+end;
+
+function AllDigits(const s: String): Boolean;
+var
+  i: Integer;
+begin
+  Result := s <> '';
+  for i := 1 to Length(s) do
+    if (s[i] < '0') or (s[i] > '9') then Result := False;
+end;
+
+function HexDigits(const s: String): Boolean;
+var
+  i: Integer;
+begin
+  Result := s <> '';
+  for i := 1 to Length(s) do
+    if not (((s[i] >= '0') and (s[i] <= '9')) or ((s[i] >= 'a') and (s[i] <= 'f')) or
+            ((s[i] >= 'A') and (s[i] <= 'F'))) then
+      Result := False;
+end;
+
+// The next JSON token of @s from @i, which it moves past it: 0 at the end,
+// 1 a punctuation mark ({ } [ ] : ,), 2 a string (@text, each escape reduced
+// to a placeholder: no value read here has one), 3 a number, 4 true, false or
+// null; -1 for anything else.
+function JsonToken(const s: String; var i: Integer; var text: String): Integer;
+var
+  c: Char;
+  n, start: Integer;
+begin
+  Result := -1;
+  text := '';
+  n := Length(s);
+  while (i <= n) and ((s[i] = ' ') or (s[i] = #9) or (s[i] = #10) or (s[i] = #13)) do
+    i := i + 1;
+  if i > n then begin
+    Result := 0;
+    Exit;
+  end;
+  c := s[i];
+  if (c = '{') or (c = '}') or (c = '[') or (c = ']') or (c = ':') or (c = ',') then begin
+    text := c;
+    i := i + 1;
+    Result := 1;
+    Exit;
+  end;
+  if c = '"' then begin
+    i := i + 1;
+    while i <= n do begin
+      c := s[i];
+      if c = '"' then begin
+        i := i + 1;
+        Result := 2;
+        Exit;
+      end;
+      if Ord(c) < 32 then Exit;
+      if c = '\' then begin
+        if i + 1 > n then Exit;
+        c := s[i + 1];
+        if c = 'u' then begin
+          if (i + 5 > n) or (not HexDigits(Copy(s, i + 2, 4))) then Exit;
+          i := i + 6;
+        end else if (c = '"') or (c = '\') or (c = '/') or (c = 'b') or (c = 'f') or
+                (c = 'n') or (c = 'r') or (c = 't') then
+          i := i + 2
+        else
+          Exit;
+        text := text + '?';
+      end else begin
+        text := text + c;
+        i := i + 1;
+      end;
+    end;
+    Exit; // no closing quote
+  end;
+  if (c = '-') or ((c >= '0') and (c <= '9')) then begin
+    start := i;
+    while (i <= n) and (((s[i] >= '0') and (s[i] <= '9')) or (s[i] = '-') or (s[i] = '+') or
+                        (s[i] = '.') or (s[i] = 'e') or (s[i] = 'E')) do
+      i := i + 1;
+    text := Copy(s, start, i - start);
+    Result := 3;
+    Exit;
+  end;
+  if (c >= 'a') and (c <= 'z') then begin
+    start := i;
+    while (i <= n) and (s[i] >= 'a') and (s[i] <= 'z') do
+      i := i + 1;
+    text := Copy(s, start, i - start);
+    if (text = 'true') or (text = 'false') or (text = 'null') then Result := 4;
+  end;
+end;
+
+// The "holes" array from its opening bracket: each line an object of plain
+// values with a "port" (1-65535) and a "proto" (TCP or UDP), as the server
+// writes them. @count lines, the first RouterPortsShown of them in @listed,
+// one per line. False for anything else.
+function RouterRecordHoles(const s: String; var i: Integer; var listed: String;
+                           var count: Integer): Boolean;
+var
+  t, key, value, proto: String;
+  kind, port, back: Integer;
+begin
+  Result := False;
+  if (JsonToken(s, i, t) <> 1) or (t <> '[') then Exit;
+  back := i;
+  if (JsonToken(s, i, t) = 1) and (t = ']') then begin
+    Result := True;
+    Exit;
+  end;
+  i := back;
+  repeat
+    if (JsonToken(s, i, t) <> 1) or (t <> '{') then Exit;
+    port := 0;
+    proto := '';
+    repeat
+      if JsonToken(s, i, key) <> 2 then Exit;
+      if (JsonToken(s, i, t) <> 1) or (t <> ':') then Exit;
+      kind := JsonToken(s, i, value);
+      if kind < 2 then Exit;
+      if key = 'port' then begin
+        if (kind <> 3) or (not AllDigits(value)) or (Length(value) > 5) or
+           (value[1] = '0') then
+          Exit;
+        port := StrToIntDef(value, 0);
+        if (port < 1) or (port > 65535) then Exit;
+      end else if key = 'proto' then begin
+        if (kind <> 2) or ((value <> 'TCP') and (value <> 'UDP')) then Exit;
+        proto := value;
+      end;
+      if JsonToken(s, i, t) <> 1 then Exit;
+    until t <> ',';
+    if (t <> '}') or (port = 0) or (proto = '') then Exit;
+    count := count + 1;
+    if count > RouterRecordMaxLines then Exit;
+    if count <= RouterPortsShown then
+      listed := listed + '    ' + IntToStr(port) + ' (' + proto + ')' + #13#10;
+    if JsonToken(s, i, t) <> 1 then Exit;
+  until t <> ',';
+  Result := t = ']';
+end;
+
+// What this install's record of router entries under @roaming ({userappdata})
+// holds: True with @count lines (0 when it holds none) and @listed the ports
+// to name, or False when it is not there, sits behind a link, or is not a
+// record as the server writes it.
+function ReadRouterRecord(const roaming: String; var listed: String;
+                          var count: Integer): Boolean;
+var
+  raw: AnsiString; // LoadStringFromFile requires an AnsiString out-param.
+  s, t, key, folder, path, more: String;
+  i, size: Integer;
+  holesSeen: Boolean;
+begin
+  Result := False;
+  listed := '';
+  count := 0;
+  folder := roaming + '\MoonlightWeb\{#MyAppName}';
+  path := folder + '\router_holes.json';
+  if not (ThereAndNoLink(ExtractFileDir(roaming)) and ThereAndNoLink(roaming) and
+          ThereAndNoLink(roaming + '\MoonlightWeb') and ThereAndNoLink(folder) and
+          ThereAndNoLink(path)) then
+    Exit;
+  if not FileSize(path, size) then Exit;
+  if (size < 0) or (size > RouterRecordMaxBytes) then Exit;
+  if not LoadStringFromFile(path, raw) then Exit;
+  s := raw;
+  i := 1;
+  holesSeen := False;
+  if (JsonToken(s, i, t) <> 1) or (t <> '{') then Exit;
+  repeat
+    if JsonToken(s, i, key) <> 2 then Exit;
+    if (JsonToken(s, i, t) <> 1) or (t <> ':') then Exit;
+    if key = 'holes' then begin
+      if holesSeen then Exit;
+      holesSeen := True;
+      if not RouterRecordHoles(s, i, listed, count) then Exit;
+    end else if JsonToken(s, i, t) < 2 then
+      Exit;
+    if JsonToken(s, i, t) <> 1 then Exit;
+  until t <> ',';
+  if t <> '}' then Exit;
+  if JsonToken(s, i, t) <> 0 then Exit;
+  // No line here may start with a hash (a directive to the preprocessor) or a
+  // bracket (a section to the compiler), however it is indented.
+  if count > RouterPortsShown then begin
+    more := IntToStr(count - RouterPortsShown);
+    listed := listed + '    ' + FmtMessage(CustomMessage('RouterPortsMore'), [more]) + #13#10;
+  end;
+  Result := holesSeen;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  rc, quitCode: Integer;
+  rc, quitCode, recordLines: Integer;
   removeConfig, recordThere, entriesLeft: Boolean;
+  recordPorts: String;
 begin
   if CurUninstallStep = usUninstall then begin
     // Asked before anything is torn down, so the wizard is not left idling on a
@@ -2010,7 +2239,6 @@ begin
     // has no line.
     entriesLeft := (quitCode = 1) or (quitCode = 3) or (quitCode = 6) or (quitCode = 7) or
                    (((quitCode = -1) or (quitCode = 4) or (quitCode = 5)) and recordThere);
-
     // Stop the running server first: remove the logon task (so it cannot be
     // relaunched), end any task-started instance, then force-kill the tray
     // process. Otherwise MoonlightWeb.exe keeps running and locks {app} files.
@@ -2046,6 +2274,28 @@ begin
     ReleaseSasPolicy();
     Exec('taskkill.exe', '/IM "{#MyAppExe}" /F', '', SW_HIDE,
          ewWaitUntilTerminated, rc);
+    // Which ports: read once no server of this install runs any more (one
+    // still running, 3 or 4, or not asked, -1, could open an entry after an
+    // earlier read), and before the configuration's removal below takes the
+    // record with it. The server notes a line in the record before it asks
+    // the router for that entry, and strikes it only once the entry is gone
+    // or is not this host's any more (RouterPortCore::write and takeOff,
+    // Tcp443Guard::write): a record that holds no line here is one with
+    // nothing of this host's left on the router. Not read when the
+    // server found it unreadable (5), nor when its record is another
+    // account's (7); where the server counted lines in it (1, 6), it is read
+    // only for their ports, and its word stands.
+    recordLines := -1;
+    recordPorts := '';
+    if entriesLeft and (quitCode <> 5) and (quitCode <> 7) then
+      if not ReadRouterRecord(ExpandConstant('{userappdata}'), recordPorts, recordLines) then
+        recordLines := -1;
+    if (recordLines = 0) and ((quitCode = 1) or (quitCode = 6)) then
+      recordLines := -1;
+    Log('quit-server: the record names ' + IntToStr(recordLines) +
+        ' port(s) (-1: not read, or not a record)');
+    if recordLines = 0 then
+      entriesLeft := False;
     // The crash dumps under {app}\host-data, and its logs when the
     // configuration goes too. After the taskkill: nothing writes there any more.
     RemoveHostData(removeConfig);
@@ -2079,8 +2329,13 @@ begin
 
     if entriesLeft then begin
       Log('quit-server: port forwards may be left on the router');
-      if not UninstallSilent then
-        MsgBox(CustomMessage('RouterEntriesLeft'), mbInformation, MB_OK);
+      if not UninstallSilent then begin
+        if recordLines > 0 then
+          MsgBox(FmtMessage(CustomMessage('RouterPortsLeft'), [recordPorts]), mbInformation,
+                 MB_OK)
+        else
+          MsgBox(CustomMessage('RouterEntriesLeft'), mbInformation, MB_OK);
+      end;
     end;
   end;
 end;
