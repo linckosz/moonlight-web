@@ -397,6 +397,25 @@ func TestUnownedLegacyNameIsLocked(t *testing.T) {
 	}
 }
 
+// A name that is neither in the zone nor in the store: its _acme-challenge is
+// refused like any other write, whether registration is open or closed, and
+// claims nothing.
+func TestAcmeOnUnknownNameIsRefused(t *testing.T) {
+	for _, closed := range []bool{false, true} {
+		p := testProxyZone(t, closed)
+		for _, token := range []string{"tokenA", ""} {
+			code, msg := doPatch(p, token, "1.1.1.1", acmeReplace("ab12cd34"))
+			if code != 403 || msg != ownerWritesRefusedMessage {
+				t.Fatalf("closed=%v token %q: an unknown name's _acme-challenge should be refused, got %d %q",
+					closed, token, code, msg)
+			}
+		}
+		if len(p.store.owners) != 0 {
+			t.Fatalf("closed=%v: nothing may be recorded, store = %v", closed, p.store.owners)
+		}
+	}
+}
+
 // Was TestOpenRegistrationIsTheDefault, where an open registration let a claim
 // through: the setting no longer opens anything.
 func TestOpenRegistrationNoLongerWrites(t *testing.T) {
