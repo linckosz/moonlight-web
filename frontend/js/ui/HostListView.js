@@ -67,6 +67,18 @@ import { hostUpdate, canSelfUpdate } from './HostUpdate.js';
  */
 const SUNSHINE_DOWNLOAD_URL = 'https://github.com/LizardByte/Sunshine/releases/latest';
 
+/**
+ * How long the host list waits before asking again, after @p failures refreshes
+ * in a row failed. Every few seconds while the machine answers; further and
+ * further apart while it does not, so a line that is down is not asked a
+ * 30-second question every 3 seconds for as long as it stays down.
+ */
+const HOST_POLL_DELAYS_MS = [3000, 6000, 12000, 24000, 60000];
+export function hostPollDelay(failures) {
+    const i = Math.max(0, Math.min(failures | 0, HOST_POLL_DELAYS_MS.length - 1));
+    return HOST_POLL_DELAYS_MS[i];
+}
+
 export class HostListView {
     // First backoff before re-attempting an app-list fetch that failed
     // transiently (host momentarily unreachable — e.g. remote path warming up
@@ -785,7 +797,8 @@ export class HostListView {
             if (!this._active || this._destroyed) return;
             await this.refresh();
             // Don't re-schedule if stop() was called during refresh
-            if (this._active && !this._destroyed) this.scheduleNextPoll();
+            if (this._active && !this._destroyed)
+                this.scheduleNextPoll(hostPollDelay(this._refreshFailures || 0));
         }, delay);
     }
 
@@ -798,6 +811,13 @@ export class HostListView {
             // request was in flight (e.g. a stream was launched) — a late
             // render here would overwrite the current view.
             if (!this._active || this._destroyed) return;
+            if (this._refreshFailures) {
+                console.info(
+                    `[MW] Host list back after ${this._refreshFailures} failed refresh(es) over ` +
+                        `${Math.round((Date.now() - this._failingSince) / 1000)} s`,
+                );
+                this._refreshFailures = 0;
+            }
             const serverHosts = data.hosts || [];
             bootMark(
                 'hosts-answered',
@@ -838,7 +858,14 @@ export class HostListView {
             // "no hosts at all" case, which no fingerprint change signals.
             if (firstLoad || before !== after) this._renderUpdateBanner();
         } catch (err) {
-            console.error('[MW] Failed to refresh hosts:', err);
+            // One line when the outage starts and one when it ends (above), not
+            // one per attempt: every line here also lands in the server's
+            // client log.
+            if (!this._refreshFailures) {
+                this._failingSince = Date.now();
+                console.error('[MW] Failed to refresh hosts:', err);
+            }
+            this._refreshFailures = (this._refreshFailures || 0) + 1;
             // Show error only on first load; keep existing data on refresh
             if (this.hosts.length === 0) this.renderError(err.message);
         }
