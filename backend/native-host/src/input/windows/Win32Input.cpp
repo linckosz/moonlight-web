@@ -423,6 +423,7 @@ const char* describe(InputEvent::Type type)
     case InputEvent::Type::ControllerRemoval: return "controller removal";
     case InputEvent::Type::LockKeySync: return "lock-key sync";
     case InputEvent::Type::SecureAttention: return "Ctrl+Alt+Suppr";
+    case InputEvent::Type::Pen: return "pen";
     }
     return "event";
 }
@@ -1307,6 +1308,8 @@ void Win32Input::injectNow(const InputEvent& event)
     case InputEvent::Type::ControllerRemoval:
         if (m_Gamepad) m_Gamepad->remove(event);
         break;
+    // No pen of its own yet: takesPen() is false, so none is sent here.
+    case InputEvent::Type::Pen: break;
     }
     if (!m_AllowElevated && !event.resync) noteSwitch(event);
 }

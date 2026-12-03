@@ -237,7 +237,8 @@ public:
     /// barrel buttons (issue #50): a GameStream host with Sunshine's pen
     /// extension (LI_FF_PEN_TOUCH_EVENTS), which Wolf speaks too. Told to the
     /// page in inputcaps as `pen`; until then the page sends none, and its pen
-    /// stays the mouse. The native host has no pen of its own yet.
+    /// stays the mouse. The native host takes one where its platform can make
+    /// a pen (IInputSink::takesPen).
     virtual bool supportsPen() const { return false; }
     /// One pen event, already bounded (InputMsg::readPen). Ignored by an
     /// engine that does not support a pen.

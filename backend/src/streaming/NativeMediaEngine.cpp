@@ -45,6 +45,41 @@
 
 namespace {
 
+/// One pen event as the native host takes it. The values are the wire's own,
+/// already bounded by InputMsg::readPen; the sink checks them again.
+mw::native::InputEvent nativePenEvent(const PenEvent& e)
+{
+    using mw::native::InputEvent;
+    InputEvent out;
+    out.type = InputEvent::Type::Pen;
+    switch (e.eventType) {
+    case Pen::kDown: out.penPhase = InputEvent::PenPhase::Down; break;
+    case Pen::kMove: out.penPhase = InputEvent::PenPhase::Move; break;
+    case Pen::kUp: out.penPhase = InputEvent::PenPhase::Up; break;
+    case Pen::kHoverLeave: out.penPhase = InputEvent::PenPhase::Leave; break;
+    default: out.penPhase = InputEvent::PenPhase::Hover; break;
+    }
+    out.penTool = e.toolType == Pen::kToolPen      ? InputEvent::PenTool::Pen
+                  : e.toolType == Pen::kToolEraser ? InputEvent::PenTool::Eraser
+                                                   : InputEvent::PenTool::Unknown;
+    out.penButtons = e.buttons;
+    out.penX = e.x;
+    out.penY = e.y;
+    out.penPressure = e.pressureOrDistance;
+    out.penTilt = e.tilt;
+    out.penRotation = e.rotation;
+    return out;
+}
+
+static_assert(mw::native::InputEvent::kPenButtonsMask == Pen::kButtonsMask &&
+                  mw::native::InputEvent::kPenTiltUnknown == Pen::kTiltUnknown &&
+                  mw::native::InputEvent::kPenRotationUnknown == Pen::kRotationUnknown,
+              "the native pen drifted from the pen packet");
+
+} // namespace
+
+namespace {
+
 // VIDEO_FORMAT_* bits, as moonlight-common-c defines them and as the frontend
 // already understands. Spelled out here rather than included: this file is the
 // boundary, and pulling Limelight.h in for three constants would drag a GPL
@@ -219,6 +254,12 @@ NativeMediaEngine::NativeMediaEngine(QObject* parent)
         event.keyCode = hints.positionVk;
         event.altGraph = hints.altGraph;
         m_Session->sendInput(event);
+    };
+    sink.liftPen = [this]() {
+        if (!m_Session) return;
+        std::lock_guard<std::mutex> lock(m_PenMutex);
+        for (const PenEvent& e : m_Pen.lift())
+            m_Session->sendInput(nativePenEvent(e));
     };
     m_Watchdog = new InputWatchdog(std::move(sink), this);
 }
@@ -1414,6 +1455,24 @@ void NativeMediaEngine::sendMouseHScroll(short scrollAmount)
     event.type = mw::native::InputEvent::Type::MouseScrollHorizontal;
     event.scrollAmount = scrollAmount;
     m_Session->sendInput(event);
+}
+
+bool NativeMediaEngine::supportsPen() const
+{
+    // The sink knows once the session has started, which is before the page's
+    // input channel opens and so before inputcaps is sent.
+    return m_Connected.load(std::memory_order_acquire) && m_Session && m_Session->takesPen();
+}
+
+void NativeMediaEngine::sendPen(const PenEvent& event)
+{
+    if (!m_Session) return;
+    // The watchdog hears of it under the same lock as the events: its lift
+    // takes this lock too, so a release can never fall between the two.
+    std::lock_guard<std::mutex> lock(m_PenMutex);
+    for (const PenEvent& e : m_Pen.apply(event))
+        m_Session->sendInput(nativePenEvent(e));
+    m_Watchdog->notePen(m_Pen.down());
 }
 
 namespace {

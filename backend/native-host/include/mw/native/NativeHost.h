@@ -272,6 +272,11 @@ public:
     /// Ignored — not queued — when the session is not running.
     virtual void sendInput(const InputEvent& event) = 0;
 
+    /// Whether this session injects a pen as a pen (InputEvent::Type::Pen),
+    /// with its pressure and tilt. Valid after a successful start(); false on
+    /// a platform, or an input path, that has no pen to make.
+    virtual bool takesPen() { return false; }
+
     /// Whether to draw the mouse pointer into the encoded picture.
     ///
     /// True — the default — burns it in, which is what a client that cannot

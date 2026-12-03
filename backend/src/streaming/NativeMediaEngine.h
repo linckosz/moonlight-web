@@ -292,6 +292,8 @@ public:
     void sendMouseButton(bool down, int button, bool hold = false) override;
     void sendMouseScroll(short scrollAmount) override;
     void sendMouseHScroll(short scrollAmount) override;
+    bool supportsPen() const override;
+    void sendPen(const PenEvent& event) override;
     void sendControllerArrival(uint8_t controllerNumber, uint16_t activeGamepadMask, uint8_t type,
                                bool hasRumble) override;
     void sendControllerState(short controllerNumber, short activeGamepadMask, int buttonFlags,
@@ -571,6 +573,13 @@ private:
     /// below needs no release message of its own: it already deduplicates,
     /// and a pad update with everything at zero IS a neutralization.
     InputWatchdog* m_Watchdog = nullptr;
+
+    /// The pen as the host was told about it (PenInput.h): kept whole across
+    /// a lift by the watchdog or a change of rights, as on the GameStream
+    /// path. The lock covers the state and the events it sends, so a lift
+    /// never falls between a pen event and its record.
+    std::mutex m_PenMutex;
+    PenHostState m_Pen;
 
     std::atomic<bool> m_Connected{false};
 

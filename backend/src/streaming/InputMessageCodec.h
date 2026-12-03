@@ -714,7 +714,9 @@ inline void sendKey(IMediaEngine& engine, const QJsonObject& msg, bool down, boo
 /// the pen packet's ranges: a position and a pressure in 0..1, a tilt in
 /// 0..90 and a rotation in 0..359 degrees — both unknown unless the page
 /// measured them —, the three barrel buttons. False for a message that is no
-/// pen event at all, which is dropped.
+/// pen event at all, which is dropped, and for buttons that are not a whole
+/// number made of those three bits: a bit the pen has not got is refused with
+/// its event, never masked into one it has.
 inline bool readPen(const QJsonObject& msg, PenEvent& out)
 {
     const QString event = msg.value(QLatin1String("event")).toString();
@@ -735,8 +737,14 @@ inline bool readPen(const QJsonObject& msg, PenEvent& out)
     out.toolType = tool == QLatin1String("pen")      ? Pen::kToolPen
                    : tool == QLatin1String("eraser") ? Pen::kToolEraser
                                                      : Pen::kToolUnknown;
-    out.buttons =
-        static_cast<uint8_t>(msg.value(QLatin1String("buttons")).toInt(0) & Pen::kButtonsMask);
+    out.buttons = 0;
+    const QJsonValue buttons = msg.value(QLatin1String("buttons"));
+    if (!buttons.isUndefined()) {
+        const double b = buttons.isDouble() ? buttons.toDouble() : -1.0;
+        if (!std::isfinite(b) || b < 0.0 || b > Pen::kButtonsMask || b != std::floor(b))
+            return false;
+        out.buttons = static_cast<uint8_t>(b);
+    }
 
     const auto unit = [&msg](const char* key) {
         const double v = msg.value(QLatin1String(key)).toDouble(0.0);

@@ -102,6 +102,9 @@ public:
             pad.right = event.rightTrigger;
             return !event.resync && (newButton || left || right);
         }
+        // A pen touching the screen is a click: the engine sends Down once
+        // per stroke, the rest of the stroke as Move.
+        case InputEvent::Type::Pen: return event.penPhase == InputEvent::PenPhase::Down;
         default: return false;
         }
     }

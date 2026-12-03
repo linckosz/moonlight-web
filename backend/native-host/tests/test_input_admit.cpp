@@ -222,6 +222,23 @@ void run_input_admit_tests()
         CHECK(f.isPress(pad(1, 0x1000)));
     }
 
+    // A pen touching the screen is a press; the rest of its stroke is not.
+    {
+        PressFilter f;
+        InputEvent pen;
+        pen.type = InputEvent::Type::Pen;
+        pen.penPhase = InputEvent::PenPhase::Hover;
+        CHECK(!f.isPress(pen));
+        pen.penPhase = InputEvent::PenPhase::Down;
+        CHECK(f.isPress(pen));
+        pen.penPhase = InputEvent::PenPhase::Move;
+        CHECK(!f.isPress(pen));
+        pen.penPhase = InputEvent::PenPhase::Up;
+        CHECK(!f.isPress(pen));
+        pen.penPhase = InputEvent::PenPhase::Leave;
+        CHECK(!f.isPress(pen));
+    }
+
     SECTION("InputAdmit — with no press, exactly the gate's pictures");
     {
         InputAdmit a;

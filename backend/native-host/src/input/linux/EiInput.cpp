@@ -551,11 +551,13 @@ void EiInput::inject(const InputEvent& event)
 
     // The gamepad has its own device (UinputGamepad), which games read
     // directly; the lock keys and Ctrl+Alt+Suppr are the desktop's notions.
+    // No pen in gamescope: takesPen() is false, the page keeps it a pointer.
     case Type::LockKeySync:
     case Type::SecureAttention:
     case Type::ControllerArrival:
     case Type::ControllerState:
-    case Type::ControllerRemoval: break;
+    case Type::ControllerRemoval:
+    case Type::Pen: break;
     }
 }
 

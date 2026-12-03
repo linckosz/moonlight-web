@@ -575,6 +575,7 @@ if(MW_BUILD_TESTS)
         tests/test_pointer_clamp.cpp
         tests/test_recentre_detector.cpp
         tests/test_wheel_carry.cpp
+        tests/test_pen_track.cpp
         tests/test_natural_scroll.cpp
         tests/test_xkb_text_map.cpp
         tests/test_absolute_map.cpp

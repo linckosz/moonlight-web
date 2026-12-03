@@ -100,4 +100,11 @@ inline bool allowed(const QString& type, const Policy& p)
     return p.keyboardMouse; // key*, mouse*, wheel, textinput, locksync, clipboard
 }
 
+/// inputcaps' `pen`: whether this player's pen reaches the host as a pen —
+/// only where its pen messages pass at all, and on a host that takes one.
+inline bool penCaps(const Policy& p, bool hostTakesPen)
+{
+    return hostTakesPen && allowed(QStringLiteral("pen"), p);
+}
+
 } // namespace InputMsg

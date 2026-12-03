@@ -85,7 +85,7 @@ void run_input_pen_tests()
     {
         const PenEvent e = read(QJsonObject{{"event", "move"},
                                             {"tool", "brush"},
-                                            {"buttons", 0xFF},
+                                            {"buttons", 7},
                                             {"x", -3.0},
                                             {"y", 7.0},
                                             {"pressure", 2.0},
@@ -110,6 +110,62 @@ void run_input_pen_tests()
         CHECK_EQ(junk.pressureOrDistance, 0.0f);
     }
 
+    // Buttons: a whole number of the pen's three bits, or the event is refused
+    // — a bit the pen has not got is never masked into one it has.
+    {
+        bool ok = false;
+        CHECK_EQ(read(QJsonObject{{"event", "move"}}, &ok).buttons, uint8_t(0));
+        CHECK(ok);
+        CHECK_EQ(read(QJsonObject{{"event", "move"}, {"buttons", 0}}, &ok).buttons, uint8_t(0));
+        CHECK(ok);
+        for (const QJsonValue bad :
+             {QJsonValue(8), QJsonValue(0xFF), QJsonValue(-1), QJsonValue(1.5), QJsonValue(1e300),
+              QJsonValue(-1e300), QJsonValue("1"), QJsonValue(true), QJsonValue(QJsonValue::Null),
+              QJsonValue(std::numeric_limits<double>::quiet_NaN())}) {
+            read(QJsonObject{{"event", "down"}, {"buttons", bad}}, &ok);
+            CHECK(!ok);
+        }
+    }
+
+    // Non-finite and out-of-range numbers never reach the host as such:
+    // NaN and infinities read as nothing, the rest are held to their range.
+    {
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        const double inf = std::numeric_limits<double>::infinity();
+        bool ok = false;
+        const PenEvent e = read(QJsonObject{{"event", "move"},
+                                            {"x", nan},
+                                            {"y", inf},
+                                            {"pressure", -inf},
+                                            {"tilt", nan},
+                                            {"rotation", 10}},
+                                &ok);
+        CHECK(ok);
+        CHECK(std::isfinite(e.x) && e.x >= 0.0f && e.x <= 1.0f);
+        CHECK(std::isfinite(e.y) && e.y >= 0.0f && e.y <= 1.0f);
+        CHECK(std::isfinite(e.pressureOrDistance) && e.pressureOrDistance >= 0.0f &&
+              e.pressureOrDistance <= 1.0f);
+        CHECK_EQ(e.tilt, Pen::kTiltUnknown);
+        CHECK_EQ(e.rotation, Pen::kRotationUnknown);
+
+        const PenEvent huge = read(QJsonObject{
+            {"event", "move"}, {"x", 1e300}, {"y", -1e300}, {"tilt", -5}, {"rotation", -1e300}});
+        CHECK_EQ(huge.x, 1.0f);
+        CHECK_EQ(huge.y, 0.0f);
+        CHECK_EQ(huge.tilt, uint8_t(0));
+        CHECK(huge.rotation <= uint16_t(359) || huge.rotation == Pen::kRotationUnknown);
+
+        // A message cut short: what is there is read, what is missing is the
+        // default, and an event without its name is no event.
+        const PenEvent shortMsg = read(QJsonObject{{"event", "down"}, {"x", 0.5}}, &ok);
+        CHECK(ok);
+        CHECK(std::fabs(shortMsg.x - 0.5f) < 1e-6f);
+        CHECK_EQ(shortMsg.y, 0.0f);
+        CHECK_EQ(shortMsg.pressureOrDistance, 0.0f);
+        read(QJsonObject{{"x", 0.5}, {"pressure", 0.5}}, &ok);
+        CHECK(!ok);
+    }
+
     // A tilt is unknown unless the page measured both of its angles.
     {
         const PenEvent none = read(QJsonObject{{"event", "move"}});
@@ -126,6 +182,22 @@ void run_input_pen_tests()
         viewer.keyboardMouse = false;
         CHECK(!InputMsg::allowed(QStringLiteral("pen"), viewer));
         CHECK(InputMsg::allowed(QStringLiteral("pen"), InputMsg::Policy{}));
+    }
+
+    // And the page is told so: inputcaps says pen=false to a viewer without
+    // the mouse even on a host that takes a pen, and to anyone on a host that
+    // takes none.
+    {
+        InputMsg::Policy viewer;
+        viewer.keyboardMouse = false;
+        CHECK(!InputMsg::penCaps(viewer, true));
+        CHECK(InputMsg::penCaps(InputMsg::Policy{}, true));
+        CHECK(!InputMsg::penCaps(InputMsg::Policy{}, false));
+        CHECK(!InputMsg::penCaps(viewer, false));
+        // A TV on plain HTTP has no pen messages, so no pen either.
+        InputMsg::Policy tv;
+        tv.plainHttp = true;
+        CHECK(!InputMsg::penCaps(tv, true));
     }
 
     // ── The pen as the host was told about it ───────────────────────────────

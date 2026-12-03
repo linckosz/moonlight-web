@@ -63,6 +63,10 @@ struct InputEvent
         /// through SendSAS instead, and only a SYSTEM worker may call that —
         /// every other host ignores it, having nothing honest to do with it.
         SecureAttention,
+        /// A pen as a pen: its pressure, tilt, eraser and barrel buttons
+        /// (fields under "Pen" below). Sent only to a host whose sink takes
+        /// one (IInputSink::takesPen); every other sink ignores it.
+        Pen,
     };
 
     Type type = Type::KeyDown;
@@ -136,6 +140,45 @@ struct InputEvent
     int16_t leftStickY = 0;
     int16_t rightStickX = 0;
     int16_t rightStickY = 0;
+
+    // ── Pen ──────────────────────────────────────────────────────────────────
+    /// What the pen did: moved above the screen, touched it, moved on it,
+    /// left it, or went out of range. The stroke is already whole when it gets
+    /// here (the engine keeps it so); the sink checks it once more (PenTrack).
+    enum class PenPhase : uint8_t
+    {
+        Hover,
+        Down,
+        Move,
+        Up,
+        Leave,
+    };
+    /// Which end of the pen. Unknown keeps the one the pen last had.
+    enum class PenTool : uint8_t
+    {
+        Unknown,
+        Pen,
+        Eraser,
+    };
+    static constexpr uint8_t kPenButtonsMask = 0x07; ///< barrel, second barrel, third
+    static constexpr uint8_t kPenTiltUnknown = 0xFF;
+    static constexpr uint16_t kPenRotationUnknown = 0xFFFF;
+
+    PenPhase penPhase = PenPhase::Hover;
+    PenTool penTool = PenTool::Unknown;
+    uint8_t penButtons = 0;
+    /// Position as a fraction (0..1) of the captured display, as the page sends
+    /// it: the platform layer maps it onto the display.
+    float penX = 0.0f;
+    float penY = 0.0f;
+    /// 0..1 while the pen touches; above the screen, its distance (0: unknown,
+    /// which is what a browser always gives).
+    float penPressure = 0.0f;
+    /// How far the pen leans from upright, 0..90 degrees, and the way its tip
+    /// points, 0..359 degrees clockwise from the top of the screen. Both
+    /// unknown, or neither.
+    uint8_t penTilt = kPenTiltUnknown;
+    uint16_t penRotation = kPenRotationUnknown;
 
     // ── Lock keys ────────────────────────────────────────────────────────────
     bool numLock = false;

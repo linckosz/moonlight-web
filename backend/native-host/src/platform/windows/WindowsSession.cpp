@@ -711,6 +711,12 @@ public:
         if (m_Input) m_Input->inject(event);
     }
 
+    bool takesPen() override
+    {
+        std::lock_guard<std::mutex> lock(m_InputMutex);
+        return m_Input && m_Input->takesPen();
+    }
+
     void setInputGateCallback(InputGateCallback callback) override
     {
         // Under the same lock as inject(): the sink reads the callback there.

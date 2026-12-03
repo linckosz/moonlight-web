@@ -900,11 +900,17 @@ public:
         default:
             if (event.type == Type::MouseMoveRelative)
                 m_ViewerPointer.store(2, std::memory_order_relaxed);
-            else if (event.type == Type::MouseMoveAbsolute)
+            else if (event.type == Type::MouseMoveAbsolute || event.type == Type::Pen)
                 m_ViewerPointer.store(1, std::memory_order_relaxed);
             if (m_Input) m_Input->inject(event);
             break;
         }
+    }
+
+    bool takesPen() override
+    {
+        std::lock_guard<std::mutex> lock(m_InputMutex);
+        return m_Input && m_Input->takesPen();
     }
 
     std::string clickTraceCsv() const override

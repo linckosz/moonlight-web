@@ -769,6 +769,8 @@ void UinputInput::inject(const InputEvent& event)
     case Type::ControllerArrival:
     case Type::ControllerState:
     case Type::ControllerRemoval: break;
+    // No pen of its own yet: takesPen() is false, so none is sent here.
+    case Type::Pen: break;
     }
 }
 

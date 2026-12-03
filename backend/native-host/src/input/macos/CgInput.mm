@@ -66,6 +66,7 @@ const char* describe(InputEvent::Type type)
     case InputEvent::Type::ControllerRemoval: return "controller removal";
     case InputEvent::Type::LockKeySync: return "lock-key sync";
     case InputEvent::Type::SecureAttention: return "Ctrl+Alt+Suppr";
+    case InputEvent::Type::Pen: return "pen";
     }
     return "event";
 }
@@ -389,6 +390,9 @@ void CgInput::inject(const InputEvent& event)
     case InputEvent::Type::ControllerArrival:
     case InputEvent::Type::ControllerState:
     case InputEvent::Type::ControllerRemoval: break;
+    // No pen on macOS: takesPen() is false, so the page keeps its pen as the
+    // mouse and none is sent here.
+    case InputEvent::Type::Pen: break;
     }
 }
 
