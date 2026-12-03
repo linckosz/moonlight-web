@@ -281,6 +281,10 @@ export class SettingsView {
         // Invert the notched wheel (off by default). Per device, where a page
         // can tell the wheel from a trackpad: see stream/WheelSource.js.
         this._invertWheel = false;
+        // Keyboard: Cmd ↔ Ctrl between a Mac and a PC, and every key to the
+        // host in fullscreen. Both off by default, per browser.
+        this._cmdCtrlSwap = false;
+        this._fullscreenAllKeys = false;
         this._touchPad = touchPadSettings();
         // Mobile only: direct touch-screen input (absolute) instead of the
         // relative trackpad model. Off by default.
@@ -806,6 +810,8 @@ export class SettingsView {
                 ? data.mouse_sensitivity
                 : 1;
         this._invertWheel = data.invert_wheel === true;
+        this._cmdCtrlSwap = data.cmd_ctrl_swap === true;
+        this._fullscreenAllKeys = data.fullscreen_all_keys === true;
         this._touchScreen = data.touch_screen === true;
         this._touchPad = touchPadSettings(data);
         // Allow tearing (default on): resolveTearing() owns the default, the
@@ -1197,6 +1203,8 @@ export class SettingsView {
             video_enhancement_algo: this._videoEnhancementAlgo,
             // Per-device only (server ignores these unknown fields).
             invert_wheel: this._invertWheel,
+            cmd_ctrl_swap: this._cmdCtrlSwap,
+            fullscreen_all_keys: this._fullscreenAllKeys,
             hide_fs_handle: this._hideFsHandle,
             touch_pad_mode: this._touchPad.mode,
             touch_pad_scale: this._touchPad.scale,
@@ -1777,6 +1785,12 @@ export class SettingsView {
             const touchScreen =
                 this.container.querySelector('#settings-touch-screen')?.checked ??
                 this._touchScreen;
+            const cmdCtrlSwap =
+                this.container.querySelector('#settings-cmd-ctrl-swap')?.checked ??
+                this._cmdCtrlSwap;
+            const fullscreenAllKeys =
+                this.container.querySelector('#settings-fullscreen-all-keys')?.checked ??
+                this._fullscreenAllKeys;
             const tearing =
                 this.container.querySelector('#settings-tearing')?.checked ?? this._tearing;
             const videoWorker =
@@ -1814,6 +1828,8 @@ export class SettingsView {
             this._touchSensitivity = sensitivity;
             this._mouseSensitivity = mouseSensitivity;
             this._invertWheel = invertWheel;
+            this._cmdCtrlSwap = cmdCtrlSwap;
+            this._fullscreenAllKeys = fullscreenAllKeys;
             this._touchScreen = touchScreen;
             this._tearing = tearing;
             this._videoWorker = videoWorker;
@@ -1860,6 +1876,8 @@ export class SettingsView {
         this._touchSensitivity = 2.2;
         this._mouseSensitivity = 1;
         this._invertWheel = false;
+        this._cmdCtrlSwap = false;
+        this._fullscreenAllKeys = false;
         this._touchScreen = false;
         this._touchPad = touchPadSettings();
         this._tearing = SUPPORTS_CANVAS_TEARING;
@@ -2939,6 +2957,9 @@ export class SettingsView {
                         : ''
                 }
 
+                <!-- ── Keyboard ────────────────────────────────────────────── -->
+                ${this._renderKeyboardSection()}
+
                 <!-- ── Controllers ─────────────────────────────────────────── -->
                 <!-- Per browser: a layout belongs to the pad in this hand, not
                      to the machine, so nothing here is saved to the server. -->
@@ -3044,6 +3065,45 @@ export class SettingsView {
             isMac: /Mac/.test(navigator.platform),
             remote: RemoteNav.isActive(),
         };
+    }
+
+    /**
+     * The Keyboard section: Cmd ↔ Ctrl between a Mac and a PC, and every key
+     * to the host in fullscreen. Only where a keyboard and a mouse drive the
+     * stream (not a phone, not a TV). The fullscreen switch only where the
+     * browser can take the system keys (Keyboard Lock: Chrome, Edge).
+     */
+    _renderKeyboardSection() {
+        if (IS_TV || !supportsGamingMode()) return '';
+        const nav = /** @type {any} */ (navigator);
+        const keyboardLock = !!(nav.keyboard && typeof nav.keyboard.lock === 'function');
+        const allKeys = keyboardLock
+            ? `
+                    <div class="settings-field">
+                        <label class="settings-checkbox-label">
+                            <input type="checkbox" id="settings-fullscreen-all-keys"
+                                ${this._fullscreenAllKeys ? 'checked' : ''} />
+                            <span class="settings-checkbox-text">
+                                <strong>${t('settings.fullscreenAllKeys')}</strong>
+                            </span>
+                        </label>
+                        <span class="setting-desc">${t('settings.fullscreenAllKeysDesc')}</span>
+                    </div>`
+            : '';
+        return `
+                <div class="settings-section settings-section-keyboard">
+                    <h3 class="settings-section-title">${t('settings.keyboard')}</h3>
+                    <div class="settings-field">
+                        <label class="settings-checkbox-label">
+                            <input type="checkbox" id="settings-cmd-ctrl-swap"
+                                ${this._cmdCtrlSwap ? 'checked' : ''} />
+                            <span class="settings-checkbox-text">
+                                <strong>${t('settings.cmdCtrlSwap')}</strong>
+                            </span>
+                        </label>
+                        <span class="setting-desc">${t('settings.cmdCtrlSwapDesc')}</span>
+                    </div>${allKeys}
+                </div>`;
     }
 
     /**
@@ -3456,6 +3516,11 @@ export class SettingsView {
 
         const invertWheelCheck = this.container.querySelector('#settings-invert-wheel');
         if (invertWheelCheck) invertWheelCheck.addEventListener('change', () => this._autoSave());
+
+        for (const id of ['#settings-cmd-ctrl-swap', '#settings-fullscreen-all-keys']) {
+            const check = this.container.querySelector(id);
+            if (check) check.addEventListener('change', () => this._autoSave());
+        }
 
         const workerCheck = this.container.querySelector('#settings-video-worker');
         if (workerCheck) workerCheck.addEventListener('change', () => this._autoSave());
