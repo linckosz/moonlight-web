@@ -801,6 +801,41 @@ body.streaming-active::after {
     }
 }
 
+/* What the latency breakdown opens: its own wrapper, under the rows above, the
+   same 2px apart as they are. */
+.stats-more:empty {
+    display: none;
+}
+.stats-more > .stats-body {
+    margin-top: 2px;
+}
+
+/* A phone in portrait, the breakdown open (StreamView._updateOverlay): the rows
+   above the latency are one line of their values, the breakdown scrolls inside
+   the card, whose height the view caps at the screen's bottom edge, and the
+   graph stays at the card's bottom, always in sight. */
+.stream-stats-overlay.stats-compact {
+    display: flex;
+    flex-direction: column;
+    /* The height the view gives is the card's whole, padding and border in. */
+    box-sizing: border-box;
+}
+.stats-compact .stats-content,
+.stats-compact .stats-graph {
+    flex: none;
+}
+.stats-compact .stats-more {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* Scrolled by the finger: the card is dragged from the rows above. */
+    touch-action: pan-y;
+    cursor: auto;
+}
+.stats-summary .stats-value {
+    text-align: left;
+}
+
 /* Pipeline observations, revealed with the latency breakdown. One dense
    free-form line rather than labelled rows: it is a diagnostic trace (the same
    text goes to the console), so it wraps instead of forcing the card wider. */

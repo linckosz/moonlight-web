@@ -194,6 +194,21 @@ import { UltraPlayer, presentMode, ultraPlayerSupported } from '../stream/ultra/
 const MIC_HINT_KEY = 'mw-mic-hint-seen';
 
 /**
+ * A phone in portrait: the screen where the stats card, its breakdown open,
+ * takes its compact form (_updateOverlay). The width is the one at which the
+ * card's rows start to wrap (stream.css, max-width 600px).
+ */
+const STATS_COMPACT_QUERY = '(max-width: 600px) and (orientation: portrait)';
+/** The card's margin to the screen's edge, as in stream.css. */
+const STATS_EDGE_PX = 10;
+/** The least height of the compact card: its summary, the latency, the graph. */
+const STATS_COMPACT_MIN_PX = 160;
+
+function statsCompactHere() {
+    return !!window.matchMedia && window.matchMedia(STATS_COMPACT_QUERY).matches;
+}
+
+/**
  * Lane name → the i18n key the card already uses for that value. The graph
  * names its lanes with the very words of the rows it plots: two names for one
  * number would read as two measurements.
@@ -1536,6 +1551,8 @@ export class StreamView {
         // Inner wrapper holding the stats markup: rebuilt on every tick, unlike
         // the card itself and its × button.
         this._statsBodyEl = null;
+        // The breakdown's own wrapper, next to it.
+        this._statsMoreEl = null;
         this._overlayInterval = null;
         // Latency breakdown: hidden until the card is hovered (mouse) or
         // tapped (touch).
@@ -2658,6 +2675,12 @@ export class StreamView {
         this._statsBodyEl = document.createElement('div');
         this._statsBodyEl.className = 'stats-content';
         this._overlayEl.appendChild(this._statsBodyEl);
+        // What the latency breakdown opens, in a wrapper of its own: on a
+        // phone in portrait it is the part that scrolls, above the graph
+        // (_updateOverlay, .stats-compact).
+        this._statsMoreEl = document.createElement('div');
+        this._statsMoreEl.className = 'stats-more';
+        this._overlayEl.appendChild(this._statsMoreEl);
         this._overlayEl.appendChild(this._makeOverlayCloseBtn());
         // The last minute of every value above, drawn under them when the
         // breakdown is open. A SIBLING of the stats markup, not a child: that
@@ -6799,6 +6822,14 @@ export class StreamView {
             if (this._tvCursor && e.pointerType === 'touch') return;
             // The close (×) button handles its own pointer events — never drag.
             if (e.target.closest && e.target.closest('.overlay-close-btn')) return;
+            // The compact card's breakdown scrolls under the finger: a drag
+            // starts from its summary, its latency or its graph.
+            if (
+                el.classList.contains('stats-compact') &&
+                e.target.closest &&
+                e.target.closest('.stats-more')
+            )
+                return;
             const rect = el.getBoundingClientRect();
             startX = e.clientX;
             startY = e.clientY;
@@ -7277,6 +7308,7 @@ export class StreamView {
 
         // Build styled overlay HTML — each stat on its own line with a descriptive label
         let html = '<div class="stats-body">';
+        const topStart = html.length;
 
         // Resolution
         html +=
@@ -7437,6 +7469,7 @@ export class StreamView {
             this._transportMode +
             '</span>' +
             '</div>';
+        const topEnd = html.length;
 
         // End-to-end latency: sum of independently measured legs, each averaged
         // over its own short sliding window (moonlight-qt composes its overlay
@@ -7753,6 +7786,7 @@ export class StreamView {
             avgLatency +
             '</span>' +
             '</div>';
+        const moreStart = html.length;
         if (showDetail) {
             html += '<div class="stats-latency-detail">' + latencyDetail + '</div>';
         }
@@ -7853,9 +7887,7 @@ export class StreamView {
             }
         }
 
-        html += '</div>';
-
-        this._statsBodyEl.innerHTML = html;
+        this._fillStatsCard(html, { topStart, topEnd, moreStart }, showDetail);
 
         // ── The last minute, under the numbers ──────────────────────────────
         // Sampled on EVERY tick, whether or not the breakdown is open: the
@@ -7972,6 +8004,56 @@ export class StreamView {
      *
      * @param {boolean} show
      */
+    /**
+     * Put the card's markup in place: the rows down to the latency in the
+     * stats body, what the breakdown opens in its own wrapper.
+     *
+     * A phone in portrait, the breakdown open (03/12/2026): some 40 rows, the
+     * graph cut off under the screen's bottom edge. The rows above the latency
+     * become one line of their values, what the breakdown opens scrolls
+     * inside the card, which never runs past the screen, and the graph stays
+     * at the card's bottom, always in sight. Nothing is left out.
+     *
+     * @param {string} html the stats body, its closing tag not yet written
+     * @param {{topStart: number, topEnd: number, moreStart: number}} at where
+     *        the rows above the latency start and end, and where the
+     *        breakdown starts
+     * @param {boolean} showDetail whether the breakdown is open
+     */
+    _fillStatsCard(html, at, showDetail) {
+        const compact = showDetail && !!this._statsMoreEl && statsCompactHere();
+        if (!this._statsMoreEl) {
+            this._statsBodyEl.innerHTML = html + '</div>';
+        } else {
+            let head = html.slice(0, at.moreStart);
+            if (compact) {
+                const values = [
+                    ...html
+                        .slice(at.topStart, at.topEnd)
+                        .matchAll(/<span class="stats-value">(.*?)<\/span>/g),
+                ].map((m) => m[1]);
+                head =
+                    html.slice(0, at.topStart) +
+                    '<div class="stats-row stats-summary"><span class="stats-value">' +
+                    values.join(' · ') +
+                    '</span></div>' +
+                    html.slice(at.topEnd, at.moreStart);
+            }
+            const more = html.slice(at.moreStart);
+            this._statsBodyEl.innerHTML = head + '</div>';
+            this._statsMoreEl.innerHTML = more ? '<div class="stats-body">' + more + '</div>' : '';
+        }
+        this._overlayEl.classList.toggle('stats-compact', compact);
+        // From where the card sits down to the screen's bottom edge: it may
+        // sit under the header, or where it was dragged.
+        this._overlayEl.style.maxHeight = compact
+            ? Math.max(
+                  STATS_COMPACT_MIN_PX,
+                  window.innerHeight - this._overlayEl.getBoundingClientRect().top - STATS_EDGE_PX,
+              ) + 'px'
+            : '';
+    }
+
     _drawStatsGraph(show) {
         const el = this._statsGraphEl;
         if (!el) return;
