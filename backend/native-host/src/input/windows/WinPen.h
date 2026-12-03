@@ -35,13 +35,16 @@
 #endif
 #include <windows.h>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace mw::native::input {
 
@@ -84,15 +87,58 @@ inline POINTER_FLAGS winPenRepeatFlags(POINTER_FLAGS flags)
     return flags & ~(POINTER_FLAG_DOWN | POINTER_FLAG_UP);
 }
 
-/// The device, and the repeat that keeps it alive.
+/// The frames that lift a pen from @p last: an up if it was in contact, then
+/// out of range. Pure.
+std::vector<WinPenFrame> winPenLiftFrames(const WinPenFrame& last);
+
+/// What keeps the pen alive between the page's events, without a device, so
+/// the tests read it.
 ///
 /// Windows cancels a synthetic pointer that is not updated for about a
 /// second, and a pen held still sends nothing: a line being drawn would end
 /// under a pen that never left the screen. So the last frame is sent again
-/// every 50 ms while the pen is in range, by a thread of this object's own —
-/// or, for a SYSTEM worker following the desktop, by its follower thread
-/// (repeatIfDue), since a frame goes to the desktop of the thread that sends
-/// it.
+/// every 50 ms while the pen is in range. And since nothing else comes from
+/// the page meanwhile, the gate is read again here, every 250 ms at most, on
+/// the point where the pen is: a window the viewer may not reach that opens
+/// under a pen held still gets the lift, and nothing after it.
+class WinPenRepeat
+{
+public:
+    using Clock = std::chrono::steady_clock;
+    /// Whether a pen at desktop pixel (x, y) may go on being injected.
+    using GateCheck = std::function<bool(int x, int y)>;
+
+    static constexpr std::chrono::milliseconds kRepeat{50};
+    static constexpr std::chrono::milliseconds kGateEvery{250};
+
+    /// A frame the page's events made was just sent.
+    void sent(const WinPenFrame& frame, Clock::time_point now);
+
+    /// What to send at @p now: nothing when none is due, the last frame
+    /// again, or — the gate closed — the lift, after which nothing more
+    /// until the next sent(). @p gateClosedLift is set when it lifted.
+    std::vector<WinPenFrame> tick(Clock::time_point now, const GateCheck& gate,
+                                  bool& gateClosedLift);
+
+    /// How long from @p now until tick() may have something to send; max()
+    /// when nothing is in range.
+    std::chrono::milliseconds wait(Clock::time_point now) const;
+
+    bool repeating() const { return m_Repeating; }
+    /// Nothing more to repeat (a refused frame, a stop).
+    void halt() { m_Repeating = false; }
+
+private:
+    WinPenFrame m_Last;
+    bool m_Repeating = false;
+    Clock::time_point m_SentAt;
+    Clock::time_point m_GateAt;
+};
+
+/// The device, and the repeat that keeps it alive (WinPenRepeat): on a
+/// thread of this object's own, or, for a SYSTEM worker following the
+/// desktop, on its follower thread (repeatIfDue), since a frame goes to the
+/// desktop of the thread that sends it.
 class WinPen
 {
 public:
@@ -104,27 +150,33 @@ public:
     /// Look the functions up and make the device. False with @p why when
     /// Windows has no synthetic pen (before 1809) or refused one; nothing is
     /// left behind then. @p ownRepeat: repeat on a thread of this object's
-    /// own, else the caller calls repeatIfDue().
-    bool open(bool ownRepeat, std::string& why);
+    /// own, else the caller calls repeatIfDue(). @p gate is read by the
+    /// repeat, on its thread: it must be safe there.
+    bool open(bool ownRepeat, WinPenRepeat::GateCheck gate, std::string& why);
     /// The repeat stopped and the device destroyed. Lift the pen first: a
     /// device that goes away in contact leaves no stroke open, but the frame
     /// sent before it says where the stroke ended.
     void close();
-    bool isOpen() const { return m_Device != nullptr; }
+    bool isOpen() const { return m_Device.load(std::memory_order_acquire) != nullptr; }
 
-    /// Inject one frame. False when Windows refused it (counted).
+    /// Inject one frame the page's events made. False when Windows refused
+    /// it (counted).
     bool send(const WinPenFrame& frame);
 
-    /// The last frame again, if one is due (the caller's thread). Returns
-    /// how long until the next one may be due, for the caller's wait.
+    /// The repeat, on the caller's thread (a SYSTEM worker's follower).
+    /// Returns how long until the next one may be due, for its wait.
     std::chrono::milliseconds repeatIfDue();
 
-    uint64_t refused() const { return m_Refused; }
+    /// Whether the repeat lifted the pen at a closed gate since the last call:
+    /// the sink's PenTrack is then told, so the next event starts a stroke.
+    bool takeGateLift() { return m_GateLift.exchange(false, std::memory_order_acq_rel); }
 
-    static constexpr std::chrono::milliseconds kRepeat{50};
+    uint64_t refused() const { return m_Refused.load(std::memory_order_relaxed); }
 
 private:
     bool injectLocked(const WinPenFrame& frame);
+    /// One tick of the repeat, under m_Mutex.
+    void tickLocked();
     void runRepeat();
 
     using CreateFn = HANDLE(WINAPI*)(DWORD, ULONG, DWORD);
@@ -136,13 +188,14 @@ private:
     InjectFn m_Inject = nullptr;
     DestroyFn m_Destroy = nullptr;
     DpiFn m_SetThreadDpi = nullptr;
-    HANDLE m_Device = nullptr;
+    /// Written under m_Mutex, read by isOpen() from any thread.
+    std::atomic<HANDLE> m_Device{nullptr};
 
     std::mutex m_Mutex;
-    WinPenFrame m_Last;
-    bool m_Repeating = false;
-    std::chrono::steady_clock::time_point m_SentAt;
-    uint64_t m_Refused = 0;
+    WinPenRepeat m_Repeat;
+    WinPenRepeat::GateCheck m_Gate;
+    std::atomic<bool> m_GateLift{false};
+    std::atomic<uint64_t> m_Refused{0};
 
     std::thread m_Thread;
     std::condition_variable m_Wake;

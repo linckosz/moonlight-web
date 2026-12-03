@@ -120,5 +120,60 @@ void run_win_pen_tests()
         CHECK_EQ(f.pen.tiltY, INT32(0));
         CHECK((f.pen.penMask & PEN_MASK_ROTATION) == 0);
     }
+
+    // The repeat: the last frame again every 50 ms while in range, and the
+    // gate read again on its point — closed, the lift, then nothing.
+    {
+        using Clock = WinPenRepeat::Clock;
+        using std::chrono::milliseconds;
+        const Clock::time_point t0 = Clock::now();
+        WinPenRepeat r;
+        bool open = true;
+        int gateX = -1;
+        const WinPenRepeat::GateCheck gate = [&](int x, int) {
+            gateX = x;
+            return open;
+        };
+        bool lifted = false;
+
+        // Nothing in range, nothing to repeat.
+        CHECK(r.tick(t0 + milliseconds(100), gate, lifted).empty());
+        CHECK(!r.repeating());
+
+        r.sent(winPenFrame(step(Phase::Down), 40, 50), t0);
+        CHECK(r.repeating());
+        CHECK(r.tick(t0 + milliseconds(10), gate, lifted).empty()); // not due yet
+        auto out = r.tick(t0 + milliseconds(60), gate, lifted);
+        CHECK_EQ(out.size(), size_t(1));
+        // Sent again: in contact, but not a second down.
+        CHECK_EQ(out[0].pen.pointerInfo.pointerFlags,
+                 POINTER_FLAGS(POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT));
+        CHECK(!lifted);
+
+        // The gate, read on the pen's point once 250 ms have passed: closed,
+        // so the lift — an up, which takes it out of range — and nothing more.
+        open = false;
+        out = r.tick(t0 + milliseconds(300), gate, lifted);
+        CHECK_EQ(gateX, 40);
+        CHECK(lifted);
+        CHECK_EQ(out.size(), size_t(1));
+        CHECK_EQ(out[0].pen.pointerInfo.pointerFlags, POINTER_FLAGS(POINTER_FLAG_UP));
+        CHECK_EQ(out[0].pen.pressure, UINT32(0));
+        CHECK(!r.repeating());
+        CHECK(r.tick(t0 + milliseconds(400), gate, lifted).empty());
+        CHECK(!lifted);
+        CHECK(r.wait(t0 + milliseconds(400)) == (std::chrono::milliseconds::max)());
+
+        // A hover lifted at a closed gate goes out of range.
+        r.sent(winPenFrame(step(Phase::Hover), 40, 50), t0 + milliseconds(500));
+        out = r.tick(t0 + milliseconds(800), gate, lifted);
+        CHECK(lifted);
+        CHECK_EQ(out.size(), size_t(1));
+        CHECK_EQ(out[0].pen.pointerInfo.pointerFlags, POINTER_FLAGS(POINTER_FLAG_UPDATE));
+
+        // An up or a leave ends the repeat by itself.
+        r.sent(winPenFrame(step(Phase::Up), 40, 50), t0 + milliseconds(900));
+        CHECK(!r.repeating());
+    }
 #endif
 }

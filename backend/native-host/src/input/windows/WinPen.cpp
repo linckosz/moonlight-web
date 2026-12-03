@@ -76,14 +76,71 @@ WinPenFrame winPenFrame(const InputEvent& step, int x, int y)
     return f;
 }
 
+std::vector<WinPenFrame> winPenLiftFrames(const WinPenFrame& last)
+{
+    std::vector<WinPenFrame> out;
+    const POINTER_FLAGS flags = last.pen.pointerInfo.pointerFlags;
+    WinPenFrame f = last;
+    f.pen.pressure = 0;
+    f.pen.penMask &= ~PEN_MASK_PRESSURE;
+    f.pen.penFlags &= ~(PEN_FLAG_BARREL | PEN_FLAG_ERASER);
+    if (flags & POINTER_FLAG_INCONTACT) {
+        f.pen.pointerInfo.pointerFlags = POINTER_FLAG_UP;
+        out.push_back(f);
+    } else if (flags & POINTER_FLAG_INRANGE) {
+        f.pen.pointerInfo.pointerFlags = POINTER_FLAG_UPDATE;
+        out.push_back(f);
+    }
+    return out;
+}
+
+void WinPenRepeat::sent(const WinPenFrame& frame, Clock::time_point now)
+{
+    m_Last = frame;
+    m_Last.pen.pointerInfo.pointerFlags = winPenRepeatFlags(frame.pen.pointerInfo.pointerFlags);
+    // In range — hovering or touching — is what must be kept alive; an up or
+    // a leave ends it. The page's event was gated by the sink just now.
+    m_Repeating = (m_Last.pen.pointerInfo.pointerFlags & POINTER_FLAG_INRANGE) != 0;
+    m_SentAt = now;
+    m_GateAt = now;
+}
+
+std::vector<WinPenFrame> WinPenRepeat::tick(Clock::time_point now, const GateCheck& gate,
+                                            bool& gateClosedLift)
+{
+    gateClosedLift = false;
+    std::vector<WinPenFrame> out;
+    if (!m_Repeating || now - m_SentAt < kRepeat) return out;
+    if (gate && now - m_GateAt >= kGateEvery) {
+        m_GateAt = now;
+        const POINT p = m_Last.pen.pointerInfo.ptPixelLocation;
+        if (!gate(static_cast<int>(p.x), static_cast<int>(p.y))) {
+            out = winPenLiftFrames(m_Last);
+            m_Repeating = false;
+            gateClosedLift = true;
+            return out;
+        }
+    }
+    out.push_back(m_Last);
+    m_SentAt = now;
+    return out;
+}
+
+std::chrono::milliseconds WinPenRepeat::wait(Clock::time_point now) const
+{
+    if (!m_Repeating) return (std::chrono::milliseconds::max)();
+    const auto since = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_SentAt);
+    return since >= kRepeat ? std::chrono::milliseconds(0) : kRepeat - since;
+}
+
 WinPen::~WinPen()
 {
     close();
 }
 
-bool WinPen::open(bool ownRepeat, std::string& why)
+bool WinPen::open(bool ownRepeat, WinPenRepeat::GateCheck gate, std::string& why)
 {
-    if (m_Device) return true;
+    if (isOpen()) return true;
     HMODULE user32 = ::GetModuleHandleW(L"user32.dll");
     if (!user32) {
         why = "user32 is not loaded";
@@ -99,6 +156,7 @@ bool WinPen::open(bool ownRepeat, std::string& why)
         m_Create = nullptr;
         m_Inject = nullptr;
         m_Destroy = nullptr;
+        m_SetThreadDpi = nullptr;
         why = "this Windows has no synthetic pen (Windows 10 1809 or later)";
         return false;
     }
@@ -110,9 +168,10 @@ bool WinPen::open(bool ownRepeat, std::string& why)
     }
     {
         std::lock_guard<std::mutex> lock(m_Mutex);
-        m_Device = device;
-        m_Repeating = false;
+        m_Gate = std::move(gate);
+        m_Repeat = WinPenRepeat{};
         m_Quit = false;
+        m_Device.store(device, std::memory_order_release);
     }
     if (ownRepeat) m_Thread = std::thread([this] { runRepeat(); });
     return true;
@@ -123,26 +182,28 @@ void WinPen::close()
     {
         std::lock_guard<std::mutex> lock(m_Mutex);
         m_Quit = true;
-        m_Repeating = false;
+        m_Repeat.halt();
     }
     m_Wake.notify_all();
     if (m_Thread.joinable()) m_Thread.join();
     std::lock_guard<std::mutex> lock(m_Mutex);
-    if (m_Device && m_Destroy) m_Destroy(m_Device);
-    m_Device = nullptr;
+    HANDLE device = m_Device.exchange(nullptr, std::memory_order_acq_rel);
+    if (device && m_Destroy) m_Destroy(device);
+    m_Gate = nullptr;
 }
 
 bool WinPen::injectLocked(const WinPenFrame& frame)
 {
-    if (!m_Device) return false;
+    HANDLE device = m_Device.load(std::memory_order_acquire);
+    if (!device) return false;
     // The frame is in physical pixels of the virtual desktop, as the capture
     // reports the display; a thread that is not per-monitor aware would have
     // Windows scale it once more on a screen above 100 %.
     DPI_AWARENESS_CONTEXT before = nullptr;
     if (m_SetThreadDpi) before = m_SetThreadDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    const BOOL ok = m_Inject(m_Device, &frame, 1);
+    const BOOL ok = m_Inject(device, &frame, 1);
     if (m_SetThreadDpi && before) m_SetThreadDpi(before);
-    if (!ok) ++m_Refused;
+    if (!ok) m_Refused.fetch_add(1, std::memory_order_relaxed);
     return ok != FALSE;
 }
 
@@ -153,43 +214,48 @@ bool WinPen::send(const WinPenFrame& frame)
     {
         std::lock_guard<std::mutex> lock(m_Mutex);
         ok = injectLocked(frame);
-        m_Last = frame;
-        m_Last.pen.pointerInfo.pointerFlags = winPenRepeatFlags(frame.pen.pointerInfo.pointerFlags);
-        // In range — hovering or touching — is what must be kept alive; an
-        // up or a leave ends it.
-        m_Repeating = ok && (m_Last.pen.pointerInfo.pointerFlags & POINTER_FLAG_INRANGE) != 0;
-        m_SentAt = std::chrono::steady_clock::now();
-        repeating = m_Repeating;
+        m_Repeat.sent(frame, WinPenRepeat::Clock::now());
+        if (!ok) m_Repeat.halt();
+        repeating = m_Repeat.repeating();
     }
     if (repeating) m_Wake.notify_all();
     return ok;
 }
 
+void WinPen::tickLocked()
+{
+    bool lifted = false;
+    for (const WinPenFrame& f : m_Repeat.tick(WinPenRepeat::Clock::now(), m_Gate, lifted)) {
+        if (!injectLocked(f)) {
+            m_Repeat.halt();
+            break;
+        }
+    }
+    if (lifted) m_GateLift.store(true, std::memory_order_release);
+}
+
 std::chrono::milliseconds WinPen::repeatIfDue()
 {
     std::lock_guard<std::mutex> lock(m_Mutex);
-    if (!m_Repeating || !m_Device) return std::chrono::milliseconds::max();
-    const auto now = std::chrono::steady_clock::now();
-    const auto since = std::chrono::duration_cast<std::chrono::milliseconds>(now - m_SentAt);
-    if (since < kRepeat) return kRepeat - since;
-    if (!injectLocked(m_Last)) m_Repeating = false;
-    m_SentAt = now;
-    return kRepeat;
+    if (!isOpen()) return (std::chrono::milliseconds::max)();
+    tickLocked();
+    return m_Repeat.wait(WinPenRepeat::Clock::now());
 }
 
 void WinPen::runRepeat()
 {
     std::unique_lock<std::mutex> lock(m_Mutex);
     while (!m_Quit) {
-        if (!m_Repeating) {
-            m_Wake.wait(lock, [this] { return m_Quit || m_Repeating; });
+        if (!m_Repeat.repeating()) {
+            m_Wake.wait(lock, [this] { return m_Quit || m_Repeat.repeating(); });
             continue;
         }
-        const auto due = m_SentAt + kRepeat;
-        if (m_Wake.wait_until(lock, due, [this] { return m_Quit || !m_Repeating; })) continue;
-        if (std::chrono::steady_clock::now() < m_SentAt + kRepeat) continue; // sent meanwhile
-        if (!injectLocked(m_Last)) m_Repeating = false;
-        m_SentAt = std::chrono::steady_clock::now();
+        const auto wait = m_Repeat.wait(WinPenRepeat::Clock::now());
+        if (wait.count() > 0) {
+            m_Wake.wait_for(lock, wait);
+            continue;
+        }
+        tickLocked();
     }
 }
 
