@@ -1597,8 +1597,8 @@ private:
         f.nvenc12 =
             m_Target.encoder == EncoderApi::Nvenc && encode::NvencApi::instance()->available();
         f.amf12 = m_Target.encoder == EncoderApi::Amf && encode::AmfApi::instance()->available();
-        f.driverExcluded =
-            d3d12DriverExcluded(m_Target.encodeVendorId, m_Target.encodeDriverVersion);
+        f.driverExcluded = d3d12DriverExcluded(m_Target.encodeVendorId,
+                                               m_Target.encodeDriverVersion, m_Target.codec);
         f.intraRefreshRequired = m_Config.intraRefreshRequired;
         f.d3d12IntraRefresh = !m_D3d12NoIntraRefresh;
         return f;

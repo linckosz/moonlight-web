@@ -21,6 +21,7 @@
 
 #include <cctype>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -138,7 +139,8 @@ inline bool autoD3d12Codec(Codec codec)
 }
 
 /// One vendor's user-mode drivers the D3D12 route stays off: from @p from to
-/// @p to, both included, packed as GpuInfo::driverVersion.
+/// @p to, both included, packed as GpuInfo::driverVersion. With a @p codec,
+/// for that codec only: the route still carries the others.
 struct D3d12DriverExclusion
 {
     uint32_t vendorId = 0;
@@ -146,28 +148,59 @@ struct D3d12DriverExclusion
     uint64_t to = 0;
     /// The fault, where it was seen, and the version that mended it.
     const char* why = "";
+    std::optional<Codec> codec;
 };
 
 /// The drivers the D3D12 route stays off, whoever asks for it (plan C8.3).
-/// None yet. A line comes with a fault seen on the bench or reported that the
-/// route's own guards — the header guard, the fence deadline, the way back to
-/// D3D11 on one keyframe — did not already catch, and with its proof.
+/// A line comes with a fault seen on the bench or reported that the route's
+/// own guards — the header guard, the fence deadline, the way back to D3D11
+/// on one keyframe — did not already catch, and with its proof.
+///
+/// NVIDIA 621.40 (32.0.16.2140), AV1 only: NVENC fed D3D12 pictures answers
+/// INVALID_PARAM when the first AV1 frame's bitstream is locked, on both RTX
+/// 5060 Ti of the bench. The same code was green on the driver before it
+/// (21/11/2026), HEVC and H.264 stay green on this one, and AV1 through
+/// D3D11 works. The way back to D3D11 caught it, at the cost of a picture and
+/// a capture opened again in every session: AV1 starts on D3D11 instead. The
+/// one version seen, so that a later driver is tried again.
 inline const std::vector<D3d12DriverExclusion>& d3d12DriverExclusions()
 {
-    static const std::vector<D3d12DriverExclusion> none;
-    return none;
+    static const std::vector<D3d12DriverExclusion> list = {
+        {0x10DE, driverVersionOf(32, 0, 16, 2140), driverVersionOf(32, 0, 16, 2140),
+         "NVENC (D3D12) AV1 cannot read its first frame back (INVALID_PARAM)", Codec::Av1},
+    };
+    return list;
 }
 
-/// Why the D3D12 route stays off this driver of vendor @p vendorId, "" when
-/// it may run there. @p list is the tests' way in.
+namespace videopipeline_detail {
+inline std::string excludedBy(const std::vector<D3d12DriverExclusion>& list, uint32_t vendorId,
+                              uint64_t driverVersion, std::optional<Codec> codec)
+{
+    for (const D3d12DriverExclusion& e : list) {
+        if (e.vendorId != vendorId || driverVersion < e.from || driverVersion > e.to) continue;
+        // A line for one codec holds a build of that codec, never the route.
+        if (e.codec && e.codec != codec) continue;
+        return "driver " + driverVersionText(driverVersion) + ": " + e.why;
+    }
+    return {};
+}
+} // namespace videopipeline_detail
+
+/// Why the D3D12 route stays off this driver of vendor @p vendorId, whatever
+/// the codec, "" when it may run there. @p list is the tests' way in.
 inline std::string
 d3d12DriverExcluded(uint32_t vendorId, uint64_t driverVersion,
                     const std::vector<D3d12DriverExclusion>& list = d3d12DriverExclusions())
 {
-    for (const D3d12DriverExclusion& e : list)
-        if (e.vendorId == vendorId && driverVersion >= e.from && driverVersion <= e.to)
-            return "driver " + driverVersionText(driverVersion) + ": " + e.why;
-    return {};
+    return videopipeline_detail::excludedBy(list, vendorId, driverVersion, std::nullopt);
+}
+
+/// The same, for a build of @p codec: the route-wide lines and that codec's.
+inline std::string
+d3d12DriverExcluded(uint32_t vendorId, uint64_t driverVersion, Codec codec,
+                    const std::vector<D3d12DriverExclusion>& list = d3d12DriverExclusions())
+{
+    return videopipeline_detail::excludedBy(list, vendorId, driverVersion, codec);
 }
 
 } // namespace mw::native

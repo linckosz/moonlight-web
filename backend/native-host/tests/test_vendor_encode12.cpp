@@ -9,6 +9,7 @@
 #include "encode/windows/d3d12/AmfEncoder12.h"
 #include "encode/windows/d3d12/NvencEncoder12.h"
 #include "mw/native/NativeHost.h"
+#include "mw/native/VideoPipeline.h"
 #include "platform/windows/IndirectDisplay.h"
 #include "platform/windows/d3d12/D3d12Device.h"
 
@@ -267,6 +268,14 @@ void run_vendor_encode12_tests()
         for (Codec codec : {Codec::Hevc, Codec::H264, Codec::Av1}) {
             if (std::find(gpu->codecs.begin(), gpu->codecs.end(), codec) == gpu->codecs.end())
                 continue;
+            // A driver the D3D12 route stays off for this codec: no session
+            // puts it there, and its fault is said instead of counted.
+            const std::string off = d3d12DriverExcluded(gpu->vendorId, gpu->driverVersion, codec);
+            if (!off.empty()) {
+                std::fprintf(stderr, "  %s %s: skipped, the D3D12 route stays off %s\n",
+                             gpu->name.c_str(), toString(codec), off.c_str());
+                continue;
+            }
             const int frames = codec == Codec::Hevc ? 40 : 20;
             if (api == EncoderApi::Nvenc) {
                 NvencEncoder12 encoder;

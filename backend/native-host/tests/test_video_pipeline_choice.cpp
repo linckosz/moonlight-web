@@ -344,7 +344,7 @@ void run_video_pipeline_choice_tests()
         }
     }
 
-    SECTION("VideoPipeline — drivers the D3D12 route stays off: none yet, each range read whole");
+    SECTION("VideoPipeline — drivers the D3D12 route stays off, each range read whole");
     {
         CHECK_EQ(driverVersionText(driverVersionOf(32, 0, 101, 7088)),
                  std::string("32.0.101.7088"));
@@ -356,8 +356,8 @@ void run_video_pipeline_choice_tests()
         CHECK(driverVersionOf(32, 0, 102, 0) > driverVersionOf(32, 0, 101, 65535));
         CHECK(driverVersionOf(33, 0, 0, 0) > driverVersionOf(32, 65535, 65535, 65535));
 
-        // The product's list: empty, so nothing is kept off.
-        CHECK(d3d12DriverExclusions().empty());
+        // The product's list: one line, NVIDIA 621.40 for AV1 alone.
+        CHECK_EQ(d3d12DriverExclusions().size(), size_t(1));
         CHECK(d3d12DriverExcluded(0x8086, driverVersionOf(32, 0, 101, 7088)).empty());
 
         const std::vector<D3d12DriverExclusion> list = {
@@ -384,6 +384,61 @@ void run_video_pipeline_choice_tests()
         CHECK_EQ(c.reason, std::string("auto: the vendor table for oneVPL asks for D3D12, D3D11 "
                                        "runs: the D3D12 route stays off driver 32.0.101.6500: a "
                                        "fault seen on the bench"));
+    }
+
+    SECTION("VideoPipeline — a driver kept off for one codec: NVIDIA 621.40, AV1 alone");
+    {
+        const uint64_t seen = driverVersionOf(32, 0, 16, 2140);
+        // AV1 on that driver: kept off, and said why.
+        CHECK_EQ(d3d12DriverExcluded(0x10DE, seen, Codec::Av1),
+                 std::string("driver 32.0.16.2140: NVENC (D3D12) AV1 cannot read its first frame "
+                             "back (INVALID_PARAM)"));
+        // HEVC and H.264 on it, and the route as a whole (the admin page's
+        // word on the GPU): untouched.
+        CHECK(d3d12DriverExcluded(0x10DE, seen, Codec::Hevc).empty());
+        CHECK(d3d12DriverExcluded(0x10DE, seen, Codec::H264).empty());
+        CHECK(d3d12DriverExcluded(0x10DE, seen).empty());
+        // The one version seen: the drivers either side are tried.
+        CHECK(d3d12DriverExcluded(0x10DE, driverVersionOf(32, 0, 16, 2139), Codec::Av1).empty());
+        CHECK(d3d12DriverExcluded(0x10DE, driverVersionOf(32, 0, 16, 2141), Codec::Av1).empty());
+        // Another vendor's driver of the same number.
+        CHECK(d3d12DriverExcluded(0x1002, seen, Codec::Av1).empty());
+        CHECK(d3d12DriverExcluded(0x8086, seen, Codec::Av1).empty());
+
+        // A route-wide line holds a build of every codec, a codec's line only
+        // its own.
+        const std::vector<D3d12DriverExclusion> list = {
+            {0x8086, driverVersionOf(32, 0, 101, 6000), driverVersionOf(32, 0, 101, 6999),
+             "every codec"},
+            {0x8086, driverVersionOf(32, 0, 101, 7000), driverVersionOf(32, 0, 101, 7000),
+             "H.264 alone", Codec::H264},
+        };
+        CHECK_EQ(d3d12DriverExcluded(0x8086, driverVersionOf(32, 0, 101, 6500), Codec::Hevc, list),
+                 std::string("driver 32.0.101.6500: every codec"));
+        CHECK_EQ(d3d12DriverExcluded(0x8086, driverVersionOf(32, 0, 101, 7000), Codec::H264, list),
+                 std::string("driver 32.0.101.7000: H.264 alone"));
+        CHECK(d3d12DriverExcluded(0x8086, driverVersionOf(32, 0, 101, 7000), Codec::Hevc, list)
+                  .empty());
+        CHECK(d3d12DriverExcluded(0x8086, driverVersionOf(32, 0, 101, 7000), list).empty());
+
+        // An RTX asked for D3D12 in AV1 on that driver: D3D11 from the start,
+        // and the reason names the codec's fault; in HEVC it keeps D3D12.
+        VideoPipelineFacts rtx = forcedD3d12();
+        rtx.encoder = EncoderApi::Nvenc;
+        rtx.enc12 = EncoderTuning::Encoder12::Nvenc;
+        rtx.nvenc12 = true;
+        rtx.codec = Codec::Av1;
+        rtx.driverExcluded = d3d12DriverExcluded(0x10DE, seen, rtx.codec);
+        VideoPipelineChoice c = chooseVideoPipeline(rtx);
+        CHECK(c.pipeline == VideoPipeline::D3d11);
+        CHECK(c.refused);
+        CHECK(contains(c.reason, "the D3D12 route stays off driver 32.0.16.2140: NVENC (D3D12) "
+                                 "AV1 cannot read its first frame back"));
+        rtx.codec = Codec::Hevc;
+        rtx.driverExcluded = d3d12DriverExcluded(0x10DE, seen, rtx.codec);
+        c = chooseVideoPipeline(rtx);
+        CHECK(c.pipeline == VideoPipeline::D3d12);
+        CHECK(!c.refused);
     }
 
     SECTION("VideoPipeline — two pictures in flight by default on an Intel GPU of its own memory");
