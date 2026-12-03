@@ -375,7 +375,9 @@ private:
 
     StandingCache m_Focused;     ///< the foreground window — keyboard's target
     StandingCache m_UnderCursor; ///< the window under the pointer — a click's
-    bool m_AllowElevated = true;
+    /// Set before start() and by setAllowElevated(); read by the input thread
+    /// and by the pen's repeat on its own (WinPen's gate check).
+    std::atomic<bool> m_AllowElevated{true};
     /// SessionConfig::defaultDesktopOnly's gate, shared with the session's
     /// pictures and its watcher (core/DesktopGate.h); null for every other
     /// stream. And which of its closes the viewer's input was let go of for.
