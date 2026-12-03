@@ -367,7 +367,9 @@ void UinputInput::penPosition(const InputEvent& step, int32_t& absX, int32_t& ab
 void UinputInput::injectPenLocked(const InputEvent& event)
 {
     if (m_Pen < 0) return;
-    // No gate on Linux: nothing here stands between a viewer and a window.
+    // No gate on Linux: nothing here stands between a viewer and a window,
+    // for the mouse either. A gate added to this sink one day holds the pen
+    // back too, at every event, hover included, as Win32Input does.
     for (const InputEvent& step : m_PenTrack.apply(event, true)) {
         int32_t x = 0;
         int32_t y = 0;
