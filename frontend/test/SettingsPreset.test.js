@@ -10,7 +10,7 @@
  * values brought back when it is pressed again, and the note under each
  * setting a preset holds (03/12/2026).
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 vi.mock('../js/api/BackendClient.js', () => ({
     BackendClient: {
@@ -35,7 +35,7 @@ import { SettingsView } from '../js/ui/SettingsView.js';
 import { bitratePresetOf } from '../js/util/StreamPreset.js';
 
 const STORAGE_KEY = 'mw-streaming-settings';
-const settle = () => new Promise((r) => setTimeout(r, 350)); // _autoSave debounces 300 ms
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 describe('SettingsView presets', () => {
     let view;
@@ -56,6 +56,21 @@ describe('SettingsView presets', () => {
         else el.value = value;
         el.dispatchEvent(new Event('change'));
     };
+
+    // _autoSave debounces 300 ms, from after a preset's button has saved and
+    // drawn the page again: on a slow machine (the CI's coverage run) its
+    // timer starts well after the click, so the wait goes on until the view
+    // has no save pending.
+    const settle = async () => {
+        await wait(350);
+        while (view._saveTimer) await wait(20);
+    };
+
+    // A save still pending would land in the next test's storage.
+    afterEach(() => {
+        clearTimeout(view._saveTimer);
+        view._saveTimer = null;
+    });
 
     beforeEach(() => {
         localStorage.clear();
