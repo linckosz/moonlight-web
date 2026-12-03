@@ -164,38 +164,79 @@ QString canonicalExe(QString s)
     return QDir::cleanPath(QDir::fromNativeSeparators(s)).toLower();
 }
 
+/// "<step> failed (0x8007...)", for the log of why the task is not usable.
+QString stepFailed(const char* step, HRESULT hr)
+{
+    return QStringLiteral("%1 failed (0x%2)")
+        .arg(QLatin1String(step))
+        .arg(static_cast<quint32>(hr), 8, 16, QLatin1Char('0'));
+}
+
 /// The installer's task exists AND its action is this very exe with the fixed
 /// argument. Both checked: a task pointing elsewhere (an install moved, an
-/// older layout) must not be reported as a way to elevate.
-bool elevatedTaskUsable()
+/// older layout) must not be reported as a way to elevate. @p why says which
+/// step said no, for the log (installMethod).
+bool elevatedTaskUsable(QString& why)
 {
     ComScope com;
-    if (!com.usable()) return false;
+    if (!com.usable()) {
+        why = stepFailed("CoInitializeEx", com.hr);
+        return false;
+    }
     ComPtr<ITaskService> service;
     HRESULT hr = CoCreateInstance(CLSID_TaskScheduler, nullptr, CLSCTX_INPROC_SERVER,
                                   IID_ITaskService, reinterpret_cast<void**>(service.out()));
-    if (FAILED(hr)) return false;
+    if (FAILED(hr)) {
+        why = stepFailed("CoCreateInstance(TaskScheduler)", hr);
+        return false;
+    }
     VARIANT none;
     VariantInit(&none);
-    if (FAILED(service->Connect(none, none, none, none))) return false;
+    hr = service->Connect(none, none, none, none);
+    if (FAILED(hr)) {
+        why = stepFailed("ITaskService::Connect", hr);
+        return false;
+    }
     ComPtr<ITaskFolder> root;
     Bstr rootPath(QStringLiteral("\\"));
-    if (FAILED(service->GetFolder(rootPath.b, root.out()))) return false;
+    hr = service->GetFolder(rootPath.b, root.out());
+    if (FAILED(hr)) {
+        why = stepFailed("GetFolder(root)", hr);
+        return false;
+    }
 
     Bstr name(taskName());
     ComPtr<IRegisteredTask> task;
-    if (FAILED(root->GetTask(name.b, task.out())) || !task) return false;
+    hr = root->GetTask(name.b, task.out());
+    if (FAILED(hr) || !task) {
+        why = stepFailed("GetTask", hr) + QStringLiteral(" for \"%1\"").arg(taskName());
+        return false;
+    }
 
     ComPtr<ITaskDefinition> def;
-    if (FAILED(task->get_Definition(def.out())) || !def) return false;
-    ComPtr<IActionCollection> actions;
-    if (FAILED(def->get_Actions(actions.out())) || !actions) return false;
-    ComPtr<IAction> action;
-    if (FAILED(actions->get_Item(1, action.out())) || !action) return false;
-    ComPtr<IExecAction> exec;
-    if (FAILED(action->QueryInterface(IID_IExecAction, reinterpret_cast<void**>(exec.out()))) ||
-        !exec)
+    hr = task->get_Definition(def.out());
+    if (FAILED(hr) || !def) {
+        why = stepFailed("get_Definition", hr);
         return false;
+    }
+    ComPtr<IActionCollection> actions;
+    hr = def->get_Actions(actions.out());
+    if (FAILED(hr) || !actions) {
+        why = stepFailed("get_Actions", hr);
+        return false;
+    }
+    ComPtr<IAction> action;
+    hr = actions->get_Item(1, action.out());
+    if (FAILED(hr) || !action) {
+        why = stepFailed("get_Item(1)", hr);
+        return false;
+    }
+    ComPtr<IExecAction> exec;
+    hr = action->QueryInterface(IID_IExecAction, reinterpret_cast<void**>(exec.out()));
+    if (FAILED(hr) || !exec) {
+        why = stepFailed("QueryInterface(IExecAction)", hr);
+        return false;
+    }
 
     BSTR path = nullptr;
     BSTR args = nullptr;
@@ -208,27 +249,46 @@ bool elevatedTaskUsable()
 
     const QString ourExe = canonicalExe(QCoreApplication::applicationFilePath());
     if (taskExe != ourExe) {
-        Logger::info(QStringLiteral("[vdisplay] task \"%1\" runs %2, not this exe — unusable")
-                         .arg(taskName(), taskExe));
+        why = QStringLiteral("task \"%1\" runs %2, not this exe").arg(taskName(), taskExe);
         return false;
     }
-    return taskArgs == applyArgument();
+    if (taskArgs != applyArgument()) {
+        why = QStringLiteral("task \"%1\" takes arguments \"%2\", not \"%3\"")
+                  .arg(taskName(), taskArgs, applyArgument());
+        return false;
+    }
+    return true;
 }
 
 /// Cached: the answer changes only with an install, and each call is a COM
-/// round trip the hosts page would otherwise pay on every poll.
+/// round trip the hosts page would otherwise pay on every poll. Why the task
+/// is not usable is logged when it is first known and each time it changes,
+/// never on every poll: the same answer every 30 s says nothing new.
 QString installMethod()
 {
     static QString cached;
     static QElapsedTimer age;
+    static QString lastSaid;
     if (age.isValid() && age.elapsed() < 30 * 1000) return cached;
 
-    if (processElevated())
+    QString why;
+    const bool elevated = processElevated();
+    if (elevated) {
         cached = QStringLiteral("elevated");
-    else if (elevatedTaskUsable())
+    } else if (elevatedTaskUsable(why)) {
         cached = QStringLiteral("task");
-    else
+        why = QStringLiteral("usable");
+    } else {
         cached.clear();
+    }
+    if (!elevated && why != lastSaid) {
+        lastSaid = why;
+        // The task's path and arguments are whatever its definition says:
+        // no line break or control character of theirs reaches the log.
+        for (QChar& c : why)
+            if (c.unicode() < 0x20 || c.unicode() == 0x7f) c = QLatin1Char('?');
+        Logger::info(QStringLiteral("[vdisplay] elevated task: %1").arg(why));
+    }
     age.restart();
     return cached;
 }
