@@ -94,6 +94,9 @@ services:
       # nothing — see mw-proxy/update.go and README.md §Update relay.
       MW_UMAMI_URL: http://umami:3000
       MW_UMAMI_WEBSITE_ID: ${MW_UMAMI_TELEMETRY_WEBSITE_ID:-}
+      # Canary: "0.5.1:10" offers 0.5.1 to 10 % of the update checks and the
+      # release before it to the rest. Empty = everyone gets the latest.
+      MW_UPDATE_HOLD: ${MW_UPDATE_HOLD:-}
       # Session census (metrics.${MW_DOMAIN} → /v1/session). Its OWN Umami
       # website, so "views" there means "sessions" and nothing else. Same rule:
       # leave it empty and the endpoint still answers, counting nothing.

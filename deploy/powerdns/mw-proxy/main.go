@@ -130,6 +130,7 @@ func loadConfig() config {
 			umamiURL:     strings.TrimRight(envOr("MW_UMAMI_URL", "http://umami:3000"), "/"),
 			umamiWebsite: os.Getenv("MW_UMAMI_WEBSITE_ID"),
 			hostname:     "updates." + domain,
+			hold:         os.Getenv("MW_UPDATE_HOLD"),
 		},
 		// A website of its OWN, not the version census's: sessions and update
 		// checks are different populations counted at different rates, and
