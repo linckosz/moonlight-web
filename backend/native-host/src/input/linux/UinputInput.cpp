@@ -19,9 +19,11 @@
 
 #include "../../core/Log.h"
 #include "EvdevKeyMap.h"
+#include "UinputPen.h"
 
 #include <cerrno>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
@@ -31,6 +33,19 @@
 #include <vector>
 
 namespace mw::native::input {
+
+static_assert(uinputpen::kEvSyn == EV_SYN && uinputpen::kEvKey == EV_KEY &&
+                  uinputpen::kEvAbs == EV_ABS && uinputpen::kSynReport == SYN_REPORT,
+              "uinputpen's event types drifted from evdev");
+static_assert(uinputpen::kAbsX == ABS_X && uinputpen::kAbsY == ABS_Y &&
+                  uinputpen::kAbsPressure == ABS_PRESSURE && uinputpen::kAbsTiltX == ABS_TILT_X &&
+                  uinputpen::kAbsTiltY == ABS_TILT_Y,
+              "uinputpen's axes drifted from evdev");
+static_assert(uinputpen::kBtnToolPen == BTN_TOOL_PEN &&
+                  uinputpen::kBtnToolRubber == BTN_TOOL_RUBBER &&
+                  uinputpen::kBtnTouch == BTN_TOUCH && uinputpen::kBtnStylus == BTN_STYLUS &&
+                  uinputpen::kBtnStylus2 == BTN_STYLUS2,
+              "uinputpen's buttons drifted from evdev");
 namespace {
 
 // ── The table is a kernel ABI, and this is where that claim is checked ──────
@@ -265,6 +280,116 @@ bool UinputInput::createDevice(bool absolute, int& fd, std::string& error)
     return true;
 }
 
+bool UinputInput::createPenDevice(int& fd, std::string& error)
+{
+    fd = ::open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) {
+        error = "cannot open /dev/uinput (" + errnoText() + ")";
+        return false;
+    }
+    // A pen tablet as libinput knows one: the tool, its tip, its two barrel
+    // buttons, and its position, pressure and tilt. No INPUT_PROP_DIRECT:
+    // a screen tablet is tied to one monitor of the desktop's choosing.
+    ::ioctl(fd, UI_SET_PROPBIT, INPUT_PROP_POINTER);
+    ::ioctl(fd, UI_SET_EVBIT, EV_KEY);
+    for (uint16_t b : {BTN_TOOL_PEN, BTN_TOOL_RUBBER, BTN_TOUCH, BTN_STYLUS, BTN_STYLUS2})
+        ::ioctl(fd, UI_SET_KEYBIT, b);
+    ::ioctl(fd, UI_SET_EVBIT, EV_ABS);
+    for (uint16_t a : {ABS_X, ABS_Y, ABS_PRESSURE, ABS_TILT_X, ABS_TILT_Y})
+        ::ioctl(fd, UI_SET_ABSBIT, a);
+
+    uinput_setup setup = {};
+    setup.id.bustype = BUS_VIRTUAL;
+    setup.id.vendor = 0x1D6B;  // the same made-up pair as the other devices
+    setup.id.product = 0x0104; // see createDevice()
+    setup.id.version = 1;
+    std::snprintf(setup.name, sizeof(setup.name), "%s", "MoonlightWeb Pen");
+
+    const auto axis = [fd](uint16_t code, int32_t min, int32_t max, int32_t resolution) {
+        uinput_abs_setup abs = {};
+        abs.code = code;
+        abs.absinfo.minimum = min;
+        abs.absinfo.maximum = max;
+        abs.absinfo.resolution = resolution;
+        ::ioctl(fd, UI_ABS_SETUP, &abs);
+    };
+    // Position and pressure have no physical size to give; libinput wants
+    // a resolution all the same, and any one works for a tablet mapped onto
+    // the screen.
+    axis(ABS_X, 0, uinputpen::kPosMax, 100);
+    axis(ABS_Y, 0, uinputpen::kPosMax, 100);
+    axis(ABS_PRESSURE, 0, uinputpen::kPressureMax, 0);
+    axis(ABS_TILT_X, uinputpen::kTiltMin, uinputpen::kTiltMax, uinputpen::kTiltResolution);
+    axis(ABS_TILT_Y, uinputpen::kTiltMin, uinputpen::kTiltMax, uinputpen::kTiltResolution);
+
+    if (::ioctl(fd, UI_DEV_SETUP, &setup) < 0 || ::ioctl(fd, UI_DEV_CREATE) < 0) {
+        error = "the kernel refused the virtual pen (" + errnoText() + ")";
+        ::close(fd);
+        fd = -1;
+        return false;
+    }
+    return true;
+}
+
+bool UinputInput::takesPen()
+{
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    return m_Pen >= 0;
+}
+
+void UinputInput::penPosition(const InputEvent& step, int32_t& absX, int32_t& absY) const
+{
+    // As the absolute pointer: onto the display, origin included, then onto
+    // the desktop the compositor stretches the device across.
+    const int deskLeft = m_DeskWidth > 1 ? m_DeskLeft : m_RectLeft;
+    const int deskTop = m_DeskHeight > 1 ? m_DeskTop : m_RectTop;
+    const int deskRight = m_DeskWidth > 1 ? m_DeskLeft + m_DeskWidth : m_RectLeft + m_RectWidth;
+    const int deskBottom = m_DeskHeight > 1 ? m_DeskTop + m_DeskHeight : m_RectTop + m_RectHeight;
+    int onDeskX = 0;
+    int onDeskY = 0;
+    int x = 0;
+    int y = 0;
+    if (penPointOnDisplay(m_RectLeft, m_RectTop, m_RectLeft + m_RectWidth, m_RectTop + m_RectHeight,
+                          step.penX, step.penY, onDeskX, onDeskY) &&
+        desktopToAbsoluteRange(deskLeft, deskTop, deskRight, deskBottom, onDeskX, onDeskY,
+                               uinputpen::kPosMax, x, y)) {
+        absX = x;
+        absY = y;
+        return;
+    }
+    // No rectangle yet: the device's own space, as the absolute pointer does.
+    const float fx = std::isfinite(step.penX) ? step.penX : 0.0f;
+    const float fy = std::isfinite(step.penY) ? step.penY : 0.0f;
+    absX = static_cast<int32_t>((fx < 0.0f ? 0.0f : (fx > 1.0f ? 1.0f : fx)) * uinputpen::kPosMax);
+    absY = static_cast<int32_t>((fy < 0.0f ? 0.0f : (fy > 1.0f ? 1.0f : fy)) * uinputpen::kPosMax);
+}
+
+void UinputInput::injectPenLocked(const InputEvent& event)
+{
+    if (m_Pen < 0) return;
+    // No gate on Linux: nothing here stands between a viewer and a window.
+    for (const InputEvent& step : m_PenTrack.apply(event, true)) {
+        int32_t x = 0;
+        int32_t y = 0;
+        penPosition(step, x, y);
+        for (const uinputpen::Event& e : uinputpen::events(m_PenState, step, x, y))
+            emit(m_Pen, e.type, e.code, e.value);
+    }
+}
+
+void UinputInput::releasePenLocked()
+{
+    const std::vector<InputEvent> lift = m_PenTrack.release();
+    if (m_Pen < 0) return;
+    for (const InputEvent& step : lift) {
+        int32_t x = 0;
+        int32_t y = 0;
+        penPosition(step, x, y);
+        for (const uinputpen::Event& e : uinputpen::events(m_PenState, step, x, y))
+            emit(m_Pen, e.type, e.code, e.value);
+    }
+}
+
 bool UinputInput::start(std::string& error)
 {
     std::lock_guard<std::mutex> lock(m_Mutex);
@@ -276,6 +401,18 @@ bool UinputInput::start(std::string& error)
         ::close(m_Keyboard);
         m_Keyboard = -1;
         return false;
+    }
+
+    // The pen, best effort too: a kernel that refuses it leaves keyboard and
+    // pointer as they were, and the page keeps its pen as the mouse.
+    {
+        m_PenTrack = PenTrack{};
+        m_PenState = uinputpen::State{};
+        std::string why;
+        if (createPenDevice(m_Pen, why))
+            log::info("[native] input: uinput pen created");
+        else
+            log::info("[native] input: no pen: " + why);
     }
 
     // Best effort, and never a reason to fail: without it relative motion is
@@ -307,8 +444,13 @@ void UinputInput::stop()
     }
     m_HeldKeys.clear();
     m_HeldButtons.clear();
+    // The pen too, before its device goes: up, then out of range.
+    releasePenLocked();
+    if (m_PenTrack.rejected())
+        log::info("[native] input: " + std::to_string(m_PenTrack.rejected()) +
+                  " pen event(s) refused");
 
-    for (int* fd : {&m_Keyboard, &m_Absolute}) {
+    for (int* fd : {&m_Keyboard, &m_Absolute, &m_Pen}) {
         if (*fd < 0) continue;
         ::ioctl(*fd, UI_DEV_DESTROY);
         ::close(*fd);
@@ -769,8 +911,7 @@ void UinputInput::inject(const InputEvent& event)
     case Type::ControllerArrival:
     case Type::ControllerState:
     case Type::ControllerRemoval: break;
-    // No pen of its own yet: takesPen() is false, so none is sent here.
-    case Type::Pen: break;
+    case Type::Pen: injectPenLocked(event); break;
     }
 }
 

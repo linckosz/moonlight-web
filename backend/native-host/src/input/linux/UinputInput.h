@@ -22,6 +22,7 @@
 #include "../RecentreDetector.h"
 #include "../WheelCarry.h"
 #include "GnomeNaturalScroll.h"
+#include "UinputPen.h"
 #include "X11Pointer.h"
 #include "XkbTextMap.h"
 
@@ -76,6 +77,8 @@ public:
     /// The bench's click trace (clicktrace=1): each press timed around its
     /// write to the uinput device. Set before start(); null, the product.
     void setClickTrace(ClickTrace* trace) { m_ClickTrace = trace; }
+    /// Whether start() made the host's pen (UinputPen.h).
+    bool takesPen() override;
 
 private:
     /// Create one uinput device. @p absolute selects the pointer that reports
@@ -113,6 +116,21 @@ private:
 
     int m_Keyboard = -1; ///< keys + relative pointer + wheel
     int m_Absolute = -1; ///< absolute pointer only
+    /// The host's pen (UinputPen.h), -1 when the kernel refused it: then no
+    /// pen, and the rest goes on as before. Under m_Mutex like the others.
+    int m_Pen = -1;
+    PenTrack m_PenTrack;
+    uinputpen::State m_PenState;
+
+    /// The pen device, made beside the other two. False with @p error.
+    bool createPenDevice(int& fd, std::string& error);
+    /// One pen event through PenTrack, then onto the device. Under m_Mutex.
+    void injectPenLocked(const InputEvent& event);
+    /// The pen lifted and taken out of range, for stop(). Under m_Mutex.
+    void releasePenLocked();
+    /// A pen event's position in the device's range: onto the captured
+    /// display, then onto the desktop, as the absolute pointer's.
+    void penPosition(const InputEvent& step, int32_t& absX, int32_t& absY) const;
 
     /// Everything currently held down, so stop() can lift it. A session that
     /// ends mid-keypress would otherwise leave the host with a key stuck and
