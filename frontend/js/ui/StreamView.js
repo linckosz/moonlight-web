@@ -2040,6 +2040,9 @@ export class StreamView {
         // host as VK_ESCAPE) instead of exiting fullscreen. Fullscreen is then
         // left only via the keyboard combo. Synced on every fullscreenchange.
         this._keyboardLocked = false;
+        // Every key to the host in fullscreen, desktop mode included (the
+        // viewer's option): without it only Escape is kept there.
+        this._fullscreenAllKeys = opts.fullscreenAllKeys === true;
         // The header's middle (Fullscreen button, volume) is laid out again on
         // the way out, on every platform: a stream that started fullscreen
         // ("Start streams in fullscreen") hid both, and on a desktop nothing

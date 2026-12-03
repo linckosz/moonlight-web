@@ -4709,6 +4709,8 @@ export const MoonlightApp = {
             invertWheel: streamingSettings.invert_wheel === true,
             // Cmd and Ctrl trade places between a Mac and a PC (ShortcutSwap.js).
             cmdCtrlSwap: streamingSettings.cmd_ctrl_swap === true,
+            // Every key to the host in fullscreen, not only in gaming mode.
+            fullscreenAllKeys: streamingSettings.fullscreen_all_keys === true,
             // A guest has no settings page: only what they chose in their dialog.
             touchPad: viewOpts.touchPad || touchPadSettings(streamingSettings),
             // Click-to-photon probe: the host says whether it raises its flag

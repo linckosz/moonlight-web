@@ -744,7 +744,10 @@ export class StreamViewFullscreen {
     _syncKeyboardLock() {
         const kb = navigator.keyboard;
         if (!kb || typeof kb.lock !== 'function') return;
-        if (this._gamingMode && this._mouseFocused) {
+        // The viewer's option (issue #80's Win+D, Win+E, Alt+Tab): in fullscreen,
+        // every key goes to the host in desktop mode as well.
+        const allKeys = this._fullscreenAllKeys && !!document.fullscreenElement;
+        if ((this._gamingMode && this._mouseFocused) || allKeys) {
             // Mouse gaming mode with the mouse captured: grab EVERY system key
             // (Meta/Windows, Alt+Tab, Escape…) so they reach the host. Only the
             // exit combo stays client-side. Effective in fullscreen (browser
