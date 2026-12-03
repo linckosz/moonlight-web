@@ -17,8 +17,20 @@
 
 #pragma once
 
+#include "common/Types.h"
+
+#include <functional>
+#include <optional>
+
 class HttpServer;
 class ComputerManager;
 
+/// Where each device has a seat of its own, whether the request may list the
+/// apps of the seat it names (@p rawUid, as sent): nothing when it may, the
+/// refusal otherwise (SeatClaims, main.cpp).
+using AppsSeatRefusal = std::function<std::optional<HttpResponse>(
+    const HttpRequest& req, const QString& hostUuid, const QString& rawUid)>;
+
 /// Register host discovery / pairing / app-list / box-art routes.
-void registerHostRoutes(HttpServer& server, ComputerManager& computerManager);
+void registerHostRoutes(HttpServer& server, ComputerManager& computerManager,
+                        AppsSeatRefusal appsSeatRefusal = {});

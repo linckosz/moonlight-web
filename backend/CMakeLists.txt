@@ -371,6 +371,7 @@ add_executable(mw-server
     src/server/ServerRestart.cpp
     src/server/SharedPortsRestart.cpp
     src/server/StreamOwner.cpp
+    src/server/SeatClaims.cpp
     src/server/routes/AuthRoutes.cpp
     src/server/routes/AuthStatusRoute.cpp
     src/server/routes/HostKeyRoute.cpp
@@ -908,6 +909,10 @@ if(MW_BUILD_TESTS)
         src/server/BoothGate.cpp
         src/server/RestRouter.cpp
         src/server/StreamOwner.cpp
+        # Which device a seat of its own belongs to: who lists, starts on,
+        # reads and quits it (MultiSeat).
+        tests/test_seat_claims.cpp
+        src/server/SeatClaims.cpp
         # MW-BIND-v1: the fingerprint binding that keeps a relaying introduction
         # server out of the middle of a stream. Pulls OpenSSL in (ECDSA P-256),
         # unlike the units above — worth it: this is the check that decides

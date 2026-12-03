@@ -1286,6 +1286,42 @@ void shortTvTests()
         auth.saveSessions();
     }
 
+    SECTION("Short approval — replaced: the same TV again, or another TV");
+
+    {
+        AuthManager auth(&settings);
+        auth.destroyAllSessions();
+        QStringList expired;
+        QStringList ended;
+        QObject::connect(&auth, &AuthManager::sessionEnded,
+                         [&expired, &ended](const QString& id, AuthManager::SessionEnd how) {
+                             (how == AuthManager::SessionEnd::Expired ? expired : ended).append(id);
+                         });
+        const QString phone = auth.createSession(SessionOrigin::Pin, "192.168.1.30", "Phone");
+        CHECK(auth.bindSessionKey(phone, deviceKey()));
+        const QString phoneId = auth.sessionIdForToken(phone);
+
+        // Let in again at its own address: the same TV, told as an expiry
+        // (it gets its seat back, main.cpp), not as an end.
+        const QString first = auth.createShortLanHttpSession("192.168.1.60", "TV", phoneId);
+        const QString firstId = auth.sessionIdForToken(first);
+        const QString second = auth.createShortLanHttpSession("192.168.1.60", "TV", phoneId);
+        CHECK(!auth.validateLanHttpSession(first, "192.168.1.60"));
+        CHECK(auth.validateLanHttpSession(second, "192.168.1.60"));
+        CHECK_EQ(expired, QStringList{firstId});
+        CHECK(ended.isEmpty());
+
+        // Another TV let in by the same device replaces it: another device,
+        // an end.
+        const QString secondId = auth.sessionIdForToken(second);
+        const QString other = auth.createShortLanHttpSession("192.168.1.61", "Other TV", phoneId);
+        CHECK(auth.validateLanHttpSession(other, "192.168.1.61"));
+        CHECK_EQ(ended, QStringList{secondId});
+        CHECK_EQ(expired, QStringList{firstId});
+        auth.destroyAllSessions();
+        auth.saveSessions();
+    }
+
     SECTION("Short approval — wrong codes hold a device back, by session (S3, R4)");
 
     {
@@ -1385,6 +1421,13 @@ void shortTvTests()
         QStringList destroyed;
         QObject::connect(&auth, &AuthManager::sessionDestroyed,
                          [&destroyed](const QString& id) { destroyed.append(id); });
+        // How each one ended (a device's seat, main.cpp).
+        QStringList expired;
+        QStringList ended;
+        QObject::connect(&auth, &AuthManager::sessionEnded,
+                         [&expired, &ended](const QString& id, AuthManager::SessionEnd how) {
+                             (how == AuthManager::SessionEnd::Expired ? expired : ended).append(id);
+                         });
         const qint64 now = QDateTime::currentSecsSinceEpoch();
         // A phone gone past its sliding bound, with a TV it let in for a short
         // while and one it let in as the administrator once did.
@@ -1406,6 +1449,18 @@ void shortTvTests()
         // The short TV's socket is closed; the phone's row, dropped on its
         // sliding bound, is not announced (O3), nor is the kept TV.
         CHECK_EQ(destroyed, QStringList{shortTvId});
+        // Both said to have expired, the phone's row included; nothing ended.
+        CHECK(expired.contains(phoneId));
+        CHECK(expired.contains(shortTvId));
+        CHECK_EQ(expired.size(), qsizetype(2));
+        CHECK(ended.isEmpty());
+        // A revocation is not an expiry.
+        const QString gone = auth.createSession(SessionOrigin::Pin, "192.168.1.40", "Phone gone");
+        const QString goneId = auth.sessionIdForToken(gone);
+        auth.destroySession(goneId);
+        CHECK_EQ(ended, QStringList{goneId});
+        CHECK_EQ(expired.size(), qsizetype(2));
+        destroyed.clear();
 
         // S6: the setting turned off, the next purge ends what is left.
         const QString other = auth.createSession(SessionOrigin::Qr, "192.168.1.31", "Phone here");

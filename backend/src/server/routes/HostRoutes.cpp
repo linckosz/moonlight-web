@@ -33,7 +33,8 @@
 #include <QJsonArray>
 #include <QJsonObject>
 
-void registerHostRoutes(HttpServer& server, ComputerManager& computerManager)
+void registerHostRoutes(HttpServer& server, ComputerManager& computerManager,
+                        AppsSeatRefusal appsSeatRefusal)
 {
     server.router()->get("/api/hosts", [&computerManager](const HttpRequest& req) {
         QJsonArray hosts = computerManager.getHostsJson();
@@ -145,19 +146,29 @@ void registerHostRoutes(HttpServer& server, ComputerManager& computerManager)
     });
 
     // Phase 4: App list (async — fetches from Sunshine via HTTPS)
-    server.router()->getAsync("/api/hosts/:id/apps", [&computerManager](const HttpRequest& req,
-                                                                        ResponseCallback respond) {
-        QString uuid = req.pathParams.value("id");
-        if (uuid.isEmpty()) {
-            respond(HttpResponse::error(400, "Missing host ID"));
-            return;
-        }
-        // Same field the browser already sends on /start, so one identity
-        // follows a user through the whole flow.
-        computerManager.handleGetAppList(
-            uuid, sanitizeClientUniqueId(req.queryParams.value("client_uniqueid")),
-            std::move(respond));
-    });
+    server.router()->getAsync(
+        "/api/hosts/:id/apps",
+        [&computerManager, appsSeatRefusal](const HttpRequest& req, ResponseCallback respond) {
+            QString uuid = req.pathParams.value("id");
+            if (uuid.isEmpty()) {
+                respond(HttpResponse::error(400, "Missing host ID"));
+                return;
+            }
+            // Where each device has a seat, listing its apps claims it: only
+            // for the device the seat is, or a new one.
+            if (appsSeatRefusal) {
+                if (auto refused =
+                        appsSeatRefusal(req, uuid, req.queryParams.value("client_uniqueid"))) {
+                    respond(*refused);
+                    return;
+                }
+            }
+            // Same field the browser already sends on /start, so one identity
+            // follows a user through the whole flow.
+            computerManager.handleGetAppList(
+                uuid, sanitizeClientUniqueId(req.queryParams.value("client_uniqueid")),
+                std::move(respond));
+        });
 
     // Phase 4: App asset proxy — PNG (async, fetches on demand if not cached)
     server.router()->getAsync(

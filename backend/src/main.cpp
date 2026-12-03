@@ -114,6 +114,7 @@
 #include "server/BoothPin.h"
 #include "server/OwnerProof.h"
 #include "server/ShareManager.h"
+#include "server/SeatClaims.h"
 #include "server/SessionPool.h"
 #include "server/SingleSessionHosts.h"
 #include "server/SlotPortPlan.h"
@@ -3233,6 +3234,51 @@ int main(int argc, char* argv[])
         std::unique_ptr<IStreamBackend> backend = computerManager.backendForHost(hostUuid);
         return backend && backend->capabilities().runningAppPerDevice;
     };
+    // And which device each of those seats is, as this server saw it start
+    // there (SeatClaims): a seat is listed, started on, read and quit by that
+    // device only. A session that expired leaves its seats to be claimed again
+    // by the same device; a revoked or signed-out one's match nobody.
+    SeatClaims seatClaims;
+    QObject::connect(&authManager, &AuthManager::sessionEnded, qApp,
+                     [&seatClaims](const QString& id, AuthManager::SessionEnd how) {
+                         seatClaims.forget(
+                             [&id](const StreamOwner& o) {
+                                 return o.kind == StreamOwner::Kind::Session &&
+                                        AuthManager::isTokenOf(o.token, id);
+                             },
+                             how == AuthManager::SessionEnd::Expired ? SeatClaims::Gone::Expired
+                                                                     : SeatClaims::Gone::Ended);
+                     });
+    QObject::connect(
+        &authManager, &AuthManager::streamingSessionRevoked, qApp,
+        [&seatClaims](const QString& id) {
+            // Empty: every session went at once (one session is
+            // sessionDestroyed's).
+            if (!id.isEmpty()) return;
+            seatClaims.forget(
+                [](const StreamOwner& o) { return o.kind == StreamOwner::Kind::Session; },
+                SeatClaims::Gone::Ended);
+        });
+    // Asked by every route that names a seat, before it touches anything. Hosts
+    // without seats of their own are not concerned.
+    auto seatRefusal = [&seatClaims, &quitsPerDevice](
+                           const HttpRequest& req, const QString& hostUuid, const QString& raw,
+                           SeatClaims::Use use) -> std::optional<HttpResponse> {
+        if (!quitsPerDevice(hostUuid)) return std::nullopt;
+        const QString uid = sanitizeClientUniqueId(raw);
+        const StreamOwner who =
+            StreamOwner::of(req.isThisMachine, HttpServer::streamTokenFromRequest(req));
+        const bool known = seatClaims.recorded(hostUuid, uid);
+        const SeatClaims::Outcome outcome =
+            seatClaims.admit(hostUuid, uid, raw, who, use, SeatClaims::adminEscape(req));
+        if (outcome != SeatClaims::Outcome::Allow)
+            qInfo() << "[seat] Refused:" << SeatClaims::outcomeName(outcome) << "("
+                    << StreamOwner::kindName(who.kind) << ")";
+        else if (!known && seatClaims.recorded(hostUuid, uid))
+            qInfo() << "[seat] A device holds its seat now (" << StreamOwner::kindName(who.kind)
+                    << ")";
+        return SeatClaims::refusal(outcome);
+    };
     auto quitDeviceApp = [&computerManager](const QString& hostUuid, const QString& uid,
                                             std::function<void(bool ok, QString why)> done) {
         std::shared_ptr<IStreamBackend> backend(computerManager.backendForHost(hostUuid).release());
@@ -3248,8 +3294,8 @@ int main(int argc, char* argv[])
     // The seat policy (Bruno, 05/10/2026): a device's seat is free again once
     // it has neither a stream nor a running app. A game left running is never
     // cut, and there is no idle timer. Asked after every stream end and quit.
-    auto releaseSeatIfIdle = [&computerManager, &g_Pool](const QString& hostUuid,
-                                                         const QString& uid) {
+    auto releaseSeatIfIdle = [&computerManager, &g_Pool, &seatClaims](const QString& hostUuid,
+                                                                      const QString& uid) {
         if (uid.isEmpty()) return;
         std::shared_ptr<IStreamBackend> backend(computerManager.backendForHost(hostUuid).release());
         if (!backend || !backend->capabilities().runningAppPerDevice) return;
@@ -3261,13 +3307,14 @@ int main(int argc, char* argv[])
             return false;
         };
         if (streaming()) return;
-        backend->runningAppForDevice(
-            uid, [backend, streaming, uid](bool ok, const BackendError&, int appId) {
-                // Unknown is not idle: keep the seat rather than hand a running
-                // game's account to someone else.
-                if (!ok || appId != 0 || streaming()) return;
-                backend->releaseDevice(uid);
-            });
+        backend->runningAppForDevice(uid, [backend, streaming, uid, hostUuid,
+                                           &seatClaims](bool ok, const BackendError&, int appId) {
+            // Unknown is not idle: keep the seat rather than hand a running
+            // game's account to someone else.
+            if (!ok || appId != 0 || streaming()) return;
+            backend->releaseDevice(uid);
+            seatClaims.release(hostUuid, uid);
+        });
     };
     // "MoonlightWeb Virtual Display" goes off only once nothing streams it,
     // judged when its grace runs out rather than when a stream ends: a
@@ -3815,7 +3862,7 @@ int main(int argc, char* argv[])
             auto* w = g_Pool.workerAs<StreamWorkerHost>(i);
             if (!w) continue;
             qInfo() << "[main] Revoke teardown: stopping stream worker (slot" << i
-                    << ", uid=" << g_Pool.at(i).clientUniqueId << ")";
+                    << ", uid=" << g_Pool.at(i).clientUniqueId.left(4) << ")";
             // The history says "Admin" for every stream ended this way: a
             // revocation, and also a session that reached a fixed bound in the
             // hourly purge. The log line of that purge says which it was.
@@ -4438,7 +4485,11 @@ int main(int argc, char* argv[])
         return HttpResponse::json(obj);
     });
 
-    registerHostRoutes(server, computerManager);
+    registerHostRoutes(
+        server, computerManager,
+        [&seatRefusal](const HttpRequest& req, const QString& hostUuid, const QString& rawUid) {
+            return seatRefusal(req, hostUuid, rawUid, SeatClaims::Use::Apps);
+        });
     registerHostAppRoutes(server, appSettings);
 
     // Links straight to one app of one host (issue #63): kept beside
@@ -4631,8 +4682,8 @@ int main(int argc, char* argv[])
                             &slotWsPath, &anyOtherSlotLive, &reapCoopSession, &server, &appSettings,
                             &authManager, &sessionMetrics, &routerPorts, stunServer, &historyBegin,
                             &historyEnd, &boothGate, &boothRefusal, &boothNoticeFor,
-                            &boothPendingStarts,
-                            &boothPendingSeq](const HttpRequest& req, ResponseCallback respond) {
+                            &boothPendingStarts, &boothPendingSeq,
+                            &seatRefusal](const HttpRequest& req, ResponseCallback respond) {
         QString uuid = req.pathParams.value("id");
         if (uuid.isEmpty()) {
             respond(HttpResponse::error(400, "Missing host ID"));
@@ -4649,6 +4700,14 @@ int main(int argc, char* argv[])
         // Read, never changed: a non-const operator[] would add a key that is
         // absent, and the next contains() would see a choice nobody made.
         const QJsonObject body = doc.object();
+
+        // Where each device has a seat of its own, a start streams on the seat
+        // it names: that device's, or a new one's. Asked before anything else.
+        if (auto refused = seatRefusal(req, uuid, body["client_uniqueid"].toString(),
+                                       SeatClaims::Use::Start)) {
+            respond(*refused);
+            return;
+        }
 
         // A TV on plain HTTP (issue #42, server/LanHttp.h). Its token is its
         // slot's session from here on: what a revocation cuts and what its
@@ -4766,7 +4825,7 @@ int main(int argc, char* argv[])
                 // The id is the short one the audit lines already carry.
                 qInfo().noquote()
                     << "[signin] taken over by the same device (device"
-                    << sanitizeClientUniqueId(body["client_uniqueid"].toString()).left(8) + ")";
+                    << sanitizeClientUniqueId(body["client_uniqueid"].toString()).left(4) + ")";
             }
             if (body["standby"].toBool(false)) {
                 respond(HttpResponse::json(
@@ -6265,8 +6324,8 @@ int main(int argc, char* argv[])
                  sessionStartedAt, reqSlot, host, hostUuidCopy, uid, sessionToken, streamId,
                  coopSessionId, backendResumable, quitAppOnEnd, &quitsPerDevice, &quitDeviceApp,
                  &releaseSeatIfIdle, &historyEnd]() {
-                    qInfo() << "[main] Stream worker ended (slot" << reqSlot << ", uid=" << uid
-                            << ")";
+                    qInfo() << "[main] Stream worker ended (slot" << reqSlot
+                            << ", uid=" << uid.left(4) << ")";
                     // A crash under a stream that was flowing brings its page
                     // back: it asks how this stream ended and starts it again,
                     // and what the stream held waits longer for it below. One
@@ -7051,8 +7110,8 @@ int main(int argc, char* argv[])
                               &dropPendingHostCancel, &detachWorkerSlot, &appOutlivesStream,
                               &anyOtherSlotLive, &endPlayerSessions, &quitsPerDevice,
                               &quitDeviceApp, &releaseSeatIfIdle, &reapCoopSession, &boothGate,
-                              &boothRefusal](const HttpRequest& req,
-                                             const ResponseCallback& respond) {
+                              &boothRefusal, &seatRefusal](const HttpRequest& req,
+                                                           const ResponseCallback& respond) {
             QString uuid = req.pathParams.value("id");
             qInfo() << "[quit] ENTER — uuid=" << uuid << "relay=" << g_ActiveRelay.data()
                     << "relay valid=" << (!g_ActiveRelay.isNull());
@@ -7077,6 +7136,14 @@ int main(int argc, char* argv[])
             QJsonObject qbody = QJsonDocument::fromJson(req.body).object();
             const QString quitUniqueId =
                 sanitizeClientUniqueId(qbody["client_uniqueid"].toString());
+            // Where each device has a seat of its own, the seat named is the
+            // asking device's, or the administrator's call. Before anything of
+            // the host is touched.
+            if (auto refused = seatRefusal(req, host->uuid, qbody["client_uniqueid"].toString(),
+                                           SeatClaims::Use::Quit)) {
+                respond(*refused);
+                return;
+            }
 
             // ── Worker-mode sessions ───────────────────────────────────────
             // session_slot present → tear down ONLY that slot's child (the
@@ -7273,8 +7340,8 @@ int main(int argc, char* argv[])
             bool ownsSession = g_ActiveClientUniqueId.isEmpty() || quitUniqueId.isEmpty() ||
                                quitUniqueId == g_ActiveClientUniqueId;
             if (!ownsSession) {
-                qInfo() << "[quit] Stale quit from non-owner uniqueid=" << quitUniqueId
-                        << "(active owner=" << g_ActiveClientUniqueId
+                qInfo() << "[quit] Stale quit from non-owner uniqueid=" << quitUniqueId.left(4)
+                        << "(active owner=" << g_ActiveClientUniqueId.left(4)
                         << ") — skipping relay teardown";
             }
 
@@ -7413,14 +7480,20 @@ int main(int argc, char* argv[])
     // whose take-over would already have ended someone else's stream.
     server.router()->getAsync(
         "/api/hosts/:id/running-app",
-        [&computerManager](const HttpRequest& req, const ResponseCallback& respond) {
+        [&computerManager, &seatRefusal](const HttpRequest& req, const ResponseCallback& respond) {
             const QString uuid = req.pathParams.value("id");
             if (!computerManager.getHost(uuid)) {
                 respond(HttpResponse::error(404, "Host not found"));
                 return;
             }
             // The device asking: where devices have seats of their own
-            // (MultiSeat), the running app is the one on its seat.
+            // (MultiSeat), the running app is the one on its seat, and only
+            // that device reads it.
+            if (auto refused = seatRefusal(req, uuid, req.queryParams.value("client_uniqueid"),
+                                           SeatClaims::Use::RunningApp)) {
+                respond(*refused);
+                return;
+            }
             const QString device = sanitizeClientUniqueId(req.queryParams.value("client_uniqueid"));
             computerManager.refreshRunningApp(
                 uuid,
@@ -7448,8 +7521,9 @@ int main(int argc, char* argv[])
         "/api/hosts/:id/stop-session",
         launchGate.guardStop([&computerManager, &g_Pool, &g_LiveSunshineUids, &detachWorkerSlot,
                               &endPlayerSessions, &quitsPerDevice, &quitDeviceApp,
-                              &releaseSeatIfIdle, &boothGate, &boothRefusal, &boothNoticeFor](
-                                 const HttpRequest& req, const ResponseCallback& respond) {
+                              &releaseSeatIfIdle, &boothGate, &boothRefusal, &boothNoticeFor,
+                              &seatRefusal](const HttpRequest& req,
+                                            const ResponseCallback& respond) {
             NvComputer* host = computerManager.getHost(req.pathParams.value("id"));
             if (!host) {
                 respond(HttpResponse::error(404, "Host not found"));
@@ -7500,6 +7574,14 @@ int main(int argc, char* argv[])
                 if (uid.isEmpty()) {
                     respond(HttpResponse::error(
                         400, "client_uniqueid is required: each device has its own seat here"));
+                    return;
+                }
+                // The asking device's own seat, or the administrator's call.
+                if (auto refused = seatRefusal(
+                        req, host->uuid,
+                        QJsonDocument::fromJson(req.body).object()["client_uniqueid"].toString(),
+                        SeatClaims::Use::Quit)) {
+                    respond(*refused);
                     return;
                 }
                 qInfo() << "[stop-session] Quitting the app on this device's seat";

@@ -742,10 +742,23 @@ public:
         return m_shortTimer && m_shortTimer->isActive() ? m_shortTimer->remainingTime() : -1;
     }
 
+    /// How one session ended, as sessionEnded says it.
+    enum class SessionEnd
+    {
+        Expired, ///< it reached a bound: the purge, a short approval's time
+        Ended,   ///< anything else: revoked, logged out, replaced, the setting
+    };
+
 signals:
     void pinChanged(const QString& newPin);
     void sessionCreated(const QString& ip, const QString& machineName);
     void sessionDestroyed(const QString& token);
+    /** Emitted for each session that ends one by one, with how it ended:
+     *  with sessionDestroyed, and also for a row the purge drops on its
+     *  sliding bound, which nothing else announces and whose streams run on.
+     *  Not by destroyAllSessions, which streamingSessionRevoked tells with an
+     *  empty id. Ends nothing by itself. */
+    void sessionEnded(const QString& sessionId, AuthManager::SessionEnd how);
     /** Emitted when a session goes (revoked, logged out, replaced): the
      *  stream lifecycle owner (main.cpp) ends that session's streams at once,
      *  and no one else's. @p sessionId is its id (isTokenOf matches a cookie
@@ -913,6 +926,9 @@ private:
         QString id;
         SessionInfo info;
         bool timeUp = false; ///< a TV let in for a short while, at its end (shortTimeUp)
+        /// Replaced by a newer approval at its own address: the same TV
+        /// again, which sessionEnded tells as an expiry, not an end.
+        bool sameTvAgain = false;
     };
     /// Why sessions end, for the log lines only (the stream history says
     /// "Admin" for all of them, main.cpp).

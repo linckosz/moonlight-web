@@ -923,8 +923,14 @@ QString AuthManager::insertLanHttpSession(const QString& bound, const QString& m
         if (it->boundIp == bound || (endsAt > 0 && it->approvedBy == approverId))
             older.append(it.key());
     }
-    for (const QString& id : std::as_const(older))
+    for (const QString& id : std::as_const(older)) {
+        const qsizetype first = replaced.size();
+        const bool sameAddress = m_sessions.value(id).boundIp == bound;
         takeSession(id, replaced);
+        // The TV at this address, let in again: not the TVs taken along.
+        for (qsizetype i = first; i < replaced.size(); ++i)
+            if (replaced[i].id == id) replaced[i].sameTvAgain = sameAddress;
+    }
 
     const QString token = newToken(bound);
     const QString id = hashToken(token);
@@ -1504,6 +1510,7 @@ void AuthManager::announceEnded(const QList<EndedSession>& ended, EndReason reas
     const QString how = expiry ? QStringLiteral("expired") : QStringLiteral("revoked");
     for (const EndedSession& e : ended) {
         emit sessionDestroyed(e.id);
+        emit sessionEnded(e.id, expiry || e.sameTvAgain ? SessionEnd::Expired : SessionEnd::Ended);
         Logger::info(QString("[Auth] Session destroyed for %1 (machine='%2', remaining: %3)")
                          .arg(e.info.ip, e.info.machineName)
                          .arg(m_sessions.size()));
@@ -1631,6 +1638,10 @@ void AuthManager::purgeExpiredSessions()
     // On disk before a stream is stopped, as for a revocation (destroySession).
     saveSessions();
     announceEnded(ended, EndReason::Expired);
+    // The rows dropped on their sliding bound are not announced and their
+    // streams run on; only what ended is said, for a device's seat (main.cpp).
+    for (const QString& id : std::as_const(sliding))
+        emit sessionEnded(id, SessionEnd::Expired);
     emit sessionsChanged();
     // Numbers only: which device it was is in the sessions list, not here.
     Logger::info(QString("[Auth] Purged %1 expired session(s), %2 on a fixed bound and their "
