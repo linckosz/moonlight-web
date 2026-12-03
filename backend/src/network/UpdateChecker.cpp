@@ -242,19 +242,14 @@ void UpdateChecker::fetchFrom(const QString& url, bool viaRelay)
         // be released whether or not it learned anything.
         auto done = qScopeGuard([this] { emit checkFinished(); });
 
+        // A build with a relay never falls back to GitHub: the relay
+        // is what holds a new release back during a canary, and GitHub would
+        // hand it out at once. A failed check keeps the previous result and the
+        // next periodic check asks the relay again.
         if (reply->error() != QNetworkReply::NoError) {
-            if (viaRelay) {
-                // The relay is a convenience, never a dependency: retry against
-                // GitHub before reporting anything. checkFinished() must wait
-                // for that second attempt, or SelfUpdater would act on a check
-                // that has not actually finished.
-                Logger::info(QStringLiteral("[Update] relay unreachable (%1) — asking GitHub")
-                                 .arg(reply->errorString()));
-                done.dismiss();
-                fetchFrom(QString::fromLatin1(kReleasesApi), false);
-                return;
-            }
-            Logger::warning(QStringLiteral("[Update] check failed: %1").arg(reply->errorString()));
+            Logger::warning(QStringLiteral("[Update] check failed%1: %2")
+                                .arg(viaRelay ? QStringLiteral(" (relay)") : QString(),
+                                     reply->errorString()));
             // Keep any previous good result; on the very first failure, record
             // the error so the UI can stay silent but debuggable.
             if (m_result.isEmpty()) {
@@ -268,22 +263,13 @@ void UpdateChecker::fetchFrom(const QString& url, bool viaRelay)
 
         const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
         if (!doc.isObject()) {
-            if (viaRelay) {
-                Logger::info(
-                    QStringLiteral("[Update] relay sent an unusable body — asking GitHub"));
-                done.dismiss();
-                fetchFrom(QString::fromLatin1(kReleasesApi), false);
-                return;
-            }
-            Logger::warning(QStringLiteral("[Update] check: unexpected response"));
+            Logger::warning(QStringLiteral("[Update] check: unexpected response%1")
+                                .arg(viaRelay ? QStringLiteral(" from the relay") : QString()));
             return;
         }
-        if (!applyResult(doc.object(), viaRelay) && viaRelay) {
-            // The relay answered with something we refuse to act on. Ask the
-            // authoritative source instead of stalling on a rejected payload.
-            done.dismiss();
-            fetchFrom(QString::fromLatin1(kReleasesApi), false);
-        }
+        // A relay payload applyResult refuses (a download off GitHub) is dropped
+        // the same way: logged there, previous result kept, no GitHub fallback.
+        applyResult(doc.object(), viaRelay);
     });
 }
 
