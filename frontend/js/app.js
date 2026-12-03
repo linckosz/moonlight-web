@@ -204,6 +204,7 @@ import {
     tunnelHostId,
     tunnelShareToken,
     pageCameThroughTunnel,
+    isTunnelMode,
     bootstrapAddress,
 } from './net/tunnelBridge.js';
 import {
@@ -214,7 +215,7 @@ import {
 } from './util/homeScreenKeys.js';
 import { SecuringOverlay } from './ui/SecuringOverlay.js';
 import { ourStunHost } from './api/IceServers.js';
-import { probeUdp } from './api/UdpProbe.js';
+import { probeWebRtc } from './api/UdpProbe.js';
 import {
     forgetUdpFailed,
     iceLostBeforeChannels,
@@ -3125,6 +3126,28 @@ export const MoonlightApp = {
         }
         if ((await this._udpProbe) === false || this._udpSkipped)
             streamingSettings.udp_blocked = true;
+        // This browser's own settings leave WebRTC off or relay-only (issue
+        // #73): no WebRTC rung can connect. The WebSocket transport needs no
+        // WebRTC, but it rides the TLS connection that serves the page, so the
+        // backend keeps it only for a browser that reached the host directly
+        // (its LAN address, or a domain of its own). Through the rendezvous
+        // nothing can stream: say so before /start, so nothing is started on
+        // the host — nor quit, which would end a game left running there.
+        const webrtcLimit = this._webrtcLimit();
+        if (webrtcLimit && (isTunnelMode() || pageCameThroughTunnel())) {
+            iosAudioUnlock.release();
+            this._hideRelaunchLoader();
+            if (this.hostListView) {
+                this.hostListView.clearLaunching({ failed: true });
+                this.hostListView.start();
+            }
+            Toast.error(t(webrtcLimit === 'off' ? 'launch.webrtcOff' : 'launch.webrtcRelayOnly'), {
+                sticky: true,
+            });
+            this.transition('app_list');
+            return;
+        }
+        if (webrtcLimit) streamingSettings.transport_mode = 'wss';
 
         // Aspect ratio → the backend derives the even width from this "W:H"
         // string. The goal is a frame the HOST fills edge to edge, since anything
@@ -3311,6 +3334,9 @@ export const MoonlightApp = {
                 // Dismiss "Launching..." toast so only the current status is visible
                 await Toast.dismissAll();
                 Toast.success(t('launch.started', { name: app.name }));
+                // Streaming, but over the WebSocket transport because of the
+                // browser's WebRTC settings: say why it may be slower.
+                if (webrtcLimit) Toast.warning(t('launch.webrtcWss'));
 
                 // ── Streaming overlay guard ────────────────────────────────
                 // Push a guard state so Back from streaming goes to Apps.
@@ -4842,12 +4868,25 @@ export const MoonlightApp = {
         const now = Date.now();
         const cached = this._udpProbeCache;
         if (cached && now - cached.at < 60000) return Promise.resolve(cached.verdict);
-        return probeUdp(1500).then((verdict) => {
-            this._udpProbeCache = { at: Date.now(), verdict };
-            if (verdict === false)
+        return probeWebRtc(1500).then(({ udp: verdict, limit }) => {
+            this._udpProbeCache = { at: Date.now(), verdict, limit };
+            if (limit) console.log(`[MW] WebRTC probe: this browser's WebRTC is ${limit}`);
+            else if (verdict === false)
                 console.log('[MW] UDP probe: no STUN answer in 1.5 s — UDP looks blocked here');
             return verdict;
         });
+    },
+
+    /**
+     * What the last probe said about this browser's own WebRTC (issue #73):
+     * 'off', 'relay-only', or null. No transport of ours streams through
+     * either, so a launch stops with a message instead of trying every rung.
+     *
+     * @returns {null|'off'|'relay-only'}
+     */
+    _webrtcLimit() {
+        const cached = this._udpProbeCache;
+        return (cached && cached.limit) || null;
     },
 
     /**

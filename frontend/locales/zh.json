@@ -1225,7 +1225,10 @@
         "hevcH264Unsupported": "浏览器同时不支持 HEVC 和 H.264",
         "hdrFallback": "HDR 不可用——已切换到不含 HDR 的 {{to}}",
         "chroma444Fallback": "不支持 4:4:4 — 已切换为 H.264 4:2:0",
-        "tvOverAsk": "这台电视可能跟不上 {{height}}p {{fps}} fps——自动模式会选择 {{autoHeight}}p {{autoFps}} fps。"
+        "tvOverAsk": "这台电视可能跟不上 {{height}}p {{fps}} fps——自动模式会选择 {{autoHeight}}p {{autoFps}} fps。",
+        "webrtcOff": "This browser has WebRTC turned off. Through the Internet link, MoonlightWeb streams only over WebRTC, so it can't stream here. Turn WebRTC back on in the browser's privacy settings, or open this page in another browser.",
+        "webrtcRelayOnly": "This browser only lets WebRTC go through relay servers. Through the Internet link, MoonlightWeb streams directly over WebRTC, with no relay, so it can't stream here. Allow direct WebRTC connections in the browser's settings (in Firefox-based browsers, set media.peerconnection.ice.relay_only to false in about:config), or open this page in another browser.",
+        "webrtcWss": "This browser's WebRTC settings rule WebRTC out, so this stream goes over WebSocket, which can be slower. Allowing WebRTC in the browser gives the faster path."
     },
     "permission": {
         "videoCapture": {

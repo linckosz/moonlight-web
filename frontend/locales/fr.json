@@ -1225,7 +1225,10 @@
         "hevcH264Unsupported": "HEVC et H.264 non pris en charge par le navigateur",
         "hdrFallback": "HDR indisponible — bascule en {{to}} sans HDR",
         "chroma444Fallback": "4:4:4 indisponible — bascule en H.264 4:2:0",
-        "tvOverAsk": "Cette TV risque de ne pas tenir {{height}}p à {{fps}} i/s — en Auto, elle prend {{autoHeight}}p à {{autoFps}} i/s."
+        "tvOverAsk": "Cette TV risque de ne pas tenir {{height}}p à {{fps}} i/s — en Auto, elle prend {{autoHeight}}p à {{autoFps}} i/s.",
+        "webrtcOff": "Ce navigateur a WebRTC désactivé. Par le lien Internet, MoonlightWeb ne streame qu'en WebRTC : il ne peut donc pas streamer ici. Réactivez WebRTC dans les réglages de confidentialité du navigateur, ou ouvrez cette page dans un autre navigateur.",
+        "webrtcRelayOnly": "Ce navigateur ne laisse passer WebRTC que par des serveurs relais. Par le lien Internet, MoonlightWeb streame en direct en WebRTC, sans relais : il ne peut donc pas streamer ici. Autorisez les connexions WebRTC directes dans les réglages du navigateur (dans les navigateurs basés sur Firefox : media.peerconnection.ice.relay_only à false dans about:config), ou ouvrez cette page dans un autre navigateur.",
+        "webrtcWss": "Les réglages WebRTC de ce navigateur excluent WebRTC : ce stream passe donc par WebSocket, qui peut être plus lent. Autoriser WebRTC dans le navigateur donne le chemin le plus rapide."
     },
     "permission": {
         "videoCapture": {
