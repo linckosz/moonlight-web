@@ -19,6 +19,7 @@
 
 #include "../../capture/windows/IWindowsCapture.h"
 #include "../IInputSink.h"
+#include "../PenTrack.h"
 #include "../RecentreDetector.h"
 #include "../SystemKeyboard.h"
 #include "../SystemMouse.h"
@@ -40,6 +41,8 @@
 #include <unordered_map>
 
 namespace mw::native::input {
+
+class WinPen;
 
 /// Keyboard and mouse injection through SendInput.
 ///
@@ -109,6 +112,10 @@ public:
 
     bool showsPointer() override;
 
+    /// Whether start() made the host's pen (WinPen.h): Windows 10 1809 and
+    /// later, out of the sign-in screen.
+    bool takesPen() override;
+
 private:
     /// The body of releaseBlock, on its own thread — see the .cpp.
     void runRelease(void* blockerWindow);
@@ -161,6 +168,26 @@ private:
     void sendMouseButton(int button, bool down);
     void injectScroll(int amount, bool horizontal);
     void syncLockKeys(const InputEvent& event);
+
+    // ── The host's pen ──────────────────────────────────────────────────────
+    //
+    // A synthetic pen (WinPen.h), made in start() and destroyed in stop(). A
+    // pen event goes through PenTrack (../PenTrack.h): refused whole out of
+    // range, then gated like a click at every event, hover included, on the
+    // window under the pen — a pen that moves over an elevated window this
+    // viewer may not reach, or onto a desktop other than the user's, is
+    // lifted there, and nothing more goes in until it is back.
+
+    /// One pen event: the gate, then the frames PenTrack lets through.
+    void injectPen(const InputEvent& event);
+    /// The frames that lift the pen, sent; for releaseAll and a desktop switch.
+    void releasePen();
+
+    std::unique_ptr<WinPen> m_Pen;
+    PenTrack m_PenTrack;
+    /// For a SYSTEM worker: whether the follower stands on the user's own
+    /// desktop. Follower-thread only, like the rest of the pen.
+    bool m_PenDesktopOk = true;
 
     // ── The host's own mouse ────────────────────────────────────────────────
     //

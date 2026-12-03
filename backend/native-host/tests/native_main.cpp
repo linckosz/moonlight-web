@@ -38,6 +38,7 @@ void run_pointer_clamp_tests();
 void run_recentre_detector_tests();
 void run_wheel_carry_tests();
 void run_pen_track_tests();
+void run_win_pen_tests();
 void run_natural_scroll_tests();
 void run_xkb_text_map_tests();
 void run_absolute_map_tests();
@@ -251,6 +252,7 @@ int main(int argc, char** argv)
     RUN(recentre_detector);
     RUN(wheel_carry);
     RUN(pen_track);
+    RUN(win_pen);
     RUN(natural_scroll);
     RUN(xkb_text_map);
     RUN(absolute_map);

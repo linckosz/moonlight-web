@@ -79,6 +79,7 @@ if(WIN32)
         src/convert/windows/d3d12/ColorConvert12.cpp
         src/input/windows/Win32Input.cpp
         src/input/windows/WinTextKeys.cpp
+        src/input/windows/WinPen.cpp
         src/input/windows/VigemGamepad.cpp
         third_party/vigem-client/src/ViGEmClient.cpp
         src/encode/windows/NvencApi.cpp
@@ -576,6 +577,7 @@ if(MW_BUILD_TESTS)
         tests/test_recentre_detector.cpp
         tests/test_wheel_carry.cpp
         tests/test_pen_track.cpp
+        tests/test_win_pen.cpp
         tests/test_natural_scroll.cpp
         tests/test_xkb_text_map.cpp
         tests/test_absolute_map.cpp
