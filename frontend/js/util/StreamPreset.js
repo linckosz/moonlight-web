@@ -19,8 +19,8 @@
  * The presets of Settings — Performance, Balanced, Quality — and Custom, as in
  * a game's graphics settings (Bruno, 11/11/2026).
  *
- * A preset is a value for each of the four settings it holds (PRESET_KEYS):
- * the resolution, the frame rate, the bitrate and the Enhancer. Its
+ * A preset is a value for each of the settings it holds (PRESET_KEYS): the
+ * resolution, the frame rate, the bitrate, the Enhancer and the codec. Its
  * resolution is a rule rather than a size (util/StreamResolution.js):
  *   - Performance, `auto-perf`: Auto under 1080 lines on the host's own
  *     network and 768 over the Internet, no Enhancer;
@@ -28,13 +28,16 @@
  *     a ratio the Enhancer makes up, never under 1080 lines;
  *   - Quality, `auto`: Auto as it always was, with the Enhancer.
  * The network is read at every launch, so one preset serves home and away.
- * Frame rate and bitrate are Auto in all three.
+ * Frame rate, bitrate and codec are Auto in all three; Auto under Performance
+ * asks H.264 first at a launch, where this browser decodes it by the hardware
+ * (app.js, 03/12/2026).
  *
  * `stream_preset` names the one chosen; changing a setting it holds makes it
- * Custom, which keeps the values of the moment and nothing else (Bruno's D6).
- * The two rules of their own have no entry in the Resolution list (his D5):
- * Custom turns them into the rung closest to what they stream here
- * (toCustom).
+ * Custom, which keeps the values of the moment. Custom left for
+ * a preset is remembered (`stream_custom`): choosing Custom again brings all
+ * its values back (03/12/2026). The two rules of their own have no
+ * entry in the Resolution list: Custom with nothing remembered turns
+ * them into the rung closest to what they stream here (toCustom).
  */
 
 import {
@@ -48,19 +51,20 @@ import {
 export const PRESETS = ['performance', 'balanced', 'quality'];
 export const PRESET_CUSTOM = 'custom';
 
-/** A fresh install's preset, and "Reset to defaults"'s: Quality (Bruno,
- *  11/11/2026, on the ratio bench of the preset plan — no ratio of Balanced
- *  came close to the screen's own picture at the Auto bitrate, LAN or
- *  Internet, and the native stream never needed more of it). */
-export const DEFAULT_PRESET = 'quality';
+/** A fresh install's preset, and "Reset to defaults"'s: Balanced
+ *  (03/12/2026, after trying the presets; Quality before). A Quality already
+ *  stored stays Quality: it cannot say whether it was chosen. */
+export const DEFAULT_PRESET = 'balanced';
 
 /** The settings a preset holds: changing one of them by hand is Custom.
- *  The codec, HDR, 4:4:4, tearing, sound and input are not a preset's. */
+ *  The codec is one since 03/12/2026. HDR, 4:4:4, tearing, sound and
+ *  input are not a preset's. */
 export const PRESET_KEYS = [
     'stream_resolution',
     'stream_fps',
     'stream_bitrate_auto',
     'video_enhancement',
+    'video_codec',
 ];
 
 /** The resolution modes that are a preset's rule and nobody else's. */
@@ -72,18 +76,21 @@ const VALUES = {
         stream_fps: 0,
         stream_bitrate_auto: true,
         video_enhancement: 'off',
+        video_codec: 'auto',
     },
     balanced: {
         stream_resolution: 'auto-balanced',
         stream_fps: 0,
         stream_bitrate_auto: true,
         video_enhancement: 'on',
+        video_codec: 'auto',
     },
     quality: {
         stream_resolution: 'auto',
         stream_fps: 0,
         stream_bitrate_auto: true,
         video_enhancement: 'on',
+        video_codec: 'auto',
     },
 };
 
@@ -131,6 +138,9 @@ function heldValues(settings) {
         stream_fps: Number.isFinite(s.stream_fps) ? Math.max(0, s.stream_fps) : 0,
         stream_bitrate_auto: s.stream_bitrate_auto !== false,
         video_enhancement: s.video_enhancement === 'on' ? 'on' : 'off',
+        // None stored is the server's default, which becomes Auto
+        // (util/CodecAuto.js codecAfterAutoMigration).
+        video_codec: typeof s.video_codec === 'string' && s.video_codec ? s.video_codec : 'auto',
     };
 }
 
@@ -161,14 +171,16 @@ export function currentPreset(settings) {
 }
 
 /** Whether these settings are still the defaults of before presets: Auto
- *  resolution, Auto frame rate, the estimate's bitrate, no Enhancer. */
+ *  resolution, Auto frame rate, the estimate's bitrate, no Enhancer, Auto
+ *  codec. */
 function untouchedBeforePresets(settings) {
     const held = heldValues(settings);
     return (
         held.stream_resolution === 'auto' &&
         held.stream_fps === 0 &&
         held.stream_bitrate_auto &&
-        held.video_enhancement === 'off'
+        held.video_enhancement === 'off' &&
+        held.video_codec === 'auto'
     );
 }
 
@@ -238,8 +250,54 @@ export function toCustom(settings, here) {
 }
 
 /**
+ * What Custom remembers when a preset is chosen over it (`stream_custom`):
+ * every setting a preset holds, with what comes with each — the rung and the
+ * free size of the resolution, the bitrate set by hand — and the share of the
+ * Auto bitrate Custom streamed at.
+ */
+export const CUSTOM_MEMORY_KEYS = [
+    'stream_resolution',
+    'stream_height',
+    'stream_custom_width',
+    'stream_custom_height',
+    'stream_fps',
+    'stream_bitrate_auto',
+    'stream_bitrate',
+    'video_enhancement',
+    'video_codec',
+    'stream_bitrate_preset',
+];
+
+/** Custom's values in @p settings, to remember (CUSTOM_MEMORY_KEYS). */
+function rememberCustom(settings) {
+    const kept = {};
+    for (const k of CUSTOM_MEMORY_KEYS) if (settings[k] !== undefined) kept[k] = settings[k];
+    return kept;
+}
+
+/**
+ * What these settings remember of Custom, its keys only, or null when they
+ * remember nothing usable. A preset's own rule is never Custom's: one found
+ * there is dropped with the rung that came with it.
+ * @param {object} settings
+ * @returns {object|null}
+ */
+export function customMemoryOf(settings) {
+    const m = settings && settings.stream_custom;
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+    const kept = rememberCustom(m);
+    if (RULE_MODES.includes(kept.stream_resolution)) {
+        delete kept.stream_resolution;
+        delete kept.stream_height;
+    }
+    return Object.keys(kept).length ? kept : null;
+}
+
+/**
  * The settings once @p preset is chosen: a preset puts its values over the
- * ones it holds; Custom keeps them (toCustom).
+ * ones it holds, Custom's remembered first when they were Custom's; Custom
+ * brings back the values it remembers (03/12/2026), and with nothing
+ * remembered keeps the values of the moment (toCustom).
  *
  * Returns a new object; @p settings is not touched.
  * @param {object} settings
@@ -247,9 +305,16 @@ export function toCustom(settings, here) {
  * @param {object} [here] this screen and network, for Custom (toCustom)
  */
 export function choosePreset(settings, preset, here) {
-    if (preset === PRESET_CUSTOM) return toCustom(settings, here);
+    if (preset === PRESET_CUSTOM) {
+        const kept = customMemoryOf(settings);
+        if (!kept) return toCustom(settings, here);
+        const s = { ...settings, ...kept, stream_preset: PRESET_CUSTOM };
+        // A memory without its resolution: the rule of the moment as a rung.
+        return RULE_MODES.includes(readResolutionChoice(s).mode) ? toCustom(s, here) : s;
+    }
     const s = { ...(settings || {}) };
     if (!isPreset(preset)) return s;
+    if (currentPreset(s) === PRESET_CUSTOM) s.stream_custom = rememberCustom(s);
     Object.assign(s, VALUES[preset]);
     s.stream_preset = preset;
     s.stream_bitrate_preset = preset;

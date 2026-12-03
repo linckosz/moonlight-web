@@ -127,6 +127,7 @@ import {
     CODEC_AUTO,
     autoLaunchCodec,
     av1HardwareHere,
+    h264HardwareHere,
     hevcFailedHere,
     migrateStoredCodecToAuto,
     plainHttpLaunchCodec,
@@ -2912,10 +2913,29 @@ export const MoonlightApp = {
             const tvCodec = this._plainHttpTv
                 ? plainHttpLaunchCodec(streamingSettings.video_codec)
                 : streamingSettings.video_codec;
+            // Auto under Performance asks H.264 first, the codec the most
+            // hardware decodes (03/12/2026): latency first. Not with
+            // the HDR box ticked, which H.264 cannot carry, nor of the native
+            // host, which picks HDR from both screens: Auto's HEVC there. Where
+            // this browser decodes no H.264 by the hardware, Auto's own choice.
+            const performanceH264 =
+                this._codecAuto &&
+                tvCodec === streamingSettings.video_codec &&
+                streamingSettings.stream_preset === 'performance' &&
+                streamingSettings.hdr_enabled !== true &&
+                host.backendType !== 'native';
+            const h264Hardware = performanceH264
+                ? await h264HardwareHere({ gecko: IS_GECKO })
+                : false;
+            if (performanceH264 && !h264Hardware)
+                console.log('[MW] Performance: no H.264 by the hardware here — Auto as it is');
             if (tvCodec !== streamingSettings.video_codec) {
                 this._codecAuto = true;
                 streamingSettings.video_codec = tvCodec;
                 console.log('[MW] Auto: a TV on plain HTTP — asking H.264');
+            } else if (h264Hardware) {
+                streamingSettings.video_codec = 'h264';
+                console.log('[MW] Auto under Performance: asking H.264');
             } else if (this._codecAuto) {
                 // The browser is asked about its AV1 only where the answer counts.
                 const av1 = hevcFailedHere()

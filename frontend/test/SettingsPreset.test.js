@@ -6,7 +6,9 @@
  * top of the Video section, a preset's values over the four settings it holds,
  * Custom as soon as one of them is changed by hand (the values of the moment
  * kept, a rule of its own turned into the closest rung), the rule kept through
- * a save of anything else, Power Saving and "Reset to defaults".
+ * a save of anything else, Power Saving and "Reset to defaults"; Custom's
+ * values brought back when it is pressed again, and the note under each
+ * setting a preset holds (03/12/2026).
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
@@ -73,7 +75,8 @@ describe('SettingsView presets', () => {
         ]);
         expect(pressed()).toEqual(['balanced']);
         // Balanced's rule has no entry of its own: the list reads Auto, a hidden
-        // option holding the rule, and its line says the size it gives here.
+        // option holding the rule; its line stays the setting's own, the note
+        // under it says the preset and the size it gives here.
         expect($('#settings-stream-height').value).toBe('auto-balanced');
         expect($('#settings-stream-height').selectedOptions[0].hidden).toBe(true);
         const visible = [...$('#settings-stream-height').options].filter((o) => !o.hidden);
@@ -86,18 +89,25 @@ describe('SettingsView presets', () => {
             '1080',
             '720',
         ]);
-        expect($('#settings-resolution-desc').textContent).toContain(
-            'settings.resolutionBalancedDesc',
-        );
+        expect($('#settings-resolution-desc').textContent).toBe('text:settings.resolutionDesc');
+        const note = $('[data-preset-note="resolution"]');
+        expect(note.hidden).toBe(false);
+        expect(note.textContent).toContain('settings.presetNoteValue');
+        expect(note.textContent).toContain('settings.presetBalanced');
+        expect(note.textContent).toContain('settings.presetNoteMax');
         expect($('#settings-video-enhancement').checked).toBe(true);
         expect($('#settings-preset-desc').textContent).toContain('settings.presetBalancedDesc');
     });
 
-    it('gives settings from before presets theirs: the old defaults are Quality', () => {
+    it('gives settings from before presets theirs: the old defaults are Balanced', () => {
         open({ stream_resolution: 'auto', stream_fps: 0, video_enhancement: 'off' });
-        expect(pressed()).toEqual(['quality']);
-        expect(view._streamResolution).toBe('auto');
+        expect(pressed()).toEqual(['balanced']);
+        expect(view._streamResolution).toBe('auto-balanced');
         expect(view._videoEnhancement).toBe('on');
+        // A Quality already stored stays Quality.
+        view = new SettingsView(document.getElementById('settings'), () => {});
+        open({ stream_preset: 'quality' });
+        expect(pressed()).toEqual(['quality']);
         // Anything chosen stays as it was, and is Custom.
         view = new SettingsView(document.getElementById('settings'), () => {});
         open({ stream_resolution: 'fixed', stream_height: 1440, video_enhancement: 'off' });
@@ -217,6 +227,15 @@ describe('SettingsView presets', () => {
         });
     });
 
+    it('is Custom when the codec is picked, the preset’s Auto left (03/12/2026)', async () => {
+        open({ stream_preset: 'performance' });
+        expect($('#settings-video-codec').value).toBe('auto');
+        change($('#settings-video-codec'), 'h264');
+        await settle();
+        expect(pressed()).toEqual(['custom']);
+        expect(stored()).toMatchObject({ stream_preset: 'custom', video_codec: 'h264' });
+    });
+
     it('keeps the preset through a save of a setting it does not hold', async () => {
         open({ stream_preset: 'balanced' });
         change($('#settings-mute-host'), false);
@@ -253,20 +272,164 @@ describe('SettingsView presets', () => {
         expect(view._streamResolution).toBe('auto-balanced');
     });
 
-    it('goes back to Quality with "Reset to defaults"', async () => {
+    it('goes back to Balanced with "Reset to defaults", remembering no Custom', async () => {
         open({
             stream_preset: 'custom',
             stream_fps: 120,
             stream_resolution: 'fixed',
             stream_height: 720,
+            stream_custom: { stream_fps: 30 },
         });
         await view._resetDefaults();
-        expect(view._preset).toBe('quality');
+        expect(view._preset).toBe('balanced');
         expect(stored()).toMatchObject({
-            stream_preset: 'quality',
-            stream_resolution: 'auto',
+            stream_preset: 'balanced',
+            stream_resolution: 'auto-balanced',
             stream_fps: 0,
             video_enhancement: 'on',
+        });
+        expect(stored().stream_custom).toBeUndefined();
+    });
+
+    describe('Custom pressed again (03/12/2026)', () => {
+        const mine = {
+            stream_preset: 'custom',
+            stream_resolution: 'fixed',
+            stream_height: 1440,
+            stream_fps: 120,
+            stream_bitrate_auto: false,
+            stream_bitrate: 45000,
+            video_enhancement: 'off',
+        };
+        const press = async (p) => {
+            $(`.settings-preset-btn[data-preset="${p}"]`).click();
+            await settle();
+        };
+
+        it('brings the resolution back', async () => {
+            open(mine);
+            await press('balanced');
+            expect($('#settings-stream-height').value).toBe('auto-balanced');
+            await press('custom');
+            expect($('#settings-stream-height').value).toBe('1440');
+            expect(stored()).toMatchObject({ stream_resolution: 'fixed', stream_height: 1440 });
+        });
+
+        it('brings a free size back', async () => {
+            open({
+                ...mine,
+                stream_resolution: 'custom',
+                stream_custom_width: 1600,
+                stream_custom_height: 1000,
+            });
+            await press('performance');
+            await press('custom');
+            expect($('#settings-stream-height').value).toBe('custom');
+            expect($('#settings-custom-width').value).toBe('1600');
+            expect($('#settings-custom-height').value).toBe('1000');
+        });
+
+        it('brings the frame rate back', async () => {
+            open(mine);
+            await press('performance');
+            expect($('#settings-stream-fps').value).toBe('0');
+            await press('custom');
+            expect($('#settings-stream-fps').value).toBe('120');
+            expect(stored().stream_fps).toBe(120);
+        });
+
+        it('brings the bitrate set by hand back', async () => {
+            open(mine);
+            await press('quality');
+            await press('custom');
+            expect(view._bitrateAuto).toBe(false);
+            expect($('#settings-stream-bitrate').value).toBe('45');
+            expect(stored()).toMatchObject({ stream_bitrate_auto: false, stream_bitrate: 45000 });
+        });
+
+        it('brings the enhancement back', async () => {
+            open(mine);
+            await press('quality');
+            expect($('#settings-video-enhancement').checked).toBe(true);
+            await press('custom');
+            expect($('#settings-video-enhancement').checked).toBe(false);
+            expect(stored().video_enhancement).toBe('off');
+        });
+
+        it('brings the codec back', async () => {
+            open({ ...mine, video_codec: 'av1' });
+            await press('performance');
+            expect(view._videoCodec).toBe('auto');
+            await press('custom');
+            expect(view._videoCodec).toBe('av1');
+            expect(stored().video_codec).toBe('av1');
+        });
+
+        it('remembers through a reload, under the preset chosen meanwhile', async () => {
+            open(mine);
+            await press('balanced');
+            expect(stored().stream_custom).toMatchObject({ stream_fps: 120, stream_height: 1440 });
+            view = new SettingsView(document.getElementById('settings'), () => {});
+            open(stored());
+            expect(pressed()).toEqual(['balanced']);
+            await press('custom');
+            expect(stored()).toMatchObject({
+                stream_preset: 'custom',
+                stream_fps: 120,
+                stream_height: 1440,
+                stream_bitrate_auto: false,
+            });
+        });
+    });
+
+    describe('the note under each setting a preset holds (03/12/2026)', () => {
+        const notes = () =>
+            Object.fromEntries(
+                [...view.container.querySelectorAll('[data-preset-note]')].map((el) => [
+                    el.dataset.presetNote,
+                    el.hidden ? '' : el.textContent,
+                ]),
+            );
+
+        it('sits under resolution, frame rate, bitrate, enhancement and codec', () => {
+            open({ stream_preset: 'quality' });
+            const n = notes();
+            expect(Object.keys(n).sort()).toEqual([
+                'bitrate',
+                'codec',
+                'enhancement',
+                'fps',
+                'resolution',
+            ]);
+            // The bitrate, the enhancement and the codec show their value: the
+            // preset alone.
+            expect(n.bitrate).toBe(
+                'text:settings.presetNote:' +
+                    JSON.stringify({ name: 'text:settings.presetQuality' }),
+            );
+            expect(n.enhancement).toBe(n.bitrate);
+            expect(n.codec).toBe(n.bitrate);
+            // The resolution says the most it streams here.
+            expect(n.resolution).toContain('settings.presetNoteMax');
+            for (const el of view.container.querySelectorAll('[data-preset-note]'))
+                expect(el.classList.contains('setting-desc--preset')).toBe(true);
+        });
+
+        it('leaves the setting’s own line in place', () => {
+            open({ stream_preset: 'performance' });
+            expect($('#settings-resolution-desc').textContent).toBe('text:settings.resolutionDesc');
+            expect(notes().resolution).toContain('settings.presetPerformance');
+        });
+
+        it('is gone under Custom, and as soon as a setting is changed by hand', async () => {
+            open({ stream_preset: 'custom', stream_resolution: 'fixed', stream_height: 720 });
+            expect(Object.values(notes()).every((v) => v === '')).toBe(true);
+            view = new SettingsView(document.getElementById('settings'), () => {});
+            open({ stream_preset: 'balanced' });
+            expect(notes().fps).not.toBe('');
+            change($('#settings-stream-fps'), '60');
+            await settle();
+            expect(Object.values(notes()).every((v) => v === '')).toBe(true);
         });
     });
 });

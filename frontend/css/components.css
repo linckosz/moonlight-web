@@ -282,6 +282,16 @@
     color: var(--warning);
 }
 
+/* "(Preset: Performance · 1920×1080 max)" under a setting a preset holds: the
+   line just under the description, in italics, nothing more. */
+.setting-desc--preset {
+    font-style: italic;
+    margin-top: calc(-1 * var(--space-1));
+}
+.setting-desc--preset[hidden] {
+    display: none;
+}
+
 .settings-input,
 .login-input,
 .login-pin-input {

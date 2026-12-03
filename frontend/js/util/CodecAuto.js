@@ -223,15 +223,26 @@ function forget(key, ua, s) {
 export const SCM_MASK_AV1 = 0xf0000;
 
 /** The stream the hardware is asked about: what Auto launches most. */
-const AV1_PROBE = { codec: 'av01.0.08M.08', width: 1920, height: 1080, fps: 60, bitrate: 10e6 };
+const AV1_PROBE = {
+    codec: 'av01.0.08M.08',
+    contentType: 'video/AV1',
+    width: 1920,
+    height: 1080,
+    fps: 60,
+    bitrate: 10e6,
+};
+/** The same for H.264, High profile, as Performance launches it. */
+const H264_PROBE = { ...AV1_PROBE, codec: 'avc1.64002a', contentType: 'video/H264' };
 /** How long a launch waits for the browser's answer. */
 const AV1_PROBE_MS = 1000;
 
 let av1Hardware = null;
+let h264Hardware = null;
 
 /** Test hook: ask the browser again. */
 export function resetAv1HardwareHere() {
     av1Hardware = null;
+    h264Hardware = null;
 }
 
 /**
@@ -250,11 +261,24 @@ export function resetAv1HardwareHere() {
  * @returns {Promise<boolean>}
  */
 export function av1HardwareHere(opts = {}) {
-    if (!av1Hardware) av1Hardware = askAv1Hardware(opts).catch(() => false);
+    if (!av1Hardware) av1Hardware = askHardware(AV1_PROBE, opts).catch(() => false);
     return av1Hardware;
 }
 
-async function askAv1Hardware({ gecko = false, decoder, capabilities, timeoutMs } = {}) {
+/**
+ * Whether this browser says it decodes H.264 with the hardware, asked once
+ * per page the same way as AV1 (av1HardwareHere). The Performance preset asks
+ * H.264 where it does, the codec the most hardware decodes
+ * (03/12/2026), and leaves Auto's HEVC where it does not.
+ * @param {{gecko?: boolean, decoder?: any, capabilities?: any, timeoutMs?: number}} [opts]
+ * @returns {Promise<boolean>}
+ */
+export function h264HardwareHere(opts = {}) {
+    if (!h264Hardware) h264Hardware = askHardware(H264_PROBE, opts).catch(() => false);
+    return h264Hardware;
+}
+
+async function askHardware(probe, { gecko = false, decoder, capabilities, timeoutMs } = {}) {
     const vd =
         decoder !== undefined ? decoder : typeof VideoDecoder !== 'undefined' && VideoDecoder;
     const mc =
@@ -265,9 +289,9 @@ async function askAv1Hardware({ gecko = false, decoder, capabilities, timeoutMs 
     if (!gecko && vd && typeof vd.isConfigSupported === 'function') {
         asked = vd
             .isConfigSupported({
-                codec: AV1_PROBE.codec,
-                codedWidth: AV1_PROBE.width,
-                codedHeight: AV1_PROBE.height,
+                codec: probe.codec,
+                codedWidth: probe.width,
+                codedHeight: probe.height,
                 hardwareAcceleration: 'prefer-hardware',
             })
             .then((r) => !!(r && r.supported));
@@ -276,11 +300,11 @@ async function askAv1Hardware({ gecko = false, decoder, capabilities, timeoutMs 
             .decodingInfo({
                 type: 'webrtc',
                 video: {
-                    contentType: 'video/AV1',
-                    width: AV1_PROBE.width,
-                    height: AV1_PROBE.height,
-                    bitrate: AV1_PROBE.bitrate,
-                    framerate: AV1_PROBE.fps,
+                    contentType: probe.contentType,
+                    width: probe.width,
+                    height: probe.height,
+                    bitrate: probe.bitrate,
+                    framerate: probe.fps,
                 },
             })
             .then((r) => !!(r && r.supported && r.powerEfficient));

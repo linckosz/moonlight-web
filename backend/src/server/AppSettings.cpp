@@ -655,7 +655,7 @@ QString AppSettings::streamPreset() const
     for (const char* held :
          {"stream_resolution", "stream_fps", "stream_bitrate_auto", "video_enhancement"})
         if (obj.contains(QLatin1String(held))) return QString();
-    return QStringLiteral("quality");
+    return QStringLiteral("balanced");
 }
 
 void AppSettings::setStreamPreset(const QString& preset)

@@ -91,10 +91,14 @@ import { aspectToNumber, computeAutoBitrate } from '../util/AutoBitrate.js';
 import { autoFps, measuredFps } from '../util/RefreshRate.js';
 import { ASPECT_VALUES, SCREEN_ASPECTS } from '../util/AspectRatio.js';
 import {
+    AUTO_MAX_HEIGHT,
     CUSTOM_SIZE_MAX,
     CUSTOM_SIZE_MIN,
     FIXED_HEIGHTS,
+    MOBILE_AUTO_BOX,
+    TV_AUTO_MAX_HEIGHT,
     bitrateReference,
+    capAutoHeight,
     clampCustomSize,
     devicePixelSize,
     fitPixelBudget,
@@ -111,6 +115,7 @@ import {
     bitratePresetOf,
     choosePreset,
     currentPreset,
+    customMemoryOf,
     isPreset,
     migratePreset,
     presetOf,
@@ -147,6 +152,15 @@ import {
 } from '../audio/MicUplink.js';
 
 const STORAGE_KEY = 'mw-streaming-settings';
+
+/** The name of each preset, and Custom's, as the preset row shows them. */
+const PRESET_LABEL_KEYS = {
+    performance: 'settings.presetPerformance',
+    balanced: 'settings.presetBalanced',
+    quality: 'settings.presetQuality',
+    [PRESET_CUSTOM]: 'settings.presetCustom',
+};
+
 // The microphone list's values, a device being its prefix and its id.
 const MIC_OFF = 'off';
 const MIC_SYSTEM = 'system';
@@ -294,13 +308,17 @@ export class SettingsView {
         // slider is moved off it; then it is the user's, and it stays.
         this._bitrateAuto = true;
         // The preset (util/StreamPreset.js): 'performance', 'balanced',
-        // 'quality' or 'custom' — Custom as soon as one of the four settings
-        // it holds (resolution, frame rate, bitrate, Enhancer) is changed.
+        // 'quality' or 'custom' — Custom as soon as one of the settings it
+        // holds (resolution, frame rate, bitrate, Enhancer, codec) is changed.
         // Custom until the settings are read: the values above are nobody's.
         this._preset = PRESET_CUSTOM;
         // The preset Custom was left from, whose share of the Auto bitrate it
         // keeps (util/StreamPreset.js bitratePresetOf); '' for none.
         this._bitratePresetLeft = '';
+        // Custom's values, remembered when a preset was chosen over them, for
+        // Custom to bring back (util/StreamPreset.js customMemoryOf); null for
+        // none.
+        this._customMemory = null;
         // Which virtual controller the host presents: 'auto' follows the pad we
         // detect, 'x360'/'ds4' force one. Shown only in debug builds — in
         // production the right behaviour is to guess correctly, and a visible
@@ -727,17 +745,21 @@ export class SettingsView {
 
     /** Apply a settings object to internal state (normalises field names). */
     _applySettings(raw) {
-        // The preset first: a stored one puts its values over the four
-        // settings it holds, settings from before presets get theirs
-        // (util/StreamPreset.js) — a first visit too, from the server's.
-        const data = migratePreset(raw || {});
+        // The server's default is HEVC on a first visit: it moves to Auto like
+        // a stored one (util/CodecAuto.js), before the preset reads it.
+        const given = { ...(raw || {}) };
+        const codec = codecAfterAutoMigration(given.video_codec);
+        if (codec !== undefined) given.video_codec = codec;
+        // The preset first: a stored one puts its values over the settings it
+        // holds, settings from before presets get theirs (util/StreamPreset.js)
+        // — a first visit too, from the server's.
+        const data = migratePreset(given);
         this._preset = currentPreset(data);
         this._bitratePresetLeft = isPreset(data.stream_bitrate_preset)
             ? data.stream_bitrate_preset
             : '';
-        // The server's default is HEVC on a first visit: it moves to Auto
-        // like a stored one (util/CodecAuto.js).
-        this._videoCodec = codecAfterAutoMigration(data.video_codec) || CODEC_AUTO;
+        this._customMemory = customMemoryOf(data);
+        this._videoCodec = data.video_codec || CODEC_AUTO;
         this._mediaTrackOnlyH264 = data.media_track_only_h264 === true;
         this._gamingMode = data.gaming_mode !== false;
         this._showPerformanceStats = data.show_performance_stats === true;
@@ -986,6 +1008,7 @@ export class SettingsView {
     _syncAutoFpsLabel() {
         const option = this.container.querySelector('#settings-stream-fps option[value="0"]');
         if (option) option.textContent = this._autoFpsLabel();
+        this._syncPresetNotes();
     }
 
     /** "· auto", and where the host sees this browser when the server said. */
@@ -1143,6 +1166,8 @@ export class SettingsView {
             stream_custom_height: this._customHeight,
             stream_preset: this._preset,
             stream_bitrate_preset: this._bitratePresetLeft,
+            // This browser's memory of Custom (the server ignores it).
+            ...(this._customMemory ? { stream_custom: this._customMemory } : {}),
             // Auto, always, outside a debug build — see _applySettings. A
             // ratio a debug build forces is marked as such, which is what
             // app.js looks for before honouring a stored ratio at launch.
@@ -1847,9 +1872,11 @@ export class SettingsView {
         this._powerSaveBackup = null;
         // Bitrate follows the 1080p SDR 16:9 reference
         this._streamBitrateMbps = this._computeAutoBitrate(1080, '16:9', false, false);
-        // Then the default preset's values over the four settings it holds
-        // (util/StreamPreset.js): Quality turns the Enhancer above back on.
+        // Then the default preset's values over the settings it holds
+        // (util/StreamPreset.js): Balanced turns the Enhancer above back on.
         this._takeHeld(choosePreset(this._heldSettings(), DEFAULT_PRESET));
+        // Defaults remember no Custom.
+        this._customMemory = null;
 
         await this._saveToStorage();
 
@@ -1958,7 +1985,7 @@ export class SettingsView {
 
     // --- Presets (util/StreamPreset.js) ---
 
-    /** The four settings a preset holds, and what comes with them, as the
+    /** The settings a preset holds, and what comes with them, as the
      *  settings object util/StreamPreset.js works on. */
     _heldSettings() {
         return {
@@ -1970,21 +1997,28 @@ export class SettingsView {
             stream_bitrate_auto: this._bitrateAuto,
             stream_bitrate: this._streamBitrateMbps * 1000,
             video_enhancement: this._videoEnhancement,
+            video_codec: this._videoCodec,
             stream_preset: this._preset,
             stream_bitrate_preset: this._bitratePresetLeft,
+            stream_custom: this._customMemory,
         };
     }
 
     /** Take what _heldSettings gave, once a preset has been through it. */
     _takeHeld(s) {
-        this._streamResolution = readResolutionChoice(s).mode;
+        const choice = readResolutionChoice(s);
+        this._streamResolution = choice.mode;
         this._streamHeight = s.stream_height || this._streamHeight;
+        this._customWidth = choice.customWidth;
+        this._customHeight = choice.customHeight;
         this._streamFps = Number.isFinite(s.stream_fps) ? Math.max(0, s.stream_fps) : 0;
         this._bitrateAuto = s.stream_bitrate_auto !== false;
         if (s.stream_bitrate > 0) this._streamBitrateMbps = Math.round(s.stream_bitrate / 1000);
         this._videoEnhancement = s.video_enhancement === 'on' ? 'on' : 'off';
+        this._videoCodec = s.video_codec || CODEC_AUTO;
         this._preset = currentPreset(s);
         this._bitratePresetLeft = isPreset(s.stream_bitrate_preset) ? s.stream_bitrate_preset : '';
+        this._customMemory = customMemoryOf(s);
     }
 
     /** This screen and network, as the presets' rules read them at a launch
@@ -2010,8 +2044,9 @@ export class SettingsView {
         };
     }
 
-    /** A preset's button: its values over the four settings it holds, or —
-     *  Custom — the values of the moment, kept (util/StreamPreset.js). */
+    /** A preset's button: its values over the settings it holds, or —
+     *  Custom — the values it remembers, else those of the moment
+     *  (util/StreamPreset.js). */
     async _choosePreset(preset) {
         if (this._powerSave || preset === this._preset) return;
         this._takeHeld(choosePreset(this._heldSettings(), preset, this._here()));
@@ -2023,7 +2058,7 @@ export class SettingsView {
     }
 
     /**
-     * One of the four settings a preset holds was changed by hand: the
+     * One of the settings a preset holds was changed by hand: the
      * preset is Custom now, the values of the moment kept. A rule of its own
      * (Performance's, Balanced's) has no entry in the Resolution list, so it
      * becomes the rung closest to what it streams here — unless the change IS
@@ -2059,28 +2094,17 @@ export class SettingsView {
                     : this._streamResolution;
         const line = this.container.querySelector('#settings-resolution-desc');
         if (line) line.textContent = this._resolutionDesc();
+        this._syncPresetNotes();
     }
 
-    /** The line under the Resolution list: what the choice stands for here —
-     *  for a preset's own rule, the size it streams on this screen and
-     *  network (Bruno, 11/11: "Auto + the real size"). */
+    /** The line under the Resolution list: what the choice stands for here.
+     *  A preset's own rule keeps the setting's own line: what the preset
+     *  makes of it is the note below (_presetNote, 03/12/2026). */
     _resolutionDesc() {
         const mode = this._streamResolution;
         const device = devicePixelSize();
         const sizeText = device ? device.width + '×' + device.height : '?';
-        if (mode === 'auto-perf' || mode === 'auto-balanced') {
-            const here = this._here();
-            const box = presetBox(mode, here);
-            const size = box
-                ? box.width + '×' + box.height
-                : presetFixedHeight(mode, IS_TV, here.lan) + 'p';
-            return t(
-                mode === 'auto-perf'
-                    ? 'settings.resolutionPerformanceDesc'
-                    : 'settings.resolutionBalancedDesc',
-                { size },
-            );
-        }
+        if (mode === 'auto-perf' || mode === 'auto-balanced') return t('settings.resolutionDesc');
         if (mode === 'auto')
             return t(IS_TV ? 'settings.resolutionAutoDescTv' : 'settings.resolutionAutoDesc', {
                 size: sizeText,
@@ -2115,6 +2139,77 @@ export class SettingsView {
         return t('settings.presetQualityDesc');
     }
 
+    /**
+     * The discreet line under a setting a preset holds ('resolution', 'fps',
+     * 'bitrate', 'enhancement'): the preset, and the value it gives when the
+     * field cannot show it (03/12/2026) — the largest size the
+     * resolution's rule comes to on this screen and network, the frame rate
+     * the pixel budget holds Auto to. '' under Custom.
+     * @param {string} field
+     */
+    _presetNote(field) {
+        if (!isPreset(this._preset)) return '';
+        const name = t(PRESET_LABEL_KEYS[this._preset]);
+        const value =
+            field === 'resolution'
+                ? this._presetSizeNote()
+                : field === 'fps'
+                  ? this._presetFpsNote()
+                  : '';
+        return value
+            ? t('settings.presetNoteValue', { name, value })
+            : t('settings.presetNote', { name });
+    }
+
+    /** "1920×1080 max": the most the preset's resolution streams here. */
+    _presetSizeNote() {
+        const mode = this._streamResolution;
+        const here = this._here();
+        let size = '';
+        if (mode === 'auto-perf' || mode === 'auto-balanced') {
+            const box = presetBox(mode, here);
+            size = box
+                ? box.width + '×' + box.height
+                : presetFixedHeight(mode, IS_TV, here.lan) + 'p';
+        } else if (mode === 'auto') {
+            const ceiling = IS_TV
+                ? TV_AUTO_MAX_HEIGHT
+                : here.maxHeight > 0
+                  ? here.maxHeight
+                  : AUTO_MAX_HEIGHT;
+            const box = capAutoHeight(here.touch ? MOBILE_AUTO_BOX : here.screen, ceiling);
+            size = box ? box.width + '×' + box.height : ceiling + 'p';
+        }
+        return size ? t('settings.presetNoteMax', { value: size }) : '';
+    }
+
+    /** "60 fps max" when the pixel budget holds Auto's rate under this
+     *  screen's, '' otherwise. */
+    _presetFpsNote() {
+        const measured = autoFps();
+        if (!measured) return '';
+        const streamed = this._budgetedStream(this._readResolutionChoice(), measured, false).fps;
+        return streamed < measured ? t('settings.presetNoteFpsMax', { fps: streamed }) : '';
+    }
+
+    /** The note's element under @p field, in place (render) */
+    _presetNoteHtml(field) {
+        const note = this._presetNote(field);
+        return (
+            `<span class="setting-desc setting-desc--preset" data-preset-note="${field}"` +
+            `${note ? '' : ' hidden'}>${this.esc(note)}</span>`
+        );
+    }
+
+    /** Every preset note put in step with the state. */
+    _syncPresetNotes() {
+        for (const el of this.container.querySelectorAll('[data-preset-note]')) {
+            const note = this._presetNote(/** @type {HTMLElement} */ (el).dataset.presetNote);
+            el.textContent = note;
+            el.hidden = !note;
+        }
+    }
+
     /** The preset's buttons and line, put in step with the state. */
     _syncPresetRow() {
         for (const btn of this.container.querySelectorAll('.settings-preset-btn')) {
@@ -2124,6 +2219,7 @@ export class SettingsView {
         }
         const line = this.container.querySelector('#settings-preset-desc');
         if (line) line.textContent = this._presetDesc();
+        this._syncPresetNotes();
     }
 
     /** The preset's row, first of the Video section: four buttons, the chosen
@@ -2132,12 +2228,7 @@ export class SettingsView {
     _presetRowHtml() {
         const locked = this._powerSave ? ' settings-field-locked' : '';
         const disabled = this._powerSave ? ' disabled' : '';
-        const label = {
-            performance: 'settings.presetPerformance',
-            balanced: 'settings.presetBalanced',
-            quality: 'settings.presetQuality',
-            [PRESET_CUSTOM]: 'settings.presetCustom',
-        };
+        const label = PRESET_LABEL_KEYS;
         const buttons = [...PRESETS, PRESET_CUSTOM]
             .map((p) => {
                 const on = p === this._preset;
@@ -2522,6 +2613,7 @@ export class SettingsView {
                             ${t('settings.resolution')}
                         </label>
                         <span class="setting-desc" id="settings-resolution-desc">${this.esc(resolutionDesc)}</span>
+                        ${this._presetNoteHtml('resolution')}
                         <select id="settings-stream-height" class="settings-select">
                             ${heightOptions}
                         </select>
@@ -2534,6 +2626,7 @@ export class SettingsView {
                             ${t('settings.frameRate')}
                         </label>
                         <span class="setting-desc">${t('settings.frameRateDesc')}</span>
+                        ${this._presetNoteHtml('fps')}
                         <select id="settings-stream-fps" class="settings-select">
                             ${fpsOptions}
                         </select>
@@ -2559,6 +2652,7 @@ export class SettingsView {
                             <span id="settings-bitrate-auto" class="settings-bitrate-auto">${this.esc(this._bitrateAutoMark())}</span>
                         </label>
                         <span class="setting-desc">${t('settings.bitrateDesc')}</span>
+                        ${this._presetNoteHtml('bitrate')}
                         <input type="range" id="settings-stream-bitrate"
                                class="settings-slider"
                                min="1" max="${bitrateSliderMax()}" step="1"
@@ -2588,6 +2682,7 @@ export class SettingsView {
                             </span>
                         </label>
                         <span class="setting-desc">${t('settings.videoEnhancementDesc')}</span>
+                        ${this._presetNoteHtml('enhancement')}
                         ${veAlgoHtml}
                         ${veHdrNote}
                         ${veNote}
@@ -2598,6 +2693,7 @@ export class SettingsView {
                             ${t('settings.videoCodec')}
                         </label>
                         <span class="setting-desc">${t('settings.videoCodecDesc')}</span>
+                        ${this._presetNoteHtml('codec')}
                         <select id="settings-video-codec" class="settings-select"${psDisabled}>
                             ${codecOptions}${pyrowaveOption}
                         </select>
@@ -3128,11 +3224,13 @@ export class SettingsView {
 
         // A codec picked is the preference at once (the menu shows only the
         // effective one, see _getEffectiveCodec); re-rendered for the note
-        // under it, which PyroWave fills.
+        // under it, which PyroWave fills. The presets hold the codec: Custom
+        // (03/12/2026).
         const codecSelect = this.container.querySelector('#settings-video-codec');
         if (codecSelect)
             codecSelect.addEventListener('change', () => {
                 this._videoCodec = codecSelect.value;
+                this._leavePreset();
                 this.render();
                 this.bindEvents();
                 this._autoSave();

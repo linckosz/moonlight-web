@@ -5,12 +5,14 @@
  * The presets of Settings (Bruno, 11/11/2026): the values each gives the four
  * settings it holds, which preset a set of settings is, the settings of
  * before presets given their place once, and Custom: the values of the
- * moment (D6), a preset's own rule of resolution turned into the closest
- * rung (D5).
+ * moment, a preset's own rule of resolution turned into the closest
+ * rung, and every value of a Custom left for a preset brought back when
+ * Custom is chosen again (03/12/2026).
  */
 import { describe, it, expect, vi } from 'vitest';
 import {
     CUSTOM_KEEPS_PRESET_BITRATE,
+    CUSTOM_MEMORY_KEYS,
     DEFAULT_PRESET,
     PRESETS,
     PRESET_CUSTOM,
@@ -18,6 +20,7 @@ import {
     bitratePresetOf,
     choosePreset,
     currentPreset,
+    customMemoryOf,
     migratePreset,
     migrateStoredPreset,
     nearestRung,
@@ -29,23 +32,27 @@ import {
 const s1440 = { width: 2560, height: 1440 };
 
 describe('presetValues', () => {
-    it('gives each preset its rule, Auto frame rate and bitrate, and its Enhancer', () => {
+    it('gives each preset its rule, Auto frame rate, bitrate and codec, and its Enhancer', () => {
         expect(presetValues('performance')).toEqual({
             stream_resolution: 'auto-perf',
             stream_fps: 0,
             stream_bitrate_auto: true,
             video_enhancement: 'off',
+            video_codec: 'auto',
         });
         expect(presetValues('balanced')).toMatchObject({
             stream_resolution: 'auto-balanced',
             video_enhancement: 'on',
+            video_codec: 'auto',
         });
         expect(presetValues('quality')).toMatchObject({
             stream_resolution: 'auto',
             video_enhancement: 'on',
+            video_codec: 'auto',
         });
         expect(presetValues(PRESET_CUSTOM)).toBeNull();
-        expect(DEFAULT_PRESET).toBe('quality');
+        // Balanced since 03/12/2026 (after trying them); Quality before.
+        expect(DEFAULT_PRESET).toBe('balanced');
         expect(PRESETS).toEqual(['performance', 'balanced', 'quality']);
     });
 
@@ -66,19 +73,28 @@ describe('presetOf', () => {
         expect(presetOf({ ...balanced, stream_bitrate_auto: false })).toBe(PRESET_CUSTOM);
         expect(presetOf({ ...balanced, video_enhancement: 'off' })).toBe(PRESET_CUSTOM);
         expect(presetOf({ ...balanced, stream_resolution: 'fixed' })).toBe(PRESET_CUSTOM);
+        // The codec too (03/12/2026).
+        expect(presetOf({ ...balanced, video_codec: 'av1' })).toBe(PRESET_CUSTOM);
+        expect(presetOf({ ...balanced, video_codec: 'h264' })).toBe(PRESET_CUSTOM);
+    });
+
+    it('reads no codec stored as Auto', () => {
+        const noCodec = presetValues('balanced');
+        delete noCodec.video_codec;
+        expect(presetOf(noCodec)).toBe('balanced');
     });
 
     it('does not care about the settings a preset does not hold', () => {
         expect(
             presetOf({
                 ...presetValues('quality'),
-                video_codec: 'av1',
                 hdr_enabled: true,
+                chroma_444_enabled: true,
                 tearing_enabled: false,
                 mute_host_audio: false,
             }),
         ).toBe('quality');
-        expect(PRESET_KEYS).toHaveLength(4);
+        expect(PRESET_KEYS).toHaveLength(5);
     });
 
     it('reads the settings as a launch does', () => {
@@ -99,18 +115,20 @@ describe('migratePreset', () => {
             video_enhancement: 'off',
             video_codec: 'auto',
         };
-        // Quality (Bruno, 11/11): Auto as it was, the enhancement on.
+        // Balanced (03/12/2026): its rule, the enhancement on.
         expect(migratePreset(old)).toEqual({
             ...old,
+            stream_resolution: 'auto-balanced',
             video_enhancement: 'on',
-            stream_preset: 'quality',
+            stream_preset: 'balanced',
         });
         // Nothing stored at all is the same.
-        expect(migratePreset({})).toMatchObject({ stream_preset: 'quality' });
+        expect(migratePreset({})).toMatchObject({ stream_preset: 'balanced' });
         // Another default can be asked for.
-        expect(migratePreset(old, 'balanced')).toMatchObject({
-            stream_resolution: 'auto-balanced',
-            stream_preset: 'balanced',
+        expect(migratePreset(old, 'quality')).toMatchObject({
+            stream_resolution: 'auto',
+            video_enhancement: 'on',
+            stream_preset: 'quality',
         });
     });
 
@@ -125,6 +143,9 @@ describe('migratePreset', () => {
             video_enhancement: 'off',
         };
         expect(migratePreset(tuned)).toEqual({ ...tuned, stream_preset: PRESET_CUSTOM });
+        // A codec chosen is a choice too.
+        const av1 = { stream_resolution: 'auto', video_enhancement: 'off', video_codec: 'av1' };
+        expect(migratePreset(av1)).toEqual({ ...av1, stream_preset: PRESET_CUSTOM });
     });
 
     it('puts a stored preset’s values over the stored ones', () => {
@@ -154,12 +175,24 @@ describe('choosePreset', () => {
         video_codec: 'hevc',
     };
 
-    it('puts the preset’s values in, and keeps nothing aside', () => {
+    it('puts the preset’s values in, Custom’s remembered aside', () => {
         const s = choosePreset(custom, 'performance');
         expect(s).toMatchObject({ ...presetValues('performance'), stream_preset: 'performance' });
-        // What the preset does not hold stays.
-        expect(s.video_codec).toBe('hevc');
-        expect(s.stream_custom_backup).toBeUndefined();
+        // The codec is the preset's: Auto (03/12/2026).
+        expect(s.video_codec).toBe('auto');
+        expect(s.stream_custom).toEqual({
+            stream_resolution: 'fixed',
+            stream_height: 1440,
+            stream_fps: 120,
+            stream_bitrate_auto: false,
+            stream_bitrate: 50000,
+            video_enhancement: 'off',
+            video_codec: 'hevc',
+        });
+        // A preset over a preset remembers nothing new.
+        const q = choosePreset(s, 'quality');
+        expect(q.stream_custom).toEqual(s.stream_custom);
+        expect(choosePreset(presetValues('quality'), 'balanced').stream_custom).toBeUndefined();
     });
 
     it('makes Custom of the values of the moment', () => {
@@ -183,6 +216,145 @@ describe('choosePreset', () => {
 
     it('ignores a name it does not know', () => {
         expect(choosePreset(custom, 'ultra')).toEqual(custom);
+    });
+});
+
+describe('Custom remembered (03/12/2026)', () => {
+    const here = { screen: s1440, lan: true };
+    /** Custom → @p preset → Custom: what comes back. */
+    const roundTrip = (custom, preset = 'balanced') =>
+        choosePreset(choosePreset(custom, preset, here), PRESET_CUSTOM, here);
+    const base = {
+        stream_resolution: 'auto',
+        stream_fps: 0,
+        stream_bitrate_auto: true,
+        stream_bitrate: 20000,
+        video_enhancement: 'off',
+        stream_preset: PRESET_CUSTOM,
+    };
+
+    it('brings the rung of the resolution back', () => {
+        const custom = { ...base, stream_resolution: 'fixed', stream_height: 900 };
+        for (const p of PRESETS)
+            expect(roundTrip(custom, p)).toMatchObject({
+                stream_resolution: 'fixed',
+                stream_height: 900,
+                stream_preset: PRESET_CUSTOM,
+            });
+    });
+
+    it('brings a resolution of the list back: Match my screen, Auto', () => {
+        expect(roundTrip({ ...base, stream_resolution: 'device' }).stream_resolution).toBe(
+            'device',
+        );
+        // Under Balanced, whose rule is no entry of the list, Auto stays Auto.
+        expect(roundTrip({ ...base, video_enhancement: 'on' })).toMatchObject({
+            stream_resolution: 'auto',
+            video_enhancement: 'on',
+        });
+    });
+
+    it('brings a free size back, both halves', () => {
+        const custom = {
+            ...base,
+            stream_resolution: 'custom',
+            stream_custom_width: 1600,
+            stream_custom_height: 1000,
+        };
+        expect(roundTrip(custom, 'performance')).toMatchObject({
+            stream_resolution: 'custom',
+            stream_custom_width: 1600,
+            stream_custom_height: 1000,
+        });
+    });
+
+    it('brings the frame rate back', () => {
+        for (const p of PRESETS)
+            expect(roundTrip({ ...base, stream_fps: 120 }, p).stream_fps).toBe(120);
+        expect(roundTrip({ ...base, stream_fps: 30 }, 'quality').stream_fps).toBe(30);
+    });
+
+    it('brings a bitrate set by hand back, its value too', () => {
+        const back = roundTrip({ ...base, stream_bitrate_auto: false, stream_bitrate: 45000 });
+        expect(back.stream_bitrate_auto).toBe(false);
+        expect(back.stream_bitrate).toBe(45000);
+    });
+
+    it('brings the share of the Auto bitrate Custom streamed at back', () => {
+        // Left from Quality: Quality's share, not the preset of the trip.
+        const custom = { ...base, stream_fps: 60, stream_bitrate_preset: 'quality' };
+        const back = roundTrip(custom, 'performance');
+        expect(back.stream_bitrate_preset).toBe('quality');
+        expect(bitratePresetOf(back)).toBe('quality');
+        // None: the rule as it is.
+        expect(roundTrip({ ...base, stream_bitrate_preset: '' }).stream_bitrate_preset).toBe('');
+    });
+
+    it('brings the enhancement back, on or off', () => {
+        expect(roundTrip({ ...base, video_enhancement: 'off' }, 'quality').video_enhancement).toBe(
+            'off',
+        );
+        expect(
+            roundTrip({ ...base, video_enhancement: 'on' }, 'performance').video_enhancement,
+        ).toBe('on');
+    });
+
+    it('brings the codec back', () => {
+        for (const codec of ['h264', 'hevc', 'av1', 'pyrowave'])
+            expect(roundTrip({ ...base, video_codec: codec }, 'performance').video_codec).toBe(
+                codec,
+            );
+    });
+
+    it('remembers every setting a preset holds', () => {
+        for (const k of PRESET_KEYS) expect(CUSTOM_MEMORY_KEYS).toContain(k);
+    });
+
+    it('is Custom again, held values and all, for the preset row', () => {
+        const custom = { ...base, stream_resolution: 'fixed', stream_height: 720, stream_fps: 60 };
+        const back = roundTrip(custom, 'quality');
+        expect(currentPreset(back)).toBe(PRESET_CUSTOM);
+        expect(presetOf(back)).toBe(PRESET_CUSTOM);
+    });
+
+    it('keeps the values of the moment when nothing is remembered', () => {
+        expect(choosePreset(presetValues('balanced'), PRESET_CUSTOM, here)).toEqual(
+            toCustom(presetValues('balanced'), here),
+        );
+    });
+
+    it('never brings a preset’s own rule back as Custom’s', () => {
+        const odd = {
+            ...presetValues('performance'),
+            stream_preset: 'performance',
+            stream_custom: { stream_resolution: 'auto-perf', stream_height: 1440, stream_fps: 90 },
+        };
+        const back = choosePreset(odd, PRESET_CUSTOM, here);
+        // The rule of the moment as its rung, the rest remembered.
+        expect(back).toMatchObject({
+            stream_resolution: 'fixed',
+            stream_height: 1080,
+            stream_fps: 90,
+            stream_preset: PRESET_CUSTOM,
+        });
+    });
+
+    it('reads only what it knows', () => {
+        expect(customMemoryOf({})).toBeNull();
+        expect(customMemoryOf({ stream_custom: 'x' })).toBeNull();
+        expect(customMemoryOf({ stream_custom: [] })).toBeNull();
+        expect(customMemoryOf({ stream_custom: { nonsense: 1 } })).toBeNull();
+        // HDR is never a preset's, nor Custom's to remember (03/12/2026).
+        expect(customMemoryOf({ stream_custom: { stream_fps: 60, hdr_enabled: true } })).toEqual({
+            stream_fps: 60,
+        });
+    });
+
+    it('does not touch its input', () => {
+        const custom = { ...base, stream_fps: 120 };
+        const copy = JSON.parse(JSON.stringify(custom));
+        roundTrip(custom);
+        expect(custom).toEqual(copy);
     });
 });
 
@@ -307,8 +479,8 @@ describe('migrateStoredPreset', () => {
         const s = storage(JSON.stringify({ stream_resolution: 'auto', video_enhancement: 'off' }));
         migrateStoredPreset(s);
         expect(JSON.parse(s.data['mw-streaming-settings'])).toMatchObject({
-            stream_preset: 'quality',
-            stream_resolution: 'auto',
+            stream_preset: 'balanced',
+            stream_resolution: 'auto-balanced',
             video_enhancement: 'on',
         });
         migrateStoredPreset(s);
