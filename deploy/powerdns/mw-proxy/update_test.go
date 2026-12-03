@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -156,7 +157,7 @@ func TestUpdateRelayColdCacheFailureIs502(t *testing.T) {
 	w := httptest.NewRecorder()
 	relay.ServeHTTP(w, updateRequest(""))
 	if w.Code != http.StatusBadGateway {
-		t.Errorf("cold cache + dead upstream: got %d, want 502 (client falls back to GitHub)", w.Code)
+		t.Errorf("cold cache + dead upstream: got %d, want 502 (the client keeps its last answer)", w.Code)
 	}
 }
 
@@ -249,5 +250,138 @@ func TestUpdateRelaySkipsReportWithoutWebsiteID(t *testing.T) {
 	case <-called:
 		t.Error("no event may be sent when MW_UMAMI_WEBSITE_ID is unset")
 	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+// ── Canary (MW_UPDATE_HOLD) ─────────────────────────────────────────────────
+
+const (
+	canaryLatest = `{"tag_name":"v0.5.1","draft":false,"prerelease":false,"assets":[]}`
+	canaryPrev   = `{"tag_name":"v0.5.0","draft":false,"prerelease":false,"assets":[]}`
+	canaryList   = `[` + canaryLatest +
+		`,{"tag_name":"v0.5.1-rc.1","draft":false,"prerelease":true}` +
+		`,{"tag_name":"v0.6.0","draft":true,"prerelease":false},` + canaryPrev + `]`
+)
+
+// canaryRelay wires a relay with a hold to a fake GitHub answering the latest
+// release and, on ?per_page=, the release list. listFails makes the list 500.
+func canaryRelay(t *testing.T, hold, latest string, listFails *atomic.Bool) *updateRelay {
+	t.Helper()
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("per_page") != "" {
+			if listFails != nil && listFails.Load() {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write([]byte(canaryList))
+			return
+		}
+		_, _ = w.Write([]byte(latest))
+	}))
+	t.Cleanup(upstream.Close)
+	return newUpdateRelay(updateConfig{releaseURL: upstream.URL, cacheTTL: time.Minute, hold: hold}, "test-key")
+}
+
+func canaryAsk(t *testing.T, relay *updateRelay, ip string) (int, string) {
+	t.Helper()
+	r := updateRequest("?v=0.5.0&os=windows&arch=x64")
+	r.Header.Set("X-Forwarded-For", ip)
+	w := httptest.NewRecorder()
+	relay.ServeHTTP(w, r)
+	return w.Code, latestTag(w.Body.Bytes())
+}
+
+func TestParseHold(t *testing.T) {
+	ok := map[string]updateHold{
+		"0.5.1:10":    {tag: "v0.5.1", percent: 10},
+		" v0.5.1:0 ":  {tag: "v0.5.1", percent: 0},
+		"0.5.1 : 100": {tag: "v0.5.1", percent: 100},
+	}
+	for in, want := range ok {
+		if got := parseHold(in); got == nil || *got != want {
+			t.Errorf("parseHold(%q) = %+v, want %+v", in, got, want)
+		}
+	}
+	for _, in := range []string{"", "0.5.1", "0.5.1:101", "0.5.1:-1", "0.5.1:ten", "latest:10", ":10"} {
+		if got := parseHold(in); got != nil {
+			t.Errorf("parseHold(%q) = %+v, want no hold", in, got)
+		}
+	}
+}
+
+func TestPickPreviousSkipsHeldDraftAndPrerelease(t *testing.T) {
+	got, err := pickPrevious("v0.5.1")([]byte(canaryList))
+	if err != nil || string(got) != canaryPrev {
+		t.Fatalf("pickPrevious = %s, %v; want %s verbatim", got, err, canaryPrev)
+	}
+	if _, err := pickPrevious("v0.5.1")([]byte(`[` + canaryLatest + `]`)); err == nil {
+		t.Error("a list with only the held release must be an error")
+	}
+	if _, err := pickPrevious("v0.5.1")([]byte(`{}`)); err == nil {
+		t.Error("a body that is not a list must be an error")
+	}
+}
+
+func TestCanarySplitsAndKeepsBuckets(t *testing.T) {
+	relay := canaryRelay(t, "0.5.1:10", canaryLatest, nil)
+	first := map[string]string{}
+	offered := 0
+	for i := 0; i < 1000; i++ {
+		ip := "198.51." + strconv.Itoa(i/250) + "." + strconv.Itoa(i%250)
+		code, tag := canaryAsk(t, relay, ip)
+		if code != http.StatusOK || (tag != "v0.5.1" && tag != "v0.5.0") {
+			t.Fatalf("%s: got %d %q", ip, code, tag)
+		}
+		if tag == "v0.5.1" {
+			offered++
+		}
+		first[ip] = tag
+	}
+	// 10 % of 1000, binomial: 3 standard deviations is about ±28.
+	if offered < 55 || offered > 145 {
+		t.Errorf("10 %% hold offered the new release to %d of 1000", offered)
+	}
+	for ip, tag := range first {
+		if _, again := canaryAsk(t, relay, ip); again != tag {
+			t.Fatalf("%s moved from %s to %s within one run", ip, tag, again)
+		}
+	}
+}
+
+func TestCanaryEdges(t *testing.T) {
+	for _, c := range []struct {
+		hold, latest, want string
+	}{
+		{"0.5.1:0", canaryLatest, "v0.5.0"},   // nobody yet
+		{"0.5.1:100", canaryLatest, "v0.5.1"}, // everybody
+		{"0.5.2:0", canaryLatest, "v0.5.1"},   // held version not out: no effect
+		{"", canaryLatest, "v0.5.1"},          // no hold
+		{"0.5.1:0", canaryPrev, "v0.5.0"},     // tag not cut yet: latest as is
+	} {
+		relay := canaryRelay(t, c.hold, c.latest, nil)
+		for i := 0; i < 20; i++ {
+			if code, tag := canaryAsk(t, relay, "192.0.2."+strconv.Itoa(i)); code != http.StatusOK || tag != c.want {
+				t.Errorf("hold %q, latest %s: got %d %q, want %q", c.hold, latestTag([]byte(c.latest)), code, tag, c.want)
+				break
+			}
+		}
+	}
+}
+
+func TestCanaryNeverLeaksWhenPreviousIsUnavailable(t *testing.T) {
+	fail := &atomic.Bool{}
+	fail.Store(true)
+	relay := canaryRelay(t, "0.5.1:0", canaryLatest, fail)
+	if code, tag := canaryAsk(t, relay, "192.0.2.1"); code != http.StatusBadGateway || tag == "v0.5.1" {
+		t.Errorf("previous release unavailable: got %d %q, want 502 and never v0.5.1", code, tag)
+	}
+}
+
+func TestCanaryAnswersArePrivate(t *testing.T) {
+	relay := canaryRelay(t, "0.5.1:10", canaryLatest, nil)
+	w := httptest.NewRecorder()
+	relay.ServeHTTP(w, updateRequest("?v=0.5.0&os=linux&arch=x64"))
+	if cc := w.Header().Get("Cache-Control"); cc != "private, max-age=300" {
+		t.Errorf("Cache-Control during a canary = %q, want private", cc)
 	}
 }
