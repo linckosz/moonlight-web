@@ -257,11 +257,11 @@ Nothing to publish, but these paths have to exist. On the host network they do.
 ## Streaming from outside the LAN (Internet Access)
 
 Internet Access is an opt-in consent, off by default. While it is on, the app
-asks the router (UPnP, SSDP multicast — so **host networking**) to open a
-streaming port during each session; whoever connects reaches this machine
-directly, and each side of a peer-to-peer connection sees the other's public IP
-address. No DNS record is created, no certificate is issued, and ports 80/443
-stay closed:
+asks the router (UPnP, SSDP multicast — so **host networking**) to open the
+streaming ports (TCP 443 only while a browser on a network that lets nothing
+else out needs it); whoever connects reaches this machine directly, and
+each side of a peer-to-peer connection sees the other's public IP address. No
+DNS record is created, no certificate is issued, and port 80 stays closed:
 
 ```sh
 docker exec -it moonlightweb moonlightweb --enable-internet

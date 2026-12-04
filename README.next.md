@@ -364,9 +364,9 @@ It controls: admin **PIN**, active **sessions**, HTTP/HTTPS **ports**, **transpo
 **Internet Access is opt‑in, off by default.** While it is on, the server:
 
 1. **Detects your public IP** over STUN (ours first, `stream.moonlightweb.top:3478`, then Google/Cloudflare) and reports CGNAT or double NAT. A LAN stream uses no STUN at all.
-2. **Opens ports on the router via UPnP**: one per stream slot, kept from one stream to the next (an invited player's closes when they leave), and up to four for the entry link's tunnel. The two peers see each other's public IP.
+2. **Opens ports on the router via UPnP**: one or two that every stream shares (one per stream slot when *One shared port for streams* is off), up to four for the entry link's tunnel, and TCP 443 only while a browser on a network that lets nothing else out needs it ([details](docs/wiki/05-Streaming-and-Transports.md#one-port-for-every-stream-ice_udp_mux)). The two peers see each other's public IP.
 
-Nothing is published: **no DNS record, no certificate, ports 80/443 stay closed**. Turning it off closes the entry link at once, and the next streams announce no public address; the router ports already opened stay mapped until MoonlightWeb quits.
+Nothing is published: **no DNS record, no certificate, no web port opened**, and port 80 stays closed. Turning it off closes the entry link at once, the next streams announce no public address and the router ports are given back; all of them are removed when MoonlightWeb quits.
 
 **Remote access.** Your PC keeps one outgoing connection to an introduction server and is reached at `https://stream.moonlightweb.top/「id」` (shown on the admin page and in the tray). Visitors still need the access PIN.
 

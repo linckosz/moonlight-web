@@ -88,11 +88,11 @@ The admin page controls:
 **Internet Access** is an explicit, versioned, logged consent — the master switch for being reachable from the internet. While it is on, the server:
 
 1. **Detects the public IP** (STUN — our own server at `stream.{MW_DOMAIN}:3478` first, public ones behind it; HTTPS fallback via ipify/icanhazip), and reports CGNAT/double-NAT when it sees one.
-2. **Asks the router (UPnP) for a streaming port per stream slot**, kept from one stream to the next (an invited player's is removed when they leave); every mapping is removed when MoonlightWeb quits. Withdrawing the consent keeps the next streams from announcing a public address; the ports already mapped stay until that exit. Peers connect directly, so each side of a WebRTC connection sees the other's public IP.
+2. **Asks the router (UPnP) for the streaming ports**: one or two that every stream shares (one per stream slot, kept from one stream to the next, when *One shared port for streams* is off), and TCP 443 only while a browser on a network that lets nothing else out needs it ([§5.1](05-Streaming-and-Transports.md#one-port-for-every-stream-ice_udp_mux)); every mapping is removed when MoonlightWeb quits. Withdrawing the consent keeps the next streams from announcing a public address and gives the router ports back. Peers connect directly, so each side of a WebRTC connection sees the other's public IP.
 
 3. **Holds one outgoing connection to the introduction server** — the **remote entry link** — which makes the instance reachable at `https://stream.{MW_DOMAIN}/{id}` while the line is up. That server learns the host's public address and when it is online, and nothing else: the signalling it copies is signed with a key it has never seen ([Infrastructure §10.7](10-Infrastructure-Stack.md#107-the-introduction-server-mw-rendezvous)).
 
-Nothing else is opened or published: no DNS record, no certificate, ports 80/443 stay closed.
+Nothing else is opened or published: no DNS record, no certificate, no web port; port 80 stays closed.
 
 That address is **the** address, and it is published nowhere — the admin page is where its owner reads it (there is a copy button, since it is the one thing on that page a user actually has to move to another device). It is a locator, not a credential: holding it lets nobody in, and a visitor still faces the access PIN. It never rotates either, so it can be bookmarked.
 

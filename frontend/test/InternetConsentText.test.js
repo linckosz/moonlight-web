@@ -60,7 +60,7 @@ describe('Internet consent text', () => {
         const shared = commonSuffix(l.setup.internetBody, l.admin.internetInfo1);
         // The tail has to be the disclosure itself, not just a shared full stop.
         expect(shared).toContain('STUN');
-        expect(shared).toContain('80/443');
+        expect(shared).toMatch(/\b80\b/);
         expect(shared.length).toBeGreaterThan(120);
     });
 
