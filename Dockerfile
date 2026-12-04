@@ -108,7 +108,7 @@ FROM debian:${DEBIAN_RELEASE}-slim
 # aborts at construction and the container never starts.
 #
 # jq is used by the entrypoint to merge MW_HTTP_PORT / MW_HTTPS_PORT / MW_UPNP
-# into settings.json without clobbering the rest of the file.
+# into server.json (the settings) without clobbering the rest of the file.
 #
 # pipewire-bin is how the viewer's microphone reaches the host's PipeWire once
 # its socket is mounted (docker/README.md, "The microphone"): it carries the
@@ -137,7 +137,7 @@ RUN ln -s /opt/moonlightweb/MoonlightWeb /usr/local/bin/moonlightweb \
  && chmod +x /usr/local/bin/entrypoint.sh
 
 # HOME is the whole persistence story: Qt derives both of its state directories
-# from it — AppDataLocation (settings.json, cert/, logs/) and QSettings (the
+# from it — AppDataLocation (server.json, cert/, logs/) and QSettings (the
 # paired hosts and the Moonlight client identity) — so one volume covers
 # everything that must survive a `docker rm`. Layout: docker/README.md.
 #

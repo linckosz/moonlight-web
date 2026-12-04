@@ -19,11 +19,15 @@ set -eu
 
 APP=/opt/moonlightweb/MoonlightWeb
 # Qt's AppDataLocation for organization=application=MoonlightWeb, under the
-# $HOME the image sets to the volume. settings.json, cert/, the access PIN and
-# the logs all live here; QSettings (paired hosts + the Moonlight client
-# identity) sits next door in $HOME/.config/MoonlightWeb.
+# $HOME the image sets to the volume. server.json (the settings), cert/, the
+# access PIN and the logs all live here; QSettings (paired hosts + the
+# Moonlight client identity) sits next door in $HOME/.config/MoonlightWeb.
 DATA="$HOME/.local/share/MoonlightWeb/MoonlightWeb"
-SETTINGS="$DATA/settings.json"
+SETTINGS="$DATA/server.json"
+# The settings file's name until 0.5.0. The server copies it to server.json at
+# its first start; this script writes before that, so it makes the same copy
+# first, or its settings would land in a file of their own.
+LEGACY_SETTINGS="$DATA/settings.json"
 
 # ── Operator commands run against the *other* process ────────────────────────
 # `--status`, `--new-pin`, `--set-admin-password`, `--clear-admin-password` and
@@ -42,20 +46,44 @@ done
 mkdir -p "$DATA" "$HOME/.config" "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 
+# ── The settings file of an earlier version ──────────────────────────────────
+# As the server does it: the same bytes, never over a server.json already
+# there, the owner's permissions only (the file holds the rendezvous token),
+# and settings.json left as it was.
+if [ ! -e "$SETTINGS" ] && [ -f "$LEGACY_SETTINGS" ]; then
+    _copy="$SETTINGS.copy"
+    rm -f "$_copy"
+    if (umask 077 && cp "$LEGACY_SETTINGS" "$_copy") && chmod go= "$_copy" \
+        && mv -n "$_copy" "$SETTINGS" && [ -f "$SETTINGS" ]; then
+        echo "entrypoint: settings.json copied to server.json, which is read from now on"
+    else
+        echo "entrypoint: could not copy settings.json to server.json" >&2
+    fi
+    rm -f "$_copy"
+fi
+
 # ── Settings that must be decided before the listeners bind ──────────────────
-# Everything else is configured from the admin page or by editing settings.json
+# Everything else is configured from the admin page or by editing server.json
 # in the volume; these three are the ones you cannot reach the admin page
 # without having set correctly, so they are worth an environment variable.
 #
 # Re-applied on every start rather than seeded once: the server writes the port
-# it actually bound back into settings.json, so a seed-if-absent rule would let
+# it actually bound back into server.json, so a seed-if-absent rule would let
 # a fallback port outlive the compose file that asked for 443.
+#
+# Written under umask 077: the file mv puts in place keeps its own mode, and
+# it must not be wider than the one it replaces.
+#
+# This and the copy above leave server.json readable by its owner alone. That
+# holds because the image sets no USER: this script and the server run as the
+# same account. A USER added to the Dockerfile must make this script run as
+# that user too, or the server could no longer read its settings.
 apply_setting() {
     _key=$1 _value=$2
     [ -n "$_value" ] || return 0
-    [ -f "$SETTINGS" ] || echo '{}' > "$SETTINGS"
+    [ -f "$SETTINGS" ] || (umask 077 && echo '{}' > "$SETTINGS")
     _tmp="$SETTINGS.tmp"
-    if jq --argjson v "$_value" ".\"$_key\" = \$v" "$SETTINGS" > "$_tmp" 2>/dev/null; then
+    if (umask 077 && jq --argjson v "$_value" ".\"$_key\" = \$v" "$SETTINGS" > "$_tmp") 2>/dev/null; then
         mv "$_tmp" "$SETTINGS"
     else
         rm -f "$_tmp"
