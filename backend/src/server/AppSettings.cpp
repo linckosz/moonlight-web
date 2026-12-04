@@ -32,8 +32,10 @@
 #include <QJsonObject>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QMutex>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QTemporaryFile>
 #include <QHash>
 #include <QSet>
 #include <QThread>
@@ -78,7 +80,125 @@ AppSettings::AppSettings()
     }
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     QDir().mkpath(dir);
-    m_FilePath = dir + "/settings.json";
+    m_FilePath = dir + "/" + QLatin1String(kFileName);
+    // Once per directory and process, before anything reads the file: every
+    // later instance finds server.json in place, or knows it was looked at.
+    static QMutex mutex;
+    static QSet<QString> looked;
+    const QMutexLocker lock(&mutex);
+    if (!looked.contains(dir)) {
+        looked.insert(dir);
+        migrateLegacyFile(dir + "/" + QLatin1String(kLegacyFileName), m_FilePath);
+    }
+}
+
+QStringList AppSettings::differingKeys(const QByteArray& a, const QByteArray& b)
+{
+    if (a == b) return {};
+    // An empty file reads as an empty document (readAll), so compare it as one.
+    const auto parse = [](const QByteArray& data, bool* ok) {
+        if (data.trimmed().isEmpty()) {
+            *ok = true;
+            return QJsonObject();
+        }
+        QJsonParseError err{};
+        const QJsonDocument doc = QJsonDocument::fromJson(data, &err);
+        *ok = err.error == QJsonParseError::NoError && doc.isObject();
+        return doc.object();
+    };
+    bool okA = false, okB = false;
+    const QJsonObject objA = parse(a, &okA);
+    const QJsonObject objB = parse(b, &okB);
+    if (!okA || !okB) return {QStringLiteral("(not a settings document)")};
+    QSet<QString> names;
+    for (auto it = objA.begin(); it != objA.end(); ++it)
+        names.insert(it.key());
+    for (auto it = objB.begin(); it != objB.end(); ++it)
+        names.insert(it.key());
+    QStringList out;
+    for (const QString& name : names)
+        if (!objA.contains(name) || !objB.contains(name) || objA.value(name) != objB.value(name))
+            out << name;
+    out.sort();
+    return out;
+}
+
+AppSettings::Migration AppSettings::migrateLegacyFile(const QString& legacyPath,
+                                                      const QString& newPath)
+{
+    const QString legacyName = QFileInfo(legacyPath).fileName();
+    const QString newName = QFileInfo(newPath).fileName();
+    if (!QFileInfo::exists(legacyPath)) return Migration::NoLegacy;
+
+    const auto readWhole = [](const QString& path, QByteArray* out) {
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) return false;
+        *out = f.readAll();
+        return f.error() == QFileDevice::NoError;
+    };
+
+    if (QFileInfo::exists(newPath)) {
+        QByteArray legacy, current;
+        if (!readWhole(legacyPath, &legacy) || !readWhole(newPath, &current))
+            return Migration::BothSame; // nothing to say that is sure
+        const QStringList keys = differingKeys(legacy, current);
+        if (keys.isEmpty()) return Migration::BothSame;
+        // Names only: the values include the rendezvous token and the
+        // administrator's password hash.
+        Logger::info(QStringLiteral("[AppSettings] %1 and %2 differ (%3): %2 is the one read, "
+                                    "%1 is no longer used")
+                         .arg(legacyName, newName, keys.join(QStringLiteral(", "))));
+        return Migration::BothDiffer;
+    }
+
+    QByteArray data;
+    bool read = false;
+    // Another process can hold the file for a moment, as in readAll().
+    for (int attempt = 0; attempt < 3 && !read; ++attempt) {
+        if (attempt > 0) QThread::msleep(15);
+        read = readWhole(legacyPath, &data);
+    }
+    if (!read) {
+        Logger::warning(QStringLiteral("[AppSettings] Could not read %1 to copy it to %2: "
+                                       "nothing copied, tried again at the next start")
+                            .arg(legacyName, newName));
+        return Migration::Failed;
+    }
+
+    QTemporaryFile tmp(newPath + QStringLiteral(".XXXXXX"));
+    if (!tmp.open() || tmp.write(data) != data.size() || !tmp.flush()) {
+        Logger::warning(QStringLiteral("[AppSettings] Could not write a copy of %1 beside it: "
+                                       "nothing copied")
+                            .arg(legacyName));
+        return Migration::Failed;
+    }
+    // The legacy file's permissions, owner's bits only: never wider than it
+    // (the file holds the rendezvous token). On Windows the copy, made in the
+    // same directory, inherits the same access list the legacy file did.
+    const QFileDevice::Permissions ownerOnly = QFileDevice::ReadOwner | QFileDevice::WriteOwner |
+                                               QFileDevice::ReadUser | QFileDevice::WriteUser;
+    tmp.setPermissions(QFile::permissions(legacyPath) & ownerOnly);
+    // Renamed onto newPath only if nothing is there: another process doing
+    // the same at the same moment made the same copy.
+    if (!tmp.rename(newPath)) {
+        if (QFileInfo::exists(newPath)) return Migration::BothSame;
+        Logger::warning(
+            QStringLiteral("[AppSettings] Could not create %1: nothing copied").arg(newName));
+        return Migration::Failed;
+    }
+    tmp.setAutoRemove(false);
+
+    QByteArray back;
+    if (!readWhole(newPath, &back) || back != data) {
+        Logger::warning(QStringLiteral("[AppSettings] %1 does not read back as the copy of %2")
+                            .arg(newName, legacyName));
+        return Migration::Failed;
+    }
+    Logger::info(QStringLiteral("[AppSettings] %1 copied to %2 (%3 bytes): %2 is read from now on, "
+                                "%1 is kept as it was")
+                     .arg(legacyName, newName)
+                     .arg(data.size()));
+    return Migration::Copied;
 }
 
 void AppSettings::setFileOverride(const QString& path)

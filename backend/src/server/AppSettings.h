@@ -29,8 +29,10 @@
 
 #include "../streaming/StreamConfig.h"
 
-// Persistent settings stored in QStandardPaths::AppDataLocation/settings.json,
-// or in the file named by --config.
+// Persistent settings stored in QStandardPaths::AppDataLocation/server.json,
+// or in the file named by --config. Until 0.5.0 the file was settings.json:
+// the first run of a later version copies it to server.json (see
+// migrateLegacyFile) and leaves it where it was, no longer read.
 //
 // This class provides a type-safe interface over the JSON settings file
 // and handles read/write synchronisation (single-threaded, synchronous I/O).
@@ -49,6 +51,37 @@ public:
     static void setFileOverride(const QString& path);
     /// The --config file, absolute, or empty when the default one is in use.
     static QString fileOverride();
+
+    /// The settings file's name in the data directory, and the name it had
+    /// until 0.5.0 — the name the browsers' own settings go by too, which is
+    /// why it changed.
+    static constexpr const char* kFileName = "server.json";
+    static constexpr const char* kLegacyFileName = "settings.json";
+
+    /// What migrateLegacyFile() found and did.
+    enum class Migration
+    {
+        NoLegacy,   ///< No settings.json: nothing to copy.
+        Copied,     ///< settings.json copied to server.json, byte for byte.
+        Failed,     ///< settings.json is there but was not copied: no server.json made.
+        BothSame,   ///< Both are there with the same content.
+        BothDiffer, ///< Both are there and differ: server.json is the one read.
+    };
+    /// Copy @p legacyPath to @p newPath when only the legacy file exists: the
+    /// same bytes, so every key keeps the value written in it, none is added
+    /// and none falls back to its default. Written beside @p newPath and
+    /// renamed onto it, never over a file already there; a read that fails
+    /// leaves no file at all, since an empty one would start from the
+    /// defaults. The copy's permissions are the legacy file's, owner's bits
+    /// only. When both files exist and differ, one log line names the
+    /// top-level keys that differ, never a value. The legacy file is left as
+    /// it was: an earlier version installed again finds it.
+    static Migration migrateLegacyFile(const QString& legacyPath, const QString& newPath);
+
+    /// The top-level keys whose values differ between two settings documents
+    /// (present in one only counts), sorted. Empty when they are equal; one
+    /// entry "(not a settings document)" when either is not a JSON object.
+    static QStringList differingKeys(const QByteArray& a, const QByteArray& b);
 
     // ── HTTP port ────────────────────────────────────────────────────────────
 
@@ -1334,7 +1367,7 @@ public:
     /// was not complete.
     void writeAll(const QJsonObject& obj);
 
-    /// Full path to settings.json.
+    /// Full path to the settings file (server.json, or the --config file).
     QString filePath() const { return m_FilePath; }
 
     /// Validate that a string looks like a real FQDN.

@@ -1171,6 +1171,111 @@ void run_app_settings_tests()
         CHECK_EQ(AppSettings().filePath(), defaultPath);
     }
 
+    SECTION("AppSettings: settings.json is copied to server.json as it is, once");
+    {
+        using M = AppSettings::Migration;
+        const QString dir = tmp.path() + "/serverjson";
+        QDir().mkpath(dir);
+        const QString legacy = dir + "/settings.json";
+        const QString current = dir + "/server.json";
+        const auto bytes = [](const QString& path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("(unreadable)");
+        };
+        const auto put = [](const QString& path, const QByteArray& data) {
+            QFile f(path);
+            CHECK(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(data);
+        };
+        CHECK_EQ(QString(AppSettings::kFileName), QString("server.json"));
+        CHECK_EQ(QString(AppSettings::kLegacyFileName), QString("settings.json"));
+
+        // Nothing to copy: nothing made.
+        CHECK(AppSettings::migrateLegacyFile(legacy, current) == M::NoLegacy);
+        CHECK(!QFileInfo::exists(current));
+
+        // The keys that decide what reaches the Internet keep their values, a
+        // default never replaces one, and no consent appears that was not there.
+        const QByteArray written =
+            "{\n    \"upnp_enabled\": false,\n    \"internet_access_enabled\": true,\n"
+            "    \"remote_admin_internet\": false,\n    \"https_port\": 9443,\n"
+            "    \"rendezvous_token\": \"secret-token-value\"\n}\n";
+        put(legacy, written);
+#ifndef Q_OS_WIN
+        QFile::setPermissions(legacy, QFileDevice::ReadOwner | QFileDevice::WriteOwner |
+                                          QFileDevice::ReadGroup | QFileDevice::ReadOther);
+#endif
+        CHECK(AppSettings::migrateLegacyFile(legacy, current) == M::Copied);
+        CHECK(bytes(current) == written);
+        CHECK(bytes(legacy) == written); // left as it was
+        {
+            AppSettings m;
+            m.m_FilePath = current;
+            CHECK(!m.upnpEnabled());
+            CHECK_EQ(m.httpsPort(1), quint16(9443));
+            const QJsonObject now = m.readAll();
+            CHECK(!now.contains("internet_consent"));
+            CHECK_EQ(now.value("upnp_enabled").toBool(true), false);
+            CHECK_EQ(now.value("internet_access_enabled").toBool(false), true);
+            CHECK_EQ(now.value("remote_admin_internet").toBool(true), false);
+        }
+        // Never wider than the legacy file: owner's bits only.
+#ifndef Q_OS_WIN
+        const QFileDevice::Permissions others = QFileDevice::ReadGroup | QFileDevice::WriteGroup |
+                                                QFileDevice::ExeGroup | QFileDevice::ReadOther |
+                                                QFileDevice::WriteOther | QFileDevice::ExeOther;
+        CHECK(!(QFile::permissions(current) & others));
+        CHECK(QFile::permissions(current) & QFileDevice::ReadOwner);
+        CHECK(QFile::permissions(current) & QFileDevice::WriteOwner);
+#else
+        CHECK(QFileInfo(current).isWritable());
+#endif
+
+        // Once there, server.json is never written over, and the same content
+        // says nothing.
+        CHECK(AppSettings::migrateLegacyFile(legacy, current) == M::BothSame);
+        const QByteArray changed = "{\"upnp_enabled\": false, \"https_port\": 443}";
+        put(current, changed);
+        CHECK(AppSettings::migrateLegacyFile(legacy, current) == M::BothDiffer);
+        CHECK(bytes(current) == changed);
+        CHECK(bytes(legacy) == written);
+
+        // What differs is named by key, never by value.
+        const QStringList keys = AppSettings::differingKeys(written, changed);
+        CHECK_EQ(keys.join(','), QString("https_port,internet_access_enabled,remote_admin_internet,"
+                                         "rendezvous_token"));
+        CHECK(!keys.join(',').contains("secret-token-value"));
+        CHECK(AppSettings::differingKeys(written, written).isEmpty());
+        CHECK(AppSettings::differingKeys("", "{}").isEmpty());
+        CHECK_EQ(AppSettings::differingKeys("{", "{}").join(','),
+                 QString("(not a settings document)"));
+
+        // An empty legacy file is copied too: it read as no settings, and still does.
+        QFile::remove(current);
+        put(legacy, QByteArray());
+        CHECK(AppSettings::migrateLegacyFile(legacy, current) == M::Copied);
+        CHECK(QFileInfo::exists(current));
+        CHECK_EQ(QFileInfo(current).size(), qint64(0));
+
+        // A legacy file that cannot be read leaves no server.json: an empty one
+        // would start from the defaults, UPnP on.
+        QFile::remove(current);
+        put(legacy, written);
+        {
+            FileHold hold(legacy);
+            if (hold.held()) {
+                CHECK(AppSettings::migrateLegacyFile(legacy, current) == M::Failed);
+                CHECK(!QFileInfo::exists(current));
+                CHECK(QDir(dir).entryList({"server.json*"}, QDir::Files).isEmpty());
+            } else {
+                Logger::info("[test] the file could not be held here: skipping the held part");
+            }
+        }
+        // Readable again: copied at the next try.
+        CHECK(AppSettings::migrateLegacyFile(legacy, current) == M::Copied);
+        CHECK(bytes(current) == written);
+    }
+
     SECTION("AppSettings: a file that cannot be read is never written over");
     {
         AppSettings h;
