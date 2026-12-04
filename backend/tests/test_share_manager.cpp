@@ -17,6 +17,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QList>
 #include <QObject>
 #include <QStandardPaths>
 #include <QString>
@@ -889,7 +890,8 @@ void test_a_booth_join_is_bound_at_once()
     gamer.gamepad = true;
     gamer.hid = true;
 
-    CHECK_EQ(mgr->freeSlot(), kSlot);
+    // A join is offered the highest free seat, above the invitation rows.
+    CHECK_EQ(mgr->freeSlot(), ShareManager::kLastSlot);
     QString token, cookie;
     CHECK(mgr->activateBound(kSlot, kHost, kApp, viewer, QStringLiteral("LAPTOP-SAM"),
                              QStringLiteral("Mozilla/5.0 (Windows NT 10.0)"), token, cookie));
@@ -925,8 +927,8 @@ void test_a_booth_join_is_bound_at_once()
     CHECK(mgr->isBooth(kSlot));
     CHECK_EQ(mgr->slotForCookie(cookie), kSlot);
 
-    // The next join takes the next free row; a taken row is never replaced.
-    CHECK_EQ(mgr->freeSlot(), kSlot + 1);
+    // A taken row is never replaced.
+    CHECK_EQ(mgr->freeSlot(), ShareManager::kLastSlot);
     QString t2, c2;
     CHECK(!mgr->activateBound(kSlot, kHost, kApp, gamer, QStringLiteral("IPAD-ALEX"), QString(), t2,
                               c2));
@@ -961,6 +963,80 @@ void test_a_booth_join_is_bound_at_once()
     CHECK_EQ(mgr->slotForCookie(cookie), -1);
     CHECK_EQ(mgr->slotForToken(token), -1);
     CHECK(!mgr->isBooth(kSlot));
+
+    mgr->deactivateAll(ShareManager::EndReason::OwnerStop);
+    delete mgr;
+}
+
+void test_joins_fill_the_seats_above_the_invitation_rows()
+{
+    SECTION("share: four invitation rows; joins take the highest free seat first");
+    CHECK_EQ(ShareManager::kLastInviteSlot, ShareManager::kFirstSlot + 3);
+    CHECK(ShareManager::kLastInviteSlot < ShareManager::kLastSlot);
+    CHECK(ShareManager::isInviteSlot(ShareManager::kFirstSlot));
+    CHECK(ShareManager::isInviteSlot(ShareManager::kLastInviteSlot));
+    CHECK(!ShareManager::isInviteSlot(ShareManager::kLastInviteSlot + 1));
+    CHECK(!ShareManager::isInviteSlot(ShareManager::kFirstSlot - 1));
+
+    ShareManager* mgr = freshManager();
+    // The board lists its four rows, and nothing above them while empty.
+    int listed = 0;
+    for (const ShareManager::SlotStatus& row : mgr->status())
+        if (ShareManager::onBoard(row)) ++listed;
+    CHECK_EQ(listed, ShareManager::kInviteSlotCount);
+    CHECK(mgr->boardRow(ShareManager::kFirstSlot));
+    CHECK(!mgr->boardRow(ShareManager::kLastSlot));
+    CHECK(!mgr->boardRow(0));
+    CHECK(!mgr->boardRow(ShareManager::kLastSlot + 1));
+
+    // The board opens its own rows only.
+    QString t, p;
+    ShareManager::SlotStatus st;
+    CHECK(!mgr->activate(ShareManager::kLastInviteSlot + 1, kHost, kApp, kTtl, t, p, st));
+    CHECK(!mgr->activate(ShareManager::kLastSlot, kHost, kApp, kTtl, t, p, st));
+    CHECK(mgr->activate(ShareManager::kLastInviteSlot, kHost, kApp, kTtl, t, p, st));
+
+    // Joins: the seats above the rows first, from the top, then the rows
+    // left free, from the top too; never the one the board opened.
+    ShareManager::Permissions viewer;
+    QList<int> taken;
+    for (int slot = mgr->freeSlot(); slot >= 0; slot = mgr->freeSlot()) {
+        QString tok, cookie;
+        CHECK(mgr->activateBound(slot, kHost, kApp, viewer, QStringLiteral("X"), QString(), tok,
+                                 cookie));
+        taken.append(slot);
+    }
+    QList<int> expected;
+    for (int slot = ShareManager::kLastSlot; slot >= ShareManager::kFirstSlot; --slot)
+        if (slot != ShareManager::kLastInviteSlot) expected.append(slot);
+    CHECK(taken == expected);
+    CHECK(!mgr->isBooth(ShareManager::kLastInviteSlot));
+
+    // A joined device on an invitation row keeps it: the board can neither
+    // open the row again over it nor give its seat a deadline.
+    const int joinedRow = ShareManager::kFirstSlot;
+    CHECK(mgr->isBooth(joinedRow));
+    CHECK(!mgr->activate(joinedRow, kHost, kApp, kTtl, t, p, st));
+    CHECK(mgr->isBooth(joinedRow));
+    CHECK(mgr->state(joinedRow) == ShareManager::State::Binded);
+    CHECK(!mgr->setTtl(joinedRow, kTtl));
+    CHECK_EQ(mgr->expiresAt(joinedRow), qint64(0));
+    CHECK_EQ(mgr->ttlSecs(joinedRow), qint64(0));
+    // The invitation the board opened beside it still takes both.
+    CHECK(mgr->setTtl(ShareManager::kLastInviteSlot, kTtl));
+
+    // Still every slot in status(); the board lists them all now, the seats
+    // above its rows while a joined device holds them.
+    CHECK_EQ(mgr->status().size(), ShareManager::kSlotCount);
+    listed = 0;
+    for (const ShareManager::SlotStatus& row : mgr->status())
+        if (ShareManager::onBoard(row)) ++listed;
+    CHECK_EQ(listed, ShareManager::kSlotCount);
+    CHECK(mgr->boardRow(ShareManager::kLastSlot));
+    // Once its device has left, a seat above the rows is off the board again.
+    mgr->deactivate(ShareManager::kLastSlot, ShareManager::EndReason::GuestLeft);
+    CHECK(!mgr->boardRow(ShareManager::kLastSlot));
+    CHECK(!ShareManager::onBoard(mgr->status().last()));
 
     mgr->deactivateAll(ShareManager::EndReason::OwnerStop);
     delete mgr;
@@ -1047,6 +1123,7 @@ void run_share_manager_tests()
     test_each_opening_is_named();
     test_revoking_one_hosts_guests();
     test_a_booth_join_is_bound_at_once();
+    test_joins_fill_the_seats_above_the_invitation_rows();
     test_a_booth_join_is_never_saved();
     test_a_booth_guests_level_is_not_the_rows();
 }

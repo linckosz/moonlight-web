@@ -177,7 +177,7 @@ void testTheRoutesOfTheStreamPinAreGone()
                                       QStringLiteral("sam"));
         CHECK_EQ(r.statusCode, 404);
     }
-    CHECK_EQ(s.share->freeSlot(), ShareManager::kFirstSlot);
+    CHECK_EQ(s.share->freeSlot(), ShareManager::kLastSlot);
 }
 
 void testWhoMayJoin()
@@ -225,7 +225,7 @@ void testWhoMayJoin()
     CHECK(errorOf(s.post(kJoinPath, elsewhere, QStringLiteral("sam"))) ==
           QStringLiteral("owner_proof_refused"));
     // Nobody got a seat on the way.
-    CHECK_EQ(s.share->freeSlot(), ShareManager::kFirstSlot);
+    CHECK_EQ(s.share->freeSlot(), ShareManager::kLastSlot);
 }
 
 void testAJoinAndItsSeat()
@@ -239,7 +239,8 @@ void testAJoinAndItsSeat()
     HttpResponse r = s.join(sam, QStringLiteral("sam"));
     CHECK_EQ(r.statusCode, 200);
     const int slot = bodyOf(r).value(QStringLiteral("slot")).toInt(-1);
-    CHECK_EQ(slot, ShareManager::kFirstSlot);
+    // The highest seat, above the board's invitation rows.
+    CHECK_EQ(slot, ShareManager::kLastSlot);
     CHECK(bodyOf(r).value(QStringLiteral("url")).toString().startsWith(QStringLiteral("/p/")));
     CHECK(r.headers.value(QStringLiteral("Set-Cookie"))
               .startsWith(QLatin1String(ShareManager::kPlayerCookie)));
@@ -253,7 +254,7 @@ void testAJoinAndItsSeat()
     r = s.join(sam, QStringLiteral("sam"));
     CHECK_EQ(r.statusCode, 200);
     CHECK_EQ(bodyOf(r).value(QStringLiteral("slot")).toInt(-1), slot);
-    CHECK_EQ(s.share->freeSlot(), ShareManager::kFirstSlot + 1);
+    CHECK_EQ(s.share->freeSlot(), ShareManager::kLastSlot - 1);
 
     // The levels, and anything else as a viewer's.
     CHECK(multiSessionPermissionsFor(QStringLiteral("full")).gamepad);
@@ -283,7 +284,7 @@ void testThePin()
     // Wrong.
     r = s.join(sam, QStringLiteral("sam"), QStringLiteral("000000"));
     CHECK_EQ(r.statusCode, 401);
-    CHECK_EQ(s.share->freeSlot(), ShareManager::kFirstSlot);
+    CHECK_EQ(s.share->freeSlot(), ShareManager::kLastSlot);
     // A wrong PIN is never reported to ConnectionGuard.
     CHECK(s.reported.isEmpty());
     // Right, spaces and all.

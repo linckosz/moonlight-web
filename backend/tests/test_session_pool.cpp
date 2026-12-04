@@ -394,7 +394,7 @@ void run_session_pool_tests()
     {
         SECTION("SessionPool — the reserved slots' ports, as the server plans them");
         const int reserved = 2 + ShareManager::kSlotCount;
-        CHECK_EQ(reserved, 6);
+        CHECK_EQ(reserved, 9);
         const int ceiling = mw::routerports::kMediaPortCount;
         for (const quint16 base : {quint16(48001), quint16(48501)}) {
             // Production's signaling base, and the DEV identity's

@@ -1953,14 +1953,21 @@ static constexpr qint64 kGatePendingMs = 2 * 60 * 1000;
 // Wolf and MultiSeat hand every device its own session upstream — its own
 // certificate, its own container or seat — so the wall is the machine, not the
 // protocol. Sunshine serves a single session, which MoonlightWeb fans out to
-// the owner plus the invited players of the Share feature, and that is what the
-// reserved slot block is sized for.
+// the owner plus every guest seat — invited players and devices that joined
+// the stream (issue #68) — and that is what the reserved slot block is sized
+// for: 8 in all, about what one GeForce encodes at once.
 static int concurrentSessionCap(const QString& backendType)
 {
     if (backendType == QLatin1String("wolf")) return 10;
     if (backendType == QLatin1String("multiseat")) return 10;
-    return 5; // gamestream (Sunshine / Apollo), and anything not yet known
+    // gamestream (Sunshine / Apollo), the native host, and anything not yet known
+    return 1 + ShareManager::kSlotCount;
 }
+
+// Past this many guests encoding each their own stream on one host, the log
+// says so (issue #68): a GPU encoder may refuse sessions there, and nothing
+// measured yet says where. Never a refusal.
+static constexpr int kGuestEncodesWarn = 4;
 
 /// Which sound a stream carries (Settings → Stream audio from), in its one form.
 /// A host that cannot capture one app (below Windows 11) streams the whole mix
@@ -8286,6 +8293,15 @@ int main(int argc, char* argv[])
         // feed's worker looks for it as it starts.
         const bool feedWanted = host->backendType == NativeHostBackend::typeName() &&
                                 SharedFeed::enabled(appSettings.sharedFeedEnabled());
+        if (!feedWanted) {
+            // Each guest here encodes its own stream: said once it is many.
+            int encodes = 1; // this guest
+            for (int i = kOwnerSlots; i < kTotalSlots; ++i)
+                if (i != slot && g_Pool.live(i) && g_Pool.at(i).hostUuid == hostUuid) ++encodes;
+            if (encodes > kGuestEncodesWarn)
+                qWarning() << "[Share]" << encodes << "guests each encode their own stream on host"
+                           << hostUuid << "— the GPU encoder may refuse sessions past this";
+        }
         SharedFeed::Spec feedSpec;
         if (feedWanted) {
             feedSpec.hostUuid = hostUuid;

@@ -122,6 +122,7 @@ add_executable(run_tests
     test_start_choice.cpp
     test_relaunch_script.cpp
     test_client_unique_id.cpp
+    test_controller_offset.cpp
     test_multiseat.cpp
     test_session_metrics.cpp
     test_error_reports.cpp

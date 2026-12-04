@@ -18,6 +18,7 @@
 #include "MoonlightShim.h"
 #include "AnnexBFiller.h"
 #include "InputWatchdog.h"
+#include "streaming/ControllerOffset.h"
 
 #include "common/MacActivity.h"
 
@@ -701,10 +702,11 @@ void MoonlightShim::clRumble(unsigned short controller, unsigned short low, unsi
     // buzz. The owner's own sessions run at offset 0 and are unaffected, which
     // is why this stayed invisible.
     //
-    // A saturated shift cannot be inverted exactly, but reaching the clamp
-    // already means two client pads collapsed onto one host pad, and that
-    // ambiguity is inherent rather than introduced here.
-    const int clientNumber = qMax(0, static_cast<int>(controller) - instance->m_ControllerOffset);
+    // A guest has one pad (ControllerOffset): a number that is not its own
+    // is not its to buzz.
+    const int clientNumber =
+        ControllerOffset::clientNumber(instance->m_ControllerOffset, static_cast<int>(controller));
+    if (clientNumber < 0) return;
     // Forward to the relay (queued: this runs on the moonlight worker thread).
     emit instance->rumble(clientNumber, low, high);
 }
@@ -942,33 +944,13 @@ static constexpr int kStandardGamepadButtons =
     A_FLAG | B_FLAG | X_FLAG | Y_FLAG | UP_FLAG | DOWN_FLAG | LEFT_FLAG | RIGHT_FLAG | LB_FLAG |
     RB_FLAG | PLAY_FLAG | BACK_FLAG | LS_CLK_FLAG | RS_CLK_FLAG | SPECIAL_FLAG;
 
-// How many pads a shifted session may address. Four, like the native host's
-// XInput ceiling, so a guest gets the same answer whichever host they land on.
-// The wire itself goes further — moonlight-common-c numbers pads 0..15 and the
-// mask has sixteen bits, which Sunshine and Apollo honour — so this is one
-// constant to raise if a fifth player ever matters more than that symmetry.
-static constexpr int kMaxShiftedGamepads = 4;
-
 // Shift a client's controller number (and its mask bit) into this session's own
-// range. Concurrent sessions each number their pads from 0, so without the
-// offset every invited player's gamepad lands on the host's controller 0 and
-// they fight over one virtual pad.
-//
-// Past the ceiling the number used to be clamped to the last pad, which put two
-// players on one controller — the very collision the offset exists to prevent.
-// Now the pad is refused (false), and the caller says so once, at the arrival,
-// exactly as VigemGamepad::arrive does past its four slots.
+// place: one pad per invited player, at its offset (ControllerOffset). A pad
+// with no place is refused (false), and the caller says so once, at the
+// arrival, exactly as VigemGamepad::arrive does past its four slots.
 bool MoonlightShim::applyControllerOffset(short& controllerNumber, short& activeGamepadMask) const
 {
-    if (m_ControllerOffset <= 0) return true;
-    const int shifted = controllerNumber + m_ControllerOffset;
-    if (shifted < 0 || shifted >= kMaxShiftedGamepads) return false;
-    controllerNumber = static_cast<short>(shifted);
-    // The mask says which pads exist; move this session's bits with the number.
-    activeGamepadMask =
-        static_cast<short>((static_cast<int>(activeGamepadMask) & 0xF) << m_ControllerOffset);
-    activeGamepadMask = static_cast<short>(activeGamepadMask | (1 << shifted));
-    return true;
+    return ControllerOffset::apply(m_ControllerOffset, controllerNumber, activeGamepadMask);
 }
 
 void MoonlightShim::sendControllerArrival(uint8_t controllerNumber, uint16_t activeGamepadMask,
@@ -981,9 +963,8 @@ void MoonlightShim::sendControllerArrival(uint8_t controllerNumber, uint16_t act
         // Said here, where the client announces the pad, and not on every
         // state update that follows. A pad that silently does nothing is the
         // worst way for a guest to learn there was no slot for it.
-        qWarning() << "[MoonlightShim] gamepad" << (controllerNumber + m_ControllerOffset)
-                   << "has no slot on this host —" << kMaxShiftedGamepads
-                   << "at most for shifted sessions; it is ignored";
+        qWarning() << "[MoonlightShim] gamepad" << controllerNumber
+                   << "has no place on this host — one pad per invited player; it is ignored";
         return;
     }
     // Browser triggers are always analog; rumble depends on the gamepad's

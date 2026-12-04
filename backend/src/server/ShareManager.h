@@ -65,10 +65,17 @@ public:
     static constexpr bool kSessionSharingEnabled = true;
 
     /// Player slots map 1:1 onto stream worker slots: 0 and 1 belong to the
-    /// owner (primary + standby), 2..5 to the players.
+    /// owner (primary + standby), 2..8 to the guests — invited players and
+    /// devices that joined the stream (issue #68): 8 on a stream with its
+    /// owner, about what one GeForce encodes at once.
     static constexpr int kFirstSlot = 2;
-    static constexpr int kSlotCount = 4;
+    static constexpr int kSlotCount = 7;
     static constexpr int kLastSlot = kFirstSlot + kSlotCount - 1;
+    /// The board's invitation rows: slots 2..5, as before. The seats above
+    /// them are for devices that join the stream only, and the board lists
+    /// one only while a device holds it.
+    static constexpr int kInviteSlotCount = 4;
+    static constexpr int kLastInviteSlot = kFirstSlot + kInviteSlotCount - 1;
 
     /// Default lifetime of an activation, and the choices the board offers.
     /// 0 means unlimited: only an owner action ends it. Anything not on this
@@ -189,6 +196,13 @@ public:
     ~ShareManager() override;
 
     static bool isPlayerSlot(int slot) { return slot >= kFirstSlot && slot <= kLastSlot; }
+    static bool isInviteSlot(int slot) { return slot >= kFirstSlot && slot <= kLastInviteSlot; }
+    /// Whether the board lists @p row: an invitation row always, a seat above
+    /// them only while a joined device holds it.
+    static bool onBoard(const SlotStatus& row) { return isInviteSlot(row.slot) || row.booth; }
+    /// Whether @p slot is one of the board's rows at this moment, for the
+    /// owner's routes to answer about (a joined seat, to be refused).
+    bool boardRow(int slot) { return isInviteSlot(slot) || (isPlayerSlot(slot) && isBooth(slot)); }
 
     // ── Owner side ──────────────────────────────────────────────────────────
 
@@ -200,8 +214,9 @@ public:
     /// the owner is streaming right now, or the one they picked when opening the
     /// row cold. A player is only ever routed there, never to whatever other host
     /// happens to be up when they join. @p ttlSecs must be one of the offered
-    /// lifetimes (0 = unlimited). Returns false for a slot outside the player
-    /// range, an empty @p hostUuid (nothing to bind to), or an unlisted lifetime.
+    /// lifetimes (0 = unlimited). Returns false for a slot outside the
+    /// invitation rows or held by a joined device, an empty @p hostUuid
+    /// (nothing to bind to), or an unlisted lifetime.
     bool activate(int slot, const QString& hostUuid, int appId, qint64 ttlSecs, QString& outToken,
                   QString& outPin, SlotStatus& outStatus);
 
@@ -210,8 +225,9 @@ public:
     // A signed-in device that joins someone else's stream holds a seat of its
     // own here. The names say "booth": the stream PIN of 0.5.0 opened them.
 
-    /// The lowest player slot with nothing shared on it, -1 when every one is
-    /// taken. A join takes a free slot; it never replaces an invitation.
+    /// The highest player slot with nothing shared on it, -1 when every one is
+    /// taken. A join takes a free slot, the seats above the invitation rows
+    /// first; it never replaces an invitation.
     int freeSlot();
 
     /// Open @p slot for a signed-in device that just joined the stream: bound to
@@ -265,7 +281,8 @@ public:
     /// time than it already had.
     ///
     /// On a slot with nothing shared there is no deadline to cap, so this just
-    /// records the lifetime START will use. False for an unlisted lifetime.
+    /// records the lifetime START will use. False for an unlisted lifetime,
+    /// and for a joined device's seat, which lives as long as its stream.
     bool setTtl(int slot, qint64 ttlSecs);
 
     /// Rename a player row. An empty name restores the default "Player N".

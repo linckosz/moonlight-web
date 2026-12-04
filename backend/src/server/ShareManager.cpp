@@ -237,7 +237,10 @@ QList<ShareManager::SlotStatus> ShareManager::status()
 bool ShareManager::activate(int slot, const QString& hostUuid, int appId, qint64 ttlSecs,
                             QString& outToken, QString& outPin, SlotStatus& outStatus)
 {
-    if (!isPlayerSlot(slot)) return false;
+    // Only the board's rows: the seats above them are for joined devices.
+    if (!isInviteSlot(slot)) return false;
+    // Nor a row a joined device holds: opening it again would end its stream.
+    if (isBooth(slot)) return false;
     // A share is an invitation onto a *specific* host. With no host there is
     // nothing to bind the link to, and an unbound link is exactly the cross-host
     // hole we are closing.
@@ -293,7 +296,9 @@ bool ShareManager::activate(int slot, const QString& hostUuid, int appId, qint64
 int ShareManager::freeSlot()
 {
     pruneExpired();
-    for (int slot = kFirstSlot; slot <= kLastSlot; ++slot)
+    // Highest first, so the invitation rows stay free for the owner's links
+    // for as long as there is a seat above them.
+    for (int slot = kLastSlot; slot >= kFirstSlot; --slot)
         if (!m_Slots[slot].activation.live()) return slot;
     return -1;
 }
@@ -416,8 +421,8 @@ bool ShareManager::setPermissions(int slot, const Permissions& perms)
     if (s->activation.permissions == perms) return true;
 
     s->activation.permissions = perms;
-    // Remembered for the next opening of the row — not a booth guest's level,
-    // which is the booth's to set (booth_join_level), not the row's.
+    // Remembered for the next opening of the row — not a joined device's
+    // level, which is multi_session_level's, not the row's.
     if (!s->activation.booth) s->lastPermissions = perms;
     save();
 
@@ -437,6 +442,8 @@ bool ShareManager::setTtl(int slot, qint64 ttlSecs)
     pruneExpired();
     Slot* s = slotFor(slot);
     if (!s) return false;
+    // A joined device's seat lives as long as the stream it joined, no shorter.
+    if (s->activation.live() && s->activation.booth) return false;
     s->lastTtlSecs = ttlSecs;
     if (!s->activation.live()) {
         save();
@@ -945,7 +952,8 @@ void ShareManager::load()
     for (const QJsonValue& v : slotArray) {
         const QJsonObject obj = v.toObject();
         const int slot = obj.value(QStringLiteral("slot")).toInt(-1);
-        if (!isPlayerSlot(slot)) continue;
+        // Only invitation rows are ever written (a joined seat never is).
+        if (!isInviteSlot(slot)) continue;
 
         Slot& s = m_Slots[slot];
         s.name = sanitizeName(obj.value(QStringLiteral("name")).toString());
