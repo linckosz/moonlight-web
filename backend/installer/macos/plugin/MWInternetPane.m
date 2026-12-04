@@ -52,7 +52,8 @@
 
     _internetCheck = MWBuildInternetPaneContent(view, &_autostartCheck);
     // Pre-ticked only when a previous install already authorized Internet access
-    // (settings.json) — a re-install must not silently forget the prior opt-in.
+    // (the server's settings file) — a re-install must not silently forget the
+    // prior opt-in.
     // First install stays unchecked: opening the machine to the Internet
     // (per-session UPnP mapping) requires an explicit opt-in click.
     _internetCheck.state =

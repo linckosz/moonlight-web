@@ -167,7 +167,7 @@ owned_by_me() { # nothing under the app data and the agent belongs to anyone els
 }
 
 # The app the postinstall started, from its own log since this install: the
-# LAN-only line, and no [UPNP] line. Then its settings.json, written by then:
+# LAN-only line, and no [UPNP] line. Then its server.json, written by then:
 # Internet Access is not on.
 app_log_since() { tail -n +"$((APPLOG_FROM + 1))" "$APPLOG" 2>/dev/null; }
 started_lan_only() {
@@ -185,7 +185,7 @@ started_lan_only() {
         app_log_since | grep -F "[UPNP]" | head -5 | sed 's/^/      /'
         return 1
     fi
-    [ -f "$APPDATA/settings.json" ] && ! grep -q '"internet_access_enabled": *true' "$APPDATA/settings.json"
+    [ -f "$APPDATA/server.json" ] && ! grep -q '"internet_access_enabled": *true' "$APPDATA/server.json"
 }
 must_be_lan_only() { # <run>
     if started_lan_only; then
