@@ -496,7 +496,17 @@ begin
   WizardForm.NextButton.OnClick(WizardForm.NextButton);
 end;
 
-// Reads a top-level boolean from the server's settings.json. Returns True only
+// The server's settings file: server.json, or settings.json, the name it had
+// until 0.5.0, when the server has not run since (an update from 0.5.0 finds
+// only that one: the server copies it to server.json at its first start).
+function SettingsFile(): String;
+begin
+  Result := ExpandConstant('{userappdata}\MoonlightWeb\{#MyAppName}\server.json');
+  if not FileExists(Result) then
+    Result := ExpandConstant('{userappdata}\MoonlightWeb\{#MyAppName}\settings.json');
+end;
+
+// Reads a top-level boolean from the server's settings file. Returns True only
 // when the key is present with the JSON value `true`. The file is written by
 // QJsonDocument (indented) as `"key": true`, so we locate `"key":` and test the
 // short token that follows the colon. Missing file / missing key → False.
@@ -507,8 +517,7 @@ var
   p: Integer;
 begin
   Result := False;
-  if not LoadStringFromFile(
-       ExpandConstant('{userappdata}\MoonlightWeb\{#MyAppName}\settings.json'), raw) then
+  if not LoadStringFromFile(SettingsFile(), raw) then
     Exit;
   content := raw;
   p := Pos('"' + key + '":', content);
@@ -528,8 +537,7 @@ var
   content: String;
 begin
   Result := False;
-  if not LoadStringFromFile(
-       ExpandConstant('{userappdata}\MoonlightWeb\{#MyAppName}\settings.json'), raw) then
+  if not LoadStringFromFile(SettingsFile(), raw) then
     Exit;
   content := raw;
   Result := Pos('"' + key + '":', content) > 0;
@@ -548,7 +556,7 @@ begin
   // cannot be walked past without answering it, and neither answer is
   // pre-selected — a checkbox that is merely left alone reads as an answer
   // nobody gave. There is nothing to remember from a previous install either:
-  // ShouldSkipPage hides the page entirely once settings.json holds the key.
+  // ShouldSkipPage hides the page entirely once the settings file holds the key.
   InternetPage := CreateCustomPage(wpSelectTasks,
     ExpandConstant('{cm:InternetPageCaption}'), ExpandConstant('{cm:InternetPageDesc}'));
 
@@ -1913,7 +1921,8 @@ end;
 // leaves it all behind on purpose — reinstalling then finds the machine exactly
 // as the user left it (that is also what the one-click update relies on). This
 // dialog is the opt-in that wipes it instead:
-//   %AppData%\MoonlightWeb\<name>       settings.json, sessions.json, the ACME
+//   %AppData%\MoonlightWeb\<name>       server.json (settings.json before
+//                                        0.5.1), sessions.json, the ACME
 //                                        certificate, logs and crash dumps
 //   HKCU\Software\MoonlightWeb\<name>   the QSettings hive: paired hosts and
 //                                        the Moonlight client identity
