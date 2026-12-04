@@ -1171,6 +1171,41 @@ void run_app_settings_tests()
         CHECK_EQ(AppSettings().filePath(), defaultPath);
     }
 
+    // --config is refused when its file is missing, a directory or broken, and
+    // accepted when it exists, empty or holding an object. A refused file is
+    // never created or written.
+    {
+        const QString dir = tmp.path() + "/cfgstrict";
+        QDir().mkpath(dir);
+        const auto put = [](const QString& path, const QByteArray& data) {
+            QFile f(path);
+            CHECK(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(data);
+        };
+        const QString missing = dir + "/missing.json";
+        CHECK(AppSettings::fileOverrideProblem(missing).contains("does not exist"));
+        CHECK(!QFileInfo::exists(missing));
+        CHECK(AppSettings::fileOverrideProblem(QString()).contains("needs a file path"));
+        CHECK(AppSettings::fileOverrideProblem(dir).contains("needs a file path"));
+
+        const QString empty = dir + "/empty.json";
+        put(empty, "");
+        CHECK(AppSettings::fileOverrideProblem(empty).isEmpty());
+        const QString object = dir + "/object.json";
+        put(object, "{\"https_port\": 9443}");
+        CHECK(AppSettings::fileOverrideProblem(object).isEmpty());
+
+        const QString broken = dir + "/broken.json";
+        put(broken, "{\"https_port\": ");
+        CHECK(AppSettings::fileOverrideProblem(broken).contains("is not a JSON object"));
+        const QString array = dir + "/array.json";
+        put(array, "[1]");
+        CHECK(AppSettings::fileOverrideProblem(array).contains("not an object"));
+        QFile kept(broken);
+        CHECK(kept.open(QIODevice::ReadOnly));
+        CHECK(kept.readAll() == QByteArray("{\"https_port\": "));
+    }
+
     SECTION("AppSettings: settings.json is copied to server.json as it is, once");
     {
         using M = AppSettings::Migration;

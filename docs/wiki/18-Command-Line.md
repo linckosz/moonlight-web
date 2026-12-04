@@ -16,7 +16,7 @@
 | `--https-port <port>` | HTTPS listener port. Default `443`, `48443` with `--dev`. The operator commands (`--status`, `--new-pin`, …) use it to reach the running instance. | `https_port` (the option wins) |
 | `--ws-port <port>` | Base of the WebRTC signaling ports. Default `48001`, `48501` with `--dev`. The control channel and the per-slot worker ports are counted from it. | — |
 | `--log <path>` | Write the log to this file instead of the default log folder. Read before anything else, so the first line lands there. | — |
-| `--config <path>` | Read and write the settings from this file instead of `settings.json` in the data folder. Created if absent. | the whole file |
+| `--config <path>` | Read and write the settings from this file instead of `server.json` in the data folder. The file must exist: an empty one starts from the defaults. | the whole file |
 | `--dev` | An isolated development instance: its own data folder (`…-dev`), its own ports (HTTP `48080`, HTTPS `48443`, signaling `48501`, its slots' signaling ports at 48598-48645, past both editions' stream blocks; its own stream block 48574-48597 and media pool 46200-46231), no single-instance lock, so it runs beside an installed server. | — |
 | `--debug` | Debug mode for this run: the options of a debug build, the browsers' whole console sent to the client log, and the verbose logs ([§3.8](03-Backend.md#38-diagnostics-debug-mode-verbose-logs-the-logs-archive)). | `debug_mode` (either turns it on) |
 | `--verbose` | Verbose logs alone for this run, without the debug options: DEBUG lines, libdatachannel and Qt network diagnostics, the browsers' pipeline diagnostics. | `debug_mode` (which brings them too) |

@@ -51,6 +51,11 @@ public:
     static void setFileOverride(const QString& path);
     /// The --config file, absolute, or empty when the default one is in use.
     static QString fileOverride();
+    /// Why @p path cannot be the --config file, or empty when it can: it must
+    /// be an existing file, empty or holding a JSON object. A missing file is
+    /// refused rather than created, so a mistyped path never starts a server
+    /// on the defaults.
+    static QString fileOverrideProblem(const QString& path);
 
     /// The settings file's name in the data directory, and the name it had
     /// until 0.5.0 — the name the browsers' own settings go by too, which is

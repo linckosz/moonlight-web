@@ -211,6 +211,39 @@ QString AppSettings::fileOverride()
     return g_FileOverride;
 }
 
+QString AppSettings::fileOverrideProblem(const QString& path)
+{
+    const QFileInfo info(path);
+    if (path.isEmpty() || info.isDir())
+        return QStringLiteral("--config needs a file path, got \"%1\"").arg(path);
+    const QString shown = QDir::toNativeSeparators(info.absoluteFilePath());
+    if (!info.exists())
+        return QStringLiteral("--config: %1 does not exist. Create it (an empty file starts from "
+                              "the defaults), or start without --config")
+            .arg(shown);
+    // A FIFO would block the start and a device could be read without end.
+    if (!info.isFile()) return QStringLiteral("--config needs a file path, got \"%1\"").arg(path);
+    // A file that is there but does not parse would read as empty, and the
+    // first write (seedDocumentedDefaults at startup) would replace what
+    // someone wrote with the defaults. A managed file is written by hand or by
+    // a tool: say where it is broken and leave it alone.
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return QStringLiteral("--config: cannot read %1: %2").arg(shown, file.errorString());
+    const QByteArray raw = file.readAll();
+    if (raw.trimmed().isEmpty()) return {};
+    QJsonParseError err{};
+    const QJsonDocument doc = QJsonDocument::fromJson(raw, &err);
+    if (err.error != QJsonParseError::NoError)
+        return QStringLiteral("--config: %1 is not a JSON object (%2 at offset %3)")
+            .arg(shown, err.errorString())
+            .arg(err.offset);
+    if (!doc.isObject())
+        return QStringLiteral("--config: %1 is not a JSON object (not an object at offset 0)")
+            .arg(shown);
+    return {};
+}
+
 // ── Low-level helpers ──────────────────────────────────────────────────────────
 
 QJsonObject AppSettings::readAll() const

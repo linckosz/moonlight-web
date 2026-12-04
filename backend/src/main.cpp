@@ -2596,8 +2596,8 @@ int main(int argc, char* argv[])
     // port from it).
     QCommandLineOption configOption(
         "config",
-        "Read and write the settings from this file instead of settings.json in the "
-        "data directory. Created if absent",
+        "Read and write the settings from this file instead of server.json in the "
+        "data directory. The file must exist: an empty one starts from the defaults",
         "path");
     parser.addOption(configOption);
 
@@ -2638,36 +2638,13 @@ int main(int argc, char* argv[])
     // Before anything builds an AppSettings — every branch below reads it.
     if (parser.isSet(configOption)) {
         const QString path = parser.value(configOption);
-        const QFileInfo info(path);
-        if (path.isEmpty() || info.isDir()) {
-            Logger::error(QStringLiteral("--config needs a file path, got \"%1\"").arg(path));
+        // A file that is missing, unreadable or broken stops the start: running
+        // on the defaults instead would write them over the place someone meant
+        // to manage (AppSettings::fileOverrideProblem).
+        const QString problem = AppSettings::fileOverrideProblem(path);
+        if (!problem.isEmpty()) {
+            Logger::error(problem);
             return 1;
-        }
-        // A file that is there but does not parse would read as empty, and the
-        // first write — seedDocumentedDefaults at startup — would replace what
-        // someone wrote with the defaults. A managed file is written by hand or
-        // by a tool: say where it is broken and leave it alone.
-        if (info.exists()) {
-            QFile file(path);
-            if (!file.open(QIODevice::ReadOnly)) {
-                Logger::error(QStringLiteral("--config: cannot read %1: %2")
-                                  .arg(QDir::toNativeSeparators(info.absoluteFilePath()),
-                                       file.errorString()));
-                return 1;
-            }
-            const QByteArray raw = file.readAll();
-            QJsonParseError err;
-            const QJsonDocument doc = QJsonDocument::fromJson(raw, &err);
-            if (!raw.trimmed().isEmpty() &&
-                (err.error != QJsonParseError::NoError || !doc.isObject())) {
-                Logger::error(QStringLiteral("--config: %1 is not a JSON object (%2 at offset %3)")
-                                  .arg(QDir::toNativeSeparators(info.absoluteFilePath()),
-                                       err.error != QJsonParseError::NoError
-                                           ? err.errorString()
-                                           : QStringLiteral("not an object"))
-                                  .arg(err.offset));
-                return 1;
-            }
         }
         AppSettings::setFileOverride(path);
         Logger::info("Settings file: " + QDir::toNativeSeparators(AppSettings::fileOverride()) +
