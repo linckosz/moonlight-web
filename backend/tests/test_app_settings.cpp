@@ -641,6 +641,23 @@ void run_app_settings_tests()
     s.audioTimeStretch(); // exercised (value documented as true by default)
     CHECK(s.readAll().contains("native_host_enabled"));
 
+    // Keyboard mapping is experimental: off unless the owner writes true, and
+    // never seeded, so nothing in the file points at it.
+    {
+        CHECK(!s.readAll().contains("keyboard_mapping"));
+        CHECK(!s.keyboardMapping());
+        QJsonObject obj = s.readAll();
+        obj["keyboard_mapping"] = true;
+        s.writeAll(obj);
+        CHECK(s.keyboardMapping());
+        obj["keyboard_mapping"] = "yes";
+        s.writeAll(obj);
+        CHECK(!s.keyboardMapping());
+        obj.remove("keyboard_mapping");
+        s.writeAll(obj);
+        CHECK(!s.keyboardMapping());
+    }
+
     // The shared ports and TCP 443 are never seeded: absent after the seed,
     // they follow the code's default, and the owner's word wins over it.
     {

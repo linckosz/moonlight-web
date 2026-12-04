@@ -316,6 +316,13 @@ bool AppSettings::audioTimeStretch() const
     return obj.value("audio_time_stretch").toBool(true);
 }
 
+// ── Keyboard mapping (experimental) ─────────────────────────────────────────
+
+bool AppSettings::keyboardMapping() const
+{
+    return readAll().value("keyboard_mapping").toBool(false);
+}
+
 // ── The viewer's microphone ────────────────────────────────────────────────────
 
 QString AppSettings::micDevice() const

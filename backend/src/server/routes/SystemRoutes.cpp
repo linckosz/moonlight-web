@@ -1467,6 +1467,9 @@ void registerSystemRoutes(HttpServer& server, AppSettings& appSettings, AuthMana
         obj["video_enhancement_algo"] = appSettings.videoEnhancementAlgo();
         // Audio time-stretch (WSOLA) — file-only setting, default false.
         obj["audio_time_stretch"] = appSettings.audioTimeStretch();
+        // Experimental keyboard mapping — file-only, default false: the browser
+        // shows its button only when the owner wrote true in settings.json.
+        obj["keyboard_mapping"] = appSettings.keyboardMapping();
         // Click-to-photon latency flag: read-only here. It has no switch in the
         // UI and no write route — it is armed by hand in settings.json and read
         // at startup, because it paints a tricolour band on the host's screen at

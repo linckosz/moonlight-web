@@ -666,6 +666,15 @@ public:
 
     bool audioTimeStretch() const;
 
+    // ── Keyboard mapping (experimental) ─────────────────────────────────────
+    //
+    // File-only, JSON bool "keyboard_mapping", DEFAULT false and never seeded:
+    // true shows a "Keyboard Mapping" button in the browser's Settings, which
+    // maps any key to another for the stream. Read-only through
+    // GET /api/settings/streaming; nothing writes it but a hand in the file.
+
+    bool keyboardMapping() const;
+
     // ── The viewer's microphone ────────────────────────────────────────────────
     //
     // Which device it plays into (src/streaming/MicOutput.h). File-only, JSON
