@@ -4279,7 +4279,7 @@ export const MoonlightApp = {
                 setStreamLimits(data);
                 this._debugBuild = isDebugBuild(data);
                 // Keyboard mapping, experimental: only where the host's
-                // settings.json says "keyboard_mapping": true.
+                // server.json says "keyboard_mapping": true.
                 this._keyboardMappingOn = !!data && data.keyboard_mapping === true;
                 this._streamLimitsRead = true;
                 const lan = data && data.viewer_lan === true;

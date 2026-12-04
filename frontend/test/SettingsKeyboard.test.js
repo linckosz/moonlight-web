@@ -134,7 +134,7 @@ describe('SettingsView: the Keyboard section', () => {
         expect(mappingButton()).toBeNull();
     });
 
-    it("shows the button where the host's settings.json says so", async () => {
+    it("shows the button where the host's server.json says so", async () => {
         await hostSays({ keyboard_mapping: true });
         expect(q('.settings-section-keyboard').contains(mappingButton())).toBe(true);
         expect(mappingButton().textContent).toContain('text:settings.keyboardMapping');

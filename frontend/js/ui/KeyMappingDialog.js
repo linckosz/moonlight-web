@@ -17,7 +17,7 @@
 
 /**
  * The Keyboard Mapping dialog (experimental), opened from Settings → Keyboard
- * where the host's settings.json says "keyboard_mapping": true.
+ * where the host's server.json says "keyboard_mapping": true.
  *
  * A list of physical keys and what each is sent as, a target left empty
  * turning its key off. Kept by this browser for every host

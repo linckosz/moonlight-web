@@ -1468,7 +1468,7 @@ void registerSystemRoutes(HttpServer& server, AppSettings& appSettings, AuthMana
         // Audio time-stretch (WSOLA) — file-only setting, default false.
         obj["audio_time_stretch"] = appSettings.audioTimeStretch();
         // Experimental keyboard mapping — file-only, default false: the browser
-        // shows its button only when the owner wrote true in settings.json.
+        // shows its button only when the owner wrote true in server.json.
         obj["keyboard_mapping"] = appSettings.keyboardMapping();
         // Click-to-photon latency flag: read-only here. It has no switch in the
         // UI and no write route — it is armed by hand in server.json and read

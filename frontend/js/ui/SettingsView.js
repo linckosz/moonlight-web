@@ -314,7 +314,7 @@ export class SettingsView {
         // host in fullscreen. Both off by default, per browser.
         this._cmdCtrlSwap = false;
         this._fullscreenAllKeys = false;
-        // The host's settings.json, not this browser's: "keyboard_mapping"
+        // The host's server.json, not this browser's: "keyboard_mapping"
         // shows the experimental Keyboard Mapping button (util/KeyMapping.js).
         this._keyboardMapping = false;
         this._touchPad = touchPadSettings();
@@ -3192,7 +3192,7 @@ export class SettingsView {
                         <span class="setting-desc">${t('settings.fullscreenAllKeysDesc')}</span>
                     </div>`
             : '';
-        // Experimental, and only where the host's settings.json asks for it.
+        // Experimental, and only where the host's server.json asks for it.
         const mapping = this._keyboardMapping
             ? `
                     <div class="settings-field">

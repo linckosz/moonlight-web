@@ -1810,7 +1810,7 @@ export class StreamView {
         // Cmd ↔ Ctrl between a Mac and a PC (util/ShortcutSwap.js), the viewer's
         // setting, decided once: a key held must come back up as it went down.
         // The viewer's own list (util/KeyMapping.js, experimental): given only
-        // when the host's settings.json turns it on. One that moves Cmd or Ctrl
+        // when the host's server.json turns it on. One that moves Cmd or Ctrl
         // itself takes the swap's place for those keys.
         const keyMappings = opts.keyMappings
             ? normalizeMappings({ mappings: opts.keyMappings }, (code) =>

@@ -3,7 +3,7 @@
  * GPLv3 — see repository LICENSE.
  *
  * Keyboard mapping, experimental (util/KeyMapping.js): any physical key sent
- * to the host as another, or not at all, where the host's settings.json says
+ * to the host as another, or not at all, where the host's server.json says
  * "keyboard_mapping": true. Without a list the stream has no mapper and its
  * keys go as before (every other keyboard test runs that way). The idea, the
  * model and the dialog come from pull request #57.
