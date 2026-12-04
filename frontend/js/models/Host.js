@@ -66,6 +66,11 @@ export class Host {
         // which is the default and what every Sunshine card stays. The token is
         // never sent to the browser — backendConfigured only says one is stored.
         this.backendType = data.backendType || '';
+        // The OS the server worked out this host runs: 'windows', 'linux',
+        // 'macos', or 'unknown' when it could not tell. The stream reads it for
+        // what differs between them: Cmd ↔ Ctrl, the desktop switch chord, the
+        // Start menu a lone Windows key opens, the pinch's Ctrl+wheel.
+        this.hostOs = data.hostOs || '';
         // The native host only: {state: 'ok'|'no_display'|'session_disconnected'|
         // 'no_capture_permission'|'unavailable', input_permission,
         // virtual_display: {supported, installed, enabled, active, name},

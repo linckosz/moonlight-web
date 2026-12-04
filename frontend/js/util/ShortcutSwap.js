@@ -51,11 +51,14 @@ const SWAP_NAMES = Object.freeze({ Meta: 'Control', Control: 'Meta' });
  */
 const SWAP_VK = Object.freeze({ 17: 91, 91: 17, 92: 17, 93: 17 });
 
+/** The host OS values the backend gives (HostOsProbe::toString). */
+const KNOWN_OS = new Set(['windows', 'linux', 'macos']);
+
 /**
  * Whether the swap applies to this stream.
  *
  * An unknown host OS gets no swap: guessing wrong would move the very keys
- * the viewer relies on.
+ * the viewer relies on. The backend says 'unknown' when it could not tell.
  *
  * @param {boolean} enabled the viewer's setting
  * @param {boolean} appleClient this browser runs on a Mac (or an iPad's keyboard)
@@ -65,7 +68,7 @@ const SWAP_VK = Object.freeze({ 17: 91, 91: 17, 92: 17, 93: 17 });
 export function swapApplies(enabled, appleClient, hostOs) {
     if (!enabled) return false;
     const os = String(hostOs || '').toLowerCase();
-    if (!os) return false;
+    if (!KNOWN_OS.has(os)) return false;
     return !!appleClient !== (os === 'macos');
 }
 
