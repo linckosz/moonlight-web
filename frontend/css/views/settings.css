@@ -96,6 +96,17 @@ html.remote-nav .admin-header {
 html.remote-nav:has(.settings-header, .admin-header) {
     scroll-padding-top: calc(var(--app-header-h, 64px) + 88px);
 }
+/* Simple | Advanced, beside the close button (viewMode.js). */
+.view-mode-switch {
+    display: flex;
+    gap: var(--space-1);
+    margin-left: auto;
+    margin-right: var(--space-3);
+}
+/* Simple: the rows the page lists as advanced are not shown. */
+.mw-simple [data-mw-adv] {
+    display: none !important;
+}
 .settings-header h2,
 .admin-header h2 {
     font-size: var(--fs-xl);

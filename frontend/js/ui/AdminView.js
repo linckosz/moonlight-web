@@ -35,6 +35,20 @@ import { escapeHtml } from '../util/escapeHtml.js';
 import { refreshClientLog } from '../util/ClientLog.js';
 import { GamepadDriverNotice } from './GamepadDriverNotice.js';
 import { showFeedbackDialog } from './FeedbackDialog.js';
+import {
+    ADVANCED,
+    applyViewMode,
+    hiddenBySimple,
+    mountViewModeSwitch,
+    readViewMode,
+    writeViewMode,
+} from './viewMode.js';
+
+/** A line of the Internet section's info box, found by what it holds. */
+function internetInfoLine(root, test) {
+    const box = root.querySelector('#admin-section-internet .internet-info-box');
+    return box ? [...box.querySelectorAll(':scope > p')].find(test) || null : null;
+}
 import { titleVersionHtml } from './titleVersion.js';
 
 export class AdminView {
@@ -294,7 +308,7 @@ export class AdminView {
         if (anchor) {
             const scroll = () => {
                 const section = this.container.querySelector(anchor);
-                if (section) section.scrollIntoView({ behavior: 'instant', block: 'start' });
+                if (section) this._revealInView(section);
             };
             requestAnimationFrame(scroll);
             setTimeout(scroll, 250);
@@ -822,6 +836,7 @@ export class AdminView {
         }
         zone.outerHTML = this._renderRouterPortBoxes();
         this._bindRouterPortBoxes();
+        this._applyViewMode();
     }
 
     _bindRouterPortBoxes() {
@@ -1528,7 +1543,80 @@ export class AdminView {
             </div>
         `;
 
+        this._mountViewModeSwitch();
+        this._applyViewMode();
         this._markClean();
+    }
+
+    /** What Simple hides on this page, whatever each row is set to. */
+    _advancedRows() {
+        return [
+            { sel: '#chk-cert-auth', up: '.settings-section' },
+            {
+                find: (root) => internetInfoLine(root, (p) => !!p.querySelector(':scope > code')),
+            },
+            {
+                find: (root) =>
+                    internetInfoLine(
+                        root,
+                        (p) => !!p.querySelector(':scope > .text-success, :scope > .text-muted'),
+                    ),
+            },
+            { sel: '#chk-pair-request-internet', up: '.u-mt-3' },
+            { sel: '#admin-short-tv' },
+            { sel: '#router-port-boxes' },
+            { sel: '#admin-section-internet > .settings-field.u-pt-3' },
+            { sel: '#link-connection-history', up: 'p' },
+            {
+                find: (root) => {
+                    const link = root.querySelector('#link-connection-history');
+                    const p = link && link.closest('p');
+                    return p ? p.nextElementSibling : null;
+                },
+            },
+            { sel: '#chk-packet-marking', up: '.settings-field' },
+            { sel: '#chk-viewer-mic', up: '.settings-field' },
+            { sel: '#chk-host-layout', up: '.settings-field' },
+            { sel: '#select-transport-mode', up: '.settings-field' },
+            { sel: '#admin-https-port', up: '.settings-field' },
+            { sel: '#chk-rdp-return', up: '.settings-field' },
+            { sel: '#select-video-pipeline', up: '.settings-field' },
+            { sel: '#admin-section-host-apps' },
+        ];
+    }
+
+    /** The Simple | Advanced buttons in the header, showing the page's mode. */
+    _mountViewModeSwitch() {
+        const header = this.container.querySelector('.admin-header');
+        const old = header && header.querySelector('.view-mode-switch');
+        if (old) old.remove();
+        mountViewModeSwitch(header, readViewMode('admin'), (mode) => {
+            writeViewMode('admin', mode);
+            this._applyViewMode();
+        });
+    }
+
+    /** Simple or Advanced, as this browser last chose for this page. */
+    _applyViewMode() {
+        applyViewMode(
+            this.container.querySelector('.admin-view'),
+            readViewMode('admin'),
+            this._advancedRows(),
+        );
+    }
+
+    /**
+     * Brings an element into view. When Simple hides it, the page turns to
+     * Advanced first: a link to a setting always lands on it.
+     */
+    _revealInView(el) {
+        if (!el) return;
+        if (hiddenBySimple(el)) {
+            writeViewMode('admin', ADVANCED);
+            this._applyViewMode();
+            this._mountViewModeSwitch();
+        }
+        el.scrollIntoView({ behavior: 'instant', block: 'start' });
     }
 
     // Text shown in each sortable cell. Sorting reads the same values, so the
@@ -3482,6 +3570,7 @@ export class AdminView {
         if (section) {
             section.outerHTML = this._renderHostApps();
             this._bindHostApps();
+            this._applyViewMode();
         }
     }
 

@@ -73,6 +73,30 @@ import {
 import { touchPadSettings } from '../stream/TouchPadState.js';
 import { wheelSourceSupport } from '../stream/WheelSource.js';
 import { TouchPadLayoutEditor } from './TouchPadLayoutEditor.js';
+import { applyViewMode, mountViewModeSwitch, readViewMode, writeViewMode } from './viewMode.js';
+import { showFeedbackDialog } from './FeedbackDialog.js';
+
+/**
+ * What Simple hides on this page: the rows most people never touch. Each
+ * entry finds an element of the row, and climbs to the row itself.
+ */
+const SETTINGS_ADVANCED_ROWS = [
+    { sel: '#settings-stream-bitrate', up: '.settings-field' },
+    { sel: '#settings-video-enhancement', up: '.settings-field' },
+    { sel: '#settings-video-codec', up: '.settings-field' },
+    { sel: '#settings-quit-app-on-stop', up: '.settings-field' },
+    { sel: '#settings-hide-fs-handle', up: '.settings-field' },
+    { sel: '#settings-tearing', up: '.settings-field' },
+    { sel: '#settings-chroma-444', up: '.settings-field' },
+    { sel: '#settings-mouse-sensitivity', up: '.settings-field' },
+    { sel: '#settings-invert-wheel', up: '.settings-field' },
+    { sel: '#settings-sensitivity', up: '.settings-field' },
+    { sel: '#settings-section-native-host' },
+    { sel: '#settings-fullscreen-all-keys', up: '.settings-field' },
+    { sel: '#settings-touch-pad-edit', up: '.settings-field' },
+    { sel: '#settings-touch-pad-vibrate', up: '.settings-field' },
+    { sel: '#settings-touch-pad-outside', up: '.settings-field' },
+];
 import * as RemoteNav from './RemoteNav.js';
 import {
     HID_KINDS,
@@ -238,6 +262,8 @@ export class SettingsView {
     constructor(container, onClose) {
         this.container = container;
         this.onClose = onClose || (() => {});
+        // Feedback: what GET /api/feedback answered, or null for no section.
+        this._feedback = null;
 
         this._videoCodec = CODEC_AUTO;
         this._gamingMode = true;
@@ -381,6 +407,8 @@ export class SettingsView {
     }
 
     async start() {
+        // Asked beside the rest, never in its way.
+        const feedback = this._loadFeedback();
         await this._loadState();
         this._codecSupport = await this._checkCodecSupport();
         await this._loadPyrowaveHost();
@@ -393,6 +421,7 @@ export class SettingsView {
         this._canLogout = await this._checkSession();
         await this._loadStatsConsent();
         await this._loadUpdateState();
+        await feedback;
         this.render();
         this.bindEvents();
         this._startAudioFocusPoll();
@@ -2995,6 +3024,7 @@ export class SettingsView {
 
                 <!-- ── Buy me a coffee ─────────────────────────────────────── -->
                 ${this._renderSupportSection()}
+                ${this._renderFeedbackSection()}
 
                 <!-- ── Reset ───────────────────────────────────────────────── -->
                 <div class="settings-section">
@@ -3056,6 +3086,70 @@ export class SettingsView {
             mouseSlider.addEventListener('input', () => {
                 mouseLabel.textContent = parseFloat(mouseSlider.value).toFixed(2);
             });
+        }
+
+        this._mountViewModeSwitch();
+        this._applyViewMode();
+    }
+
+    /** The Simple | Advanced buttons in the header, showing the page's mode. */
+    _mountViewModeSwitch() {
+        const header = this.container.querySelector('.settings-header');
+        const old = header && header.querySelector('.view-mode-switch');
+        if (old) old.remove();
+        mountViewModeSwitch(header, readViewMode('settings'), (mode) => {
+            writeViewMode('settings', mode);
+            this._applyViewMode();
+        });
+    }
+
+    /** Simple or Advanced, as this browser last chose for this page. */
+    _applyViewMode() {
+        applyViewMode(
+            this.container.querySelector('.settings-view'),
+            readViewMode('settings'),
+            SETTINGS_ADVANCED_ROWS,
+        );
+    }
+
+    /**
+     * Feedback: the same section as Admin's, only where this server can send
+     * it. The server answers its route to the host's own browser alone, so a
+     * page opened from another machine has no section.
+     */
+    _renderFeedbackSection() {
+        if (!this._feedback) return '';
+        return `
+                <div class="settings-section" id="settings-section-feedback">
+                    <h3 class="settings-section-title">${t('feedback.title')}</h3>
+                    <div class="settings-field">
+                        <p class="setting-desc">${t('feedback.desc')}</p>
+                        <button class="btn btn-secondary" id="btn-send-feedback">
+                            ${t('feedback.open')}
+                        </button>
+                    </div>
+                </div>`;
+    }
+
+    // The dialog keeps what was typed to itself: nothing of it is logged here.
+    _openFeedback() {
+        const f = this._feedback;
+        if (!f) return;
+        showFeedbackDialog({
+            maxMessage: Number.isInteger(f.max_message) && f.max_message > 0 ? f.max_message : 1600,
+            attachment: f.attachment || null,
+            send: (body) => BackendClient.sendFeedback(body),
+            onSent: () => Toast.success(t('feedback.sent')),
+        });
+    }
+
+    /** What GET /api/feedback answers; any failure leaves the section out. */
+    async _loadFeedback() {
+        try {
+            const f = await BackendClient.getFeedbackStatus();
+            this._feedback = f && f.available === true ? f : null;
+        } catch {
+            this._feedback = null;
         }
     }
 
@@ -3268,6 +3362,9 @@ export class SettingsView {
     }
 
     bindEvents() {
+        const feedbackBtn = this.container.querySelector('#btn-send-feedback');
+        if (feedbackBtn) feedbackBtn.addEventListener('click', () => this._openFeedback());
+
         // Update: the section's body is repainted as the run goes, so the
         // button is reached through its section rather than bound itself.
         const updateSection = this.container.querySelector('#settings-section-update');
