@@ -149,7 +149,7 @@ describe('migratePreset', () => {
     });
 
     it('puts a stored preset’s values over the stored ones', () => {
-        // A first visit takes the server's preset, whose settings.json may say
+        // A first visit takes the server's preset, whose server.json may say
         // no more than its name.
         expect(
             migratePreset({ stream_preset: 'performance', video_enhancement: 'on' }),

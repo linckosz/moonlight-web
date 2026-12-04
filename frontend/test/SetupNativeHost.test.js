@@ -85,7 +85,7 @@ describe('SetupView — a machine that streams itself', () => {
         expect(html()).toContain('text:setup.hostNative');
         // ⚠️ A statement, never a question. Whether this machine offers itself
         // is `native_host_enabled` — true on every install, no UI anywhere, and
-        // an administrator turns it off by editing settings.json.
+        // an administrator turns it off by editing server.json.
         expect(container.querySelector('#btn-host-accept')).toBeNull();
         expect(container.querySelector('#btn-host-skip')).toBeNull();
 

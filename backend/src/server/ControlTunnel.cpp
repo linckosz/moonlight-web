@@ -639,7 +639,7 @@ void ControlTunnel::buildPeerConnection(Peer& p)
 
         // The same listener's candidate as the router's TCP 443 gives it,
         // where the router leads its 443 to the port the streams share
-        // (settings.json ice_tcp_443): whether it does is known on the main
+        // (server.json ice_tcp_443): whether it does is known on the main
         // thread, which decides below. Last of this connection's candidates:
         // a browser that gets through any other way never ends on it.
         std::string by443Cand;

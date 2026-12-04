@@ -50,7 +50,7 @@
 // the class itself). An installer QoS policy was set aside: Windows leaves it
 // out of force after a reboot on a PC outside a domain.
 //
-// `packet_marking: false` in settings.json marks nothing. The bench's
+// `packet_marking: false` in server.json marks nothing. The bench's
 // MW_DSCP="<audio>,<video>,<data>" (each 0-63) overrides both. The stream
 // worker gets both from the server (Handover below).
 namespace PacketMarking {
@@ -90,7 +90,7 @@ inline std::array<unsigned int, 3> resolve(bool marking, const std::string& over
 }
 
 /// What the server read, for a stream worker that cannot read it itself: a
-/// worker the Windows service starts runs as SYSTEM, whose settings.json is
+/// worker the Windows service starts runs as SYSTEM, whose server.json is
 /// not the owner's and whose environment is not the server's. Each value left
 /// unset (an older parent, a stream in the server's own process) is read by
 /// this process, as before.

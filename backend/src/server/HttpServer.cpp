@@ -494,7 +494,7 @@ bool HttpServer::start(quint16 preferredHttpsPort)
     if (hasHttps) {
         auto tryHttpsPort = [this](quint16 port) -> QTcpServer* { return createHttpsServer(port); };
 
-        // 1. Try the preferred port (default 443, or from settings.json)
+        // 1. Try the preferred port (default 443, or from server.json)
         Logger::info("HTTPS attempting preferred port " + QString::number(preferredHttpsPort));
         m_HttpsServer = tryHttpsPort(preferredHttpsPort);
         if (m_HttpsServer) m_ActiveHttpsPort = m_HttpsServer->serverPort();
@@ -2139,7 +2139,7 @@ void HttpServer::refreshLanHttpView()
     if (m_LanHttpReadAt != 0 && now - m_LanHttpReadAt < 2000) return;
     m_LanHttpReadAt = now;
 
-    // The administrator's setting, also when written by hand in settings.json:
+    // The administrator's setting, also when written by hand in server.json:
     // turned off, the TVs let in for a short while go (S6). The admin page's
     // switch does it at once (SystemRoutes); this, and the hourly purge, catch
     // the file.

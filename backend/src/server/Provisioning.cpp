@@ -40,7 +40,7 @@
 namespace Provisioning {
 
 // Live checklist the Windows installer polls during its post-install page. Lives
-// in the per-user data dir (writable; next to settings.json), NOT next to the
+// in the per-user data dir (writable; next to server.json), NOT next to the
 // exe (Program Files is read-only for the user session).
 void setStepStatus(const QString& step, const QString& state)
 {
@@ -295,7 +295,7 @@ bool applyOnce(const QString& exeDir, AppSettings& settings, ComputerManager& co
         // Legal traceability: the installer records the exact agreement text the
         // user read when ticking the Internet checkbox (localized). Only on the
         // first authorization — an upgrade skips the consent page (the checkbox
-        // is pre-answered from settings.json), so what it forwards here is not
+        // is pre-answered from server.json), so what it forwards here is not
         // a consent the user just gave, and must not overwrite the one they did.
         if (settings.internetConsent().isEmpty()) {
             settings.setInternetConsent(obj.value(QStringLiteral("consent_message")).toString(),

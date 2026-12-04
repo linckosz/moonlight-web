@@ -3291,7 +3291,7 @@ stream que le lien fait caler.
 **Montage.**
 - **Hôte** : l'édition dev `0.3.1-81c55309-dev` installée sur DualRTX, donc le
   worker SYSTEM. Le bras est posé avant chaque passe dans le `native_tuning` du
-  `settings.json`. La chaîne est nommée dans les deux bras (`pipeline=`), parce
+  `server.json`. La chaîne est nommée dans les deux bras (`pipeline=`), parce
   que le réglage de l'édition était resté à `d3d12` :
   - RTX : NVENC en D3D11 ;
   - iGPU AMD : AMF en D3D11 ;
@@ -7906,11 +7906,11 @@ par le moteur natif, jamais posée par le produit.
 
 **Sur une édition installée**, la variable n'atteint pas le worker. Il est
 SYSTEM, et le service lanceur lui construit l'environnement de SYSTEM. On
-ajoute donc à la main `"native_tuning": "namedrops=1"` dans le `settings.json`
+ajoute donc à la main `"native_tuning": "namedrops=1"` dans le `server.json`
 de l'édition, celui de l'utilisateur. Le serveur le lit à chaque démarrage de
 stream et le passe au worker dans sa configuration : le worker ne le lirait pas
 lui-même, son AppData étant celui de SYSTEM (`systemprofile`). Le moteur le
-prend quand la variable est absente, et le journal du worker dit « settings.json
+prend quand la variable est absente, et le journal du worker dit « server.json
 native_tuning in effect ». Rien à redémarrer : la clé vaut pour le stream
 suivant. Le produit ne l'écrit jamais ; la retirer rend la session au moteur.
 Une seule clé change le lancement lui-même : avec `capture=wgc`, le serveur

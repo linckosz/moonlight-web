@@ -105,7 +105,7 @@ void NativeProbeService::refresh()
     }
     if (m_Probe) return;
 
-    // Nobody will be offered this machine (settings.json native_host_enabled):
+    // Nobody will be offered this machine (server.json native_host_enabled):
     // spawning a probe in the console session to find out what it could have
     // done would be a process launched for an answer no one reads. The stale
     // snapshot stays as it is — every caller that could look at it is behind

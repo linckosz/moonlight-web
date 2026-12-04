@@ -35,7 +35,7 @@ services:
     cap_add: ["NET_BIND_SERVICE"]
 
     volumes:
-      # settings.json, the TLS certificate and key, the access PIN, the paired
+      # server.json, the TLS certificate and key, the access PIN, the paired
       # hosts and the Moonlight client identity. Losing it un-pairs every host.
       - mw-data:/data
 

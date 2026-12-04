@@ -10,7 +10,7 @@
 
 ## 18.1 Run options
 
-| Option | Effect | `settings.json` |
+| Option | Effect | `server.json` |
 |---|---|---|
 | `--http-port <port>` | HTTP listener port (it redirects to HTTPS, except for a reverse proxy on this machine or the local network that reports HTTPS: see `http_port`). `--port` is its older name and still works. Default `80`, `48080` with `--dev`. | `http_port` (the option wins) |
 | `--https-port <port>` | HTTPS listener port. Default `443`, `48443` with `--dev`. The operator commands (`--status`, `--new-pin`, …) use it to reach the running instance. | `https_port` (the option wins) |
@@ -27,7 +27,7 @@
 
 Each one talks to the running server and exits: `0` when it was done, `1` otherwise (no server running, a refused value, a refused request).
 
-| Command | Effect | `settings.json` |
+| Command | Effect | `server.json` |
 |---|---|---|
 | `--status` | Prints the server's local and LAN URLs, the remote entry link and whether its line is up, the access PIN, the Sunshine state, and while Internet Access is off whether a UPnP router answered. | — (read only) |
 | `--new-pin` | Issues a new access PIN for a remote browser and prints it. Sessions already signed in stay signed in. | — |

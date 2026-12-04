@@ -1,7 +1,7 @@
 /*
  * MoonlightWeb — TNR suite. Copyright (C) 2026 Bruno Martin. GPLv3.
  *
- * The owner's list of the ports the router may forward (settings.json
+ * The owner's list of the ports the router may forward (server.json
  * router_ports_allowed, network/AllowedPorts, issue #82): read strictly and
  * refused whole on any doubt, with the rule it breaks; with it, every hole is
  * asked for from the list alone and TCP 443 never; refused, nothing is asked

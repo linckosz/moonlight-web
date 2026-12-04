@@ -845,7 +845,7 @@
         "rememberMeRiskTitleYear": "Hatırlanan cihazlar {{days}} gün (1 yıl) boyunca oturumu açık tutar",
         "rememberMeRiskTitleYears": "Hatırlanan cihazlar {{days}} gün ({{years}} yıl) boyunca oturumu açık tutar",
         "rememberMeRiskBody": "“Bu cihazda oturumumu açık tut” ile oturum açmış bir cihaz, MoonlightWeb'i {{days}} gün boyunca açmadığı sürece erişimini korur. Cihaz kaybolur veya çalınırsa, onu elinde bulunduran kişi aşağıdaki Etkin Oturumlar bölümünden iptal etmediğiniz sürece bu sunucuyu o süre boyunca kullanabilir.",
-        "rememberMeRiskSource": "Varsayılan değer {{default}} gündür. Bu değer settings.json içindeki <code>remember_me_days</code> ayarından gelir.",
+        "rememberMeRiskSource": "Varsayılan değer {{default}} gündür. Bu değer server.json içindeki <code>remember_me_days</code> ayarından gelir.",
         "rememberMeRiskAck": "Riski kabul ediyorum",
         "rememberMeRiskNote": "Değer değişirse yeniden gösterilir.",
         "rememberMeRiskAckFailed": "Onay kaydedilemedi.",

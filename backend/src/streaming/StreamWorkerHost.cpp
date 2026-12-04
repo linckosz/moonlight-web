@@ -110,7 +110,7 @@ void StreamWorkerHost::prepare(const QJsonObject& config, QStringList& args,
     // the worker's own lines have to pass before they are relayed here.
     if (mw::run::verbose()) withSettings[QStringLiteral("verbose")] = true;
     // And for the keyboard's settings: a worker started as SYSTEM reads the
-    // settings.json of SYSTEM's profile, never the owner's, so it would type
+    // server.json of SYSTEM's profile, never the owner's, so it would type
     // by the default whatever the owner chose, and never log the keys.
     {
         const AppSettings settings;
@@ -118,11 +118,11 @@ void StreamWorkerHost::prepare(const QJsonObject& config, QStringList& args,
         withSettings[QStringLiteral("keyboardHostLayout")] = settings.keyboardHostLayout();
         if (settings.keyboardDebug()) withSettings[QStringLiteral("keyboardDebug")] = true;
         // The admin's « Network priority » box, by the same trap: SYSTEM's
-        // settings.json, which nobody writes, says marked. And the bench's
+        // server.json, which nobody writes, says marked. And the bench's
         // MW_DSCP, which a worker the service starts does not inherit.
         withSettings[QStringLiteral("packetMarking")] = settings.packetMarking();
         withSettings[QStringLiteral("iceTcpPassive")] = settings.iceTcpPassive();
-        // The device the viewer's microphone plays into (settings.json
+        // The device the viewer's microphone plays into (server.json
         // mic_device), by the same trap: SYSTEM's file would say auto.
         withSettings[QStringLiteral("micDevice")] = settings.micDevice();
         if (settings.debugIceDropUdp()) withSettings[QStringLiteral("debugIceDropUdp")] = true;

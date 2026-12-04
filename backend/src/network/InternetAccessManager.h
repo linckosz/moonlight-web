@@ -44,7 +44,7 @@ class RouterPortAllocator;
  * session needs, and telling the host's own shortcuts whether the router
  * reflects its public address back to the LAN.
  *
- * Bring-your-own-domain: when settings.json's `domain` holds a valid FQDN, it
+ * Bring-your-own-domain: when server.json's `domain` holds a valid FQDN, it
  * is served as-is and the certificate for it is the user's to provide. Nothing
  * changes here — this manager never owned a zone in the first place.
  *
@@ -88,12 +88,12 @@ public:
     /// on because of a consent given for a mechanism that no longer runs.
     bool consentRequired() const { return m_Phase == QLatin1String("consent_required"); }
 
-    /// The user-owned FQDN from settings.json, or empty — which is the normal
+    /// The user-owned FQDN from server.json, or empty — which is the normal
     /// case. This instance registers no name of its own: it is reached through
     /// the rendezvous server.
     QString domain() const { return m_Domain; }
 
-    /// True when settings.json carries a valid FQDN the user owns. It is served
+    /// True when server.json carries a valid FQDN the user owns. It is served
     /// as-is; the certificate for it is theirs to drop in the cert directory.
     /// This manager still detects the public IP and tests NAT hairpin, so the
     /// same one-click toggle configures the router. The 443 forward is the
@@ -167,7 +167,7 @@ private:
 
     /// The name this instance would have carried under the retired DNS
     /// mechanism. Never served: it exists only so a `domain` left in
-    /// settings.json by such an install is recognised as that name rather than
+    /// server.json by such an install is recognised as that name rather than
     /// mistaken for a domain the user owns.
     QString buildDomain() const;
 
@@ -197,7 +197,7 @@ private:
     // State
     bool m_Active = false;
     QString m_Domain;
-    bool m_CustomDomain = false; ///< True when settings.json carries a user-owned FQDN. It is
+    bool m_CustomDomain = false; ///< True when server.json carries a user-owned FQDN. It is
                                  ///< served as-is; we own neither the zone nor the certificate.
     QString m_PublicIp;
     QString m_LocalIp;      ///< Best LAN IP of this host: the default-route address (= first

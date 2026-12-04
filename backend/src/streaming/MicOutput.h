@@ -55,7 +55,7 @@ public:
     virtual std::string deviceName() const = 0;
 };
 
-/// @param device the admin's choice (settings.json `mic_device`): part of a
+/// @param device the admin's choice (server.json `mic_device`): part of a
 ///        device's name; empty or "auto" picks the first virtual cable found.
 std::unique_ptr<IMicOutput> makeOutput(const std::string& device, LogFn log);
 

@@ -106,7 +106,7 @@ std::string noCableReason(const std::string& device, bool steamSeen)
 {
     if (!wantsAutoDevice(device))
         return "no playback device named like \"" + device +
-               "\" (settings.json mic_device) is active on this PC";
+               "\" (server.json mic_device) is active on this PC";
     std::string why = "this PC has no virtual audio cable to play the microphone into. Install "
                       "VB-CABLE (vb-audio.com/Cable): MoonlightWeb plays into its \"CABLE "
                       "Input\", and apps record it as \"CABLE Output\"";

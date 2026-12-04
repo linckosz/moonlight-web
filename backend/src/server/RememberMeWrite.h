@@ -35,18 +35,18 @@ enum class RememberMeWrite
  * The keys of "how long a remembered device stays signed in" in a body sent to
  * POST /api/admin/settings, checked before the route writes anything else.
  *
- * - "remember_me_days" itself is refused: the lifetime is settings.json's
+ * - "remember_me_days" itself is refused: the lifetime is server.json's
  *   alone, never a page's, nor that of whoever holds an admin session.
  * - "remember_me_days_acknowledged" is taken only when it is @p inForce, the
  *   value AuthManager applies: a stale page cannot acknowledge a value it never
- *   showed. It is then written to settings.json (atomically, the other keys
+ *   showed. It is then written to server.json (atomically, the other keys
  *   kept, AppSettings::writeAll) and echoed in @p reply.
  */
 inline RememberMeWrite writeRememberMe(const QJsonObject& body, int inForce, AppSettings& settings,
                                        QJsonObject& reply, QString* error)
 {
     if (body.contains(QStringLiteral("remember_me_days"))) {
-        if (error) *error = QStringLiteral("remember_me_days is set in settings.json only");
+        if (error) *error = QStringLiteral("remember_me_days is set in server.json only");
         return RememberMeWrite::Refused;
     }
     if (!body.contains(QStringLiteral("remember_me_days_acknowledged")))

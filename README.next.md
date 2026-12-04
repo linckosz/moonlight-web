@@ -168,7 +168,7 @@ The native engine streams **the machine MoonlightWeb runs on**. Moonlight‑Web 
 
 > ⚠️ MultiSeat's per‑seat stream path is **not yet tested end to end**: provisioning a seat needs a free Windows session the bench cannot offer.
 
-Using MoonlightWeb only as a front end? Set `"native_host_enabled": false` in [`settings.json`](#advanced-config--settingsjson) to hide this machine's card.
+Using MoonlightWeb only as a front end? Set `"native_host_enabled": false` in [`server.json`](#advanced-config--serverjson) to hide this machine's card.
 
 ---
 
@@ -192,7 +192,7 @@ Each player row gives **a link and a 6‑digit PIN**. Send them separately: the 
 | A **Viewer** just watches and listens. | **Full control** hands over the keyboard and mouse. |
 
 - **The level can change mid‑game**, and keys held by the guest are released. Permissions are enforced by the server, and clipboard sync is off for guests.
-- **Administrator windows** of a Windows host (an elevated console, a game run as administrator) stay closed to guests unless you open them in `settings.json` ([how, and the risk](docs/wiki/06-Security.md#64c-invited-players-and-administrator-windows)).
+- **Administrator windows** of a Windows host (an elevated console, a game run as administrator) stay closed to guests unless you open them in `server.json` ([how, and the risk](docs/wiki/06-Security.md#64c-invited-players-and-administrator-windows)).
 - **One invitation, one machine.** The first device to enter the PIN owns the link; any other attempt is refused and shown on the board.
 - **Regenerate** issues a new link and PIN and disconnects the old one.
 - **The link's address**: Automatic (your entry link, or the LAN when the PC has no internet access), or pinned per host from the board to the LAN, Tailscale or another network.
@@ -426,15 +426,17 @@ Paired hosts get their input AES‑128‑GCM encrypted over **ENet**, as GameStr
 
 ---
 
-## Advanced config — `settings.json`
+## Advanced config — `server.json`
 
-Most settings live in the UI and are stored **server‑side** in `settings.json`:
+Most settings live in the UI and are stored **server‑side** in `server.json`:
 
 | OS | Path |
 |---|---|
-| **Windows** | `%APPDATA%\MoonlightWeb\MoonlightWeb\settings.json` |
-| **macOS** | `~/Library/Application Support/MoonlightWeb/MoonlightWeb/settings.json` |
-| **Linux** | `~/.local/share/MoonlightWeb/MoonlightWeb/settings.json` |
+| **Windows** | `%APPDATA%\MoonlightWeb\MoonlightWeb\server.json` |
+| **macOS** | `~/Library/Application Support/MoonlightWeb/MoonlightWeb/server.json` |
+| **Linux** | `~/.local/share/MoonlightWeb/MoonlightWeb/server.json` |
+
+Until 0.5.0 this file was named `settings.json`. At its first start 0.5.1 copies it to `server.json`, which it reads from then on, and leaves `settings.json` as it was.
 
 Notable keys not exposed in the UI: `domain` (custom FQDN), `cert_pem` / `cert_key` (your own cert, path or env‑var name), `audio_time_stretch`, `latency_flag_enabled`, `keyboard_layout_fidelity`, `keyboard_debug`, `http_port` / `https_port`, `stun_server`, `update_relay_enabled`, `session_metrics_enabled`, `session_location_enabled`, `metrics_consent`, `native_host_enabled`, `share_guests_admin_windows`, `share_in_booth_mode`, `booth_stream_pin`, `remember_me_days`, and the administrator's ceilings `max_allowed_frame_rate`, `max_allowed_bitrate` (Mbps) and `max_allowed_stream_resolution` (`"1920x1080"`), which no viewer's Settings can go above (`0` = none; also `moonlightweb --max-allowed-frame-rate 60` and its siblings).\
 Restart the server after a manual edit. Every key is described in the [settings reference](docs/wiki/07-Settings-Reference.md).
@@ -475,7 +477,7 @@ The admin sessions list can show a city and country, looked up by sending the **
 
 ### SSL — your own domain & certificate
 
-On the LAN the server uses a **self‑signed** certificate. For a real name and certificate, set them in `settings.json`:
+On the LAN the server uses a **self‑signed** certificate. For a real name and certificate, set them in `server.json`:
 
 ```json
 {

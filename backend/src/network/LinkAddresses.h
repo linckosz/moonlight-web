@@ -30,7 +30,7 @@
 /// The addresses a guest link can carry, as the sharing board offers them.
 ///
 /// Automatic is the rendezvous link when this machine has a line out. Without
-/// one it is the owner's own domain when settings.json names one, then the
+/// one it is the owner's own domain when server.json names one, then the
 /// address the owner opened the board on, then the LAN address. The owner can
 /// also pin a link to that domain, to the LAN, to Tailscale or to any other
 /// network this PC sits on: a guest of the house, a friend on the owner's
@@ -61,7 +61,7 @@ enum class Kind
     Lan,       ///< The house network: the address a guest of the LAN reaches.
     Tailscale, ///< A mesh VPN address (100.64.0.0/10).
     Other,     ///< Any other network a guest could reach (VPN, second card).
-    Domain,    ///< The owner's own name (settings.json "domain"), served on 443.
+    Domain,    ///< The owner's own name (server.json "domain"), served on 443.
 };
 
 struct Choice

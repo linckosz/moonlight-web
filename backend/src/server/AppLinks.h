@@ -52,7 +52,7 @@
  * candidate, and the person who opens it next is asked. Nothing else ever
  * moves an alias.
  *
- * Kept in app-links.json next to settings.json, written whole through
+ * Kept in app-links.json next to server.json, written whole through
  * QSaveFile so the file never holds half a document, and read entry by entry so
  * one damaged entry costs that entry and not the others. A file that cannot be
  * read at all is never written over: the links it holds are not this server's

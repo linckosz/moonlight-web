@@ -699,7 +699,7 @@ void run_keyboard_layout_tests()
         CHECK_EQ(InputMsg::kMaskVk, static_cast<short>(0xE8));
     }
     {
-        // As settings.json spells the choice; anything else is the default.
+        // As server.json spells the choice; anything else is the default.
         CHECK(InputMsg::parseLayoutFidelity("always") == LayoutFidelity::Always);
         CHECK(InputMsg::parseLayoutFidelity("never") == LayoutFidelity::Never);
         CHECK(InputMsg::parseLayoutFidelity("auto") == LayoutFidelity::Auto);

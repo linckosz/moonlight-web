@@ -553,7 +553,7 @@ bool NativeHostBackend::isAvailable()
 
 QString NativeHostBackend::unavailableReason()
 {
-    if (!isEnabled()) return QStringLiteral("disabled by native_host_enabled in settings.json");
+    if (!isEnabled()) return QStringLiteral("disabled by native_host_enabled in server.json");
     const mw::native::Capabilities caps = probeEngine();
     if (caps.available) return QString();
     return caps.diagnostic.empty() ? QString::fromUtf8(mw::native::toString(caps.reason))

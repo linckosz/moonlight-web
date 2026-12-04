@@ -78,7 +78,7 @@ enum class KeyboardMode
 
 /**
  * When the characters of the client's layout win over key positions — the
- * owner's choice, keyboard_layout_fidelity in settings.json.
+ * owner's choice, keyboard_layout_fidelity in server.json.
  */
 enum class LayoutFidelity
 {

@@ -197,7 +197,7 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
     });
 
     // The networks the board offers, the owner's own domain first when
-    // settings.json names one.
+    // server.json names one.
     auto menu = [&server]() {
         return LinkAddresses::withDomain(LinkAddresses::choices(LinkAddresses::readAdapters()),
                                          server.domain());
@@ -214,7 +214,7 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
     // Automatic: the rendezvous answers it whenever this machine has a line to the outside:
     // the path names the machine and the invitation rides in the fragment, where
     // the introduction server never sees it. Without that line, in this order:
-    //   - the owner's own domain (settings.json "domain"), which they serve on
+    //   - the owner's own domain (server.json "domain"), which they serve on
     //     443 with their own certificate (issue #41);
     //   - the address the owner opened this board on: a name or a forward that
     //     reached this PC from their browser leads a guest to it too. Never

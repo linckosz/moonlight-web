@@ -28,7 +28,7 @@
 #include <functional>
 
 /// TCP 443 on the router, for a browser on a network that lets out nothing
-/// else (settings.json ice_tcp_443): one entry, TCP only, from the router's
+/// else (server.json ice_tcp_443): one entry, TCP only, from the router's
 /// 443 to the port every stream shares, where the server listens in TCP
 /// (network/IceMuxTcp). Nothing of this host binds 443.
 ///

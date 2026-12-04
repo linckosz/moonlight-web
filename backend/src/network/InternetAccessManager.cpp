@@ -300,7 +300,7 @@ QJsonObject InternetAccessManager::statusJson() const
     QJsonObject obj;
     obj[QStringLiteral("active")] = m_Active;
     obj[QStringLiteral("domain")] = m_Domain;
-    // True when `domain` in settings.json is a user-owned FQDN, served as-is
+    // True when `domain` in server.json is a user-owned FQDN, served as-is
     // with a certificate the user provides.
     obj[QStringLiteral("custom_domain")] = m_CustomDomain;
     // Version of the stored consent record (0 when none). A record without a
@@ -325,7 +325,7 @@ QJsonObject InternetAccessManager::statusJson() const
     // never through the rendezvous, which is how every user reaches the app.
     // Offering it there is offering a choice that silently becomes another one.
     // The capability itself is untouched: it stays the last rung of the `auto`
-    // fallback chain for a LAN-IP browser, and a settings.json written by hand
+    // fallback chain for a LAN-IP browser, and a server.json written by hand
     // is still honoured. `transport_mode: "all"` (the `auto` chain, unchanged)
     // puts it back in the selector for those who reach the host directly — a
     // LAN IP, or a domain of their own. It stays offered while `wss` is the
@@ -436,7 +436,7 @@ void InternetAccessManager::ensureIdentifiers()
         }
     }
 
-    // Bring-your-own-domain: a valid FQDN in settings.json is the user's, so
+    // Bring-your-own-domain: a valid FQDN in server.json is the user's, so
     // keep it verbatim — rewriting the sentinel here would silently drop it at
     // every boot, and CertManager would then CN-check their certificate against
     // a domain they never asked for.

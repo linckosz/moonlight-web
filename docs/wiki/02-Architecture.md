@@ -116,7 +116,7 @@ Key invariants (hard-won, do not regress):
 | **Go, stdlib only** (introduction server, gateway) | `mw-rendezvous` and `mw-proxy` are the two pieces of this project exposed to the whole internet with no user in front of them. A poisoned dependency is a realistic way in, and neither has anything worth importing one for. See [Infrastructure Stack](10-Infrastructure-Stack.md). |
 | **A held WebSocket, not a published record** (reachability) | The address a browser needs is the reflexive candidate — a port that exists only while a connection is being made. There is nothing an instance could usefully announce in advance, so the line *is* the reachability. It also means opting in publishes no DNS record and takes no certificate, and therefore puts nothing in Certificate Transparency. |
 | **PowerDNS + dnsdist + Caddy in Docker** (infrastructure) | Official images, one process per container — the smallest self-hostable authoritative-DNS-with-API stack, which the project needs for its own names. See [Infrastructure Stack](10-Infrastructure-Stack.md). |
-| **Server-side settings** (`settings.json`) | The server is the single source of truth (no accounts/multi-user); per-browser *streaming* preferences live in `localStorage`, everything else server-side. |
+| **Server-side settings** (`server.json`) | The server is the single source of truth (no accounts/multi-user); per-browser *streaming* preferences live in `localStorage`, everything else server-side. |
 
 ## 2.4 Repository layout
 

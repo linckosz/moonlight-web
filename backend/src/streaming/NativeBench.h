@@ -32,7 +32,7 @@ bool parseEncoderTuningSpec(const QString& spec, mw::native::EncoderTuning& tuni
                             QString& error);
 
 /// The knobs a real native session runs with: the `MW_NATIVE_TUNING`
-/// environment variable when it is set, otherwise settings.json's hand-added
+/// environment variable when it is set, otherwise server.json's hand-added
 /// `native_tuning` (@p fromSettings), which reaches a SYSTEM worker the
 /// variable cannot. @p source, when given, names which one it was. Empty —
 /// the product — when neither is set.

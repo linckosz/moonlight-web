@@ -261,7 +261,7 @@ bool AppLinkStore::save() const
     root[QStringLiteral("version")] = 1;
     root[QStringLiteral("links")] = links;
 
-    // QSaveFile, as settings.json: a sibling file renamed over this one, so the
+    // QSaveFile, as server.json: a sibling file renamed over this one, so the
     // path never holds half a document, whatever happens during the write.
     QSaveFile file(m_FilePath);
     if (!file.open(QIODevice::WriteOnly)) {

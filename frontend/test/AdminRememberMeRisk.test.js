@@ -3,7 +3,7 @@
  * GPLv3 — see repository LICENSE.
  *
  * The warning at the top of the admin page when remembered devices stay signed
- * in longer than the default (remember_me_days in settings.json, issue #60).
+ * in longer than the default (remember_me_days in server.json, issue #60).
  * It shows above the default, closes only with its button, and comes back when
  * the value changes; it is built from whole numbers alone.
  */

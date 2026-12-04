@@ -49,7 +49,7 @@ struct OpusDecoder;
 // instance per session; the relay holds it and stops it with its connection.
 //
 // The administrator can refuse viewers' microphones while streams run
-// (settings.json viewer_mic_allowed, issue #69). Whether this process takes
+// (server.json viewer_mic_allowed, issue #69). Whether this process takes
 // them is a STATE (hostAllows()), not an event: start() and every packet read
 // it, so an instance that starts after the refusal is refused too. The server
 // sets it from its file at startup and at each change (allowAllByHost /
@@ -69,7 +69,7 @@ public:
     /// What the viewer reads when the administrator refused microphones.
     static constexpr const char* kRefusedByHost = "this host does not accept viewers' microphones";
 
-    /// @param device settings.json `mic_device` (MicOutput.h, makeOutput).
+    /// @param device server.json `mic_device` (MicOutput.h, makeOutput).
     explicit MicUplink(std::string device, OutputFactory output = nullptr);
     ~MicUplink();
 
@@ -126,7 +126,7 @@ public:
 
     /// The session's gate, before any device is looked at: why a requested
     /// microphone is refused, or empty. The administrator may refuse them all
-    /// (settings.json viewer_mic_allowed, issue #69). Otherwise it only lands
+    /// (server.json viewer_mic_allowed, issue #69). Otherwise it only lands
     /// where the game is when the streamed host is this machine (a remote
     /// Sunshine would never hear it: GameStream carries no microphone), and
     /// only the owner may send one, never an invited player — the clipboard's

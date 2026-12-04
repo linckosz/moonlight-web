@@ -28,7 +28,7 @@
  *            (libdatachannel, Qt's network categories); the browsers turn
  *            their pipeline diagnostics on.
  *
- * The admin page has one box, Debug (Advanced), kept in settings.json across
+ * The admin page has one box, Debug (Advanced), kept in server.json across
  * restarts. --debug turns debug on for one run and leaves the file alone; the
  * box then shows it on, and cannot turn it off. --verbose turns verbose alone on
  * for one run, without the debug options: a developer's switch, with no box.

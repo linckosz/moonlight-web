@@ -465,7 +465,7 @@ void run_app_settings_tests()
     // Re-granted: a portal that asked again wins over what was remembered.
     s.setPortalRestoreToken("portal-token-2");
     CHECK_EQ(s.portalRestoreToken(), QString("portal-token-2"));
-    // Writing the same value again is a no-op, not a rewrite of settings.json:
+    // Writing the same value again is a no-op, not a rewrite of server.json:
     // every session on the portal route would otherwise touch the file for a
     // token that did not change. Proved by re-writing the very same object by
     // hand in COMPACT form — writeAll() always indents, so a file that gained
@@ -558,7 +558,7 @@ void run_app_settings_tests()
     s.setDomain("nodot");
     CHECK_EQ(s.domain(), QString());
     // The name a pre-0.3 install registered is excluded by name: it is left in
-    // settings.json on every upgraded machine, and it is not the user's.
+    // server.json on every upgraded machine, and it is not the user's.
     s.setDomain("abcd1234.example.test");
     CHECK_EQ(s.domain(), QString());
     s.setDomain("MW_DOMAIN");
@@ -590,7 +590,7 @@ void run_app_settings_tests()
     CHECK(s.sessionMetricsAllowed());
     CHECK(s.updateRelayAllowed());
 
-    // The switch and a hand-edited settings.json are the same control, and
+    // The switch and a hand-edited server.json are the same control, and
     // each key still silences its own census alone.
     {
         QJsonObject obj = s.readAll();
@@ -951,7 +951,7 @@ void run_app_settings_tests()
     CHECK_EQ(s.rememberedTunnelPorts(), (QList<quint16>{5349}));
 
     // The LAN address the ports were obtained under, and all of them live in
-    // one object so a reader of settings.json sees them together.
+    // one object so a reader of server.json sees them together.
     s.setRouterLanIp("192.168.1.20");
     CHECK_EQ(s.routerLanIp(), QString("192.168.1.20"));
     CHECK_EQ(s.rememberedTunnelPorts(), (QList<quint16>{5349}));

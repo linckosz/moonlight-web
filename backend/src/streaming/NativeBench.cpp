@@ -940,7 +940,7 @@ QString effectiveTuningSpec(const QString& fromSettings, QString* source)
         if (source) *source = QStringLiteral("MW_NATIVE_TUNING");
         return env;
     }
-    if (source) *source = QStringLiteral("settings.json native_tuning");
+    if (source) *source = QStringLiteral("server.json native_tuning");
     return fromSettings.trimmed();
 }
 

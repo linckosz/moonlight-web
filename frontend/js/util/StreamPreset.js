@@ -189,7 +189,7 @@ function untouchedBeforePresets(settings) {
  *
  *   - A preset stored (`stream_preset`) is that preset: its values are put
  *     over the stored ones. This is how a first visit takes the server's
- *     preset, whose settings.json may hold no value of its own.
+ *     preset, whose server.json may hold no value of its own.
  *   - Custom stored keeps every value as it is.
  *   - Nothing stored is a browser from before presets: settings still at the
  *     defaults of then take @p defaultPreset, any other stay exactly as they

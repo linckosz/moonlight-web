@@ -76,11 +76,11 @@ export class AdminView {
     static TCP443_STUCK_NOTICE =
         'A TCP 443 port forward to this PC could not be removed: remove it in your box.';
 
-    // Shown while the list of router ports in settings.json
+    // Shown while the list of router ports in server.json
     // (router_ports_allowed) is refused: nothing is asked of the box until it is
     // mended. A fixed text, in English only; the rule it breaks is in the log.
     static PORT_LIST_REFUSED_NOTICE =
-        'The router port list in settings.json (router_ports_allowed) is refused, so nothing is asked of your box: the server log says why.';
+        'The router port list in server.json (router_ports_allowed) is refused, so nothing is asked of your box: the server log says why.';
 
     // Mirrors AuthManager::MIN_ADMIN_PASSWORD_LEN — checked here only to fail
     // fast; the backend refuses anything shorter regardless.
@@ -148,7 +148,7 @@ export class AdminView {
         this._availableTransports = [];
         this._upnpAvailable = false;
         this._behindAnotherNat = false; // the router's own address is not the public one
-        // Off in settings.json: the router is never asked, which is not the
+        // Off in server.json: the router is never asked, which is not the
         // same thing as a router that did not answer.
         this._upnpEnabled = true;
         this._customDomain = false;
@@ -789,7 +789,7 @@ export class AdminView {
         return prefix;
     }
 
-    // "One shared port for streams" (settings.json ice_udp_mux), read-only for
+    // "One shared port for streams" (server.json ice_udp_mux), read-only for
     // a view that may not write it. It is applied by a restart of the server,
     // so ticking it only asks, just under the box: Apply writes it, Cancel puts
     // the box back. TCP 443 has no box: the server asks for it when a browser
@@ -912,7 +912,7 @@ export class AdminView {
 
     /**
      * The warning above everything else when remembered devices stay signed in
-     * longer than the default (remember_me_days in settings.json, issue #60):
+     * longer than the default (remember_me_days in server.json, issue #60):
      * a device lost or stolen keeps its access that long. Only the button
      * closes it, and only for the value it was shown with: change the value,
      * and it is back. Built from whole numbers and translations alone.
@@ -1026,7 +1026,7 @@ export class AdminView {
         // it is selected here. The server omits it from available_transports
         // outside debug builds; when it does appear, the label says what it
         // needs rather than letting the choice look unconditional.
-        // A mode already in settings.json that the server no longer offers (wss
+        // A mode already in server.json that the server no longer offers (wss
         // outside a debug build, or a hand-written value) is listed anyway:
         // dropping it would leave the select showing "auto" while the saved
         // setting says otherwise, and the next save would silently change it.
@@ -1290,7 +1290,7 @@ export class AdminView {
                             : ''
                     }
 
-                    <!-- The list of router ports in settings.json is refused
+                    <!-- The list of router ports in server.json is refused
                          (PORT_LIST_REFUSED_NOTICE): a yes from the server, the
                          words this page's own. -->
                     ${

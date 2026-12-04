@@ -70,7 +70,7 @@ public:
     static QString seatId() { return QStringLiteral("self"); }
 
     /// Whether the owner of this machine wants it offered as a host at all —
-    /// settings.json "native_host_enabled", default true. A false here is not a
+    /// server.json "native_host_enabled", default true. A false here is not a
     /// capability verdict: the engine is installed and would work, it is simply
     /// not put in anyone's list (someone using MoonlightWeb as a front end for
     /// other hosts). Checked before the probe on purpose, so a machine that has

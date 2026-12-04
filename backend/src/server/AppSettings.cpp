@@ -662,7 +662,7 @@ void AppSettings::seedDocumentedDefaults()
         if (fidelity.isBool()) {
             const QString moved =
                 fidelity.toBool() ? QStringLiteral("always") : QStringLiteral("auto");
-            Logger::info(QString("settings.json: keyboard_layout_fidelity %1 -> \"%2\"")
+            Logger::info(QString("server.json: keyboard_layout_fidelity %1 -> \"%2\"")
                              .arg(fidelity.toBool() ? "true" : "false", moved));
             obj["keyboard_layout_fidelity"] = moved;
             changed = true;
@@ -737,7 +737,7 @@ void AppSettings::seedDocumentedDefaults()
     // moved to each browser's Settings → Video codec, where it is chosen per
     // device — the one on Ethernet — rather than for every browser at once.
     if (obj.contains("native_video_codec")) {
-        Logger::info(QString("settings.json: native_video_codec=%1 dropped — PyroWave is "
+        Logger::info(QString("server.json: native_video_codec=%1 dropped — PyroWave is "
                              "chosen per browser now (Settings → Video codec)")
                          .arg(obj.value("native_video_codec").toString()));
         obj.remove("native_video_codec");
@@ -950,7 +950,7 @@ int readLimit(const QJsonObject& obj, const char* key)
         n = limitNumber(v.toString());
     }
     if (n < 0) {
-        Logger::warning(QString("settings.json: %1 is not a whole number from 0 to %2 — no limit")
+        Logger::warning(QString("server.json: %1 is not a whole number from 0 to %2 — no limit")
                             .arg(QLatin1String(key))
                             .arg(AppSettings::kLimitMax));
         return 0;
@@ -998,12 +998,12 @@ AppSettings::StreamLimits AppSettings::streamLimits() const
         const QString text =
             res.isDouble() ? QString::number(res.toDouble(), 'f', 0) : res.toString();
         if (!parseStreamResolution(text, &limits.width, &limits.height))
-            Logger::warning(QString("settings.json: max_allowed_stream_resolution \"%1\" is not "
+            Logger::warning(QString("server.json: max_allowed_stream_resolution \"%1\" is not "
                                     "WIDTHxHEIGHT (\"1920x1080\", \"1920\", \"0x1440\", \"0\") — "
                                     "no limit")
                                 .arg(text));
     } else if (!res.isUndefined() && !res.isNull()) {
-        Logger::warning("settings.json: max_allowed_stream_resolution is not WIDTHxHEIGHT — "
+        Logger::warning("server.json: max_allowed_stream_resolution is not WIDTHxHEIGHT — "
                         "no limit");
     }
     // Encoders take even sides.
@@ -1864,7 +1864,7 @@ void AppSettings::setUpnpEnabled(bool enabled)
 
 bool AppSettings::internetAccessEnabled() const
 {
-    // Off on a LAN-only instance whatever the file says: a settings.json
+    // Off on a LAN-only instance whatever the file says: a server.json
     // carried over from an install that had it on must open nothing here.
     if (mw::edition::lanOnly()) return false;
     QJsonObject obj = readAll();
@@ -2046,7 +2046,7 @@ QString AppSettings::domain() const
     const QString uid = uniqueId();
     const QString retired = uid.isEmpty() ? baseDomain : (uid + QLatin1Char('.') + baseDomain);
 
-    // A valid FQDN in settings.json that is NOT that retired name belongs to
+    // A valid FQDN in server.json that is NOT that retired name belongs to
     // the user: they own the zone and the certificate, and we serve it as-is.
     QJsonObject obj = readAll();
     QString stored = obj.value("domain").toString();
@@ -2437,8 +2437,8 @@ void AppSettings::migrateHostApps()
                                     {"source", "user"}});
         }
         obj.remove("gamescope_apps");
-        Logger::info(QStringLiteral("settings.json: %1 gamescope app(s) moved to host_apps")
-                         .arg(old.size()));
+        Logger::info(
+            QStringLiteral("server.json: %1 gamescope app(s) moved to host_apps").arg(old.size()));
         changed = true;
     }
     // An entry written in by hand, without the server's fields: given them.

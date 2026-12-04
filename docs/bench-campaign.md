@@ -169,7 +169,7 @@ because a real debug build is ten times slower in the convert stage, so the only
 way to measure was a Release tree carrying `QT_DEBUG` — a recipe no CI binary
 could satisfy. The runtime guard was always the real one: `latency_flag_enabled`
 defaults to false. It is a **file-only** setting — no switch in the UI, no write
-route — so arming a bench machine means editing its `settings.json` and
+route — so arming a bench machine means editing its `server.json` and
 restarting the server. Nothing on a player's machine can turn it on by accident.
 
 **A virtual display cannot carry the flag.** Measured 09/09/2026 and worth the
@@ -272,7 +272,7 @@ Three things make it a measurement rather than an anecdote:
   `scripts/bench/keyboard/*.json` — add a layout by adding a file.
 
 **Arming it.** `keyboard_debug` is an instrument, not a preference: it is
-**not seeded** into `settings.json` and there is no UI for it. Add the key by
+**not seeded** into `server.json` and there is no UI for it. Add the key by
 hand, and the *next stream* picks it up — the worker reads the file when it
 starts, so no restart is needed. `-WriteSettings` lets the script add and remove
 it itself, restoring the file byte for byte on the way out; without that switch
@@ -632,7 +632,7 @@ wherever the machine allows it.
 
 - *Not one `[KBD]` line while keys were typed* → look in the **worker** log,
   not `moonlightweb.log`: keys are handled by the process that owns the
-  session. Then check `keyboard_debug` in the `settings.json` the host really
+  session. Then check `keyboard_debug` in the `server.json` the host really
   reads — a `--dev` instance has its own.
 - *The verdicts are all about the wrong key* → the table went out of step
   because one entry logged nothing. Only **printable** keys produce a line by

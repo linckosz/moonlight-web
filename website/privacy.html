@@ -94,7 +94,7 @@
   <p data-i18n-html="p.stop"><strong>To stop it</strong>, use <strong>Settings › Privacy</strong> in the app. It turns
     all three off at once, takes effect immediately, and can only be changed from the PC itself; the update check
     then asks GitHub directly.</p>
-  <p data-i18n-html="p.keys">In <code>settings.json</code>, <code>"update_relay_enabled": false</code> sends the update
+  <p data-i18n-html="p.keys">In <code>server.json</code> (<code>settings.json</code> until 0.5.0), <code>"update_relay_enabled": false</code> sends the update
     check straight to GitHub instead, and <code>"session_metrics_enabled": false</code> stops the counts and the
     error reports. The <code>MW_NO_TELEMETRY=1</code> environment variable stops everything, the update check
     included.</p>

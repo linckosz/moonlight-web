@@ -20,7 +20,7 @@ This wiki is the canonical technical documentation for contributors and for AI c
 | 4 | [Frontend](04-Frontend.md) | Vanilla JS app: views/overlays, renderers, audio pipeline, input, i18n |
 | 5 | [Streaming & Transports](05-Streaming-and-Transports.md) | Transport fallback chain, video/audio/input mechanics, canvas vs `<video>`, HDR limitations, workarounds |
 | 6 | [Security](06-Security.md) | Auth (PIN/certificate/host-key), sessions, rate limiting, TLS, the pairing signature that keeps the introduction server out of the middle, the versioned internet consent |
-| 7 | [Settings Reference](07-Settings-Reference.md) | Every `settings.json` key, `.env` variables, build-time embedded secrets |
+| 7 | [Settings Reference](07-Settings-Reference.md) | Every `server.json` key, `.env` variables, build-time embedded secrets |
 | 8 | [REST API](08-REST-API.md) | Every HTTP endpoint and WebSocket surface exposed by the server |
 | 9 | [Installers & Packaging](09-Installers-and-Packaging.md) | Windows (Inno Setup, SignPath, not in effect yet), macOS (.pkg, Homebrew cask), Linux (.deb/.rpm/AppImage, signed APT/DNF repositories, AUR), Docker images on GHCR, services, auto-update |
 | 10 | [Infrastructure Stack](10-Infrastructure-Stack.md) | The one public VM: introduction server, bootstrap entry page, STUN, authoritative DNS, update relay & censuses — Docker stack, installer, manual steps |

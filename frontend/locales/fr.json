@@ -845,7 +845,7 @@
         "rememberMeRiskTitleYear": "Les appareils mémorisés restent connectés {{days}} jours (1 an)",
         "rememberMeRiskTitleYears": "Les appareils mémorisés restent connectés {{days}} jours ({{years}} ans)",
         "rememberMeRiskBody": "Un appareil connecté avec « Se souvenir de moi » garde son accès jusqu'à ce qu'il passe {{days}} jours sans ouvrir MoonlightWeb. S'il est perdu ou volé, celui qui l'a peut utiliser ce serveur pendant tout ce temps, sauf si vous le révoquez dans Sessions actives ci-dessous.",
-        "rememberMeRiskSource": "La valeur par défaut est de {{default}} jours. Celle-ci vient de <code>remember_me_days</code> dans settings.json.",
+        "rememberMeRiskSource": "La valeur par défaut est de {{default}} jours. Celle-ci vient de <code>remember_me_days</code> dans server.json.",
         "rememberMeRiskAck": "Je reconnais le risque",
         "rememberMeRiskNote": "Il reviendra si la valeur change.",
         "rememberMeRiskAckFailed": "L'acquittement n'a pas pu être enregistré.",

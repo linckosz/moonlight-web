@@ -12,7 +12,7 @@
   "li.errors": "<strong>错误报告</strong>：串流遇到错误后，最多每 15 分钟发送一份报告，包含 PC 和参与的浏览器页面的错误与警告行，以及构建版本和串流概况。地址、机器名和用户名、密钥、链接以及应用标题会先在你的 PC 上删除，我们的服务器还会再过滤一次。报告最多保存 90 天。",
   "p.noaddr": "不保存任何地址。统计数据进入我们自己的分析系统，以每天更换的哈希表示，接收它们的服务器不保留访问日志。",
   "p.stop": "<strong>要关闭</strong>，请在应用中使用 <strong>设置 › 隐私</strong>。它会一次关闭全部三项，立即生效，并且只能在 PC 本机上更改；之后更新检查会直接访问 GitHub。",
-  "p.keys": "在 <code>settings.json</code> 中，<code>\"update_relay_enabled\": false</code> 会让更新检查改为直接访问 GitHub，<code>\"session_metrics_enabled\": false</code> 会停止统计和错误报告。环境变量 <code>MW_NO_TELEMETRY=1</code> 会停止一切，包括更新检查。",
+  "p.keys": "在 <code>server.json</code>（0.5.0 及之前为 <code>settings.json</code>）中，<code>\"update_relay_enabled\": false</code> 会让更新检查改为直接访问 GitHub，<code>\"session_metrics_enabled\": false</code> 会停止统计和错误报告。环境变量 <code>MW_NO_TELEMETRY=1</code> 会停止一切，包括更新检查。",
   "h2.internet": "互联网访问",
   "p.internet.off": "互联网访问默认关闭，直到所有者在安装程序或管理页面中开启。",
   "p.internet.how": "开启后，PC 会与 <code>stream.moonlightweb.top</code> 保持一条连接，由它把浏览器介绍给 PC。该服务器转发连接建立过程，其中包含双方的地址。保护串流的密钥由你 PC 的配对密钥担保，而该服务器从未见过这个配对密钥，因此它无法插入到中间。双方连接后，它就退出通信路径。",

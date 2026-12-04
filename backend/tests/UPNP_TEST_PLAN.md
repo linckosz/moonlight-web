@@ -122,7 +122,7 @@ Ouvrir https://localhost dans un navigateur :
 6. Verifier que le stream fonctionne (video + audio + input)
 7. Un deuxieme navigateur sur le tunnel : `[UPNP] tunnel: claimed 3479 …` apres que le
    premier a ete servi, jamais en le bloquant
-8. `settings.json` porte `router_ports` ; un redemarrage reutilise les memes numeros
+8. `server.json` porte `router_ports` ; un redemarrage reutilise les memes numeros
    (`[UPNP] tunnel: claimed 3478 …` sans `after skipping`)
 
 ### 4b. Deux hotes MoonlightWeb sur le meme LAN

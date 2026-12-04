@@ -1267,7 +1267,7 @@ export class SettingsView {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
 
         // Persist to server from the host's own page at localhost, so
-        // settings.json is updated and all other clients get these defaults on
+        // server.json is updated and all other clients get these defaults on
         // first visit. Only where the host gives this browser admin access,
         // which it gives nobody in booth mode: the address says nothing of it.
         const host = window.location.hostname;

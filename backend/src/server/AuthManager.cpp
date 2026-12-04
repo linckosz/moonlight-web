@@ -1637,7 +1637,7 @@ void AuthManager::destroyAllSessions()
 
 void AuthManager::purgeExpiredSessions()
 {
-    // The administrator's setting written off by hand in settings.json: the
+    // The administrator's setting written off by hand in server.json: the
     // TVs let in for a short while go here at the latest (S6).
     if (!shortApprovalAllowed()) endShortLanHttpSessions();
 

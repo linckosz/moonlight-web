@@ -296,7 +296,7 @@ void run_router_sweep_tests()
         CHECK(b.core.sweep(line).outcome == Swept::Removed);
         CHECK(b.gw.table.isEmpty() && b.record.lines.isEmpty());
     }
-    // The entry on TCP 443 of a run that was killed (settings.json
+    // The entry on TCP 443 of a run that was killed (server.json
     // ice_tcp_443, Tcp443Guard): the router's 443 towards the streams' shared
     // port. Taken back at the next start as any other line is, under the same
     // address, and by the same rules.

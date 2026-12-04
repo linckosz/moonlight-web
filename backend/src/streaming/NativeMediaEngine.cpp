@@ -313,7 +313,7 @@ void NativeMediaEngine::startCapture(const StartParams& params)
     // The bench's encoder knobs, on a real session, from the environment: the
     // one way to put two encoder settings in front of a person on the same
     // screen (plan v2 §5, the A/B). Or, when the variable is absent, from
-    // settings.json's hand-added "native_tuning", which the server read at
+    // server.json's hand-added "native_tuning", which the server read at
     // /start and handed down: a SYSTEM worker gets its environment from the
     // launcher service, built from SYSTEM's, and its own AppData is
     // systemprofile's, so neither the variable nor the file would reach it.
@@ -1124,7 +1124,7 @@ mw::native::FpsStep NativeMediaEngine::setClientFpsStep(int fps)
         refused.why = m_Subscriber ? "the shared feed keeps its pace" : "no session";
         return refused;
     }
-    // The administrator's frame rate (settings.json max_allowed_frame_rate):
+    // The administrator's frame rate (server.json max_allowed_frame_rate):
     // a step goes no higher, and none at all when the stream is there already.
     if (m_FpsLimit > 0 && fps > m_FpsLimit) {
         const int base = m_Session->cadenceStatus().baseFps;
@@ -1167,7 +1167,7 @@ void NativeMediaEngine::setClientBitrate(int kbps)
         qWarning() << "[NativeMediaEngine] Ignoring a client bitrate of" << kbps << "kbps";
         return;
     }
-    // Nor above the administrator's (settings.json max_allowed_bitrate).
+    // Nor above the administrator's (server.json max_allowed_bitrate).
     if (m_BitrateLimitKbps > 0 && kbps > m_BitrateLimitKbps) kbps = m_BitrateLimitKbps;
     if (m_Session) m_Session->setTargetBitrate(kbps);
 }

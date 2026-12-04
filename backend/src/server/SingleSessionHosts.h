@@ -35,7 +35,7 @@
 // outlives a restart of this server. A host that was never seen failing is
 // assumed able, as before.
 //
-// One small file of its own (dual-support.json beside settings.json): host
+// One small file of its own (dual-support.json beside server.json): host
 // uuids only, nothing about the viewer.
 class SingleSessionHosts
 {

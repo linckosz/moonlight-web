@@ -593,7 +593,7 @@ void registerSystemRoutes(HttpServer& server, AppSettings& appSettings, AuthMana
                 // ⚠️ `native_host_enabled` is deliberately NOT accepted here,
                 // nor anywhere else the application can reach. It is true on
                 // every install and is turned off only by an administrator
-                // editing settings.json — documented in the wiki, mentioned
+                // editing server.json — documented in the wiki, mentioned
                 // nowhere in the app or the installer. A route that wrote it
                 // would be the first step towards a control that asks every
                 // user a question almost none of them has a reason to answer.
@@ -718,7 +718,7 @@ void registerSystemRoutes(HttpServer& server, AppSettings& appSettings, AuthMana
     server.router()->get("/api/native/status", [&appSettings](const HttpRequest& req) {
         const bool local = req.isLocal && !req.viaTunnel;
 
-        // Switched off in settings.json: the honest answer is "not offered",
+        // Switched off in server.json: the honest answer is "not offered",
         // and nothing below it applies — there is no probe to report, and the
         // machine's hardware is none of the caller's business when the engine
         // is not on offer in the first place.
@@ -729,7 +729,7 @@ void registerSystemRoutes(HttpServer& server, AppSettings& appSettings, AuthMana
             off["reason"] = QStringLiteral("Disabled");
             if (local)
                 off["diagnostic"] =
-                    QStringLiteral("disabled by native_host_enabled in settings.json");
+                    QStringLiteral("disabled by native_host_enabled in server.json");
             return HttpResponse::json(off);
         }
 
@@ -1142,7 +1142,7 @@ void registerSystemRoutes(HttpServer& server, AppSettings& appSettings, AuthMana
         // make: whether to show the box at all (a desktop session with a
         // login-item mechanism — never under a service supervisor), and
         // whether it is ticked. The second is read from the OS, not from
-        // settings.json: the installer, the tray and the user's own hands
+        // server.json: the installer, the tray and the user's own hands
         // all write the same login item, and the box must agree with them.
         obj["autostart_supported"] = Autostart::isSupported();
         obj["autostart_enabled"] = Autostart::isSupported() && Autostart::isLoginItemInstalled();
@@ -1162,7 +1162,7 @@ void registerSystemRoutes(HttpServer& server, AppSettings& appSettings, AuthMana
         obj["verbose_logs"] = mw::run::verbose();
         obj["verbose_logs_cli"] = mw::run::verboseFromCli();
         // How long a remembered device stays signed in (issue #60): the value in
-        // force, set in settings.json only, and the one the owner acknowledged.
+        // force, set in server.json only, and the one the owner acknowledged.
         // The page warns above the default until both are the same.
         obj["remember_me_days"] = authManager.rememberMeDays();
         obj["remember_me_days_default"] = AppSettings::kRememberMeDaysDefault;
@@ -1413,7 +1413,7 @@ void registerSystemRoutes(HttpServer& server, AppSettings& appSettings, AuthMana
         obj["viewer_lan"] = viewerOnLan ? viewerOnLan(req) : false;
 
         // Normalise "auto" → "hevc" (the old "auto" default is replaced by explicit HEVC).
-        // Existing settings.json entries with "video_codec":"auto" are migrated on read.
+        // Existing server.json entries with "video_codec":"auto" are migrated on read.
         VideoCodec codec = appSettings.videoCodec();
         QString codecStr = AppSettings::videoCodecToString(codec);
         if (codecStr == "auto") codecStr = "hevc";
@@ -1471,7 +1471,7 @@ void registerSystemRoutes(HttpServer& server, AppSettings& appSettings, AuthMana
         // shows its button only when the owner wrote true in settings.json.
         obj["keyboard_mapping"] = appSettings.keyboardMapping();
         // Click-to-photon latency flag: read-only here. It has no switch in the
-        // UI and no write route — it is armed by hand in settings.json and read
+        // UI and no write route — it is armed by hand in server.json and read
         // at startup, because it paints a tricolour band on the host's screen at
         // every click.
         //

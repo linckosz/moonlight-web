@@ -59,7 +59,7 @@ struct Server
     int spent = 0;           // how many keys were redeemed
     QStringList refusedFrom; // the addresses a key that opened nothing came from
 
-    /// @p rememberMeDays, when given, is written to settings.json first, as the
+    /// @p rememberMeDays, when given, is written to server.json first, as the
     /// owner would before starting the server.
     explicit Server(int rememberMeDays = 0)
     {

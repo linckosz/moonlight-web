@@ -608,7 +608,7 @@ static bool serverRunning()
 }
 
 // HTTPS port the running server answers on, or 0 when none does. Asked of the
-// server itself: the port in this account's settings.json is the one it last
+// server itself: the port in this account's server.json is the one it last
 // wrote, not always the one it holds now.
 static quint16 findRunningHttpsPort()
 {
@@ -1020,7 +1020,7 @@ static int runClearAdminPasswordCommand(quint16 persistedHttpsPort, bool assumeY
 // `moonlightweb --max-allowed-frame-rate 60 --max-allowed-bitrate 40
 //  --max-allowed-stream-resolution 1920x1080`: the administrator's ceilings
 // (AppSettings::streamLimits), written by the running instance into its own
-// settings.json — a service runs as another user, with a file of its own.
+// server.json — a service runs as another user, with a file of its own.
 // Each is optional; 0 lifts it. Every stream started afterwards holds to them.
 static int runStreamLimitsCommand(quint16 persistedHttpsPort, const std::optional<QString>& fps,
                                   const std::optional<QString>& mbps,
@@ -1108,7 +1108,7 @@ static int runStreamLimitsCommand(quint16 persistedHttpsPort, const std::optiona
 
 // `moonlightweb --allow-viewer-microphone on|off`: whether this host takes a
 // viewer's microphone at all (issue #69, AppSettings::viewerMicAllowed),
-// written by the running instance into its own settings.json, like the
+// written by the running instance into its own server.json, like the
 // ceilings above. Off also closes the microphones of the streams running.
 static int runViewerMicCommand(quint16 persistedHttpsPort, const QString& value)
 {
@@ -1788,7 +1788,7 @@ using mw::edition::kDevSignalingPort;
 // block base + slot, RouterPortPools.h) so simultaneous streams never collide
 // on it; the router forwards an external port to it, claimed per slot by
 // RouterPortAllocator. The packages and the dev firewall rule open the block.
-// Whether the streams share ports in this run (settings.json ice_udp_mux, and
+// Whether the streams share ports in this run (server.json ice_udp_mux, and
 // the ports could be bound). Set once, as the server starts.
 static bool g_StreamMuxInUse = false;
 // The port a stream slot binds when it has a socket of its own: base + slot,
@@ -1801,7 +1801,7 @@ static quint16 slotMediaPort(int slot)
 // The shared ports and their holes in the router (IceMuxPorts), once started.
 // Set as the server starts, cleared before it goes.
 static IceMuxPorts* g_StreamMuxPorts = nullptr;
-// The shared port the router's TCP 443 leads to as well (settings.json
+// The shared port the router's TCP 443 leads to as well (server.json
 // ice_tcp_443, RouterPortAllocator::tcp443LeadsTo()); 0 when it leads to none
 // of this host's. On the main thread.
 static quint16 g_Tcp443LeadsTo = 0;
@@ -2117,7 +2117,7 @@ int main(int argc, char* argv[])
     // the Sunshine installer and the `headless` flag the API reports.
     mw::confirmDisplayServer(app.platformName() != QLatin1String("offscreen"));
     // --dev has to be read straight from argv: the application name decides where
-    // every piece of state lives (settings.json, the single-instance lock, logs,
+    // every piece of state lives (server.json, the single-instance lock, logs,
     // the QSettings host list and client identity), and it must be set before any
     // of them is touched — long before QCommandLineParser runs.
     mw::edition::init(argc, argv);
@@ -2141,7 +2141,7 @@ int main(int argc, char* argv[])
 
     // The Windows release build is windowless (no console): capture Qt messages
     // and default to a log file. --log overrides the path. The file lives in the
-    // per-user data dir (next to settings.json/cert), NOT next to the exe: an
+    // per-user data dir (next to server.json/cert), NOT next to the exe: an
     // admin install under Program Files is not writable by the user session, so
     // a log there would silently fail to open. Platform paths:
     //   Windows: %AppData%\MoonlightWeb\MoonlightWeb\logs
@@ -2481,7 +2481,7 @@ int main(int argc, char* argv[])
     parser.addOption(localRequestOption);
 
     // The administrator's ceilings, written into the running instance's
-    // settings.json (AppSettings::streamLimits). Any of the three, together.
+    // server.json (AppSettings::streamLimits). Any of the three, together.
     QCommandLineOption maxFrameRateOption(
         "max-allowed-frame-rate",
         "Hold every stream to this frame rate (0 for no limit), then exit", "fps");
@@ -2602,7 +2602,7 @@ int main(int argc, char* argv[])
     parser.addOption(configOption);
 
     // Diagnostic modes for this run (common/RunFlags.h). The admin page's
-    // boxes turn the same ones on for good; these leave settings.json alone.
+    // boxes turn the same ones on for good; these leave server.json alone.
     QCommandLineOption debugOption(
         "debug", "Debug mode for this run: the options of a debug build, the browsers' "
                  "console sent to the client log");
@@ -2781,7 +2781,7 @@ int main(int argc, char* argv[])
     // for a second server launch (which would try to surface an admin page
     // nobody can see); and before seedDocumentedDefaults(), so querying the
     // service as a different user than it runs as does not leave a stray
-    // settings.json behind in that user's home.
+    // server.json behind in that user's home.
     if (parser.isSet(statusOption)) return runStatusCommand(targetHttpsPort());
     if (parser.isSet(newPinOption)) return runNewPinCommand(targetHttpsPort());
     if (parser.isSet(setAdminPasswordOption)) return runSetAdminPasswordCommand(targetHttpsPort());
@@ -3123,7 +3123,7 @@ int main(int argc, char* argv[])
     const int kMaxSlots = qMax(kTotalSlots, kSlotPlan.maxSlots);
     SessionPool g_Pool(signalingPort, kSlotPlan.extraBase, kTotalSlots, kMaxSlots);
 
-    // The UDP ports every stream shares (settings.json ice_udp_mux; a
+    // The UDP ports every stream shares (server.json ice_udp_mux; a
     // prototype, off unless asked for, or unless the build is the DEV
     // edition and the file says nothing). Made here, ahead of the router's
     // allocator, which reaches it from a thread of its own and must go first;
@@ -3921,7 +3921,7 @@ int main(int argc, char* argv[])
                                  .arg(base + mw::routerports::kMediaPortCount - 1);
     }
     // The ports the router may forward, when the owner lists them
-    // (settings.json router_ports_allowed, network/AllowedPorts.h): read once,
+    // (server.json router_ports_allowed, network/AllowedPorts.h): read once,
     // here, before anything asks a router or binds a shared port, against the
     // ports this server really listens on. Refused whole on any doubt, said
     // once with the rule it breaks; never mended.
@@ -3969,7 +3969,7 @@ int main(int argc, char* argv[])
     // and then only with UPnP on and Internet Access consented.
     RouterPortAllocator routerPorts(&appSettings);
     // TCP 443 on the router, for a browser on a network that lets out nothing
-    // else (settings.json ice_tcp_443): asked for by the allocator once the
+    // else (server.json ice_tcp_443): asked for by the allocator once the
     // streams' shared port has its TCP hole, at the address browsers reach
     // this host at. What it leads to is told to the streams that start after.
     routerPorts.setTcp443(&tcp443Probe, [&internetAccess]() { return internetAccess.publicIp(); });
@@ -4061,7 +4061,7 @@ int main(int argc, char* argv[])
             // to turn it off.
             qInfo().noquote() << QStringLiteral(
                                      "[IceMux] on: streams share UDP port %1; \"ice_udp_mux\": "
-                                     "false in settings.json turns it off")
+                                     "false in server.json turns it off")
                                      .arg(g_IceMux.port(IceMux::kBlock));
             // The bench key of a stream that refuses its shared ports
             // (streaming/MuxRefuse.h): never on unnoticed.
@@ -4207,7 +4207,7 @@ int main(int argc, char* argv[])
     // Only runs for a host that serves a domain of its own. Check whether the
     // embedded cert (MW_CERT_PEM/MW_CERT_KEY) has a CN matching it.
     //
-    // If the CN matches, restore the env-var references in settings.json,
+    // If the CN matches, restore the env-var references in server.json,
     // overriding any file paths left over from an earlier configuration.
     //
     // If the CN does NOT match, leave settings as-is; loadCert() falls through
@@ -4470,7 +4470,7 @@ int main(int argc, char* argv[])
     registerHostAppRoutes(server, appSettings);
 
     // Links straight to one app of one host (issue #63): kept beside
-    // settings.json, so a --dev instance keeps its own.
+    // server.json, so a --dev instance keeps its own.
     AppLinkStore appLinks(QFileInfo(appSettings.filePath()).absolutePath() + QLatin1Char('/') +
                           AppLinkStore::fileName());
     appLinks.load();
@@ -5243,7 +5243,7 @@ int main(int argc, char* argv[])
         int reqFallbackW = reqMatchDisplay ? boxSide("stream_fallback_width") : 0;
         int reqFallbackH = reqMatchDisplay ? boxSide("stream_fallback_height") : 0;
 
-        // The administrator's ceilings (settings.json max_allowed_*, issue
+        // The administrator's ceilings (server.json max_allowed_*, issue
         // #53), on every host, the native one and its virtual display
         // included. The browser holds itself to them already; this is what
         // makes them hold for an older page, or one that ignores them.
@@ -5963,7 +5963,7 @@ int main(int argc, char* argv[])
             // the other settings a SYSTEM worker cannot read (StreamWorkerHost).
             cfg["mic"] = reqMic;
             // The administrator's word on it (issue #69): a SYSTEM worker reads
-            // another account's settings.json, so it travels here too.
+            // another account's server.json, so it travels here too.
             cfg["micAllowed"] = appSettings.viewerMicAllowed();
             // The browser's opt-in to decode through a gap instead of demanding
             // a keyframe. The worker owns the media engine, so the flag has to
@@ -5978,7 +5978,7 @@ int main(int argc, char* argv[])
             cfg["mwsrZones"] = body["mwsr_map"].toBool(false);
             cfg["fpsCeiling"] = reqFpsCeiling;
             // The administrator's ceilings (setStreamLimits): a SYSTEM worker
-            // reads another profile's settings.json, so they travel here.
+            // reads another profile's server.json, so they travel here.
             cfg["fpsLimit"] = limits.fps;
             cfg["bitrateLimitKbps"] = limits.bitrateMbps * 1000;
             cfg["clientRefreshMilliHz"] = body["client_refresh_mhz"].toInt(0);
@@ -9510,7 +9510,7 @@ int main(int argc, char* argv[])
 
     // Keyboard diagnostics: one line per printable key press saying how it was
     // resolved and what the host makes of it. Off unless "keyboard_debug" was
-    // added to settings.json by hand — see AppSettings::keyboardDebug(). Both
+    // added to server.json by hand — see AppSettings::keyboardDebug(). Both
     // halves are set here because they answer different halves of the question:
     // the codec knows what went on the wire, the native module knows what its
     // own layout did with it, and neither can speak for the other.

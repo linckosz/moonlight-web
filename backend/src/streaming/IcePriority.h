@@ -68,7 +68,7 @@ inline uint16_t publicPortFor(uint16_t localPort, bool onSharedPorts, uint16_t o
 
 /// The router-side port of the second copy of a passive TCP candidate, where
 /// the router leads its TCP 443 to the port the candidate listens on
-/// (settings.json ice_tcp_443).
+/// (server.json ice_tcp_443).
 inline constexpr uint16_t kTcp443 = 443;
 /// Below a reflexive address's, above a relay's: the last candidate of the
 /// connection, whatever its interface.

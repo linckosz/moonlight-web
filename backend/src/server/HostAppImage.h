@@ -24,7 +24,7 @@
 /**
  * @brief The image on a card of the native host's apps (AppSettings::hostApps).
  *
- * One PNG per app, host-app-images/<id>.png beside settings.json, always the
+ * One PNG per app, host-app-images/<id>.png beside server.json, always the
  * card's own shape: 600×800, the 3:4 portrait the grid shows (apps.css). What
  * the owner sends is decoded, cropped to cover that shape and encoded again —
  * which also drops whatever the file carried besides pixels. A launcher

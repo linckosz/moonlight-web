@@ -3,7 +3,7 @@
  */
 
 /**
- * The administrator's ceilings (settings.json max_allowed_frame_rate,
+ * The administrator's ceilings (server.json max_allowed_frame_rate,
  * max_allowed_bitrate, max_allowed_stream_resolution — issue #53), as the
  * server states them in GET /api/settings/streaming. 0 is no limit.
  *

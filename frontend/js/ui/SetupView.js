@@ -380,7 +380,7 @@ export class SetupView {
     //
     // ⚠️ NOT a question. Whether this machine offers itself is
     // `native_host_enabled`, which is true for every install and has no UI at
-    // all — an administrator turns it off by editing settings.json, and that is
+    // all — an administrator turns it off by editing server.json, and that is
     // documented in the wiki only. Asking here would put a decision in front of
     // every user that almost none of them has any reason to make, and the one
     // who does is not looking for it in a first-run wizard.

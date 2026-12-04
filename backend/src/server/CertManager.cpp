@@ -811,7 +811,7 @@ bool CertManager::pairFromSources(const QString& certPem, const QString& certKey
                 QString("cert_pem (%1) gave a certificate but cert_key (%2) gave no private "
                         "key: it is neither set in this server's environment nor a readable "
                         "file, and no privkey.pem, key.pem or %3.key beside the certificate "
-                        "matches it. Set cert_key in settings.json to the key file's path, "
+                        "matches it. Set cert_key in server.json to the key file's path, "
                         "readable by the account the server runs as.")
                     .arg(certFile, certKey, QFileInfo(certFile).completeBaseName()));
     } else {
@@ -819,7 +819,7 @@ bool CertManager::pairFromSources(const QString& certPem, const QString& certKey
             SourceFailure::Unusable,
             QString("cert_pem (%1) gave a certificate but cert_key (%2) gave no private "
                     "key: it is neither set in this server's environment nor a readable file. "
-                    "Set cert_key in settings.json to the key file's path, readable by the "
+                    "Set cert_key in server.json to the key file's path, readable by the "
                     "account the server runs as, or %2 in the server's own environment.")
                 .arg(certSource, certKey));
     }

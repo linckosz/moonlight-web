@@ -168,7 +168,7 @@ public:
     /// network only (setEmitLanHostCandidate), like any internal address.
     /// A TCP candidate is judged by `tcpPorts`, the ones forwarded in TCP.
     /// `tcp443`: the one of those the router's TCP 443 leads to as well, 0 for
-    /// none (settings.json ice_tcp_443): the passive TCP candidate on that
+    /// none (server.json ice_tcp_443): the passive TCP candidate on that
     /// port has a second copy at the public address, on port 443, for a
     /// browser on a network that lets out nothing else. Last of all.
     void setSharedPublicPorts(const std::string& publicIP, std::vector<uint16_t> ports,

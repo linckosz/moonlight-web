@@ -34,7 +34,7 @@
 /// secure desktop is out of its reach for that stream.
 namespace mw::capturekey {
 
-/// Whether @p spec (settings.json's native_tuning, or MW_NATIVE_TUNING) asks
+/// Whether @p spec (server.json's native_tuning, or MW_NATIVE_TUNING) asks
 /// for Windows.Graphics.Capture: its `capture=wgc` alone, items split on
 /// commas or semicolons, the last one said winning, spaces and case ignored,
 /// as in the native host's parser. The spec's other keys are the native

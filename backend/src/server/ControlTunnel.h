@@ -129,7 +129,7 @@ public:
 
     /// A TCP connection that came in on the streams' shared port and whose
     /// first frame names one of this tunnel's ICE agents (network/IceMuxTcp,
-    /// by the router's TCP 443: settings.json ice_tcp_443): it is taken out
+    /// by the router's TCP 443: server.json ice_tcp_443): it is taken out
     /// of the listener and offered to that agent, in this process, whose own
     /// gate decides as for a connection to its own listener. On the main
     /// thread. One for a peer that is gone is closed.

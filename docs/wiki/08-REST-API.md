@@ -115,7 +115,7 @@ address changed hands out the current form without being revoked.
   so the bootstrap infers it. The bootstrap carries the token across the handover
   and the guest's page ends up at `/p#{id}&t={token}`. A link minted before this
   and spelling the page out (`#p=/p&t={token}`) is still honoured.
-- Otherwise, with a `domain` of your own in `settings.json` ([Settings §7.5](07-Settings-Reference.md#75-bring-your-own-domain--certificate)):
+- Otherwise, with a `domain` of your own in `server.json` ([Settings §7.5](07-Settings-Reference.md#75-bring-your-own-domain--certificate)):
   `https://{domain}/p/{token}`, no port (the 443 forward is part of serving it),
   `reach: "domain"`.
 - Otherwise, the address the owner opened the board on: the `Host` their

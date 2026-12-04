@@ -118,7 +118,7 @@ inline const char* layoutFidelityName(LayoutFidelity fidelity)
     return "never — key positions";
 }
 
-/// The owner's choice as settings.json spells it (AppSettings::
+/// The owner's choice as server.json spells it (AppSettings::
 /// keyboardLayoutFidelity); anything unknown is the default.
 inline LayoutFidelity parseLayoutFidelity(const QString& text)
 {

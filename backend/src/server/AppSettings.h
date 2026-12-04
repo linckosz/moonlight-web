@@ -199,7 +199,7 @@ public:
     static bool iceUdpMuxChoice(const QJsonValue& stored, bool onByDefault);
     // ── TCP 443 on the router ────────────────────────────────────────────────
     // JSON bool "ice_tcp_443", DEFAULT as "ice_udp_mux", and not seeded
-    // either; typed into settings.json by hand (no route and no box writes it),
+    // either; typed into server.json by hand (no route and no box writes it),
     // read at every look of the router's 443 (no restart). With it, and with
     // ice_udp_mux and ice_tcp_passive, the host may ask its router to forward
     // TCP 443 to the port its streams share, for a browser on a network that
@@ -390,7 +390,7 @@ public:
     //
     // File-only setting (no UI, no write route), read at each stream start and
     // handed to the stream worker in its config (a SYSTEM worker reads another
-    // profile's settings.json). It was a boolean until 0.4.0, seeded false
+    // profile's server.json). It was a boolean until 0.4.0, seeded false
     // since 19/09/2026 for a reason gone by then (Sunshine no longer types a
     // non-letter as text), so a stored value cannot tell a choice from the
     // seed: seedDocumentedDefaults() moves true to "always" and false to
@@ -416,7 +416,7 @@ public:
     // ("CS"), each with a verdict. A key whose character cannot be guaranteed is
     // a warning, so the failures stand out in a log full of successes.
     //
-    // File-only setting, and DELIBERATELY NOT SEEDED into settings.json: it is
+    // File-only setting, and DELIBERATELY NOT SEEDED into server.json: it is
     // an instrument for a bench session, not a preference, and a knob nobody
     // needs is a knob that invites being turned. Add "keyboard_debug": true by
     // hand, restart, type — the README says so. Default false.
@@ -486,7 +486,7 @@ public:
 
     // The preset of Settings (frontend/js/util/StreamPreset.js). Stored as JSON
     // string "stream_preset": "performance", "balanced", "quality" or "custom".
-    // A settings.json that names none and holds none of the settings a preset
+    // A server.json that names none and holds none of the settings a preset
     // holds (resolution, frame rate, bitrate, Enhancer) is a fresh install's:
     // "balanced" (03/12/2026; "quality" before). One that names none
     // but holds some of them comes from before presets: "", and the browser
@@ -919,11 +919,11 @@ public:
 
     /// Turn both censuses on or off from the UI, together — the disclosure the
     /// user reads covers them as one thing. Writes the same two file-only keys
-    /// documented above, so a hand-edited settings.json and the switch on the
+    /// documented above, so a hand-edited server.json and the switch on the
     /// page are the same control and cannot disagree.
     void setMetricsReporting(bool enabled);
 
-    // Seed documented file-only default keys into settings.json if absent, so they
+    // Seed documented file-only default keys into server.json if absent, so they
     // are discoverable/editable in the file, and drop the keys nothing reads any
     // more (native_video_codec: PyroWave is each browser's choice since 0.4.0).
     // Idempotent.

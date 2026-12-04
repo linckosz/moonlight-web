@@ -31,7 +31,7 @@
 #include <thread>
 #include <vector>
 
-/// TCP on the ports every stream shares (settings.json ice_udp_mux). A stream
+/// TCP on the ports every stream shares (server.json ice_udp_mux). A stream
 /// that has to connect over TCP has its browser dial one of them; this class
 /// listens there, in the server process, for as long as an agent expects such
 /// a connection and no longer. It reads the first frame of each connection,

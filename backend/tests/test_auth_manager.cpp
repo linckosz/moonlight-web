@@ -578,7 +578,7 @@ void pinProofRouteTests()
 
 // ── How long a remembered device stays signed in (issue #60) ────────────────
 
-/// settings.json holding @p obj and nothing else.
+/// server.json holding @p obj and nothing else.
 void writeSettings(AppSettings& settings, const QJsonObject& obj)
 {
     QFile file(settings.m_FilePath);

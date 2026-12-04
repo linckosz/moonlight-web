@@ -27,7 +27,7 @@ class QJsonObject;
 class QJsonValue;
 
 /// The ports the router may forward to this host, when its owner says so
-/// (settings.json router_ports_allowed, issue #82): some providers share one
+/// (server.json router_ports_allowed, issue #82): some providers share one
 /// IPv4 address between customers and let each forward only a few external
 /// ports. Without the key, every hole is drawn from the lists of
 /// RouterPortPools.h, as ever. With it, every hole this host asks a router for

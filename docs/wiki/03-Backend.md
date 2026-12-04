@@ -12,7 +12,7 @@ The backend is a single windowless executable (`MoonlightWeb` / `MoonlightWeb.ex
 |---|---|---|
 | `src/server/` | `HttpServer`, `RestRouter`, `StaticFileHandler`, `HttpParser` | HTTP :80 (redirect) + HTTPS :443 listener, request parsing, routing, static frontend serving, WebSocket proxying |
 | | `AuthManager`, `ConnectionGuard` | PIN/certificate/host-key auth, sessions, rate limiting, in-process IP banning |
-| | `AppSettings`, `Provisioning` | `settings.json` persistence; installer `provisioning.json` first-boot consumption |
+| | `AppSettings`, `Provisioning` | `server.json` persistence; installer `provisioning.json` first-boot consumption |
 | | `CertManager` | TLS cert discovery/loading (env var, file, CN matching), self-signed generation, hot reload |
 | | `ControlChannel` | `/ws/control` single-tab dedup WebSocket server |
 | | `ControlTunnel` | Host end of the WebRTC connection a remote browser arrives on — feeds `HttpServer::serveRequest()`, never its own pipeline (see [§3.4](#34-internet-access-and-the-way-in)) |
@@ -72,7 +72,7 @@ Runs the reachability consent as a state machine with a `phase` field driving th
 3. **UPnP media mapping per stream slot** — opened at the slot's first stream and kept for the next (an invited player's is released when they leave), removed at exit. Port 80 and the interface's own port are never mapped: the interface arrives through the tunnel. TCP 443 is mapped only on demand, to the streams' shared port ([§5.1](05-Streaming-and-Transports.md#one-port-for-every-stream-ice_udp_mux)).
 4. **Consent versioning**: a stored consent record carries the `mechanism` its wording described. A record predating the current wording parks the manager in phase `consent_required`, and nothing is opened until the user agrees again under the text they are actually shown.
 
-**Bring-your-own-domain**: when `domain` in `settings.json` holds a valid FQDN, the manager keeps it verbatim and runs in a **network-only mode** — the zone, the certificate and the 443 forward on the router are the user's own. See [Settings Reference §7.5](07-Settings-Reference.md#75-bring-your-own-domain--certificate).
+**Bring-your-own-domain**: when `domain` in `server.json` holds a valid FQDN, the manager keeps it verbatim and runs in a **network-only mode** — the zone, the certificate and the 443 forward on the router are the user's own. See [Settings Reference §7.5](07-Settings-Reference.md#75-bring-your-own-domain--certificate).
 
 ### `RendezvousClient` — the held line
 
@@ -96,7 +96,7 @@ Runs the reachability consent as a state machine with a `phase` field driving th
 
 1. Qt app + icon, message handler → `Logger`, `CrashHandler::install` (Windows minidumps).
 2. `loadEnvFile()` (`.env` next to exe, else project root; supports multi-line PEM values) then `applyEmbeddedEnvDefaults()` (CI-baked `MW_*` fallbacks).
-3. CLI parse (`--port`, `--log`, `--ws-port`, `--autostart`, `--noadmin` — booth mode, see [Security §6.2.2](06-Security.md#622-booth-mode---noadmin) — `--config` — the settings file, applied before anything reads it, see [Settings §7.1](07-Settings-Reference.md#71-settingsjson-location) — `--debug` and `--verbose` (§3.8), and `--stream-worker`, which re-enters as a stream child process and skips everything below).
+3. CLI parse (`--port`, `--log`, `--ws-port`, `--autostart`, `--noadmin` — booth mode, see [Security §6.2.2](06-Security.md#622-booth-mode---noadmin) — `--config` — the settings file, applied before anything reads it, see [Settings §7.1](07-Settings-Reference.md#71-serverjson-location) — `--debug` and `--verbose` (§3.8), and `--stream-worker`, which re-enters as a stream child process and skips everything below).
 4. **Force Qt TLS backend to OpenSSL** (Windows Schannel cannot import PEM keys → a user-supplied certificate would silently be dropped in favour of the self-signed one).
 5. `AppSettings` + `seedDocumentedDefaults()`; **single-instance `QLockFile`** — a second launch asks the running instance to focus the admin page (`/api/local/focus`) and exits 0, *or* stays alive as a **tray-only client** when the instance holding the lock has no desktop to draw on (Windows service in session 0, systemd unit) — see [Installers §9.4](09-Installers-and-Packaging.md#94-shared-runtime-behaviors).
 6. `HttpServer` + domain/cert config; `ComputerManager.init()`; `IdentityManager` (RSA identity); eager OpenSSL init (avoids a libdatachannel DTLS init race).
@@ -114,7 +114,7 @@ All under `QStandardPaths::AppDataLocation` (e.g. `%APPDATA%\MoonlightWeb\Moonli
 
 | File | Content |
 |---|---|
-| `settings.json` | All server settings — see [Settings Reference](07-Settings-Reference.md) |
+| `server.json` | All server settings — see [Settings Reference](07-Settings-Reference.md) |
 | `sessions.json` | Persisted auth sessions (SHA-256 token hashes only) |
 | `logs/moonlightweb.log` | Rolling log (all Qt messages captured) |
 | `logs/moonlightweb-worker-<pid>.log` | One per `--stream-worker` child (a shared file would interleave and race on rotation) |
@@ -137,7 +137,7 @@ A helper elevated through another administrator's account logs under that admini
 
 On a server there is no browser on the machine, and the admin API is localhost-only — so the two ends never meet. A few flags close the gap by driving the **already-running** instance through the very endpoints the admin page calls, printing the result as text and exiting. They branch **before** the single-instance `QLockFile` (they are queries against another process, not a second server) and route the log echo to stderr so stdout carries only the report.
 
-Every option of `moonlightweb`, with the `settings.json` key it stands for, is in [Command Line](18-Command-Line.md). The commands below are the ones an operator reaches for first.
+Every option of `moonlightweb`, with the `server.json` key it stands for, is in [Command Line](18-Command-Line.md). The commands below are the ones an operator reaches for first.
 
 | Flag | Endpoint(s) | Prints |
 |---|---|---|
@@ -147,11 +147,11 @@ Every option of `moonlightweb`, with the `settings.json` key it stands for, is i
 | `--set-admin-password` / `--clear-admin-password [--yes]` | `POST /api/admin/password` | Sets or removes the remote admin password ([Security §6.2.1](06-Security.md#621-remote-admin-password-lan-internet-on-request)) |
 | `--allow-viewer-microphone on\|off` | `POST /api/settings/streaming` (`viewer_mic_allowed`) | Whether the host accepts a viewer's microphone; `off` also closes the ones of the streams running ([Settings](07-Settings-Reference.md)), read back |
 
-The loopback port is read from this user's `settings.json` (or from the `--config` file given to the command), then falls back to 443 — running the CLI as a different user than the service (a `sudo`-less `moonlightweb --status` against a root-owned unit) reads a different file, or none. Peer verification is off for these calls: the certificate on 127.0.0.1 is the self-signed LAN one, and no certificate authenticates a loopback socket better than the kernel already does.
+The loopback port is read from this user's `server.json` (or from the `--config` file given to the command), then falls back to 443 — running the CLI as a different user than the service (a `sudo`-less `moonlightweb --status` against a root-owned unit) reads a different file, or none. Peer verification is off for these calls: the certificate on 127.0.0.1 is the self-signed LAN one, and no certificate authenticates a loopback socket better than the kernel already does.
 
 ## 3.8 Diagnostics: debug mode, verbose logs, the logs archive
 
-Two modes, one box. **Admin → Advanced → Debug mode** (kept in `settings.json` as `debug_mode`) turns debug mode on, and debug mode brings verbose logs with it: one switch records everything a bug report needs. `--debug` does the same for one run, leaves the file alone and locks the box on; `--verbose` turns verbose logs alone on for one run, a developer's switch with no box. Off by default, except in the DEV edition, whose testers send us logs: there it starts on until the box is unticked. `verbose_logs`, the second box until the two merged, is still read: where it is true, debug mode is on; the first save of the box removes it. State and switches live in `common/RunFlags`.
+Two modes, one box. **Admin → Advanced → Debug mode** (kept in `server.json` as `debug_mode`) turns debug mode on, and debug mode brings verbose logs with it: one switch records everything a bug report needs. `--debug` does the same for one run, leaves the file alone and locks the box on; `--verbose` turns verbose logs alone on for one run, a developer's switch with no box. Off by default, except in the DEV edition, whose testers send us logs: there it starts on until the box is unticked. `verbose_logs`, the second box until the two merged, is still read: where it is true, debug mode is on; the first save of the box removes it. State and switches live in `common/RunFlags`.
 
 - **Normal log.** The Logger drops DEBUG lines (`Logger::setMinLevel`, Info by default), in the server and in every stream worker, so a worker's DEBUG never reaches the server's log through the stderr relay either. What used to fill the log moved to DEBUG: the per-host `poll serverinfo` trace and `TLS connection established` (about 80 % of a server log). A host coming and going is one INFO line instead (`[NETWORK] <host> is online (<address>)`, once at startup, then on each change). The few DEBUG lines that explained a problem moved up to INFO: the Sunshine REST probe verdict, the native console probe's own account when it fails, the address a launch goes to.
 - **Verbose logs.** DEBUG comes back, plus libdatachannel's own log (`[rtc]`, ICE/DTLS/SCTP, installed only when asked) and Qt's network categories. The worker is told through its config line. Pages learn it from `/api/health` and turn on their pipeline diagnostics (`[perf]` lines once a second, as `mw_perf_diag` does, whether the stats card is shown or not). The launch URL's `rikey`, the session's input key, is hidden in the log.

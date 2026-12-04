@@ -1404,7 +1404,7 @@ void StreamSession::onShimConnectionStarted()
         }
     }
 
-    // Audio time-stretch (WSOLA) — file-only setting (settings.json), default
+    // Audio time-stretch (WSOLA) — file-only setting (server.json), default
     // false. Read fresh per session so a file edit applies on the next launch.
     {
         AppSettings settings;

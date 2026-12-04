@@ -30,7 +30,7 @@
 #include <unordered_map>
 #include <vector>
 
-/// The UDP ports every stream shares (settings.json ice_udp_mux). This
+/// The UDP ports every stream shares (server.json ice_udp_mux). This
 /// process binds them and keeps them; each stream worker's ICE agent sends on
 /// them directly, through handles of its own, and this class reads them: one
 /// thread, which hands every datagram to the agent it is for, over the

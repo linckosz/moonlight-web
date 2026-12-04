@@ -22,7 +22,7 @@
 //     allowlist or collapsed into a bucket, so the dashboard can only ever show
 //     strings chosen here, and a forged client cannot smuggle anything in.
 //
-// The instance decides whether to report at all (settings.json
+// The instance decides whether to report at all (server.json
 // session_metrics_enabled, or MW_NO_TELEMETRY in its environment), and a
 // self-built binary has no key for this endpoint in the first place.
 //

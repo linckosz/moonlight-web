@@ -37,11 +37,11 @@ void run_router_switches_tests()
         for (const QJsonValue& v : anyValue) {
             const QString admin = rs::adminRefused({{"ice_udp_mux", false}, {"ice_tcp_443", v}});
             CHECK(admin.contains("ice_tcp_443"));
-            CHECK(admin.contains("settings.json"));
+            CHECK(admin.contains("server.json"));
             const QString streaming =
                 rs::streamingRefused({{"upnp_enabled", true}, {"ice_tcp_443", v}});
             CHECK(streaming.contains("ice_tcp_443"));
-            CHECK(streaming.contains("settings.json"));
+            CHECK(streaming.contains("server.json"));
         }
     }
 

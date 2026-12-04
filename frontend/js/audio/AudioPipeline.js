@@ -59,7 +59,7 @@ export class AudioPipeline {
         this.channels = options.channels || 2;
         this.workletUrl = options.workletUrl || '/js/audio/audio-processor.js';
         // Pitch-preserving time-stretch (WSOLA) in the worklet. On by default;
-        // disabled via the server kill switch (settings.json audio_time_stretch).
+        // disabled via the server kill switch (server.json audio_time_stretch).
         this.timeStretch = options.timeStretch !== false;
 
         /** @type {Worker|null} Dedicated Opus decode worker (off the main thread). */

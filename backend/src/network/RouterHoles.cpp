@@ -486,7 +486,7 @@ void File::strike(uint16_t external, bool tcp)
 void File::save()
 {
     // A sibling temporary file, flushed to the disk, then renamed over this
-    // one: the path never holds half a record (as settings.json is written).
+    // one: the path never holds half a record (as server.json is written).
     QSaveFile file(m_Path);
     const bool written =
         file.open(QIODevice::WriteOnly) && file.write(serialize(m_Content)) >= 0 && file.commit();

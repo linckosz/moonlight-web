@@ -31,7 +31,7 @@
 /// shared port for streams"), and only it of the three. POST
 /// /api/settings/streaming writes "upnp_enabled", and only it. "ice_tcp_443"
 /// has no box: 443 is asked for only when a browser needs it
-/// (network/Tcp443Demand), and the key is set in settings.json alone, false to
+/// (network/Tcp443Demand), and the key is set in server.json alone, false to
 /// keep it off. Both routes refuse a body that names it.
 ///
 /// Each route asks its refused() before it writes anything of the body: a
@@ -39,12 +39,12 @@
 /// written. The streaming route also refuses a body that names a box: those
 /// are written by the admin route alone, and a caller sent to the wrong one is
 /// told so rather than ignored. Each write() is one write of the file, of what
-/// the body names and nothing else (no other key of settings.json, the bench
+/// the body names and nothing else (no other key of server.json, the bench
 /// keys included).
 namespace mw::routerswitches {
 
 inline const char* const kBoxKeys[] = {"ice_udp_mux"};
-/// Set in settings.json alone: no route writes it.
+/// Set in server.json alone: no route writes it.
 inline const char* const kFileOnlyKeys[] = {"ice_tcp_443"};
 inline const char* const kUpnpKey = "upnp_enabled";
 
@@ -66,7 +66,7 @@ inline QString fileOnly(const QJsonObject& body)
 {
     for (const char* key : kFileOnlyKeys) {
         if (body.contains(QLatin1String(key)))
-            return QStringLiteral("%1 is set in settings.json only").arg(QLatin1String(key));
+            return QStringLiteral("%1 is set in server.json only").arg(QLatin1String(key));
     }
     return {};
 }

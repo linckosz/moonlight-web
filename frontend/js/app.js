@@ -2462,7 +2462,7 @@ export const MoonlightApp = {
             // Sunshine is installed but momentarily unpaired, the hosts page
             // handles pairing itself.
             // ⚠️ An administrator who set `native_host_enabled` to false in
-            // settings.json has `native.possible === false` on purpose, not
+            // server.json has `native.possible === false` on purpose, not
             // because anything is missing. Without this line, that machine —
             // a front end for other hosts, which is exactly what the setting is
             // for — would be shown the first-run wizard at every launch as if

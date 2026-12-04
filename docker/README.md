@@ -291,7 +291,7 @@ from it:
 
 | Path inside `/data` | What lives there |
 |---|---|
-| `.local/share/MoonlightWeb/MoonlightWeb/settings.json` | Ports, codec, transport, admin password hash, access PIN. |
+| `.local/share/MoonlightWeb/MoonlightWeb/server.json` | Ports, codec, transport, admin password hash, access PIN. Named `settings.json` until 0.5.0: the entrypoint copies it to `server.json` at the first start and leaves it as it was. |
 | `.local/share/MoonlightWeb/MoonlightWeb/cert/` | The TLS certificate and key the browser sees. |
 | `.local/share/MoonlightWeb/MoonlightWeb/logs/` | `moonlightweb.log`, plus one file per stream worker. |
 | `.config/MoonlightWeb/MoonlightWeb.conf` | Paired hosts **and the Moonlight client identity**. |
@@ -310,14 +310,14 @@ docker run --rm -v mw-data:/data -v "$PWD:/backup" debian:trixie-slim \
 
 | Variable | Default | What it does |
 |---|---|---|
-| `MW_HTTPS_PORT` | `443` | HTTPS listener. Written into `settings.json` on every start, so it survives the fallback the server applies when a port is taken. |
+| `MW_HTTPS_PORT` | `443` | HTTPS listener. Written into `server.json` on every start, so it survives the fallback the server applies when a port is taken. |
 | `MW_HTTP_PORT` | `80` | HTTP listener (HTTP-to-HTTPS redirect). |
 | `MW_UPNP` | `1` | `0` stops the app asking the router to map ports — set it on a bridge network, where the request cannot reach a router anyway. |
 | `TZ` | `Etc/UTC` | Timestamps in the logs and the admin UI. |
 | `MW_DOMAIN`, `MW_PDNS_TOKEN` | baked in | The rendezvous domain and the shared API key for the update relay and aggregate metrics. The official images carry the project's, exactly like the `.deb`; without them the container never contacts our infrastructure. |
 
 Everything else is configured from the admin page, or by editing
-`settings.json` in the volume and restarting — see
+`server.json` in the volume and restarting — see
 [`docs/wiki/07-Settings-Reference.md`](../docs/wiki/07-Settings-Reference.md).
 
 Anything after the image name is passed straight to the binary:

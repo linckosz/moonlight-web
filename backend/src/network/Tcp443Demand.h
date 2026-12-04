@@ -23,7 +23,7 @@
 #include <cstdint>
 #include <deque>
 
-/// Whether TCP 443 is wanted on the router right now (settings.json
+/// Whether TCP 443 is wanted on the router right now (server.json
 /// ice_tcp_443, Tcp443Guard): only once a browser has shown it needs it, and
 /// for as long as one is connected through it, then ten minutes more.
 ///
@@ -75,10 +75,10 @@ struct Switches
     bool devPorts = false;
     /// The streams share ports in this run.
     bool sharedPorts = false;
-    /// settings.json ice_tcp_passive, ice_tcp_443 (absent: the system's default).
+    /// server.json ice_tcp_passive, ice_tcp_443 (absent: the system's default).
     bool tcpPassive = false;
     bool tcp443 = false;
-    /// settings.json router_ports_allowed is there, valid or not: 443 is
+    /// server.json router_ports_allowed is there, valid or not: 443 is
     /// never one of its ports.
     bool portList = false;
 };

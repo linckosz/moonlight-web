@@ -55,7 +55,7 @@ constexpr quint16 kDevSignalingPort = 48501;
 
 // ── Pure forms (what the process-wide answers below are made of) ────────────
 
-/// Application name, which decides where settings.json, the lock, the logs and
+/// Application name, which decides where server.json, the lock, the logs and
 /// the QSettings host list live.
 QString dataNameFor(bool devBuild, bool devFlag);
 

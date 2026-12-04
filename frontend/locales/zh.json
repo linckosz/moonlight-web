@@ -845,7 +845,7 @@
         "rememberMeRiskTitleYear": "已记住的设备将保持登录 {{days}} 天（1 年）",
         "rememberMeRiskTitleYears": "已记住的设备将保持登录 {{days}} 天（{{years}} 年）",
         "rememberMeRiskBody": "以“记住我”登录的设备，在连续 {{days}} 天未打开 MoonlightWeb 之前会一直保有访问权限。如果设备丢失或被盗，持有者在这段时间内都可以使用此服务器，除非你在下方的“活动会话”中将其撤销。",
-        "rememberMeRiskSource": "默认值为 {{default}} 天。当前值来自 settings.json 中的 <code>remember_me_days</code>。",
+        "rememberMeRiskSource": "默认值为 {{default}} 天。当前值来自 server.json 中的 <code>remember_me_days</code>。",
         "rememberMeRiskAck": "我已知晓此风险",
         "rememberMeRiskNote": "如果数值改变，此提示会再次出现。",
         "rememberMeRiskAckFailed": "无法保存确认。",

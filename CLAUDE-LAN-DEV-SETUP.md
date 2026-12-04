@@ -35,7 +35,7 @@ These are not preferences. If a step would break one, stop and tell the user.
 
 | Area | On a LAN-only instance |
 |---|---|
-| Internet Access | reads as **off** whatever `settings.json` says; turning it on is **refused with an error** — admin page toast, setup wizard, `POST /api/internet/enable` (409, nothing written), `--enable-internet` (exit 1) |
+| Internet Access | reads as **off** whatever `server.json` says; turning it on is **refused with an error** — admin page toast, setup wizard, `POST /api/internet/enable` (409, nothing written), `--enable-internet` (exit 1) |
 | Rendezvous | the line never opens; no rendezvous address is logged, shown or handed out (tray, share links) |
 | STUN | no STUN server is given to the browser or to the host's WebRTC stack — host candidates only |
 | UPnP | no router discovery, no port mapping (`GET /api/internet/upnp-probe` → 409) |
