@@ -287,7 +287,7 @@ MITIGATIONS = {
     "keyboard-not-armed":
         "Not one [KBD] line while keys were being typed. The instrument is read by the process "
         "that HANDLES the keys, and in worker mode — the default — that is the stream "
-        "worker, not the server that answers the API. Check `keyboard_debug` in the settings.json "
+        "worker, not the server that answers the API. Check `keyboard_debug` in the server.json "
         "the host really reads, then look in moonlightweb-worker-<pid>.log rather than "
         "moonlightweb.log.",
     "display-shape":
@@ -322,7 +322,7 @@ MITIGATIONS = {
     "no-native":
         "No MoonlightWeb answered on loopback: start one with --dev before a campaign. The dev "
         "instance starts empty, so each host has to be paired again in it, and its ports are "
-        "whatever settings.json inherited — read the log, never assume 48080/48443.",
+        "whatever server.json inherited — read the log, never assume 48080/48443.",
 }
 
 
@@ -531,7 +531,7 @@ def analyse(results_dir):
                   and not m["native"].get("latencyFlagActive")):
                 flag_anomaly(
                     "probe-not-armed", "The flag is asked for but not armed",
-                    "settings.json says latency_flag_enabled, yet no overlay is running: "
+                    "server.json says latency_flag_enabled, yet no overlay is running: "
                     "the file was edited without restarting the server. Every click will "
                     "time out and read like a broken pipeline. Restart it.",
                     owner="Bruno")
@@ -539,7 +539,7 @@ def analyse(results_dir):
                 flag_anomaly(
                     "probe-off", "Click-to-photon is switched off",
                     "This machine can raise the flag but latency_flag_enabled is false in "
-                    "settings.json. It is a file-only setting: set it and restart.",
+                    "server.json. It is a file-only setting: set it and restart.",
                     owner="Bruno")
 
     # Pair every planned pass with whatever was measured for it.

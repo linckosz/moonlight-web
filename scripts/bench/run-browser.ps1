@@ -541,7 +541,7 @@ try {
                 # Every sample of the very first series timing out is not a slow
                 # pipeline, it is no flag at all - and it costs an hour to find that
                 # out at the end of a matrix. The flag is armed when the host STARTS:
-                # writing latency_flag_enabled into settings.json while it runs
+                # writing latency_flag_enabled into server.json while it runs
                 # changes nothing, which is exactly how a whole campaign came back
                 # empty on 10/09. Stop on the first pass and say so.
                 if ($first -and $line -and ($line -match '"n":\s*0')) {

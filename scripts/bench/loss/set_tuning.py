@@ -1,6 +1,6 @@
-"""Set or remove "native_tuning" in an edition's settings.json, atomically.
+"""Set or remove "native_tuning" in an edition's server.json, atomically.
 
-    python set_tuning.py <settings.json> [<spec>]    (no or an empty spec removes it)
+    python set_tuning.py <server.json> [<spec>]    (no or an empty spec removes it)
 
 Every other key is kept as it is; the file is replaced by a rename, so the
 server never reads a half-written one. PowerShell 5.1 drops an empty-string

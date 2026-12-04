@@ -5,7 +5,7 @@ retrcut= and sctpburst= measured on the Linux and macOS native hosts too. The
 host is that machine's DEV edition; this module does, over SSH, what the local
 bench does on DualRTX:
 
-- its `native_tuning` (settings.json), which the server reads at each /start:
+- its `native_tuning` (server.json), which the server reads at each /start:
   a variant needs no restart;
 - the bench page (scroll.html) on its captured screen, for the stream to carry
   a real bitrate. Its time band is not read: calibrating it needs the host's
@@ -31,7 +31,11 @@ WSL_SSH = ["wsl.exe", "-u", "root", "--", "sshpass", "-p", "123456", "ssh",
            "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
            "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=8"]
 
-# Rewrites settings.json's native_tuning atomically (../loss/set_tuning.py),
+# The host's settings file, in the order it is looked for: server.json since
+# 0.5.1, then settings.json, its name until 0.5.0.
+SETTINGS_NAMES = ("server.json", "settings.json")
+
+# Rewrites the settings file's native_tuning atomically (../loss/set_tuning.py),
 # run on the host with its own python3.
 SET_TUNING = r"""
 import json, os, sys, tempfile
@@ -80,7 +84,7 @@ class RemoteHost:
     def set_tuning(self, spec):
         path = self.settings_path()
         if not path:
-            return "no DEV settings.json found"
+            return "no DEV settings file found (server.json or settings.json)"
         return self.sh("python3 - %s %s <<'PY'\n%s\nPY\n" % (shlex.quote(path), shlex.quote(spec),
                                                             SET_TUNING)).strip()
 
@@ -169,10 +173,15 @@ class LinuxHost(RemoteHost):
         return lines[0] if lines else ""
 
     def settings_path(self):
+        # server.json since 0.5.1; settings.json, its earlier name, only where
+        # no server.json is (a DEV that has not run 0.5.1 yet).
         if not getattr(self, "_settings", ""):
-            self._settings = self._find("$HOME/.local/share/*/MoonlightWebDev*/settings.json "
-                                        "$HOME/.local/share/MoonlightWebDev*/settings.json "
-                                        "$HOME/.config/*/MoonlightWebDev*/settings.json")
+            for name in SETTINGS_NAMES:
+                self._settings = self._find("$HOME/.local/share/*/MoonlightWebDev*/%s "
+                                            "$HOME/.local/share/MoonlightWebDev*/%s "
+                                            "$HOME/.config/*/MoonlightWebDev*/%s" % ((name,) * 3))
+                if self._settings:
+                    break
         return self._settings
 
     def log_path(self):
@@ -244,11 +253,15 @@ class MacHost(RemoteHost):
         return ["ssh", "-o", "ConnectTimeout=8", "mw-mac"]
 
     def settings_path(self):
+        # As LinuxHost: server.json first, settings.json only where it is not.
         if not getattr(self, "_settings", ""):
-            out = self.sh("ls -t \"$HOME\"/Library/Application\\ Support/*/MoonlightWebDev*/"
-                          "settings.json 2>/dev/null | head -1")
-            lines = [l for l in out.splitlines() if l.startswith("/")]
-            self._settings = lines[0] if lines else ""
+            for name in SETTINGS_NAMES:
+                out = self.sh("ls -t \"$HOME\"/Library/Application\\ Support/*/MoonlightWebDev*/"
+                              "%s 2>/dev/null | head -1" % name)
+                lines = [l for l in out.splitlines() if l.startswith("/")]
+                self._settings = lines[0] if lines else ""
+                if self._settings:
+                    break
         return self._settings
 
     def log_path(self):

@@ -176,7 +176,7 @@ function Invoke-JsonUtf8 {
 # caller. Anything else is guesswork.
 # Which TCP ports a live MoonlightWeb is actually listening on. Guessing has
 # never worked: 48080, 49080, 8080, 18080, 80 have all been the right answer on
-# one machine or another, because the port lives in a settings.json that every
+# one machine or another, because the port lives in a server.json that every
 # instance carries its own copy of. Ask the process instead, and keep the fixed
 # list only as a fallback for a host this cannot see (a service in session 0).
 function Get-ListeningPorts {
@@ -225,7 +225,7 @@ function Get-LocalNativeStatus {
                 displays            = $status.displays
                 capture             = $status.capture
                 latencyFlagSupported = $settings.latency_flag_supported
-                # The wish (what settings.json says) and the fact (whether the
+                # The wish (what server.json says) and the fact (whether the
                 # overlay thread is running). A machine where they disagree has
                 # been edited without a restart: it will time out every click.
                 latencyFlagEnabled  = $settings.latency_flag_enabled

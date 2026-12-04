@@ -6,7 +6,7 @@ Punktfunk » (phase A0, 01/10/2026); they were out of the repository before
 (`bench-out\d3d12v2\inet`, `c925b`, `c925w`).
 
 Nothing here ships. The host-side keys below are bench keys of a native
-session, off unless `MW_NATIVE_TUNING` or `native_tuning` (settings.json) names
+session, off unless `MW_NATIVE_TUNING` or `native_tuning` (server.json) names
 them.
 
 ## The three ways to lose packets
@@ -56,8 +56,8 @@ them.
 
 ## The host's bench keys (native session)
 
-In `MW_NATIVE_TUNING` or `native_tuning` (settings.json, read at each
-`/start`; `set_tuning.py <settings.json> [<spec>]` writes it atomically):
+In `MW_NATIVE_TUNING` or `native_tuning` (server.json, read at each
+`/start`; `set_tuning.py <server.json> [<spec>]` writes it atomically):
 
 | key | effect |
 |---|---|

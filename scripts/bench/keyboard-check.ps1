@@ -31,7 +31,7 @@
 # logging out to switch a keyboard. Its limit is AltGr, which the CDP modifier
 # bitmask cannot express -- so no table lists an AltGr key.
 #
-# Requires "keyboard_debug": true in the host's settings.json. It is an
+# Requires "keyboard_debug": true in the host's server.json. It is an
 # instrument, not a preference: it is not seeded, and this script will not
 # write it into a production configuration unless -WriteSettings says so, in
 # which case the file is restored byte for byte on the way out.
@@ -170,7 +170,12 @@ function Test-KioskForeground([uint32] $KioskPid) {
 if (-not $ResultsDir) { $ResultsDir = Join-Path $PSScriptRoot 'results' }
 if (-not (Test-Path $ResultsDir)) { New-Item -ItemType Directory -Path $ResultsDir | Out-Null }
 $appData = Join-Path $env:APPDATA 'MoonlightWeb\MoonlightWeb'
-if (-not $SettingsPath) { $SettingsPath = Join-Path $appData 'settings.json' }
+# server.json since 0.5.1; settings.json, its earlier name, on a host that has
+# not run 0.5.1 yet (it copies it to server.json at its first start).
+if (-not $SettingsPath) {
+    $SettingsPath = Join-Path $appData 'server.json'
+    if (-not (Test-Path $SettingsPath)) { $SettingsPath = Join-Path $appData 'settings.json' }
+}
 if (-not $LogDir) { $LogDir = Join-Path $appData 'logs' }
 Set-Location $PSScriptRoot
 
@@ -188,7 +193,7 @@ function Get-Prop {
 
 # -- The instrument has to be armed on the host, and armed is not the default -
 if (-not (Test-Path $SettingsPath)) {
-    throw "no settings.json at $SettingsPath -- pass -SettingsPath"
+    throw "no settings file at $SettingsPath -- pass -SettingsPath"
 }
 $originalSettings = [System.IO.File]::ReadAllText($SettingsPath)
 $settings = $originalSettings | ConvertFrom-Json

@@ -431,7 +431,7 @@ def main():
                     help="HZ:SECS[,HZ:SECS] dated input messages, the way up alone (plan radios T7)")
     ap.add_argument("--clicks", type=int, default=0,
                     help="click → flag samples after the content-age window (needs "
-                         "latency_flag_enabled in the instance's settings.json)")
+                         "latency_flag_enabled in the instance's server.json)")
     ap.add_argument("--click-every", type=int, default=800,
                     help="ms between two clicks (200: five a second, plan inputadmit's spam pass)")
     ap.add_argument("--raflog", action="store_true",

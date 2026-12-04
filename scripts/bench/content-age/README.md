@@ -78,7 +78,7 @@ the same `--settle 14`, so the windows start at the same moment.
 | clients | UM790Pro under Windows, Ethernet, 120 Hz (`um790-chrome.ps1`, tunnel 9424); Mac M1, 120 Hz; N95, Wi-Fi, 60 Hz (`n95-chrome.ps1`, tunnel 9423, `--every 10`); the local iGPU AMD, for tuning only |
 | modes | `client` (the Auto from before the detection: `pass.py` sets `mw_autostep=0`, since the detection is on by default), `detect` (`--autostep`), `host-guarded` |
 | contents | the page at the display's rate; `--game-fps 75-83`; `--game-fps 49-53` |
-| clicks | `--clicks 60` on the page at the display's rate, `client` against `detect` (`latency_flag_enabled` in the instance's settings.json) |
+| clicks | `--clicks 60` on the page at the display's rate, `client` against `detect` (`latency_flag_enabled` in the instance's server.json) |
 
 ```bash
 set MW_BENCH_LOCAL_PORTS=18080,18443

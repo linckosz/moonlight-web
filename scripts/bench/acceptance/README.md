@@ -64,7 +64,7 @@ Put nothing identifying in this directory. It is committed.
 ## Three things that are not obvious
 
 **The port is discovered, never assumed.** 48080/48443 are defaults. A
-`settings.json` decides, a silent uninstall *keeps* that `settings.json`, and a
+`server.json` decides, a silent uninstall *keeps* that `server.json`, and a
 fresh install therefore inherits whatever was there — the dev instance on this
 desk answers on 18080/18443. `fleet.probe()` asks the process which ports it
 holds and then asks each of them; `lan_url()` re-checks the HTTPS one from the

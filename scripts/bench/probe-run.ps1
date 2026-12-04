@@ -193,14 +193,14 @@ if ($state -notmatch '^visible fs=(True|true)') {
 }
 
 # No probe on the page at all: the launch reply did not carry latency_flag,
-# which is what happens whenever the host's settings.json lacks
+# which is what happens whenever the host's server.json lacks
 # "latency_flag_enabled": true (default false, read at startup — a fresh
 # install resets it). Every series then came back as a bare {}: no label, no
 # reason, nothing to read (25/09/2026). Say so and write a line that says it.
 $has = python cdp.py --port $DebugPort eval "typeof window.mwLatency === 'object' && window.mwLatency !== null"
 if ($has -notmatch 'true') {
     Write-Warning ("no click-to-photon probe on the page: the host did not raise latency_flag. " +
-                   "Set `"latency_flag_enabled`": true in the settings.json the host reads, and restart it.")
+                   "Set `"latency_flag_enabled`": true in the server.json the host reads, and restart it.")
     $none = @{ label = $Label; ts = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); n = 0; of = 0
                all = @(); samples = @(); error = 'no probe: latency_flag_enabled is off on the host' } |
             ConvertTo-Json -Compress

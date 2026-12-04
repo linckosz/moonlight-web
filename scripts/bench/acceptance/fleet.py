@@ -392,7 +392,7 @@ def reachable(mid):
 # exe has it: from a build that has it on, an address alone opens none of them.
 #
 # The port is DISCOVERED, never assumed. 48080/48443 are only the defaults: a
-# settings.json decides, a silent uninstall keeps that settings.json, and a
+# server.json decides, a silent uninstall keeps that server.json, and a
 # fresh install therefore inherits whatever was there. The dev instance on this
 # very desk answers on 18080/18443. Asking the process which ports it listens
 # on, and then asking each of them, is the only reading that cannot be wrong.
@@ -1200,8 +1200,8 @@ def https_port_from_here(address, candidates, timeout=4):
 def lan_url(mid, probe_result):
     """The address this machine answers on, with the port it actually listens on.
 
-    48443 is only the default. A settings.json decides, a silent uninstall
-    keeps that settings.json, and a fresh install inherits it — the dev
+    48443 is only the default. A server.json decides, a silent uninstall
+    keeps that server.json, and a fresh install inherits it — the dev
     instance on this desk answers on 18443.
     """
     probe_result = probe_result or {}
