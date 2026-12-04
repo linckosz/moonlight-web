@@ -516,7 +516,6 @@
         "resolutionAuto": "Otomatik",
         "resolutionDevice": "Ekranımla eşleştir",
         "resolutionCustom": "Özel",
-        "resolutionAutoDesc": "Uzak ekranın kendi boyutu; bu ekrandan ({{size}}) büyükse bu ekrana sığacak şekilde küçültülür. Boyutunu bildiremeyen ana bilgisayarlar (Sunshine, Apollo, Wolf) 1080p yayınlar.",
         "resolutionAutoDescTv": "En düşük gecikme için TV'de en fazla 720p: uzak ekranın kendi boyutu daha küçükse o. \"Ekranımla eşleştir\" bu ekranın tam boyutunu ({{size}}) yayınlar.",
         "resolutionDeviceDesc": "Yayın bu ekranla piksel piksel eşleşir ({{size}}); uzak ekran mümkün olduğunda bu boyuta geçer.",
         "resolutionCustomDesc": "Her biri {{min}} ila {{max}} piksel arasında genişlik ve yükseklik. Uzak ekrandan asla daha büyük değil.",

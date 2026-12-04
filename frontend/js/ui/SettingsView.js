@@ -2124,10 +2124,9 @@ export class SettingsView {
         const device = devicePixelSize();
         const sizeText = device ? device.width + '×' + device.height : '?';
         if (mode === 'auto-perf' || mode === 'auto-balanced') return t('settings.resolutionDesc');
-        if (mode === 'auto')
-            return t(IS_TV ? 'settings.resolutionAutoDescTv' : 'settings.resolutionAutoDesc', {
-                size: sizeText,
-            });
+        // Quality's Auto says what the other presets say: its ceiling is the
+        // preset note's "1440p max", not this screen's size (04/12/2026).
+        if (mode === 'auto' && IS_TV) return t('settings.resolutionAutoDescTv', { size: sizeText });
         if (mode === 'device') return t('settings.resolutionDeviceDesc', { size: sizeText });
         if (mode === 'custom') {
             const most = customSizeMax(CUSTOM_SIZE_MAX);

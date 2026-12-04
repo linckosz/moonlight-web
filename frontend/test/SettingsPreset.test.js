@@ -469,6 +469,13 @@ describe('SettingsView presets', () => {
             expect(notes().resolution).toContain('settings.presetPerformance');
         });
 
+        it('gives Quality the same line, not a size of this screen', () => {
+            open({ stream_preset: 'quality' });
+            expect($('#settings-stream-height').value).toBe('auto');
+            expect($('#settings-resolution-desc').textContent).toBe('text:settings.resolutionDesc');
+            expect($('#settings-resolution-desc').textContent).not.toContain('×');
+        });
+
         it('is gone under Custom, and as soon as a setting is changed by hand', async () => {
             open({ stream_preset: 'custom', stream_resolution: 'fixed', stream_height: 720 });
             expect(Object.values(notes()).every((v) => v === '')).toBe(true);
