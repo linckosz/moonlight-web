@@ -235,3 +235,63 @@ html.remote-nav:has(.settings-header, .admin-header) {
     gap: 4px;
     min-width: 0;
 }
+
+/* Keyboard Mapping (experimental, KeyMappingDialog.js): the editor of pull
+   request #57, in the pairing dialog's dress. */
+.key-mapping-dialog {
+    box-sizing: border-box;
+    margin: auto;
+    color: var(--text-1);
+    background-color: var(--surface-2);
+    border: none;
+    border-radius: 0;
+    clip-path: var(--notch-lg);
+    box-shadow: var(--edge-cyan);
+    width: min(560px, calc(100vw - 32px));
+    max-height: calc(100dvh - 48px);
+    overflow: auto;
+    padding: var(--space-6) var(--space-5);
+}
+.key-mapping-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.6);
+}
+.key-mapping-dialog h2 {
+    margin: 0 0 var(--space-3);
+    font-size: var(--fs-lg);
+}
+.key-mapping-dialog table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: var(--space-3) 0;
+}
+.key-mapping-dialog th {
+    text-align: left;
+    color: var(--text-2);
+    font-size: var(--fs-sm);
+}
+.key-mapping-dialog td,
+.key-mapping-dialog th {
+    padding: var(--space-2) 4px;
+    border-bottom: 1px solid var(--border-1);
+}
+/* The dark fields of Settings (.settings-input), a little tighter in a row. */
+.key-mapping-dialog td input.settings-input {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 6px 10px;
+    font-size: 0.875rem;
+    letter-spacing: 0;
+}
+.key-mapping-status:empty {
+    display: none;
+}
+.key-mapping-status {
+    color: var(--text-1);
+}
+.key-mapping-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    justify-content: flex-end;
+}

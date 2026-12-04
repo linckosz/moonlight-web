@@ -152,6 +152,8 @@ import {
     saveMicDevice,
 } from '../audio/MicUplink.js';
 
+import { openKeyMappingDialog } from './KeyMappingDialog.js';
+
 const STORAGE_KEY = 'mw-streaming-settings';
 
 /** The name of each preset, and Custom's, as the preset row shows them. */
@@ -286,6 +288,9 @@ export class SettingsView {
         // host in fullscreen. Both off by default, per browser.
         this._cmdCtrlSwap = false;
         this._fullscreenAllKeys = false;
+        // The host's settings.json, not this browser's: "keyboard_mapping"
+        // shows the experimental Keyboard Mapping button (util/KeyMapping.js).
+        this._keyboardMapping = false;
         this._touchPad = touchPadSettings();
         // Mobile only: direct touch-screen input (absolute) instead of the
         // relative trackpad model. Off by default.
@@ -726,6 +731,8 @@ export class SettingsView {
             this._debugBuild = isDebugBuild(data);
             // What the host can do, not a preference: always the server's.
             this._audioSourceSupported = data.audio_source_focused_supported === true;
+            // Keyboard mapping, experimental: the host's file alone turns it on.
+            this._keyboardMapping = data.keyboard_mapping === true;
             // The administrator's ceilings: what the controls below may offer.
             setStreamLimits(data);
             // Where the host sees this browser, as a launch reads it: the
@@ -3091,6 +3098,16 @@ export class SettingsView {
                         <span class="setting-desc">${t('settings.fullscreenAllKeysDesc')}</span>
                     </div>`
             : '';
+        // Experimental, and only where the host's settings.json asks for it.
+        const mapping = this._keyboardMapping
+            ? `
+                    <div class="settings-field">
+                        <button type="button" class="btn btn-secondary" id="btn-keyboard-mapping">
+                            ${t('settings.keyboardMapping')}
+                        </button>
+                        <span class="setting-desc">${t('settings.keyboardMappingDesc')}</span>
+                    </div>`
+            : '';
         return `
                 <div class="settings-section settings-section-keyboard">
                     <h3 class="settings-section-title">${t('settings.keyboard')}</h3>
@@ -3103,7 +3120,7 @@ export class SettingsView {
                             </span>
                         </label>
                         <span class="setting-desc">${t('settings.cmdCtrlSwapDesc')}</span>
-                    </div>${allKeys}
+                    </div>${allKeys}${mapping}
                 </div>`;
     }
 
@@ -3522,6 +3539,9 @@ export class SettingsView {
             const check = this.container.querySelector(id);
             if (check) check.addEventListener('change', () => this._autoSave());
         }
+        this.container
+            .querySelector('#btn-keyboard-mapping')
+            ?.addEventListener('click', () => openKeyMappingDialog());
 
         const workerCheck = this.container.querySelector('#settings-video-worker');
         if (workerCheck) workerCheck.addEventListener('change', () => this._autoSave());

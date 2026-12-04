@@ -36,6 +36,8 @@ vi.mock('../js/util/BrowserDetect.js', async (importOriginal) => ({
 }));
 
 import { SettingsView } from '../js/ui/SettingsView.js';
+import { BackendClient } from '../js/api/BackendClient.js';
+import { readRows } from '../js/ui/KeyMappingDialog.js';
 
 describe('SettingsView: the Keyboard section', () => {
     let view;
@@ -63,6 +65,7 @@ describe('SettingsView: the Keyboard section', () => {
     });
     afterEach(() => {
         delete navigator.keyboard;
+        document.querySelectorAll('dialog').forEach((d) => d.remove());
     });
 
     it('comes right before Controllers, both switches unticked', () => {
@@ -114,5 +117,99 @@ describe('SettingsView: the Keyboard section', () => {
         mount();
         expect(swap().checked).toBe(true);
         expect(allKeys().checked).toBe(true);
+    });
+
+    // ── Keyboard Mapping, experimental (pull request #57) ──────────────────
+    const mappingButton = () => q('#btn-keyboard-mapping');
+    const hostSays = async (data) => {
+        BackendClient.getStreamingSettings.mockResolvedValueOnce(data);
+        await view._loadState();
+        mount();
+    };
+
+    it('has no Keyboard Mapping button unless the host turns it on', async () => {
+        await hostSays({});
+        expect(mappingButton()).toBeNull();
+        await hostSays({ keyboard_mapping: 'yes' });
+        expect(mappingButton()).toBeNull();
+    });
+
+    it("shows the button where the host's settings.json says so", async () => {
+        await hostSays({ keyboard_mapping: true });
+        expect(q('.settings-section-keyboard').contains(mappingButton())).toBe(true);
+        expect(mappingButton().textContent).toContain('text:settings.keyboardMapping');
+    });
+
+    it('opens the list this browser keeps, and keeps what is applied', async () => {
+        localStorage.setItem(
+            'mw-keyboard-mapping',
+            JSON.stringify({ mappings: { AltLeft: 'MetaLeft' } }),
+        );
+        await hostSays({ keyboard_mapping: true });
+        mappingButton().click();
+        const dialog = document.querySelector('dialog.key-mapping-dialog');
+        expect(dialog).not.toBeNull();
+        const fields = () => Array.from(dialog.querySelectorAll('tbody input'));
+        expect(fields().map((f) => f.value)).toEqual(['AltLeft', 'MetaLeft']);
+        const button = (key) =>
+            Array.from(dialog.querySelectorAll('button')).find(
+                (b) => b.textContent === 'text:settings.' + key,
+            );
+        button('keyMappingAdd').click();
+        fields()[2].value = 'CapsLock';
+        button('keyMappingApply').click();
+        expect(JSON.parse(localStorage.getItem('mw-keyboard-mapping'))).toEqual({
+            mappings: { AltLeft: 'MetaLeft', CapsLock: '' },
+        });
+        expect(document.querySelector('dialog.key-mapping-dialog')).toBeNull();
+    });
+
+    it('says what is wrong with a row, and keeps nothing of it', async () => {
+        await hostSays({ keyboard_mapping: true });
+        mappingButton().click();
+        const dialog = document.querySelector('dialog.key-mapping-dialog');
+        const button = (key) =>
+            Array.from(dialog.querySelectorAll('button')).find(
+                (b) => b.textContent === 'text:settings.' + key,
+            );
+        button('keyMappingAdd').click();
+        dialog.querySelector('tbody input').value = 'NoSuchKey';
+        button('keyMappingApply').click();
+        expect(dialog.querySelector('.key-mapping-status').textContent).toBe(
+            'text:settings.keyMappingInvalidCode',
+        );
+        expect(localStorage.getItem('mw-keyboard-mapping')).toBeNull();
+    });
+
+    it('reads the rows: blank ones skipped, a key twice or onto itself refused', () => {
+        const valid = new Set(['AltLeft', 'MetaLeft', 'KeyA']);
+        expect(
+            readRows(
+                [
+                    ['AltLeft', ' MetaLeft '],
+                    ['', ''],
+                ],
+                valid,
+            ),
+        ).toEqual({
+            mappings: { AltLeft: 'MetaLeft' },
+        });
+        expect(
+            readRows(
+                [
+                    ['AltLeft', 'MetaLeft'],
+                    ['AltLeft', 'KeyA'],
+                ],
+                valid,
+            ),
+        ).toEqual({
+            error: 'settings.keyMappingDuplicate',
+        });
+        expect(readRows([['KeyA', 'KeyA']], valid)).toEqual({
+            error: 'settings.keyMappingSameCode',
+        });
+        expect(readRows([['KeyA', 'Nope']], valid)).toEqual({
+            error: 'settings.keyMappingInvalidCode',
+        });
     });
 });
