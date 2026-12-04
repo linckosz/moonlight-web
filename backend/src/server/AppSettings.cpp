@@ -251,7 +251,7 @@ QJsonObject AppSettings::readAll(bool* complete) const
 
     if (!opened) {
         if (!QFileInfo::exists(m_FilePath)) return {};
-        Logger::warning("[AppSettings] Could not read " + m_FilePath +
+        Logger::warning("[AppSettings] Could not read " + QFileInfo(m_FilePath).fileName() +
                         ": settings are not saved until it can be read again");
         *complete = false;
         t_LastReadIncomplete = true;
@@ -270,14 +270,15 @@ QJsonObject AppSettings::readAll(bool* complete) const
     if (!copy.open(QIODevice::WriteOnly) || copy.write(data) != data.size() || !copy.flush()) {
         copy.close();
         QFile::remove(aside);
-        Logger::warning("[AppSettings] " + m_FilePath +
+        Logger::warning("[AppSettings] " + QFileInfo(m_FilePath).fileName() +
                         " is not valid and could not be kept aside: settings are not saved");
         *complete = false;
         t_LastReadIncomplete = true;
         return {};
     }
     copy.close();
-    Logger::warning("[AppSettings] " + m_FilePath + " is not valid: kept as " + aside +
+    Logger::warning("[AppSettings] " + QFileInfo(m_FilePath).fileName() +
+                    " is not valid: kept as " + QFileInfo(aside).fileName() +
                     ", settings start from the defaults");
     return {};
 }
@@ -287,7 +288,7 @@ void AppSettings::writeAll(const QJsonObject& obj)
     const bool incomplete = t_LastReadIncomplete;
     t_LastReadIncomplete = false;
     if (incomplete) {
-        Logger::warning("[AppSettings] Not writing " + m_FilePath +
+        Logger::warning("[AppSettings] Not writing " + QFileInfo(m_FilePath).fileName() +
                         ": its last read failed, and the write would replace what it holds");
         return;
     }
@@ -301,14 +302,15 @@ void AppSettings::writeAll(const QJsonObject& obj)
     // over this one, so the path never holds anything but a complete document.
     QSaveFile file(m_FilePath);
     if (!file.open(QIODevice::WriteOnly)) {
-        Logger::warning("[AppSettings] Failed to write " + m_FilePath);
+        Logger::warning("[AppSettings] Failed to write " + QFileInfo(m_FilePath).fileName());
         return;
     }
     file.write(QJsonDocument(obj).toJson(QJsonDocument::Indented));
     // commit() is where the rename happens; without it the destructor cancels
     // the write and the file is silently left untouched.
     if (!file.commit())
-        Logger::warning("[AppSettings] Failed to write " + m_FilePath + ": " + file.errorString());
+        Logger::warning("[AppSettings] Failed to write " + QFileInfo(m_FilePath).fileName() +
+                        ": error " + QString::number(int(file.error())));
 }
 
 // ── HTTP port ──────────────────────────────────────────────────────────────────
