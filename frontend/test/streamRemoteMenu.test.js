@@ -199,7 +199,7 @@ describe('a TV remote in a stream', () => {
         }
     });
 
-    it("opens the menu on a colour key, and never sends it to the host", () => {
+    it('opens the menu on a colour key, and never sends it to the host', () => {
         // A Mi TV's red key: ColorF0Red, code MediaStop, no keyCode — sent on,
         // it stopped the host's media player.
         RemoteNav._resetForTest();

@@ -145,7 +145,10 @@ describe('Av1Utils — decoder config building', () => {
     it('returns the fallback list when no sequence header is given', () => {
         const cfgs = buildAv1DecoderConfigs();
         expect(cfgs.length).toBe(AV1_FALLBACK_CODEC_STRINGS.length);
-        expect(cfgs[0]).toMatchObject({ codec: AV1_FALLBACK_CODEC_STRINGS[0], optimizeForLatency: true });
+        expect(cfgs[0]).toMatchObject({
+            codec: AV1_FALLBACK_CODEC_STRINGS[0],
+            optimizeForLatency: true,
+        });
     });
 
     it('puts the parsed exact codec string first, then fallbacks', () => {

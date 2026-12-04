@@ -33,7 +33,9 @@ describe('the mwsr/ folder', () => {
             expect(text, path).toContain('SPDX-License-Identifier: MIT');
             expect(text, path).toContain('Permission is hereby granted, free of charge');
         }
-        expect(read(join(MWSR, 'LICENSE'))).toMatch(/^MIT License\n\nCopyright \(c\) 2026 Bruno Martin/);
+        expect(read(join(MWSR, 'LICENSE'))).toMatch(
+            /^MIT License\n\nCopyright \(c\) 2026 Bruno Martin/,
+        );
         // the example is written by hand, under the same notice
         const example = read(join(MWSR, 'cpp', 'example_d3d11.cpp'));
         expect(example).toContain('Copyright (c) 2026 Bruno Martin');
@@ -81,7 +83,9 @@ describe('the mwsr/ folder', () => {
     it('ships the performance mode by default and the quality pass off', () => {
         const h = read(join(MWSR, 'cpp', 'mwsr.h'));
         expect(h).toContain('bool quality = false;');
-        expect(h).toContain('inline Law law(int inW, int inH, int outW, int outH, bool quality = false, bool hdr = false)');
+        expect(h).toContain(
+            'inline Law law(int inW, int inH, int outW, int outH, bool quality = false, bool hdr = false)',
+        );
         const hook = read(join(MWSR, 'libplacebo', 'mwsr-up.hook'));
         expect(hook).toMatch(/\/\/!PARAM MWSR_QUALITY\n(\/\/![^\n]*\n)+0\n/);
     });

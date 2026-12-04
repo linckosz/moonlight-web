@@ -7,7 +7,14 @@ import { JitterController } from '../js/stream/JitterController.js';
 
 // A clean tick: no loss, no freeze, no jitter. Cumulative counters held flat.
 function calm(extra = {}) {
-    return { packetsLost: 0, packetsReceived: 1000, freezeCount: 0, jitterMs: 0, rttMs: 20, ...extra };
+    return {
+        packetsLost: 0,
+        packetsReceived: 1000,
+        freezeCount: 0,
+        jitterMs: 0,
+        rttMs: 20,
+        ...extra,
+    };
 }
 
 describe('JitterController', () => {
@@ -38,7 +45,13 @@ describe('JitterController', () => {
         const jc = new JitterController();
         jc.update(calm());
         // 50 lost out of 1050 received-delta => ~4.7% loss > LOSS_HI(2%)
-        const cmd = jc.update({ packetsLost: 50, packetsReceived: 2000, freezeCount: 0, jitterMs: 0, rttMs: 40 });
+        const cmd = jc.update({
+            packetsLost: 50,
+            packetsReceived: 2000,
+            freezeCount: 0,
+            jitterMs: 0,
+            rttMs: 40,
+        });
         expect(cmd).toBeGreaterThanOrEqual(30); // at least BUMP_LOSS or RTT_K*rtt
         expect(jc.targetMs).toBeGreaterThan(0);
     });

@@ -766,9 +766,9 @@ describe('a raised pixel budget', () => {
             { height: 1728, aspect: '4096:1728' },
         );
         // Without a raised ceiling, nothing moves.
-        expect(resolveStreamSize({ mode: 'auto' }, { nativeHost: true, device: wide })).toMatchObject(
-            { height: 1440, aspect: '3412:1440' },
-        );
+        expect(
+            resolveStreamSize({ mode: 'auto' }, { nativeHost: true, device: wide }),
+        ).toMatchObject({ height: 1440, aspect: '3412:1440' });
     });
 
     it('raises every computer path together, and neither a phone nor a TV', () => {
@@ -793,13 +793,20 @@ describe('a raised pixel budget', () => {
         expect(
             resolveStreamSize(
                 { mode: 'auto' },
-                { ...ctx, touch: true, virtualDisplay: true, device: { width: 2732, height: 2048 } },
+                {
+                    ...ctx,
+                    touch: true,
+                    virtualDisplay: true,
+                    device: { width: 2732, height: 2048 },
+                },
             ).height,
         ).toBe(1440);
         expect(resolveStreamSize({ mode: 'auto' }, { ...ctx, tv: true }).height).toBe(720);
         expect(bitrateReference({ mode: 'auto' }, uhd, false, true, 2160).height).toBe(720);
         // A host that cannot say its size stays at 1080.
-        expect(resolveStreamSize({ mode: 'auto' }, { ...ctx, nativeHost: false }).height).toBe(1080);
+        expect(resolveStreamSize({ mode: 'auto' }, { ...ctx, nativeHost: false }).height).toBe(
+            1080,
+        );
     });
 });
 

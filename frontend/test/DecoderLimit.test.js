@@ -123,7 +123,10 @@ describe('DecoderLimit.decoderRefuses', () => {
     const answering = (info) => ({ decodingInfo: async () => info });
 
     it('hears an outright no', async () => {
-        const no = [{ supported: false, smooth: false }, { supported: true, smooth: false }];
+        const no = [
+            { supported: false, smooth: false },
+            { supported: true, smooth: false },
+        ];
         for (const info of no)
             expect(await decoderRefuses('hevc', stream, 300, answering(info))).toBe(true);
     });

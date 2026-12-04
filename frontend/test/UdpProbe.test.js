@@ -18,7 +18,8 @@ function fakePc(candidates, { delayMs = 10, endGathering = false } = {}) {
                 t += delayMs;
                 setTimeout(() => this.onicecandidate?.({ candidate: c }), t);
             }
-            if (endGathering) setTimeout(() => this.onicecandidate?.({ candidate: null }), t + delayMs);
+            if (endGathering)
+                setTimeout(() => this.onicecandidate?.({ candidate: null }), t + delayMs);
         }
         close() {
             this.closed = true;
@@ -26,7 +27,11 @@ function fakePc(candidates, { delayMs = 10, endGathering = false } = {}) {
     };
 }
 
-const host = { type: 'host', protocol: 'udp', candidate: 'candidate:1 1 udp 1 10.0.0.2 5000 typ host' };
+const host = {
+    type: 'host',
+    protocol: 'udp',
+    candidate: 'candidate:1 1 udp 1 10.0.0.2 5000 typ host',
+};
 const srflx = {
     type: 'srflx',
     protocol: 'udp',

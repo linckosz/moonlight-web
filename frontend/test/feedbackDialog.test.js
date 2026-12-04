@@ -262,9 +262,9 @@ describe('nothing typed reaches the console (F3)', () => {
             new Response(JSON.stringify({ error: 'unavailable' }), { status: 503 }),
         ];
         vi.spyOn(BackendClient, '_adminKey').mockResolvedValue('');
-        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
-            Promise.resolve(responses.shift()),
-        );
+        const fetchSpy = vi
+            .spyOn(globalThis, 'fetch')
+            .mockImplementation(() => Promise.resolve(responses.shift()));
         for (let i = 0; i < 2; i++) {
             const f = open({ send: (b) => BackendClient.sendFeedback(b) });
             type(f.message, MESSAGE);
@@ -327,7 +327,9 @@ describe('the Feedback section', () => {
             html.indexOf('admin-section-advanced'),
         );
         view._openFeedback();
-        const box = /** @type {HTMLTextAreaElement} */ (document.querySelector('#feedback-message'));
+        const box = /** @type {HTMLTextAreaElement} */ (
+            document.querySelector('#feedback-message')
+        );
         expect(box.maxLength).toBe(1234);
         expect(Toast.success).not.toHaveBeenCalled();
     });

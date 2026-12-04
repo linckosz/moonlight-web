@@ -43,7 +43,9 @@ describe('AdminView — one Debug box', () => {
         document.body.innerHTML = view._renderAdvanced();
         expect(box()).not.toBeNull();
         expect(document.querySelector('#chk-verbose-logs')).toBeNull();
-        expect(document.querySelectorAll('#admin-section-advanced input[type=checkbox]').length).toBe(1);
+        expect(
+            document.querySelectorAll('#admin-section-advanced input[type=checkbox]').length,
+        ).toBe(1);
     });
 
     it('shows debug mode as the server holds it, whatever verbose says', async () => {

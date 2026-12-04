@@ -7,8 +7,8 @@
   "scripts": {
     "lint": "eslint js scripts",
     "lint:fix": "eslint js scripts --fix",
-    "format": "prettier --check \"js/**/*.js\" \"scripts/**/*.{js,cjs}\"",
-    "format:fix": "prettier --write \"js/**/*.js\" \"scripts/**/*.{js,cjs}\"",
+    "format": "prettier --check \"js/**/*.js\" \"scripts/**/*.{js,cjs}\" \"test/**/*.js\"",
+    "format:fix": "prettier --write \"js/**/*.js\" \"scripts/**/*.{js,cjs}\" \"test/**/*.js\"",
     "typecheck": "tsc --noEmit",
     "i18n": "node scripts/check-i18n.cjs",
     "gamepad-db": "node scripts/update-gamepad-db.cjs",
