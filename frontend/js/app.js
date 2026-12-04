@@ -226,6 +226,7 @@ import {
 import { InstanceMenu } from './ui/InstanceMenu.js';
 import { currentInstanceRef, importInstances, rememberInstance } from './util/instances.js';
 import { bootMark } from './util/bootTiming.js';
+import { loadMappings } from './util/KeyMapping.js';
 
 // Every module above arrived and ran: the boot watchdog (bootWatch.js) stands down.
 window.mwBooted = true;
@@ -4277,6 +4278,9 @@ export const MoonlightApp = {
             .then((data) => {
                 setStreamLimits(data);
                 this._debugBuild = isDebugBuild(data);
+                // Keyboard mapping, experimental: only where the host's
+                // settings.json says "keyboard_mapping": true.
+                this._keyboardMappingOn = !!data && data.keyboard_mapping === true;
                 this._streamLimitsRead = true;
                 const lan = data && data.viewer_lan === true;
                 if (lan !== (this._viewerOnLan === true))
@@ -4711,6 +4715,12 @@ export const MoonlightApp = {
             cmdCtrlSwap: streamingSettings.cmd_ctrl_swap === true,
             // Every key to the host in fullscreen, not only in gaming mode.
             fullscreenAllKeys: streamingSettings.fullscreen_all_keys === true,
+            // The viewer's key mapping (util/KeyMapping.js), experimental: only
+            // when the host turns it on, and never a guest's.
+            keyMappings:
+                this._keyboardMappingOn === true && viewOpts.playerMode !== true
+                    ? loadMappings()
+                    : null,
             // A guest has no settings page: only what they chose in their dialog.
             touchPad: viewOpts.touchPad || touchPadSettings(streamingSettings),
             // Click-to-photon probe: the host says whether it raises its flag

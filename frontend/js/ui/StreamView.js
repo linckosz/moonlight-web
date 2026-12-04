@@ -165,6 +165,7 @@ import { VdGpuApartWatch, takeVdGpuApartNotice } from '../util/vdGpuApartNotice.
 /** @typedef {import('../types/transport.js').StreamTransport} StreamTransport */
 import { escapeHtml } from '../util/escapeHtml.js';
 import { hostKeyEvent, swapApplies } from '../util/ShortcutSwap.js';
+import { keyMapperFor, normalizeMappings, touchesCmdCtrl } from '../util/KeyMapping.js';
 import { shortcutsGridHtml, shortcutsTitle } from '../util/shortcutsHelp.js';
 import { Icons } from './icons.js';
 import { ShareMenu } from './ShareMenu.js';
@@ -1808,7 +1809,23 @@ export class StreamView {
         this._appleKeyboard = IS_APPLE;
         // Cmd ↔ Ctrl between a Mac and a PC (util/ShortcutSwap.js), the viewer's
         // setting, decided once: a key held must come back up as it went down.
-        this._cmdCtrlSwap = swapApplies(opts.cmdCtrlSwap === true, IS_APPLE, host?.hostOs);
+        // The viewer's own list (util/KeyMapping.js, experimental): given only
+        // when the host's settings.json turns it on. One that moves Cmd or Ctrl
+        // itself takes the swap's place for those keys.
+        const keyMappings = opts.keyMappings
+            ? normalizeMappings({ mappings: opts.keyMappings }, (code) =>
+                  Object.hasOwn(StreamView.WINDOWS_VK_BY_CODE, code),
+              )
+            : null;
+        this._cmdCtrlSwap =
+            swapApplies(opts.cmdCtrlSwap === true, IS_APPLE, host?.hostOs) &&
+            !touchesCmdCtrl(keyMappings);
+        // Null without a list: the keys then go exactly as they always did.
+        this._keyMapper = keyMapperFor({
+            swap: this._cmdCtrlSwap,
+            mappings: keyMappings,
+            vk: (code) => StreamView.codeToWindowsVk(code),
+        });
         // e.code of the keys that branch already released. Their keyup is
         // normally never delivered, but letting go of Cmd first un-swallows it
         // — the token turns that late release into a no-op instead of an
@@ -11523,147 +11540,155 @@ export class StreamView {
 
     // IMPORTANT: The VK codes here do NOT include the 0x8000 modifier bit
     // (VK_RAW). MoonlightShim::sendKeyEvent() adds 0x8000 internally.
+    static WINDOWS_VK_BY_CODE = Object.freeze({
+        // Letters (A-Z) — VK_A=0x41 through VK_Z=0x5A
+        KeyA: 0x41,
+        KeyB: 0x42,
+        KeyC: 0x43,
+        KeyD: 0x44,
+        KeyE: 0x45,
+        KeyF: 0x46,
+        KeyG: 0x47,
+        KeyH: 0x48,
+        KeyI: 0x49,
+        KeyJ: 0x4a,
+        KeyK: 0x4b,
+        KeyL: 0x4c,
+        KeyM: 0x4d,
+        KeyN: 0x4e,
+        KeyO: 0x4f,
+        KeyP: 0x50,
+        KeyQ: 0x51,
+        KeyR: 0x52,
+        KeyS: 0x53,
+        KeyT: 0x54,
+        KeyU: 0x55,
+        KeyV: 0x56,
+        KeyW: 0x57,
+        KeyX: 0x58,
+        KeyY: 0x59,
+        KeyZ: 0x5a,
+        // Digits — VK_0=0x30 through VK_9=0x39
+        Digit1: 0x31,
+        Digit2: 0x32,
+        Digit3: 0x33,
+        Digit4: 0x34,
+        Digit5: 0x35,
+        Digit6: 0x36,
+        Digit7: 0x37,
+        Digit8: 0x38,
+        Digit9: 0x39,
+        Digit0: 0x30,
+        // Special keys
+        Enter: 0x0d,
+        Escape: 0x1b,
+        Backspace: 0x08,
+        Tab: 0x09,
+        Space: 0x20,
+        Minus: 0xbd,
+        Equal: 0xbb,
+        BracketLeft: 0xdb,
+        BracketRight: 0xdd,
+        Backslash: 0xdc,
+        IntlBackslash: 0xe2, // VK_OEM_102 — ISO key; backend applies SS_KBE_FLAG_NON_NORMALIZED
+        Semicolon: 0xba,
+        Quote: 0xde,
+        Backquote: 0xc0,
+        Comma: 0xbc,
+        Period: 0xbe,
+        Slash: 0xbf,
+        CapsLock: 0x14,
+        // Function keys — VK_F1=0x70 through VK_F24=0x87
+        F1: 0x70,
+        F2: 0x71,
+        F3: 0x72,
+        F4: 0x73,
+        F5: 0x74,
+        F6: 0x75,
+        F7: 0x76,
+        F8: 0x77,
+        F9: 0x78,
+        F10: 0x79,
+        F11: 0x7a,
+        F12: 0x7b,
+        F13: 0x7c,
+        F14: 0x7d,
+        F15: 0x7e,
+        F16: 0x7f,
+        F17: 0x80,
+        F18: 0x81,
+        F19: 0x82,
+        F20: 0x83,
+        F21: 0x84,
+        F22: 0x85,
+        F23: 0x86,
+        F24: 0x87,
+        // Navigation cluster
+        PrintScreen: 0x2c,
+        ScrollLock: 0x91,
+        Pause: 0x13,
+        Insert: 0x2d,
+        Home: 0x24,
+        PageUp: 0x21,
+        Delete: 0x2e,
+        End: 0x23,
+        PageDown: 0x22,
+        // Arrow keys
+        ArrowRight: 0x27,
+        ArrowLeft: 0x25,
+        ArrowDown: 0x28,
+        ArrowUp: 0x26,
+        // Numpad
+        NumLock: 0x90,
+        NumpadDivide: 0x6f,
+        NumpadMultiply: 0x6a,
+        NumpadSubtract: 0x6d,
+        NumpadAdd: 0x6b,
+        NumpadEnter: 0x0d,
+        Numpad1: 0x61,
+        Numpad2: 0x62,
+        Numpad3: 0x63,
+        Numpad4: 0x64,
+        Numpad5: 0x65,
+        Numpad6: 0x66,
+        Numpad7: 0x67,
+        Numpad8: 0x68,
+        Numpad9: 0x69,
+        Numpad0: 0x60,
+        NumpadDecimal: 0x6e,
+        // Modifiers (physical position — logical state sent via ctrlKey etc.)
+        ControlLeft: 0x11,
+        ShiftLeft: 0x10,
+        AltLeft: 0x12,
+        MetaLeft: 0x5b,
+        ControlRight: 0x11,
+        ShiftRight: 0x10,
+        // VK_RMENU, not VK_MENU: on a European layout the right Alt is
+        // AltGr. As 0x12 it reached Wolf and Sunshine as the LEFT Alt, and
+        // AltGr+E on a French host typed no € (issue #44, 29/10/2026).
+        AltRight: 0xa5,
+        MetaRight: 0x5c,
+        // Context menu
+        ContextMenu: 0x5d,
+        // International
+        IntlRo: 0x73, // JIS \ key — backend applies SS_KBE_FLAG_NON_NORMALIZED
+        IntlYen: 0xff, // VK_OEM_AUTO (yen sign)
+        Lang1: 0xf2, // VK_HANGUL
+        Lang2: 0xf1, // VK_HANJA
+        Lang3: 0xf4, // VK_KATAKANA
+        Lang4: 0xf3, // VK_HIRAGANA
+        Lang5: 0xf5, // VK_ZENKAKU
+    });
+
     static codeToWindowsVk(code) {
-        const map = {
-            // Letters (A-Z) — VK_A=0x41 through VK_Z=0x5A
-            KeyA: 0x41,
-            KeyB: 0x42,
-            KeyC: 0x43,
-            KeyD: 0x44,
-            KeyE: 0x45,
-            KeyF: 0x46,
-            KeyG: 0x47,
-            KeyH: 0x48,
-            KeyI: 0x49,
-            KeyJ: 0x4a,
-            KeyK: 0x4b,
-            KeyL: 0x4c,
-            KeyM: 0x4d,
-            KeyN: 0x4e,
-            KeyO: 0x4f,
-            KeyP: 0x50,
-            KeyQ: 0x51,
-            KeyR: 0x52,
-            KeyS: 0x53,
-            KeyT: 0x54,
-            KeyU: 0x55,
-            KeyV: 0x56,
-            KeyW: 0x57,
-            KeyX: 0x58,
-            KeyY: 0x59,
-            KeyZ: 0x5a,
-            // Digits — VK_0=0x30 through VK_9=0x39
-            Digit1: 0x31,
-            Digit2: 0x32,
-            Digit3: 0x33,
-            Digit4: 0x34,
-            Digit5: 0x35,
-            Digit6: 0x36,
-            Digit7: 0x37,
-            Digit8: 0x38,
-            Digit9: 0x39,
-            Digit0: 0x30,
-            // Special keys
-            Enter: 0x0d,
-            Escape: 0x1b,
-            Backspace: 0x08,
-            Tab: 0x09,
-            Space: 0x20,
-            Minus: 0xbd,
-            Equal: 0xbb,
-            BracketLeft: 0xdb,
-            BracketRight: 0xdd,
-            Backslash: 0xdc,
-            IntlBackslash: 0xe2, // VK_OEM_102 — ISO key; backend applies SS_KBE_FLAG_NON_NORMALIZED
-            Semicolon: 0xba,
-            Quote: 0xde,
-            Backquote: 0xc0,
-            Comma: 0xbc,
-            Period: 0xbe,
-            Slash: 0xbf,
-            CapsLock: 0x14,
-            // Function keys — VK_F1=0x70 through VK_F24=0x87
-            F1: 0x70,
-            F2: 0x71,
-            F3: 0x72,
-            F4: 0x73,
-            F5: 0x74,
-            F6: 0x75,
-            F7: 0x76,
-            F8: 0x77,
-            F9: 0x78,
-            F10: 0x79,
-            F11: 0x7a,
-            F12: 0x7b,
-            F13: 0x7c,
-            F14: 0x7d,
-            F15: 0x7e,
-            F16: 0x7f,
-            F17: 0x80,
-            F18: 0x81,
-            F19: 0x82,
-            F20: 0x83,
-            F21: 0x84,
-            F22: 0x85,
-            F23: 0x86,
-            F24: 0x87,
-            // Navigation cluster
-            PrintScreen: 0x2c,
-            ScrollLock: 0x91,
-            Pause: 0x13,
-            Insert: 0x2d,
-            Home: 0x24,
-            PageUp: 0x21,
-            Delete: 0x2e,
-            End: 0x23,
-            PageDown: 0x22,
-            // Arrow keys
-            ArrowRight: 0x27,
-            ArrowLeft: 0x25,
-            ArrowDown: 0x28,
-            ArrowUp: 0x26,
-            // Numpad
-            NumLock: 0x90,
-            NumpadDivide: 0x6f,
-            NumpadMultiply: 0x6a,
-            NumpadSubtract: 0x6d,
-            NumpadAdd: 0x6b,
-            NumpadEnter: 0x0d,
-            Numpad1: 0x61,
-            Numpad2: 0x62,
-            Numpad3: 0x63,
-            Numpad4: 0x64,
-            Numpad5: 0x65,
-            Numpad6: 0x66,
-            Numpad7: 0x67,
-            Numpad8: 0x68,
-            Numpad9: 0x69,
-            Numpad0: 0x60,
-            NumpadDecimal: 0x6e,
-            // Modifiers (physical position — logical state sent via ctrlKey etc.)
-            ControlLeft: 0x11,
-            ShiftLeft: 0x10,
-            AltLeft: 0x12,
-            MetaLeft: 0x5b,
-            ControlRight: 0x11,
-            ShiftRight: 0x10,
-            // VK_RMENU, not VK_MENU: on a European layout the right Alt is
-            // AltGr. As 0x12 it reached Wolf and Sunshine as the LEFT Alt, and
-            // AltGr+E on a French host typed no € (issue #44, 29/10/2026).
-            AltRight: 0xa5,
-            MetaRight: 0x5c,
-            // Context menu
-            ContextMenu: 0x5d,
-            // International
-            IntlRo: 0x73, // JIS \ key — backend applies SS_KBE_FLAG_NON_NORMALIZED
-            IntlYen: 0xff, // VK_OEM_AUTO (yen sign)
-            Lang1: 0xf2, // VK_HANGUL
-            Lang2: 0xf1, // VK_HANJA
-            Lang3: 0xf4, // VK_KATAKANA
-            Lang4: 0xf3, // VK_HIRAGANA
-            Lang5: 0xf5, // VK_ZENKAKU
-        };
-        return map[code] !== undefined ? map[code] : 0;
+        return Object.hasOwn(StreamView.WINDOWS_VK_BY_CODE, code)
+            ? StreamView.WINDOWS_VK_BY_CODE[code]
+            : 0;
+    }
+
+    /** Every physical key the stream can send, for the keyboard mapping. */
+    static get KEY_CODES() {
+        return Object.keys(StreamView.WINDOWS_VK_BY_CODE);
     }
 
     // What the US layout prints on each printable key: e.code → [plain, shifted].
@@ -11983,8 +12008,16 @@ export class StreamView {
         // on, `e` is the keystroke as the host is to see it. `real` is the one
         // this browser saw, for what stays local — its own paste event, the
         // stream's control combos, the character its layout types.
+        // The viewer's key mapping, when there is one, does the same (and the
+        // swap with it): see util/KeyMapping.js.
         const real = e;
-        if (this._cmdCtrlSwap) e = hostKeyEvent(real);
+        if (this._keyMapper) e = this._keyMapper.hostEvent(real);
+        else if (this._cmdCtrlSwap) e = hostKeyEvent(real);
+        // A key the mapping turns off: nothing for the host, nor for the page.
+        if (/** @type {{ignored?: boolean}} */ (e).ignored) {
+            real.preventDefault();
+            return;
+        }
 
         // Before anything else reads this event: a modifier the local OS ate
         // the key-up of is still down on the host, and this event says so.
@@ -12240,12 +12273,19 @@ export class StreamView {
         // A dead key (AltGr+2's tilde on AZERTY): its character comes composed
         // with the next key. Said so, for the native host to leave it out.
         // Read on the real event: the layout is this browser's.
-        const dead = real.key === 'Dead' || StreamView.isAltGrWithoutChar(real, this._layoutMap);
+        //
+        // A key the viewer mapped, or one pressed under a modifier the viewer
+        // mapped, goes by its position alone: its character was chosen with
+        // keys the host does not see (Option+E is "é" on a Mac).
+        const positional = !!this._keyMapper && this._keyMapper.positional(real);
+        const dead =
+            !positional &&
+            (real.key === 'Dead' || StreamView.isAltGrWithoutChar(real, this._layoutMap));
         // …and, for a printable key, which character the client's layout put
         // there — plus whether the US layout disagrees. What each host does with
         // that is InputMsg::resolveKey's business, not ours. A dead key has none
         // yet, whatever e.key reads.
-        const typed = dead ? null : StreamView.clientChar(real);
+        const typed = dead || positional ? null : StreamView.clientChar(real);
         // AltGr, or a Mac's Option, chose the character: the host lets their
         // Ctrl and Alt go for the key when its own layout does not need them
         // (Alt+Shift+[ was a shortcut on a US host, not "{"). With a key that
@@ -12514,7 +12554,12 @@ export class StreamView {
         }
         // The same view of the key as its press had (see handleKeyDown).
         const real = e;
-        if (this._cmdCtrlSwap) e = hostKeyEvent(real);
+        if (this._keyMapper) e = this._keyMapper.hostEvent(real);
+        else if (this._cmdCtrlSwap) e = hostKeyEvent(real);
+        if (/** @type {{ignored?: boolean}} */ (e).ignored) {
+            real.preventDefault();
+            return;
+        }
         // The menu takes its keys down and up; and the release of the OK that
         // picked one of its buttons comes after the menu is gone — its press
         // never went to the host, so neither does it. Same once Stop was
@@ -12635,6 +12680,7 @@ export class StreamView {
             this._composedKey = null;
         }
         this._deadPending = false;
+        if (this._keyMapper) this._keyMapper.reset();
         // Cmd+Tab away from the stream: macOS keeps the Tab, so the host saw
         // the Windows key alone, and letting go of it below would open the
         // Start menu there.
@@ -12848,7 +12894,11 @@ export class StreamView {
         } catch {
             altGraph = false;
         }
-        const ctrlCode = this._cmdCtrlSwap ? 'MetaLeft' : 'ControlLeft';
+        const ctrlCode = this._keyMapper
+            ? this._keyMapper.hostCode('ControlLeft')
+            : this._cmdCtrlSwap
+              ? 'MetaLeft'
+              : 'ControlLeft';
         const ctrl = this._heldPhysKeys && this._heldPhysKeys.get(ctrlCode);
         if (!altGraph || !ctrl || ctrl.altGrCtrl) return;
         // Pressed by a hand, the Ctrl comes well before; Windows sends both
@@ -12856,8 +12906,9 @@ export class StreamView {
         if (!(Math.abs(e.timeStamp - (this._ctrlLeftAt ?? -Infinity)) <= 20)) return;
         // With the swap the host is a Mac, whose AltGr is its Option alone: that
         // Ctrl, there its Cmd, would turn every AltGr character into a Cmd
-        // shortcut. Let go of it for good, and swallow its real release.
-        if (this._cmdCtrlSwap) {
+        // shortcut. Let go of it for good, and swallow its real release. The
+        // same for any key the viewer's mapping sends the left Ctrl as.
+        if (ctrlCode !== 'ControlLeft') {
             this._sendKeyEvent({
                 ...ctrl,
                 type: 'keyup',
