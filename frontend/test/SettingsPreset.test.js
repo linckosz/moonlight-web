@@ -430,6 +430,39 @@ describe('SettingsView presets', () => {
                 expect(el.classList.contains('setting-desc--preset')).toBe(true);
         });
 
+        // A test of the presets (04/12/2026): "2216×1440 max" under Quality and
+        // "2048×1152" under Balanced on a Mac read as Quality the smaller one,
+        // and on a phone Quality's 4096×1440 box read as a size. The note and
+        // Balanced's line say the lines a 16:9 host streams.
+        it('says the lines each preset streams here, Quality the most', () => {
+            const screenWas = Object.getOwnPropertyDescriptor(window, 'screen');
+            const dprWas = window.devicePixelRatio;
+            // A 13-inch MacBook Air: 1280×832 points at 2x.
+            Object.defineProperty(window, 'screen', {
+                value: { width: 1280, height: 832 },
+                configurable: true,
+            });
+            window.devicePixelRatio = 2;
+            try {
+                const linesOf = (preset) => {
+                    view = new SettingsView(document.getElementById('settings'), () => {});
+                    open({ stream_preset: preset });
+                    const m = /(\d+)p/.exec(notes().resolution);
+                    expect(notes().resolution).not.toContain('×');
+                    return m ? Number(m[1]) : 0;
+                };
+                expect(linesOf('quality')).toBe(1440);
+                expect(linesOf('balanced')).toBe(1152);
+                expect($('#settings-preset-desc').textContent).toContain('1152p');
+                expect($('#settings-preset-desc').textContent).not.toContain('×');
+                expect(linesOf('performance')).toBeLessThanOrEqual(1080);
+            } finally {
+                if (screenWas) Object.defineProperty(window, 'screen', screenWas);
+                else delete window.screen;
+                window.devicePixelRatio = dprWas;
+            }
+        });
+
         it('leaves the setting’s own line in place', () => {
             open({ stream_preset: 'performance' });
             expect($('#settings-resolution-desc').textContent).toBe('text:settings.resolutionDesc');

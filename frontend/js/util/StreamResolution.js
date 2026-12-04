@@ -23,10 +23,14 @@
  *   - `auto`   — the default. On the native host: the host display's own size
  *                when it fits this screen, else the host's picture scaled DOWN
  *                (on the host, its shape kept) to fit this screen — a 2560×1440
- *                display on a 2000×1600 laptop streams 2000×1125. The box is
- *                never taller than AUTO_MAX_HEIGHT, so a 4K screen asks for
+ *                display on a 2000×1600 laptop streams 2000×1125. The picture
+ *                is never taller than AUTO_MAX_HEIGHT, so a 4K screen asks for
  *                1440p and neither machine spends a GPU on pixels Auto never
- *                promised. On a phone or a tablet the box is not the screen but
+ *                promised: the box is this screen scaled down until the host's
+ *                picture in it has 1440 lines, so a 3200×2070 Mac gets the
+ *                2560×1440 of a 16:9 host, not the 2224×1251 left by a box cut
+ *                to 1440 lines at the screen's own shape. On a phone or a
+ *                tablet the box is not the screen but
  *                1440 lines by any width (MOBILE_AUTO_BOX): the picture is
  *                pinched and zoomed there, and a stream reduced to the screen's
  *                1170 lines blurs the moment it is; so a host of up to 1440
@@ -360,13 +364,62 @@ export function capAutoHeight(size, maxHeight = AUTO_MAX_HEIGHT) {
     };
 }
 
-/** Auto's box for a native host: this screen under Auto's ceiling on a
- *  computer or a TV, MOBILE_AUTO_BOX on a phone or a tablet, null when
- *  neither is known.
- *  @param {number} [maxHeight] a computer's ceiling (autoMaxHeightFor) */
-export function autoBox(device, touch, tv, maxHeight) {
+/**
+ * Auto's box for a native host: MOBILE_AUTO_BOX on a phone or a tablet, null
+ * when this screen is unknown, else this screen at its own shape — scaled
+ * down, when it must be, until the host's picture in it is no taller than
+ * Auto's ceiling.
+ *
+ * The ceiling holds the picture, not the screen: the host fits its own shape
+ * in the box, so a box cut to 1440 lines at a screen taller than the host
+ * would leave fewer. A 3200×2070 Mac (taller than 16:10) under a 16:9 host:
+ * the picture there has 1800 lines, the box is 2560×1656 and the host streams
+ * 2560×1440 — where a box of 2224×1440 gave it 2224×1251, fewer lines than
+ * Balanced's. When the ceiling does not bind the box is the screen itself,
+ * so a 16:10 host on a 1920×1200 screen still streams 1920×1200, whatever
+ * shape this browser remembers. A ceiling above AUTO_MAX_HEIGHT also holds
+ * the width to CUSTOM_SIZE_MAX, as capAutoHeight does.
+ *
+ * @param {{width:number, height:number}|null} device this screen
+ * @param {boolean} [touch] a phone or a tablet
+ * @param {boolean} [tv] a TV: Auto's ceiling is then 720 lines
+ * @param {number} [maxHeight] a computer's ceiling (autoMaxHeightFor)
+ * @param {string|number|null} [hostAspect] the host's shape this browser
+ *        remembers (util/AspectRatio.js); 16:9 when none
+ * @returns {{width:number, height:number}|null}
+ */
+export function autoBox(device, touch, tv, maxHeight, hostAspect) {
     if (touch) return MOBILE_AUTO_BOX;
-    return capAutoHeight(device, autoCeiling(tv, maxHeight));
+    if (!device || !(device.width > 0) || !(device.height > 0)) return null;
+    const ceiling = autoCeiling(tv, maxHeight);
+    const shape = shapeOf(hostAspect) || 16 / 9;
+    // Unrounded, so that the box's width lands on the picture's own: 2560.
+    const lines = device.width / device.height >= shape ? device.height : device.width / shape;
+    let width = device.width;
+    let height = device.height;
+    if (lines > ceiling) {
+        width = Math.round((width * ceiling) / lines) & ~1;
+        height = Math.round((height * ceiling) / lines) & ~1;
+    }
+    if (ceiling > AUTO_MAX_HEIGHT && width > CUSTOM_SIZE_MAX) {
+        height = Math.round((height * CUSTOM_SIZE_MAX) / width) & ~1;
+        width = CUSTOM_SIZE_MAX;
+    }
+    return { width, height };
+}
+
+/**
+ * How many lines the host's picture has once fitted in a box at its own
+ * shape: the box's height when the box is wider than the picture, fewer when
+ * it is narrower. A 2560×1656 box holds 1440 lines of a 16:9 picture.
+ * @param {{width:number, height:number}|null} box
+ * @param {string|number|null} [hostAspect] the host's shape; 16:9 when none
+ * @returns {number} 0 when there is no box
+ */
+export function pictureLines(box, hostAspect) {
+    if (!box || !(box.width > 0) || !(box.height > 0)) return 0;
+    const shape = shapeOf(hostAspect) || 16 / 9;
+    return box.width / box.height >= shape ? box.height : Math.round(box.width / shape);
 }
 
 /** The ratio behind a "W:H" string (or a number), 0 when there is none. */
@@ -579,7 +632,7 @@ export function resolveStreamSize(choice, ctx) {
             // kept, never upscaled (frameForDisplay's box rule). No screen to
             // read: the host's own size, whatever it is — on a TV, still no
             // more than its ceiling.
-            const box = autoBox(dev, touch, tv, maxHeight);
+            const box = autoBox(dev, touch, tv, maxHeight, ctx && ctx.hostAspect);
             if (!box) return tv ? fixed(TV_AUTO_MAX_HEIGHT) : { height: 0, aspect: null, ...plain };
             return {
                 height: box.height,
@@ -633,7 +686,7 @@ export function resolveStreamSize(choice, ctx) {
                 allowUpscale: true,
                 matchDisplay: true,
                 followsScreen: true,
-                fallback: autoBox(dev, touch, tv, maxHeight),
+                fallback: autoBox(dev, touch, tv, maxHeight, ctx && ctx.hostAspect),
             };
         case 'custom': {
             // Even sizes: what every encoder takes (4:2:0 chroma is half-size).
@@ -656,8 +709,9 @@ export function resolveStreamSize(choice, ctx) {
 
 /**
  * What the recommended-bitrate estimate should count for this choice: a
- * height and a "W:H" aspect (see util/AutoBitrate.js). `auto` counts this
- * screen under Auto's ceiling — the most the native host will send under it —
+ * height and a "W:H" aspect (see util/AutoBitrate.js). `auto` counts the
+ * picture a 16:9 host streams in Auto's box (autoBox) — the most the native
+ * host sends there, under Auto's ceiling —
  * 1440p 16:9 on a phone or a tablet, and 1080p 16:9 when the screen is
  * unknown, the estimate's reference (720p on a TV). The presets' rules count
  * what presetBox asks of a 16:9 host — no host is known here — and their
@@ -673,8 +727,10 @@ export function bitrateReference(choice, device, touch, tv, maxHeight, rule) {
     switch (c.mode) {
         case 'auto': {
             if (touch) return { height: MOBILE_AUTO_BOX.height, aspect: '16:9' };
-            const box = capAutoHeight(dev, autoCeiling(tv, maxHeight));
-            if (box) return { height: box.height, aspect: box.width + ':' + box.height };
+            // The picture a 16:9 host streams in Auto's box, as the presets'
+            // rules count theirs: 2560×1440 on a 3200×2070 screen, not the box.
+            const lines = pictureLines(autoBox(dev, false, tv, maxHeight));
+            if (lines) return { height: lines, aspect: '16:9' };
             return { height: tv ? TV_AUTO_MAX_HEIGHT : 1080, aspect: '16:9' };
         }
         case 'auto-perf':

@@ -22,12 +22,15 @@ import {
     BUDGET_MIN_FPS,
     BUDGET_GRID_MAX_LOSS,
     AUTO_RAISED_MAX_HEIGHT,
+    autoBox,
     autoMaxHeightFor,
     bitrateReference,
     clampCustomSize,
     devicePixelSize,
     fitPixelBudget,
     nearlySameStreamSize,
+    pictureLines,
+    presetBox,
     readResolutionChoice,
     resolveStreamSize,
     streamFootprint,
@@ -100,12 +103,13 @@ describe('resolveStreamSize', () => {
     // must fit in — the host keeps its size when it fits, scales down at its
     // own shape when it does not (2560×1440 → 2000×1125), never up. All of
     // that is the host's box rule; what is sent is the box, and the request
-    // follows this screen. The box itself stops at Auto's ceiling, so the
-    // 2000×1600 tablet asks for 1800×1440.
+    // follows this screen. Auto's ceiling holds the host's picture, not the
+    // box: on the 2000×1600 tablet a 16:9 picture has 1125 lines, under it,
+    // so the box is the whole screen (a box cut to 1800×1440 left 1800×1012).
     it('asks the native host for its own size within this screen, never upscaled', () => {
         expect(resolveStreamSize({ mode: 'auto' }, { nativeHost: true, device: tablet })).toEqual({
-            height: 1440,
-            aspect: '1800:1440',
+            height: 1600,
+            aspect: '2000:1600',
             fitBox: true,
             allowUpscale: false,
             matchDisplay: false,
@@ -288,10 +292,16 @@ describe('resolveStreamSize on the virtual display', () => {
 
 describe('bitrateReference', () => {
     it('counts the pixels the choice stands for', () => {
-        // Auto: this screen under Auto's ceiling, the most the host sends.
+        // Auto: the picture a 16:9 host streams on this screen, under Auto's
+        // ceiling — the most the host sends.
         expect(bitrateReference({ mode: 'auto' }, tablet)).toEqual({
+            height: 1125,
+            aspect: '16:9',
+        });
+        // A screen taller than the host: its 1440 lines, not the box's.
+        expect(bitrateReference({ mode: 'auto' }, { width: 3200, height: 2070 })).toEqual({
             height: 1440,
-            aspect: '1800:1440',
+            aspect: '16:9',
         });
         // "Match my screen" is the viewer's own word: no ceiling on it.
         expect(bitrateReference({ mode: 'device' }, tablet)).toEqual({
@@ -437,7 +447,7 @@ describe('Auto on a TV', () => {
     it('estimates the bitrate for the 720p it streams', () => {
         expect(bitrateReference({ mode: 'auto' }, freebox, false, true)).toEqual({
             height: 720,
-            aspect: '1280:720',
+            aspect: '16:9',
         });
         expect(bitrateReference({ mode: 'auto' }, null, false, true)).toEqual({
             height: 720,
@@ -453,17 +463,20 @@ describe('Auto on a TV', () => {
 // then 1784×1004 in it — where Performance and Balanced, worked out at the
 // host's shape, got 1920×1080 for the same budget.
 describe("the pixel budget of Auto's box, at the host's shape", () => {
-    // A 16:10 Mac: 1800×1169 points at 2x, so Auto's box is 2216×1440.
+    // A 16:10 Mac: 1800×1169 points at 2x. Auto's box is the screen scaled
+    // until the host's picture in it has 1440 lines: 2560×1662 for a 16:9
+    // host, 2304×1496 for a 16:10 one.
     const mac = { width: 3600, height: 2338 };
     const box = (hostAspect) =>
         resolveStreamSize({ mode: 'auto' }, { nativeHost: true, device: mac, hostAspect });
 
     it('carries the shape this browser remembers of the host', () => {
         expect(box('16:10')).toMatchObject({
-            height: 1440,
-            aspect: '2216:1440',
+            height: 1496,
+            aspect: '2304:1496',
             pictureAspect: '16:10',
         });
+        expect(box(null)).toMatchObject({ height: 1662, aspect: '2560:1662' });
         expect(box(null).pictureAspect).toBeNull();
     });
 
@@ -487,13 +500,13 @@ describe("the pixel budget of Auto's box, at the host's shape", () => {
     });
 
     it('lets a picture under the budget through, its box as it is', () => {
-        // At 85 fps the host's 2214×1246 is 234 Mpx/s; the box's corners
-        // would make it 271.
+        // At 60 fps the host's 2560×1440 is 221 Mpx/s; the box's corners
+        // would make it 255.
         const auto = box(null);
-        const out = fitPixelBudget(auto, 85, { device: mac, clientFps: 120 });
+        const out = fitPixelBudget(auto, 60, { device: mac, clientFps: 120 });
         expect(out.capped).toBe(false);
         expect(out.size).toBe(auto);
-        expect(2216 * 1440 * 85).toBeGreaterThan(PIXEL_RATE_BUDGET);
+        expect(2560 * 1662 * 60).toBeGreaterThan(PIXEL_RATE_BUDGET);
     });
 
     it("keeps an ultrawide screen's 120 fps for the 1920×1080 it gets of a 16:9 host", () => {
@@ -773,7 +786,7 @@ describe('a raised pixel budget', () => {
         });
         expect(bitrateReference({ mode: 'auto' }, uhd, false, false, 2160)).toEqual({
             height: 2160,
-            aspect: '3840:2160',
+            aspect: '16:9',
         });
         // A phone keeps its 1440-line box, a TV its 720 lines.
         expect(resolveStreamSize({ mode: 'auto' }, { ...ctx, touch: true }).height).toBe(1440);
@@ -787,6 +800,106 @@ describe('a raised pixel budget', () => {
         expect(bitrateReference({ mode: 'auto' }, uhd, false, true, 2160).height).toBe(720);
         // A host that cannot say its size stays at 1080.
         expect(resolveStreamSize({ mode: 'auto' }, { ...ctx, nativeHost: false }).height).toBe(1080);
+    });
+});
+
+// A test of the presets (04/12/2026): on a Mac whose screen is taller
+// than 16:9, Quality gave a 16:9 host fewer lines than Balanced — Auto's box
+// was the screen cut to 1440 lines at its own shape, 2216×1440 on a
+// 2560×1664 MacBook Air, and the host's picture in it 2216×1246, under
+// Balanced's 2048×1152 by a little and under its promise by far. The ceiling
+// holds the picture now, as presetBox's rules always did.
+describe("Auto's ceiling holds the host's picture, not the screen", () => {
+    const air = { width: 2560, height: 1664 };
+    const lines = (box, hostAspect) => pictureLines(box, hostAspect);
+
+    it('gives a 16:9 host its 1440 lines on a screen taller than it', () => {
+        const box = autoBox(air, false, false);
+        expect(box).toEqual({ width: 2560, height: 1664 });
+        expect(lines(box)).toBe(1440);
+        const mac = autoBox({ width: 3200, height: 2070 }, false, false);
+        expect(mac).toEqual({ width: 2560, height: 1656 });
+        expect(lines(mac)).toBe(1440);
+    });
+
+    it('never gives Quality fewer lines than Balanced or Performance', () => {
+        const screens = [
+            air,
+            { width: 3200, height: 2070 },
+            { width: 3600, height: 2338 },
+            { width: 3840, height: 2160 },
+            { width: 3440, height: 1440 },
+            { width: 1920, height: 1200 },
+            { width: 2000, height: 1600 },
+        ];
+        for (const screen of screens) {
+            for (const lan of [true, false]) {
+                const quality = lines(autoBox(screen, false, false));
+                const balanced = presetBox('auto-balanced', { screen, lan });
+                const perf = presetBox('auto-perf', { screen, lan });
+                expect(quality).toBeGreaterThanOrEqual(balanced.height);
+                expect(quality).toBeGreaterThanOrEqual(perf.height);
+            }
+        }
+    });
+
+    it('keeps the screen as the box whenever the ceiling does not bind', () => {
+        // A 16:10 host on a 16:10 screen fills it, whatever shape is remembered.
+        expect(autoBox({ width: 1920, height: 1200 }, false, false)).toEqual({
+            width: 1920,
+            height: 1200,
+        });
+        expect(autoBox({ width: 1920, height: 1200 }, false, false, undefined, '16:10')).toEqual({
+            width: 1920,
+            height: 1200,
+        });
+        // A screen wider than the host: the ceiling cuts the screen's lines,
+        // as it always did.
+        expect(autoBox({ width: 3840, height: 2160 }, false, false)).toEqual({
+            width: 2560,
+            height: 1440,
+        });
+        expect(autoBox({ width: 3440, height: 1440 }, false, false)).toEqual({
+            width: 3440,
+            height: 1440,
+        });
+    });
+
+    it('works at the shape remembered of the host', () => {
+        // A 16:10 host on the Air: 1600 lines on this screen, 1440 kept.
+        const box = autoBox(air, false, false, undefined, '16:10');
+        expect(box).toEqual({ width: 2304, height: 1498 });
+        expect(lines(box, '16:10')).toBe(1440);
+        // An ultrawide host: its picture has 1080 lines here, the screen stays.
+        expect(autoBox(air, false, false, undefined, '2560:1080')).toEqual(air);
+    });
+
+    it("leaves a phone's box, a TV's 720 lines and an unknown screen as they were", () => {
+        expect(autoBox(air, true, false)).toEqual({ width: CUSTOM_SIZE_MAX, height: 1440 });
+        expect(lines(autoBox(air, true, false))).toBe(1440);
+        expect(autoBox({ width: 1920, height: 1080 }, false, true)).toEqual({
+            width: 1280,
+            height: 720,
+        });
+        expect(autoBox(null, false, false)).toBeNull();
+        expect(pictureLines(null)).toBe(0);
+    });
+
+    it('reaches the launch: the box and the shape the budget weighs', () => {
+        expect(
+            resolveStreamSize({ mode: 'auto' }, { nativeHost: true, device: air }),
+        ).toMatchObject({ height: 1664, aspect: '2560:1664', fitBox: true, pictureAspect: null });
+        // At 60 fps the 2560×1440 picture is under the budget: no cut.
+        const out = fitPixelBudget(
+            resolveStreamSize({ mode: 'auto' }, { nativeHost: true, device: air }),
+            60,
+            { device: air, clientFps: 60 },
+        );
+        expect(out.capped).toBe(false);
+        // "Match my screen" falls back to the same box.
+        expect(
+            resolveStreamSize({ mode: 'device' }, { nativeHost: true, device: air }).fallback,
+        ).toEqual(air);
     });
 });
 

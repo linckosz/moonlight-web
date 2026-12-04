@@ -92,18 +92,19 @@ import { autoFps, measuredFps } from '../util/RefreshRate.js';
 import { ASPECT_VALUES, SCREEN_ASPECTS } from '../util/AspectRatio.js';
 import {
     AUTO_MAX_HEIGHT,
+    BALANCED_MIN_HEIGHT,
     CUSTOM_SIZE_MAX,
     CUSTOM_SIZE_MIN,
     FIXED_HEIGHTS,
-    MOBILE_AUTO_BOX,
     TV_AUTO_MAX_HEIGHT,
+    autoBox,
     bitrateReference,
-    capAutoHeight,
     clampCustomSize,
     devicePixelSize,
     fitPixelBudget,
     autoMaxHeightFor,
     isAutoMode,
+    pictureLines,
     presetBox,
     presetFixedHeight,
     readResolutionChoice,
@@ -2151,7 +2152,7 @@ export class SettingsView {
             );
         if (p === 'balanced') {
             const box = presetBox('auto-balanced', this._here());
-            const size = box ? box.width + '×' + box.height : '1080p';
+            const size = (box ? box.height : BALANCED_MIN_HEIGHT) + 'p';
             return t('settings.presetBalancedDesc', { size });
         }
         return t('settings.presetQualityDesc');
@@ -2179,26 +2180,27 @@ export class SettingsView {
             : t('settings.presetNote', { name });
     }
 
-    /** "1920×1080 max": the most the preset's resolution streams here. */
+    /** "1080p max": the most lines the preset's resolution streams here, of
+     *  a 16:9 host — the host's width is its own, so the lines are what
+     *  compare from one preset to the next (04/12/2026). */
     _presetSizeNote() {
         const mode = this._streamResolution;
         const here = this._here();
-        let size = '';
+        let lines = 0;
         if (mode === 'auto-perf' || mode === 'auto-balanced') {
             const box = presetBox(mode, here);
-            size = box
-                ? box.width + '×' + box.height
-                : presetFixedHeight(mode, IS_TV, here.lan) + 'p';
+            lines = box ? box.height : presetFixedHeight(mode, IS_TV, here.lan);
         } else if (mode === 'auto') {
-            const ceiling = IS_TV
-                ? TV_AUTO_MAX_HEIGHT
-                : here.maxHeight > 0
-                  ? here.maxHeight
-                  : AUTO_MAX_HEIGHT;
-            const box = capAutoHeight(here.touch ? MOBILE_AUTO_BOX : here.screen, ceiling);
-            size = box ? box.width + '×' + box.height : ceiling + 'p';
+            const box = autoBox(here.screen, here.touch, IS_TV, here.maxHeight);
+            lines = box
+                ? pictureLines(box)
+                : IS_TV
+                  ? TV_AUTO_MAX_HEIGHT
+                  : here.maxHeight > 0
+                    ? here.maxHeight
+                    : AUTO_MAX_HEIGHT;
         }
-        return size ? t('settings.presetNoteMax', { value: size }) : '';
+        return lines ? t('settings.presetNoteMax', { value: lines + 'p' }) : '';
     }
 
     /** "60 fps max" when the pixel budget holds Auto's rate under this
