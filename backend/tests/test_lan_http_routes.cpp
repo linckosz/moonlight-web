@@ -851,4 +851,56 @@ void run_lan_http_routes_tests()
         CHECK(!s.auth->validateLanHttpSession(fifth, kTv));
         CHECK(s.auth->validateLanHttpSession(fourth, kOtherTv));
     }
+
+    SECTION("LanHttp routes — wrong codes over the hour, one TV's and this host's");
+
+    {
+        Server s;
+        qint64 authClock = s.clock;
+        s.auth->setRateClockForTesting([&authClock]() { return authClock; });
+        const QString path = QStringLiteral("/api/lan-http/approve/");
+        auto approve = [&s, &path](const QJsonObject& a, const QString& code) {
+            return s.send(s.admin("POST", path + a.value("request").toString(), {{"code", code}}));
+        };
+        // Wrong codes on @p a: 400 while it has tries, 404 at its last one.
+        auto miss = [&approve](const QJsonObject& a, int times) {
+            for (int i = 1; i <= times; ++i)
+                CHECK_EQ(approve(a, wrongCode(a.value("code").toString())).statusCode,
+                         i < LanHttpPairing::CODE_TRIES ? 400 : 404);
+        };
+        static_assert(AuthManager::CODE_FAILURES_PER_DEVICE_HOUR == 5);
+        static_assert(AuthManager::CODE_FAILURES_PER_HOUR == 10);
+        static_assert(LanHttpPairing::CODE_TRIES == 3);
+
+        // One TV, by its address: five wrong codes over two requests, and even
+        // the right code waits.
+        const QString tvA = QStringLiteral("192.168.1.201");
+        miss(s.ask(tvA), 3);
+        miss(s.ask(tvA), 2);
+        const QJsonObject held = s.ask(tvA);
+        const HttpResponse tvHeld = approve(held, held.value("code").toString());
+        CHECK_EQ(tvHeld.statusCode, 429);
+        CHECK_EQ(errorOf(tvHeld), QStringLiteral("busy"));
+        CHECK(tvHeld.headers.value(QStringLiteral("Retry-After")).toInt() > 0);
+
+        // This host: five more from two other TVs, ten in all.
+        miss(s.ask(QStringLiteral("192.168.1.202")), 3);
+        miss(s.ask(QStringLiteral("192.168.1.203")), 2);
+        const QJsonObject late = s.ask(QStringLiteral("192.168.1.240"));
+        const QString code = late.value("code").toString();
+        // The right code and a wrong one: the same answer, whichever count is
+        // full, only Retry-After telling how long.
+        const HttpResponse right = approve(late, code);
+        const HttpResponse wrong = approve(late, wrongCode(code));
+        CHECK_EQ(right.statusCode, 429);
+        CHECK_EQ(right.body, wrong.body);
+        CHECK_EQ(right.body, tvHeld.body);
+        CHECK(right.headers.value(QStringLiteral("Retry-After")).toInt() > 0);
+
+        // Nothing was compared nor spent: the hour over (the TV's request still
+        // alive on the book's clock), the right code lets it in.
+        authClock += AuthManager::CODE_WINDOW_SECS;
+        CHECK_EQ(approve(late, code).statusCode, 200);
+        s.auth->setRateClockForTesting({});
+    }
 }

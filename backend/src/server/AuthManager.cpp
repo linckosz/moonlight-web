@@ -41,6 +41,7 @@
 #include <QUuid>
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 AuthManager::AuthManager(AppSettings* settings, QObject* parent)
@@ -1096,6 +1097,52 @@ bool AuthManager::countShortApproverWrongCode(const QString& approverId)
                         .arg(SHORT_APPROVER_MAX_WRONG)
                         .arg(SHORT_APPROVER_BLOCK_SECS / 60));
     return true;
+}
+
+int AuthManager::codeLockSeconds(const QString& device)
+{
+    const qint64 now = rateNow();
+    auto left = [now](const CodeWindow& w, int most) -> qint64 {
+        if (w.failures < most) return 0;
+        const qint64 end = w.from + CODE_WINDOW_SECS;
+        return end > now ? end - now : 0;
+    };
+    qint64 seconds = left(m_codeHost, CODE_FAILURES_PER_HOUR);
+    const auto it = m_codeDevices.constFind(device);
+    if (!device.isEmpty() && it != m_codeDevices.cend())
+        seconds = qMax(seconds, left(*it, CODE_FAILURES_PER_DEVICE_HOUR));
+    return static_cast<int>(seconds);
+}
+
+void AuthManager::countCodeFailure(const QString& device)
+{
+    const qint64 now = rateNow();
+    auto count = [now](CodeWindow& w) {
+        if (w.failures == 0 || now - w.from >= CODE_WINDOW_SECS) {
+            w.from = now;
+            w.failures = 0;
+        }
+        ++w.failures;
+    };
+    count(m_codeHost);
+    if (m_codeHost.failures == CODE_FAILURES_PER_HOUR)
+        Logger::warning(QString("[Pair] %1 wrong pairing codes within the hour: no code is taken "
+                                "for the rest of it")
+                            .arg(CODE_FAILURES_PER_HOUR));
+    if (device.isEmpty()) return;
+    // The requester chooses its key: as many keys as it likes, so the map is
+    // bounded. The windows over go first, then the oldest still running.
+    if (!m_codeDevices.contains(device) && m_codeDevices.size() >= CODE_DEVICE_BUCKETS_MAX) {
+        for (auto it = m_codeDevices.begin(); it != m_codeDevices.end();)
+            it = now - it->from >= CODE_WINDOW_SECS ? m_codeDevices.erase(it) : std::next(it);
+        while (m_codeDevices.size() >= CODE_DEVICE_BUCKETS_MAX) {
+            auto oldest = m_codeDevices.begin();
+            for (auto it = m_codeDevices.begin(); it != m_codeDevices.end(); ++it)
+                if (it->from < oldest->from) oldest = it;
+            m_codeDevices.erase(oldest);
+        }
+    }
+    count(m_codeDevices[device]);
 }
 
 int AuthManager::endShortLanHttpSessions()

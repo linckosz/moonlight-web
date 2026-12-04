@@ -18,6 +18,7 @@
 #include "server/PhonePairing.h"
 
 #include "common/PairingCrypto.h"
+#include "common/PinBinding.h"
 
 #include <QCryptographicHash>
 #include <QList>
@@ -25,6 +26,7 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <cstring>
 #include <utility>
 
 namespace {
@@ -103,8 +105,14 @@ QString PhonePairing::normalizeCode(const QString& typed)
             out.append(QLatin1Char('0'));
         else if (upper == QLatin1Char('I') || upper == QLatin1Char('L'))
             out.append(QLatin1Char('1'));
-        else
+        else if (upper.unicode() < 128 && upper.unicode() != 0 &&
+                 std::strchr(kCodeAlphabet, char(upper.unicode())))
             out.append(upper);
+        else
+            // Out of the alphabet, which no code holds: kept as a character no
+            // code has, so that the length stays and the code compares unequal,
+            // whatever a byte conversion would have made of it.
+            out.append(QLatin1Char('!'));
     }
     return out;
 }
@@ -340,7 +348,9 @@ PhonePairing::AnswerResult PhonePairing::approve(const QString& id, const QStrin
         result.outcome = Answer::NotReady;
         return result;
     }
-    if (normalizeCode(typedCode) != it->code) {
+    // Every byte compared, the match or not (PinBinding::sameBytes): the time
+    // taken says nothing about how much of a guess was right.
+    if (!PinBinding::sameBytes(normalizeCode(typedCode).toLatin1(), it->code.toLatin1())) {
         result.triesLeft = qMax(0, CODE_TRIES - ++it->wrongCodes);
         if (result.triesLeft > 0) {
             result.outcome = Answer::CodeMismatch;

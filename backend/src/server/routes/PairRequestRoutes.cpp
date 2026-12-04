@@ -44,6 +44,16 @@ HttpResponse refusal(int status, const char* error)
     return HttpResponse::json(obj, status);
 }
 
+/// Wrong codes over the hour (AuthManager::codeLockSeconds): the same answer
+/// whichever bucket is full, and whatever the code typed, only Retry-After
+/// telling how long.
+HttpResponse codesHeldBack(int seconds)
+{
+    HttpResponse resp = refusal(429, "busy");
+    resp.headers[QStringLiteral("Retry-After")] = QString::number(seconds);
+    return resp;
+}
+
 HttpResponse lockedOut(int seconds)
 {
     QJsonObject obj;
@@ -439,7 +449,18 @@ std::function<bool()> registerPairRequestRoutes(RestRouter& router, AuthManager&
         const bool signedIn = c->auth.validateSession(token);
 
         const QString approver = signedIn ? c->auth.sessionIdForToken(token) : QString();
+        // Wrong codes over the hour, this host's and the asking device's: looked
+        // at before the code, which is then neither compared nor spent.
+        PhonePairing::Request asked;
+        const QString device =
+            c->book.find(id, c->deps.now(), &asked) == PhonePairing::Lookup::Found
+                ? QStringLiteral("key|") + PairingCrypto::keyId(asked.deviceKey)
+                : QString();
+        if (const int wait = c->auth.codeLockSeconds(device); wait > 0) return codesHeldBack(wait);
         const PhonePairing::AnswerResult a = c->book.approve(id, code, approver, c->deps.now());
+        if (a.outcome == PhonePairing::Answer::CodeMismatch ||
+            a.outcome == PhonePairing::Answer::TooManyTries)
+            c->auth.countCodeFailure(device);
         switch (a.outcome) {
         case PhonePairing::Answer::Done: break;
         case PhonePairing::Answer::Unknown: return refusal(404, "unknown_request");

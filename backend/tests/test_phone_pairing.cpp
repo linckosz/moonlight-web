@@ -3,6 +3,7 @@
  */
 #include "test_framework.h"
 #include "common/PairingCrypto.h"
+#include "common/PinBinding.h"
 #include "server/AppSettings.h"
 #include "server/AuthManager.h"
 #include "server/PhonePairing.h"
@@ -169,6 +170,78 @@ void testShapesNamesAndCodes()
     // A code typed on a phone: case, spaces and dashes, and the letters read as digits.
     CHECK_EQ(PhonePairing::normalizeCode(QStringLiteral(" hj-ds ")), QStringLiteral("HJDS"));
     CHECK_EQ(PhonePairing::normalizeCode(QStringLiteral("o1Il")), QStringLiteral("0111"));
+    // Out of the alphabet, a character outside Latin-1 included: one place each,
+    // and a character no code holds, never one a byte conversion turns into
+    // something else ('?') that two codes could share.
+    CHECK_EQ(
+        PhonePairing::normalizeCode(QStringLiteral("HJ") + QChar(0x0416) + QStringLiteral("S")),
+        QStringLiteral("HJ!S"));
+    CHECK_EQ(PhonePairing::normalizeCode(QStringLiteral("HJ?S")), QStringLiteral("HJ!S"));
+    CHECK_EQ(PhonePairing::normalizeCode(QStringLiteral("U\U0001F4FA")), QStringLiteral("!!!"));
+}
+
+void testTheCodeComparedWhole()
+{
+    SECTION("phone pairing: a code is compared byte by byte, every byte, whatever it holds");
+    using PinBinding::sameBytes;
+    CHECK(sameBytes(QByteArrayLiteral("HJDS"), QByteArrayLiteral("HJDS")));
+    CHECK(sameBytes(QByteArray(), QByteArray()));
+    CHECK(!sameBytes(QByteArrayLiteral("XJDS"), QByteArrayLiteral("HJDS")));  // the first
+    CHECK(!sameBytes(QByteArrayLiteral("HJXS"), QByteArrayLiteral("HJDS")));  // the middle
+    CHECK(!sameBytes(QByteArrayLiteral("HJDX"), QByteArrayLiteral("HJDS")));  // the last
+    CHECK(!sameBytes(QByteArrayLiteral("HJD"), QByteArrayLiteral("HJDS")));   // shorter
+    CHECK(!sameBytes(QByteArrayLiteral("HJDSS"), QByteArrayLiteral("HJDS"))); // longer
+
+    // A code typed with a character outside Latin-1 never matches: it would
+    // have been '?' after toLatin1, had normalizeCode kept it.
+    PhonePairing book;
+    const Device d;
+    const QString id = ask(book, d);
+    CHECK(claim(book, d, id).outcome == Claim::Waiting);
+    const QString code = codeOf(d, id);
+    QString odd = code;
+    odd[1] = QChar(0x0416);
+    CHECK(book.approve(id, odd, kPhone, kT0 + 2).outcome == Answer::CodeMismatch);
+    CHECK(book.approve(id, code, kPhone, kT0 + 3).outcome == Answer::Done);
+}
+
+void testWrongCodesOverTheHour()
+{
+    SECTION("phone pairing: wrong codes over the hour, per device and for this host");
+    QTemporaryDir tmp;
+    AppSettings settings;
+    settings.m_FilePath = tmp.path() + "/settings.json";
+    AuthManager auth(&settings);
+    qint64 clock = 1'800'000'000;
+    auth.setRateClockForTesting([&clock]() { return clock; });
+
+    // One device: held back at its own count, the others not.
+    for (int i = 0; i < AuthManager::CODE_FAILURES_PER_DEVICE_HOUR; ++i) {
+        CHECK_EQ(auth.codeLockSeconds(QStringLiteral("key|a")), 0);
+        auth.countCodeFailure(QStringLiteral("key|a"));
+    }
+    CHECK(auth.codeLockSeconds(QStringLiteral("key|a")) > 0);
+    CHECK_EQ(auth.codeLockSeconds(QStringLiteral("key|b")), 0);
+    // The hour over: it is counted again from none.
+    clock += AuthManager::CODE_WINDOW_SECS;
+    CHECK_EQ(auth.codeLockSeconds(QStringLiteral("key|a")), 0);
+
+    // This host: one wrong code from each of as many devices, then nobody.
+    for (int i = 0; i < AuthManager::CODE_FAILURES_PER_HOUR; ++i)
+        auth.countCodeFailure(QStringLiteral("key|n%1").arg(i));
+    const int wait = auth.codeLockSeconds(QStringLiteral("key|fresh"));
+    CHECK(wait > 0 && wait <= AuthManager::CODE_WINDOW_SECS);
+    CHECK(auth.codeLockSeconds(QString()) > 0);
+    clock += AuthManager::CODE_WINDOW_SECS;
+    CHECK_EQ(auth.codeLockSeconds(QStringLiteral("key|fresh")), 0);
+
+    // Keys chosen at will: the devices remembered stay bounded, and every one
+    // still counts for this host.
+    for (int i = 0; i < 2000; ++i)
+        auth.countCodeFailure(QStringLiteral("key|k%1").arg(i));
+    CHECK(auth.codeDeviceBuckets() <= AuthManager::CODE_DEVICE_BUCKETS_MAX);
+    CHECK(auth.codeLockSeconds(QStringLiteral("key|another")) > 0);
+    auth.setRateClockForTesting({});
 }
 
 void testTypedApprovedClaimedThenSpent()
@@ -509,6 +582,8 @@ void run_phone_pairing_tests()
     testTheVectorThePageShares();
     testWhatEachSignatureIsFor();
     testShapesNamesAndCodes();
+    testTheCodeComparedWhole();
+    testWrongCodesOverTheHour();
     testTypedApprovedClaimedThenSpent();
     testOnlyTheDeviceClaims();
     testTheNonceIsTheOneCommittedTo();

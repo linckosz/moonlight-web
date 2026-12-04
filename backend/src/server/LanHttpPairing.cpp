@@ -18,6 +18,7 @@
 #include "LanHttpPairing.h"
 #include "PhonePairing.h"
 #include "common/PairingCrypto.h"
+#include "common/PinBinding.h"
 
 #include <QCryptographicHash>
 #include <QRandomGenerator>
@@ -59,15 +60,8 @@ QByteArray claimHash(const QString& claim)
 }
 
 /// Every byte compared, the match or not, so the time taken says nothing about
-/// how much of a guess was right.
-bool sameBytes(const QByteArray& a, const QByteArray& b)
-{
-    if (a.size() != b.size()) return false;
-    unsigned char diff = 0;
-    for (qsizetype i = 0; i < a.size(); ++i)
-        diff |= static_cast<unsigned char>(a[i] ^ b[i]);
-    return diff == 0;
-}
+/// how much of a guess was right: the one helper PhonePairing uses too.
+using PinBinding::sameBytes;
 
 } // namespace
 

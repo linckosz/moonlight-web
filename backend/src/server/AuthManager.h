@@ -405,6 +405,25 @@ public:
     /// TV in: counted by session id, never by address (R4). Returns whether
     /// that session is now held back.
     bool countShortApproverWrongCode(const QString& approverId);
+
+    /// Wrong short codes (a device's QR request, a TV on plain HTTP), counted
+    /// over an hour in two buckets: this host's, and the one of the device that
+    /// asked (its key id, or a TV's address). The host's is the real limit: a
+    /// requester chooses its own key, so the device's, lower, only keeps one
+    /// noisy device from using up everyone's hour. A success resets neither. Seconds
+    /// until either bucket takes codes again, 0 when both do.
+    int codeLockSeconds(const QString& device);
+    /// One wrong code, for this host and for @p device (empty: the host's only).
+    void countCodeFailure(const QString& device);
+    static constexpr int CODE_FAILURES_PER_HOUR = 10; ///< this host's, all devices together
+    /// One device's: below the host's, or it would never be the one that holds.
+    static constexpr int CODE_FAILURES_PER_DEVICE_HOUR = 5;
+    static constexpr qint64 CODE_WINDOW_SECS = 3600;
+    /// Devices remembered at most; the expired go first, then the oldest.
+    static constexpr int CODE_DEVICE_BUCKETS_MAX = 1024;
+    /// How many devices are remembered (tests).
+    int codeDeviceBuckets() const { return int(m_codeDevices.size()); }
+
     /// Every TV let in for a short while goes now, its stream with it: the
     /// administrator turned the setting off (S6). Returns how many.
     int endShortLanHttpSessions();
@@ -787,9 +806,17 @@ private:
     bool m_pinConsumed = false;
     QByteArray m_hmacKey;
     QHash<QString, RateLimitEntry> m_rateLimits; // rate-limit key -> entry
-    QHash<QString, SessionInfo> m_sessions;      // token hash (id) -> SessionInfo
-    qint64 m_hostSessionRepairBefore = 0;        // see setHostSessionRepairBefore
-    QSet<QString> m_lineKeyDeferredSaid;         // session ids already logged as Deferred
+    /// One hour of wrong short codes, from the first one (codeLockSeconds).
+    struct CodeWindow
+    {
+        qint64 from = 0;
+        int failures = 0;
+    };
+    CodeWindow m_codeHost;
+    QHash<QString, CodeWindow> m_codeDevices; // device (key id or TV address) -> window
+    QHash<QString, SessionInfo> m_sessions;   // token hash (id) -> SessionInfo
+    qint64 m_hostSessionRepairBefore = 0;     // see setHostSessionRepairBefore
+    QSet<QString> m_lineKeyDeferredSaid;      // session ids already logged as Deferred
 
     /// bindSessionKey, with @p note appended to the line it logs.
     bool bindKey(const QString& token, const QByteArray& spkiDer, const QString& note);

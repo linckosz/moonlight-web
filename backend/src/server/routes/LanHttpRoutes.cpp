@@ -82,6 +82,16 @@ HttpResponse notAllowedShort()
     return refusal(403, "not_allowed_short");
 }
 
+/// Wrong codes over the hour (AuthManager::codeLockSeconds): the same answer
+/// whichever bucket is full, and whatever the code typed, only Retry-After
+/// telling how long.
+HttpResponse codesHeldBack(int seconds)
+{
+    HttpResponse resp = refusal(429, "busy");
+    resp.headers[QStringLiteral("Retry-After")] = QString::number(seconds);
+    return resp;
+}
+
 /// Who answers a TV, and with what reach.
 struct Approver
 {
@@ -301,12 +311,21 @@ void registerLanHttpRoutes(RestRouter& router, AuthManager& authManager, LanHttp
         const QString code = body.value(QStringLiteral("code")).toString();
         const qint64 now = c->deps.now();
         const auto tv = c->book.find(id, now);
+        // Wrong codes over the hour, this host's and this TV's (by its address,
+        // a TV on plain HTTP having no key): AuthManager::codeLockSeconds.
+        const QString device = tv ? QStringLiteral("tv|") + tv->address : QString();
 
         if (who.admin) {
             const QString token = c->deps.sessionToken ? c->deps.sessionToken(req) : QString();
             const QString approver =
                 c->auth.validateSession(token) ? c->auth.sessionIdForToken(token) : QString();
-            switch (c->book.approve(id, code, approver, now)) {
+            if (const int wait = c->auth.codeLockSeconds(device); wait > 0)
+                return codesHeldBack(wait);
+            const LanHttpPairing::Answer answer = c->book.approve(id, code, approver, now);
+            if (answer == LanHttpPairing::Answer::WrongCode ||
+                answer == LanHttpPairing::Answer::TooManyTries)
+                c->auth.countCodeFailure(device);
+            switch (answer) {
             case LanHttpPairing::Answer::Approved: {
                 QJsonObject obj;
                 obj["status"] = QStringLiteral("approved");
@@ -339,7 +358,13 @@ void registerLanHttpRoutes(RestRouter& router, AuthManager& authManager, LanHttp
         // Out of the alphabet: a wrong code, as the comparison would find it,
         // counted the same way.
         const QString typed = LanHttpPairing::isCodeShape(code) ? code : QString();
-        switch (c->book.approve(id, typed, approverId, now, true)) {
+        // Before the code, which is then neither compared nor spent.
+        if (const int wait = c->auth.codeLockSeconds(device); wait > 0) return codesHeldBack(wait);
+        const LanHttpPairing::Answer answer = c->book.approve(id, typed, approverId, now, true);
+        if (answer == LanHttpPairing::Answer::WrongCode ||
+            answer == LanHttpPairing::Answer::TooManyTries)
+            c->auth.countCodeFailure(device);
+        switch (answer) {
         case LanHttpPairing::Answer::Approved: {
             QJsonObject obj;
             obj["status"] = QStringLiteral("approved");

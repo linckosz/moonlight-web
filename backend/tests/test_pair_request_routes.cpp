@@ -1265,6 +1265,60 @@ void testOneAddressHoldsAFew()
     CHECK_EQ(s.send(tv.ask()).statusCode, 200);
 }
 
+void testWrongCodesOverTheHour()
+{
+    SECTION("pair-request routes: wrong codes over the hour, one device's and this host's");
+    Server s;
+    qint64 authClock = s.clock;
+    s.auth->setRateClockForTesting([&authClock]() { return authClock; });
+
+    // One device key, asking again from one address after another: held back
+    // at its own count, wherever it asks from; another device is not.
+    Device one;
+    for (int i = 0; i < AuthManager::CODE_FAILURES_PER_DEVICE_HOUR; ++i) {
+        Device again = one;
+        again.nonce = PairingCrypto::generateNonce();
+        again.address = QStringLiteral("192.168.1.%1").arg(100 + i);
+        const QString code = askAndReveal(s, again);
+        CHECK_EQ(s.send(approval(again, otherThan(code))).statusCode, 409);
+    }
+    Device last = one;
+    last.nonce = PairingCrypto::generateNonce();
+    last.address = QStringLiteral("192.168.1.120");
+    const QString lastCode = askAndReveal(s, last);
+    const HttpResponse held = s.send(approval(last, lastCode));
+    CHECK_EQ(held.statusCode, 429);
+    Device other;
+    other.address = QStringLiteral("192.168.1.121");
+    CHECK_EQ(s.send(approval(other, askAndReveal(s, other))).statusCode, 200);
+
+    // This host: one wrong code from each of other devices up to its count.
+    for (int i = AuthManager::CODE_FAILURES_PER_DEVICE_HOUR;
+         i < AuthManager::CODE_FAILURES_PER_HOUR; ++i) {
+        Device d;
+        d.address = QStringLiteral("192.168.1.%1").arg(130 + i);
+        const QString code = askAndReveal(s, d);
+        CHECK_EQ(s.send(approval(d, otherThan(code))).statusCode, 409);
+    }
+    Device late;
+    late.address = QStringLiteral("192.168.1.160");
+    const QString code = askAndReveal(s, late);
+    // The right code and a wrong one: the same answer, which says nothing of
+    // the code nor of which count is full; only Retry-After tells how long.
+    const HttpResponse right = s.send(approval(late, code));
+    const HttpResponse wrong = s.send(approval(late, otherThan(code)));
+    CHECK_EQ(right.statusCode, 429);
+    CHECK_EQ(wrong.statusCode, 429);
+    CHECK_EQ(right.body, wrong.body);
+    CHECK_EQ(right.body, held.body);
+    CHECK(right.headers.value(QStringLiteral("Retry-After")).toInt() > 0);
+
+    // Nothing was compared nor spent: the hour over, the right code approves.
+    authClock += AuthManager::CODE_WINDOW_SECS;
+    CHECK_EQ(s.send(approval(late, code)).statusCode, 200);
+    s.auth->setRateClockForTesting({});
+}
+
 } // namespace
 
 void run_pair_request_routes_tests()
@@ -1293,4 +1347,5 @@ void run_pair_request_routes_tests()
     testRevokingTheApproverRevokesTheDevice();
     testWhatEachFailureCosts();
     testOneAddressHoldsAFew();
+    testWrongCodesOverTheHour();
 }
