@@ -98,6 +98,13 @@ public:
     quint16 httpsPort(quint16 fallback = 443) const;
     void setHttpsPort(quint16 port);
 
+    /// After the listeners are up: writes the ports they took, which may be a
+    /// fallback for the one asked, so the next start asks for them first. A
+    /// port given on the command line (--http-port, --https-port) is for that
+    /// run only: it is never written, nor the fallback taken in its place.
+    void keepListenerPorts(quint16 activeHttp, bool httpFromCli, quint16 activeHttps,
+                           bool httpsFromCli);
+
     // ── Video codec preference ──────────────────────────────────────────────
     //
     // Values stored in JSON: "auto", "h264", "hevc", "av1"

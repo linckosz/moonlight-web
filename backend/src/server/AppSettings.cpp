@@ -384,6 +384,13 @@ void AppSettings::setHttpsPort(quint16 port)
     writeAll(obj);
 }
 
+void AppSettings::keepListenerPorts(quint16 activeHttp, bool httpFromCli, quint16 activeHttps,
+                                    bool httpsFromCli)
+{
+    if (!httpsFromCli && activeHttps > 0 && httpsPort(0) != activeHttps) setHttpsPort(activeHttps);
+    if (!httpFromCli && httpPort(0) != activeHttp) setHttpPort(activeHttp);
+}
+
 // ── Video codec ────────────────────────────────────────────────────────────────
 
 QString AppSettings::videoCodecToString(VideoCodec codec)

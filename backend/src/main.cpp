@@ -8783,14 +8783,12 @@ int main(int argc, char* argv[])
 
     if (!server.start(httpsPort)) return 1;
 
-    // Persist active ports (may differ from preferred due to fallback)
+    // The ports taken (a fallback may stand for the one asked), except those
+    // the command line gave for this run.
     {
-        quint16 activeHttps = server.activeHttpsPort();
-        if (activeHttps > 0 && appSettings.httpsPort(0) != activeHttps)
-            appSettings.setHttpsPort(activeHttps);
-
-        quint16 activeHttp = server.httpPort();
-        if (appSettings.httpPort(0) != activeHttp) appSettings.setHttpPort(activeHttp);
+        const quint16 activeHttps = server.activeHttpsPort();
+        const quint16 activeHttp = server.httpPort();
+        appSettings.keepListenerPorts(activeHttp, cliHttpPort != 0, activeHttps, cliHttpsPort != 0);
 
         // A port taken in place of the one asked for may be one of the
         // owner's list of router ports (router_ports_allowed): the list is

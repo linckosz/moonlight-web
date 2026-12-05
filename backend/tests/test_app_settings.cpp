@@ -117,6 +117,21 @@ void run_app_settings_tests()
     CHECK_EQ(s.httpPort(1), quint16(80));
     s.setHttpsPort(443);
     CHECK_EQ(s.httpsPort(1), quint16(443));
+
+    // The ports the listeners took are written, a fallback included; a port
+    // from the command line is for its run only, and so is its fallback.
+    s.keepListenerPorts(8080, false, 8443, false);
+    CHECK_EQ(s.httpPort(1), quint16(8080));
+    CHECK_EQ(s.httpsPort(1), quint16(8443));
+    s.keepListenerPorts(48080, true, 48443, true);
+    CHECK_EQ(s.httpPort(1), quint16(8080));
+    CHECK_EQ(s.httpsPort(1), quint16(8443));
+    s.keepListenerPorts(80, true, 443, false); // each port on its own
+    CHECK_EQ(s.httpPort(1), quint16(8080));
+    CHECK_EQ(s.httpsPort(1), quint16(443));
+    s.keepListenerPorts(80, false, 0, false); // no HTTPS listener: its port stays
+    CHECK_EQ(s.httpPort(1), quint16(80));
+    CHECK_EQ(s.httpsPort(1), quint16(443));
     s.setStreamBitrate(30000);
     CHECK_EQ(s.streamBitrate(), 30000);
     s.setStreamHeight(1440);
