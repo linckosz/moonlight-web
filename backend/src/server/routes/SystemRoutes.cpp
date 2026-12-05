@@ -21,6 +21,7 @@
 
 #include "server/HttpServer.h"
 #include "server/InternetAccessOff.h"
+#include "server/MultiSessionVideo.h"
 #include "server/RestRouter.h"
 #include "server/AppSettings.h"
 #include "common/DetachedProcess.h"
@@ -1496,6 +1497,13 @@ void registerSystemRoutes(HttpServer& server, AppSettings& appSettings, AuthMana
             obj["max_allowed_stream_width"] = limits.width;
             obj["max_allowed_stream_height"] = limits.height;
         }
+        // With several devices on the stream (multi_session_enabled), the
+        // video every device streams, the server's (MultiSessionVideo.h):
+        // Settings shows it in place of the device's own choices, under the
+        // ceilings above. Absent when the key is off.
+        if (req.multiSession)
+            obj["multi_session_video"] =
+                MultiSessionVideo::toJson(MultiSessionVideo::fixed(appSettings.readAll()));
         obj["hdr_enabled"] = appSettings.hdrEnabled();
         obj["mute_host_audio"] = appSettings.muteHostAudio();
         // Whether this host takes a viewer's microphone (issue #69): Settings

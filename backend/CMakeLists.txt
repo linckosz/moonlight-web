@@ -873,6 +873,7 @@ if(MW_BUILD_TESTS)
         tests/test_join_routes.cpp
         tests/test_multi_session_gate.cpp
         tests/test_multi_session_end.cpp
+        tests/test_multi_session_video.cpp
         tests/test_idle_sweep.cpp
         # The guard on the ViGEmBus install notice: header-only pure logic, so
         # it verifies here without a driver, a network or the native module.

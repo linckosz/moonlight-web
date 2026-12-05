@@ -113,6 +113,7 @@
 #include "server/RequestGuard.h"
 #include "server/IdleSweep.h"
 #include "server/MultiSessionEnd.h"
+#include "server/MultiSessionVideo.h"
 #include "server/MultiSessionGate.h"
 #include "server/MultiSessionPin.h"
 #include "server/OwnerProof.h"
@@ -5151,24 +5152,64 @@ int main(int argc, char* argv[])
         // The browser sends its per-browser preferences (from localStorage)
         // alongside the launch request. These override AppSettings defaults
         // for this session only.
+        //
+        // With several devices on the stream (multi_session_enabled, issue
+        // #68), the video is the server's instead: server.json's, the same for
+        // every device (MultiSessionVideo.h), whatever the launch asks for but
+        // a codec simpler to decode. It is asked below as a launch of its own,
+        // with no box, no floor and no rate of the device's screen, and the
+        // administrator's ceilings hold it like any other.
+        const QJsonObject serverFile = req.multiSession ? appSettings.readAll() : QJsonObject();
+        const std::optional<MultiSessionVideo::Video> msVideo =
+            MultiSessionVideo::forLaunch(req.multiSession, serverFile, body);
+        QJsonObject msAsk;
+        if (msVideo) {
+            qInfo() << "[Session] multi-session: the server's video";
+            for (const QString& key : msVideo->rejected)
+                qInfo().noquote() << "[Session] multi-session: server.json's" << key
+                                  << "is out of bounds, its default instead";
+            const VideoCodec fileCodec = MultiSessionVideo::fixed(serverFile).codec;
+            if (msVideo->codec != fileCodec)
+                qInfo().noquote() << "[Session] multi-session: the device decodes"
+                                  << MultiSessionVideo::codecName(msVideo->codec) << "for"
+                                  << MultiSessionVideo::codecName(fileCodec);
+            msAsk["video_codec"] = MultiSessionVideo::codecName(msVideo->codec);
+            msAsk["stream_height"] = msVideo->height;
+            // A custom size states its own shape; otherwise the one server.json
+            // names, else the host's as this server last learnt it.
+            msAsk["stream_aspect"] =
+                msVideo->width > 0
+                    ? QStringLiteral("%1:%2").arg(msVideo->width).arg(msVideo->height)
+                : !msVideo->aspect.isEmpty()
+                    ? msVideo->aspect
+                    : g_HostAspect.value(host->uuid, QStringLiteral("auto"));
+            msAsk["stream_fps"] = msVideo->fps;
+            msAsk["stream_bitrate_auto"] = msVideo->bitrateAuto;
+            if (!msVideo->bitrateAuto) msAsk["stream_bitrate"] = msVideo->bitrateKbps;
+        }
+        // The launch's video: the device's, or the server's above.
+        const QJsonObject& videoAsk = msVideo ? msAsk : body;
+
         VideoCodec reqCodec = appSettings.videoCodec();
-        if (body.contains("video_codec"))
-            reqCodec = AppSettings::videoCodecFromString(body["video_codec"].toString());
+        if (videoAsk.contains("video_codec"))
+            reqCodec = AppSettings::videoCodecFromString(videoAsk["video_codec"].toString());
 
         bool reqGamingMode =
             body.contains("gaming_mode") ? body["gaming_mode"].toBool() : appSettings.gamingMode();
 
-        int reqBitrate = body.contains("stream_bitrate") && body["stream_bitrate"].toInt() > 0
-                             ? body["stream_bitrate"].toInt()
-                             : appSettings.streamBitrate();
+        int reqBitrate =
+            videoAsk.contains("stream_bitrate") && videoAsk["stream_bitrate"].toInt() > 0
+                ? videoAsk["stream_bitrate"].toInt()
+                : appSettings.streamBitrate();
 
         // Height 0 is "the display's own size", which only the native host can
         // answer (SessionConfig::height); asked of any other host it is the
         // default, since GameStream needs a size on the wire. The browser's
         // "Same as the remote PC" sends it only to a native host anyway.
-        int reqHeight = body.contains("stream_height") && body["stream_height"].toInt() > 0
-                            ? body["stream_height"].toInt()
-                        : body["stream_height"].isDouble() && body["stream_height"].toInt() == 0 &&
+        int reqHeight = videoAsk.contains("stream_height") && videoAsk["stream_height"].toInt() > 0
+                            ? videoAsk["stream_height"].toInt()
+                        : videoAsk["stream_height"].isDouble() &&
+                                videoAsk["stream_height"].toInt() == 0 &&
                                 backendType == QStringLiteral("native")
                             ? 0
                             : appSettings.streamHeight();
@@ -5184,8 +5225,8 @@ int main(int argc, char* argv[])
         // last-resort net for a backend that does report one — on Sunshine it
         // falls through to 16:9.
         QString reqAspect =
-            body.contains("stream_aspect") && !body["stream_aspect"].toString().isEmpty()
-                ? body["stream_aspect"].toString()
+            videoAsk.contains("stream_aspect") && !videoAsk["stream_aspect"].toString().isEmpty()
+                ? videoAsk["stream_aspect"].toString()
                 : appSettings.streamAspect();
         double aspect = 16.0 / 9.0;
         if (reqAspect.contains(':')) {
@@ -5206,15 +5247,15 @@ int main(int argc, char* argv[])
         // browser's "Same as your device" and "Custom" resolutions; absent
         // (an older frontend, a fixed rung) → today's reading. Every other
         // host gets the explicit width and height above regardless.
-        bool reqFitBox = body["stream_fit_box"].toBool(false);
-        const bool reqAllowUpscale = reqFitBox && body["stream_allow_upscale"].toBool(false);
+        bool reqFitBox = videoAsk["stream_fit_box"].toBool(false);
+        const bool reqAllowUpscale = reqFitBox && videoAsk["stream_allow_upscale"].toBool(false);
         // "Match my screen": the native host puts its display in that very
         // mode for the session, when its driver lists one.
-        const bool reqMatchDisplay = reqFitBox && body["stream_match_display"].toBool(false);
+        const bool reqMatchDisplay = reqFitBox && videoAsk["stream_match_display"].toBool(false);
         // …and the box it fits instead (Auto's) when it cannot. Bounded like a
         // custom size; 0 = fit the request itself.
-        const auto boxSide = [&body](const char* key) {
-            const int v = body[QLatin1String(key)].toInt(0);
+        const auto boxSide = [&videoAsk](const char* key) {
+            const int v = videoAsk[QLatin1String(key)].toInt(0);
             return v >= AppSettings::kCustomSizeMin && v <= AppSettings::kCustomSizeMax ? v & ~1
                                                                                         : 0;
         };
@@ -5262,8 +5303,9 @@ int main(int argc, char* argv[])
                                     : "");
         if (reqMinFrameH > 0)
             qInfo() << "[Session] Floor:" << reqMinFrameH << "lines at the display's shape";
-        // Players joining this host's share inherit it (see g_HostAspect).
-        if (reqAspect.contains(':')) g_HostAspect[host->uuid] = reqAspect;
+        // Players joining this host's share inherit it (see g_HostAspect): the
+        // shape a device measured, never the server's own video.
+        if (!msVideo && reqAspect.contains(':')) g_HostAspect[host->uuid] = reqAspect;
 
         // The client's own screen, in whole frames per second: 59 940 mHz is
         // 60, 164 800 is 165 (the browser measures it unrounded — see
@@ -5273,14 +5315,14 @@ int main(int argc, char* argv[])
             const int hz = (milliHz + 500) / 1000;
             return hz < 24 ? 24 : hz > 240 ? 240 : hz;
         };
-        const int reqClientFps = clientFps(body["client_refresh_mhz"].toInt(0));
+        const int reqClientFps = clientFps(videoAsk["client_refresh_mhz"].toInt(0));
 
         // Frame rate. 0 — "Auto", the default — is the client's own screen
         // rate: one frame per refresh of the screen the stream lands on, no
         // more (wasted) and no less (judder). A client that measured nothing,
         // or an older one that sends no rate at all, streams at 60.
-        int reqFps =
-            body.contains("stream_fps") ? body["stream_fps"].toInt() : appSettings.streamFps();
+        int reqFps = videoAsk.contains("stream_fps") ? videoAsk["stream_fps"].toInt()
+                                                     : appSettings.streamFps();
         if (reqFps <= 0) reqFps = reqClientFps > 0 ? reqClientFps : 60;
 
         // The ceiling the browser states when the rate above is ITS choice and
@@ -5291,7 +5333,7 @@ int main(int argc, char* argv[])
         // and a 144 Hz panel would answer an Auto 120 with 144. Absent — an
         // older frontend, a rate the viewer named — means no ceiling, and the
         // alignment keeps the freedom it was designed with.
-        int reqFpsCeiling = qMax(0, body["stream_fps_max"].toInt(0));
+        int reqFpsCeiling = qMax(0, videoAsk["stream_fps_max"].toInt(0));
 
         // The administrator's frame rate: the stream's, and the ceiling the
         // native host's alignment may not cross either.
@@ -5313,10 +5355,24 @@ int main(int argc, char* argv[])
         // then util/AutoBitrate.js), and nothing is taken here. A bitrate the
         // viewer set is theirs, under the administrator's own ceiling like
         // everything else.
-        const bool reqBitrateAuto = body.contains("stream_bitrate_auto")
-                                        ? body["stream_bitrate_auto"].toBool(true)
+        const bool reqBitrateAuto = videoAsk.contains("stream_bitrate_auto")
+                                        ? videoAsk["stream_bitrate_auto"].toBool(true)
                                         : appSettings.streamBitrateAuto();
-        if (reqBitrateAuto && !body["power_save"].toBool(false)) {
+        if (msVideo && reqBitrateAuto) {
+            // The server's automatic bitrate, for the size streamed once the
+            // ceilings held it: the rule the owner's page and the guests' take
+            // (GuestProfile::autoBitrateKbps), on this device's network.
+            const NetClassify::Kind kind = streamClientKind(req);
+            const bool lan = kind == NetClassify::Kind::Loopback ||
+                             kind == NetClassify::Kind::Private ||
+                             streamClientSameNetwork(req, kind, {routerPorts.publicIp()});
+            const double shape = reqHeight > 0 && reqWidth > 0
+                                     ? static_cast<double>(reqWidth) / reqHeight
+                                     : 16.0 / 9.0;
+            reqBitrate = mw::guestprofile::autoBitrateKbps(reqHeight, shape, lan);
+            qInfo() << "[Session] multi-session: automatic bitrate" << reqBitrate << "kbps"
+                    << (lan ? "(LAN)" : "(Internet)");
+        } else if (reqBitrateAuto && !body["power_save"].toBool(false)) {
             double ratio = 1.0;
             if (reqFps < fpsAsked) ratio *= double(reqFps) / fpsAsked;
             if (pixelsAsked > 0 && pixelsLimited > 0 && pixelsLimited < pixelsAsked)
@@ -5334,11 +5390,15 @@ int main(int argc, char* argv[])
             reqBitrate = limits.bitrateMbps * 1000;
         }
 
-        bool reqYuv444 = body.contains("chroma_444_enabled") ? body["chroma_444_enabled"].toBool()
-                                                             : appSettings.chroma444Enabled();
+        // With several devices on the stream, HDR and 4:4:4 are server.json's,
+        // which a device may only turn off (MultiSessionVideo::forLaunch).
+        bool reqYuv444 = msVideo                               ? msVideo->yuv444
+                         : body.contains("chroma_444_enabled") ? body["chroma_444_enabled"].toBool()
+                                                               : appSettings.chroma444Enabled();
 
-        bool reqHdr =
-            body.contains("hdr_enabled") ? body["hdr_enabled"].toBool() : appSettings.hdrEnabled();
+        bool reqHdr = msVideo                        ? msVideo->hdr
+                      : body.contains("hdr_enabled") ? body["hdr_enabled"].toBool()
+                                                     : appSettings.hdrEnabled();
 
         // Mobile clients request lower-bandwidth audio (10ms Opus frames).
         bool reqLowAudio = body.contains("low_audio") && body["low_audio"].toBool();
@@ -5348,14 +5408,17 @@ int main(int argc, char* argv[])
         const bool reqMic = body["mic_enabled"].toBool(false);
 
         // Mute host PC speakers while streaming (localAudioPlayMode). Default true.
-        bool reqMuteHost = body.contains("mute_host_audio") ? body["mute_host_audio"].toBool()
-                                                            : appSettings.muteHostAudio();
+        // The host's, with several devices on the stream: server.json's.
+        bool reqMuteHost = msVideo                            ? msVideo->muteHostAudio
+                           : body.contains("mute_host_audio") ? body["mute_host_audio"].toBool()
+                                                              : appSettings.muteHostAudio();
 
         // Which sound the stream carries: the browser's choice, else the host's
-        // default.
+        // default; server.json's alone with several devices on the stream.
         const QString reqAudioSource =
-            streamableAudioSource(body.contains("audio_source") ? body["audio_source"].toString()
-                                                                : appSettings.audioSource());
+            streamableAudioSource(msVideo                         ? msVideo->audioSource
+                                  : body.contains("audio_source") ? body["audio_source"].toString()
+                                                                  : appSettings.audioSource());
 
         // Video enhancement (WebGPU): the browser renders via canvas, so when it
         // is on the transport negotiation must avoid webrtc-media (<video>).
@@ -5557,10 +5620,10 @@ int main(int argc, char* argv[])
         // frames ride the audio road (ultra-lan-poc.md §6.41), and it codes
         // 8-bit SDR only: no HDR asked. A bench's own native_tuning and
         // rtp_video still come after.
-        const bool nativePyrowave = backendType == QStringLiteral("native") &&
-                                    body["ultra_codec"].toString() == QLatin1String("pyrowave") &&
-                                    internalTransport == QLatin1String("webrtc") &&
-                                    NativeHostBackend::pyrowaveSupported();
+        const bool nativePyrowave =
+            backendType == QStringLiteral("native") &&
+            MultiSessionVideo::ultraCodec(msVideo, body) == QLatin1String("pyrowave") &&
+            internalTransport == QLatin1String("webrtc") && NativeHostBackend::pyrowaveSupported();
         QString nativeTuningSpec = appSettings.nativeTuning();
         QString rtpVideoSpec = appSettings.rtpVideo();
         if (nativePyrowave) {
