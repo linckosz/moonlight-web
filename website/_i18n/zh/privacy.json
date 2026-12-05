@@ -25,6 +25,6 @@
   "li.github": "<strong>GitHub</strong>：除非设置了 <code>MW_NO_TELEMETRY=1</code>，只要更新检查不经过 <code>updates.moonlightweb.top</code>，它就会直接访问 <code>api.github.com</code>，最多每六小时一次。",
   "li.vigem": "如果 PC 上还没有 ViGEmBus 手柄驱动，<strong>Windows 安装程序</strong>会从该项目的 GitHub 发布页下载它。卸载 MoonlightWeb 后，该驱动仍会保留。",
   "li.location": "<strong>会话来源</strong>：如果所有者设置了 <code>\"session_location_enabled\": true</code>，访客的地址会发送到 <code>ipwho.is</code>，以便管理页面显示城市。默认关闭，且从不发送私有地址。",
-  "li.site": "<strong>本网站</strong>使用我们自己托管的无 Cookie 统计。其下载按钮会从你的浏览器向 GitHub 查询最新版本。MWSR 页面只在你点击其按钮时才发送测量结果，且不含你的地址。",
+  "li.site": "<strong>本网站</strong>使用我们自己托管的无 Cookie 统计。其下载按钮从本网站自己的服务器获取最新版本，再由它把你的浏览器转到 GitHub 下载文件。MWSR 页面只在你点击其按钮时才发送测量结果，且不含你的地址。",
   "p.contact": "有问题？请看<a href=\"/contact.html\">联系页面</a>。"
 }

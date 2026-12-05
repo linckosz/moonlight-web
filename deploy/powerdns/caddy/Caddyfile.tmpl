@@ -303,6 +303,22 @@ stream.dev.@MW_DOMAIN@ {
 		reverse_proxy mw-proxy:8080
 	}
 
+	# The Download buttons (mw-proxy, see dl.go): a redirect to a file of the
+	# latest release, and /dl/latest.json for the line under the button. Same
+	# origin as the page, so the Content-Security-Policy above stays as it is.
+	# No `log` here either.
+	handle /dl/* {
+		import subscriber_key
+		rate_limit {
+			zone mw_dl {
+				key {mw_subscriber}
+				events 60
+				window 1m
+			}
+		}
+		reverse_proxy mw-proxy:8080
+	}
+
 	encode zstd gzip
 	root * /srv/site
 	# Evaluate Go templates in the HTML pages so cache-busting asset URLs can be

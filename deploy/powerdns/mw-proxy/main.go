@@ -775,7 +775,11 @@ func main() {
 	mux.Handle("/", p)
 	// Update relay (updates.{domain} in the Caddyfile). Exact path, so it is
 	// matched ahead of the catch-all DNS gateway above.
-	mux.Handle("/v1/update", newUpdateRelay(cfg.update, cfg.proxyKey))
+	relay := newUpdateRelay(cfg.update, cfg.proxyKey)
+	mux.Handle("/v1/update", relay)
+	// The website's Download buttons (the apex site in the Caddyfile, see dl.go),
+	// fed by the same cached release.
+	mux.Handle("/dl/", newDownloads(relay.latest))
 	// Say out loud whether the census is on. Silence is ambiguous here — the
 	// relay serves updates identically either way, and a missing website id
 	// (an .env predating the feature, a typo) otherwise looks exactly like a

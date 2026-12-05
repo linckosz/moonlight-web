@@ -3,5 +3,7 @@
 
 User-agent: *
 Allow: /
+# Redirects to the release files, not pages.
+Disallow: /dl/
 
 Sitemap: https://moonlightweb.top/sitemap.xml

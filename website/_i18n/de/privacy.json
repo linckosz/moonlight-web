@@ -25,6 +25,6 @@
   "li.github": "<strong>GitHub</strong>: sofern <code>MW_NO_TELEMETRY=1</code> nicht gesetzt ist, fragt die Update-Prüfung <code>api.github.com</code> direkt, höchstens alle sechs Stunden, wann immer sie nicht über <code>updates.moonlightweb.top</code> läuft.",
   "li.vigem": "Der <strong>Windows-Installer</strong> lädt den Gamepad-Treiber ViGEmBus aus dem GitHub-Release seines Projekts, wenn der PC ihn noch nicht hat. Beim Deinstallieren von MoonlightWeb bleibt der Treiber installiert.",
   "li.location": "<strong>Woher eine Sitzung kam</strong>: setzt der Besitzer <code>\"session_location_enabled\": true</code>, wird die Adresse des Besuchers an <code>ipwho.is</code> gesendet, damit die Admin-Seite eine Stadt anzeigen kann. Standardmäßig aus, und private Adressen werden nie gesendet.",
-  "li.site": "<strong>Diese Website</strong> nutzt eine cookiefreie Statistik, die wir selbst hosten. Ihre Download-Buttons fragen GitHub aus deinem Browser nach der neuesten Version. Die MWSR-Seite sendet ihre Messung nur, wenn du ihren Button drückst, ohne deine Adresse.",
+  "li.site": "<strong>Diese Website</strong> nutzt eine cookiefreie Statistik, die wir selbst hosten. Ihre Download-Buttons erfahren die neueste Version vom eigenen Server dieser Website, der deinen Browser dann für die Datei zu GitHub weiterleitet. Die MWSR-Seite sendet ihre Messung nur, wenn du ihren Button drückst, ohne deine Adresse.",
   "p.contact": "Fragen: siehe die <a href=\"/contact.html\">Kontaktseite</a>."
 }

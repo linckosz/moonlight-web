@@ -1,10 +1,11 @@
-/* Download links — resolve the latest GitHub release's assets for this visitor.
+/* Download links — resolve the latest release's assets for this visitor.
 
    Used by the home page and the three install guides. Every link keeps its
    static href (/releases, or #download for the hero) until the release is
    known, and keeps it for good on any failure (offline, rate-limit, no release
-   yet). No version is written anywhere: the asset names are version-stamped,
-   so they are matched by their platform suffix in the latest release.
+   yet). No version is written anywhere: /dl/latest.json (same origin, served
+   by the site's server from its cache of the latest release) names the
+   release and its files, and /dl/<file> redirects to that file on GitHub.
 
      a[data-dl="hero"]       hero button: names the visitor's OS and downloads
                              its file; a phone or an unknown OS keeps its text
@@ -18,7 +19,6 @@
 
    Text follows the page language (<html lang>). */
 (async () => {
-  const REPO = 'linckosz/moonlight-web';
   const $ = (s) => document.querySelector(s);
   const hero = $('a[data-dl="hero"]'), btn = $('a[data-dl="main"]'),
         meta = $('#dl-meta'), hint = $('#dl-hint'),
@@ -106,13 +106,14 @@
   const L = T[document.documentElement.lang] || T.en;
 
   let best = null, rel = null;                       // filled once the fetch resolves
+  const link = (key) => `/dl/${key}`;
   const render = () => {
     if (hero && os && L.os[os]) hero.textContent = L.os[os];
     if (btn) btn.textContent = (os && L.os[os]) || L.base;
     if (meta) {
-      if (best && rel) meta.textContent = `${rel.tag_name} · ${best.name} · ${(best.size / 1048576).toFixed(0)} MB`;
+      if (best && rel) meta.textContent = `${rel.tag} · ${best.name} · ${(best.size / 1048576).toFixed(0)} MB`;
       else if (os === 'mobile') meta.textContent = L.mobile;
-      else if (rel) meta.textContent = L.all(rel.tag_name);
+      else if (rel) meta.textContent = L.all(rel.tag);
       else meta.textContent = L.latest;
     }
     if (hint) {
@@ -132,45 +133,30 @@
   render();
 
   try {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`);
+    const r = await fetch('/dl/latest.json');
     if (!r.ok) throw new Error(r.status);
     rel = await r.json();
-    // Only a file of this project's releases may become a link; anything else
-    // in the answer leaves the static link in place.
-    const OURS = `https://github.com/${REPO}/releases/download/`;
-    const find = (re) => (rel.assets || []).find((a) => re.test(a.name)
-      && typeof a.browser_download_url === 'string' && a.browser_download_url.startsWith(OURS));
-    // Asset names produced by .github/workflows/release.yml (version-stamped,
-    // matched here by their platform/arch/extension suffix):
-    //   MoonlightWeb-installer-<ver>-win-{x64,arm64}.exe
-    //   moonlightweb-<ver>-linux-x64.{deb,rpm}, moonlightweb-<ver>-x86_64.AppImage
-    //   moonlightweb-<ver>-macos-arm64.pkg
-    const assets = {
-      'win-x64': find(/win-x64\.exe$/i),
-      'win-arm64': find(/win-arm64\.exe$/i),
-      'mac': find(/\.pkg$/i),
-      'linux-deb': find(/\.deb$/i),
-      'linux-rpm': find(/\.rpm$/i),
-      'linux-appimage': find(/\.appimage$/i),
-    };
+    // { tag, assets: { 'win-x64': {name, size}, … } } — only the files the
+    // release has; the server picks them by the names release.yml produces.
+    const assets = rel.assets || {};
     const pick = {
       // Only a Windows browser's architecture says which Windows file fits.
-      win: (os === 'win' && assets[`win-${arch}`]) || assets['win-x64'],
-      mac: assets.mac,
-      linux: assets[`linux-${pkg}`] || assets['linux-deb'],
+      win: (os === 'win' && assets[`win-${arch}`] && `win-${arch}`) || (assets['win-x64'] && 'win-x64'),
+      mac: assets.mac && 'mac',
+      linux: (assets[`linux-${pkg}`] && `linux-${pkg}`) || (assets['linux-deb'] && 'linux-deb'),
     };
     cards.forEach((a) => {
-      const m = assets[a.dataset.asset];
-      if (m) a.href = m.browser_download_url;
+      if (assets[a.dataset.asset]) a.href = link(a.dataset.asset);
     });
     guides.forEach((a) => {
-      const m = pick[a.dataset.dlOs];
-      if (m) a.href = m.browser_download_url;
+      const k = pick[a.dataset.dlOs];
+      if (k) a.href = link(k);
     });
-    best = pick[os] || null;
+    const k = pick[os];
+    best = (k && assets[k]) || null;
     if (best) {
-      if (btn) btn.href = best.browser_download_url;
-      if (hero) hero.href = best.browser_download_url;
+      if (btn) btn.href = link(k);
+      if (hero) hero.href = link(k);
     }
   } catch { /* keep the static links */ }
   render();
