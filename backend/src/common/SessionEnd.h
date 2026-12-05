@@ -66,6 +66,9 @@ struct End
     Kind kind = Kind::Shutdown;
     /// ENDSESSION_CRITICAL: Windows will not wait for anyone.
     bool forced = false;
+    /// Told by the edition's worker service (endFromService()), not by a
+    /// WM_ENDSESSION.
+    bool byService = false;
 };
 End endOf(quintptr lParam);
 
@@ -80,7 +83,8 @@ inline constexpr int kReleaseBudgetMs = 2500;
 
 /// Once, on the server's path, on the thread of the event loop, with the
 /// application object made and before its loop runs. False with @p why when
-/// the window could not be made (the end of the session is then not seen).
+/// the window could not be made: WM_ENDSESSION is then not seen, but @p onEnd
+/// is kept all the same, and endFromService() still reaches it.
 /// @p onEnd runs at most once per process, on that thread.
 bool install(std::function<void(End)> onEnd, QString* why = nullptr);
 
@@ -91,6 +95,14 @@ void stopWatching();
 /// Windows said the session may end (WM_QUERYENDSESSION), and has not said
 /// since that it was cancelled (WM_ENDSESSION with FALSE).
 bool mayEnd();
+
+/// The edition's worker service says that the PC is shutting down
+/// (common/ServiceEnding.h): for a server that no WM_ENDSESSION reaches, a
+/// server in session 0. On the thread of the event loop. It goes through the
+/// same once-per-process guard as WM_ENDSESSION, whichever comes first: @p onEnd
+/// runs once, with a Shutdown that is byService. True when it ran it. From then
+/// on mayEnd() is true, so the release after the loop keeps the short budget.
+bool endFromService();
 
 /// The window's class: a test looks for its child's window by this class
 /// AND by the child's process id, never by the class alone.

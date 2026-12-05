@@ -20,6 +20,7 @@
 #include "ConsoleSession.h"
 #include "RemoteDesktopReturnPolicy.h"
 #include "common/Edition.h"
+#include "common/EndingEvent.h"
 #include "common/Logger.h"
 
 #include <QCoreApplication>
@@ -37,6 +38,7 @@
 #include <windows.h>
 #include <sddl.h>
 #include <shlobj.h>
+#include <tlhelp32.h>
 #include <userenv.h>
 #include <wtsapi32.h>
 #endif
@@ -130,13 +132,28 @@ QString registeredImage(QString* error = nullptr)
 SERVICE_STATUS_HANDLE g_StatusHandle = nullptr;
 SERVICE_STATUS g_Status = {};
 HANDLE g_StopEvent = nullptr;
+/// The end of a restart, told to the servers of this edition
+/// (common/EndingEvent.h): made at start, set on PRESHUTDOWN and on nothing
+/// else, never reset after that.
+std::atomic<HANDLE> g_Ending{nullptr};
+/// PRESHUTDOWN came: the stop that follows waits for the servers in session 0.
+std::atomic<bool> g_Preshutdown{false};
 
+/// Called from the control handler and from serviceMain, with no lock:
+/// the two never report at once but for an INTERROGATE answered
+/// while serviceMain reports, and both write the whole status anew.
 void report(DWORD state, DWORD exitCode = NO_ERROR, DWORD waitHintMs = 0)
 {
     static DWORD checkPoint = 1;
     g_Status.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
     g_Status.dwCurrentState = state;
-    g_Status.dwControlsAccepted = state == SERVICE_START_PENDING ? 0 : SERVICE_ACCEPT_STOP;
+    // PRESHUTDOWN rather than SHUTDOWN: it comes before the services stop,
+    // with a timeout of the service's own (kPreshutdownTimeoutMs, set at
+    // install), and a service that takes it is not sent SHUTDOWN.
+    // Only while running: once stopping, nothing else is taken, so the signal
+    // is never touched while serviceMain lets it go.
+    g_Status.dwControlsAccepted =
+        state == SERVICE_RUNNING ? SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_PRESHUTDOWN : 0;
     g_Status.dwWin32ExitCode = exitCode;
     g_Status.dwWaitHint = waitHintMs;
     g_Status.dwCheckPoint =
@@ -147,8 +164,17 @@ void report(DWORD state, DWORD exitCode = NO_ERROR, DWORD waitHintMs = 0)
 DWORD WINAPI serviceControl(DWORD control, DWORD, LPVOID, LPVOID)
 {
     switch (control) {
+    case SERVICE_CONTROL_PRESHUTDOWN:
+        // The PC is shutting down or restarting: the servers are told now,
+        // from here, whatever the control loop is busy with. A STOP (an
+        // update, `sc stop`) never sets it.
+        g_Preshutdown.store(true);
+        if (HANDLE ending = g_Ending.load()) ::SetEvent(ending);
+        report(SERVICE_STOP_PENDING, NO_ERROR,
+               static_cast<DWORD>(mw::endingevent::kServiceWaitMs) + 1000);
+        if (g_StopEvent) ::SetEvent(g_StopEvent);
+        return NO_ERROR;
     case SERVICE_CONTROL_STOP:
-    case SERVICE_CONTROL_SHUTDOWN:
         report(SERVICE_STOP_PENDING, NO_ERROR, 2000);
         if (g_StopEvent) ::SetEvent(g_StopEvent);
         return NO_ERROR;
@@ -823,6 +849,98 @@ void controlLoop()
     ::LocalFree(sd);
 }
 
+/// The event that tells the servers of this edition that the PC is shutting
+/// down (common/EndingEvent.h), made with the system as its owner. Null, with
+/// one line, when it cannot be made or its name is already somebody else's:
+/// a process already in session 0 that made it first (a service account, a
+/// task) has it refused here and by every server, and this boot goes without.
+HANDLE makeEndingEvent()
+{
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(mw::endingevent::sddl(),
+                                                                SDDL_REVISION_1, &sd, nullptr)) {
+        Logger::warning(QStringLiteral("[WorkerService] the end-of-restart signal could not be "
+                                       "made (security, error %1)")
+                            .arg(::GetLastError()));
+        return nullptr;
+    }
+    SECURITY_ATTRIBUTES sa = {sizeof(sa), sd, FALSE};
+    HANDLE event = ::CreateEventW(&sa, TRUE, FALSE, mw::endingevent::name().c_str());
+    const DWORD err = ::GetLastError();
+    ::LocalFree(sd);
+    if (!event) {
+        Logger::warning(
+            QStringLiteral("[WorkerService] the end-of-restart signal could not be made (error %1)")
+                .arg(err));
+        return nullptr;
+    }
+    if (err == ERROR_ALREADY_EXISTS) {
+        // Ours from an earlier run of this service, kept by a server that still
+        // holds it: used again, unset. Anyone else's: not used at all.
+        const mw::endingevent::Trust trust =
+            mw::endingevent::judge(mw::endingevent::securityOf(event));
+        if (trust != mw::endingevent::Trust::Trusted) {
+            ::CloseHandle(event);
+            Logger::warning(QStringLiteral("[WorkerService] the end-of-restart signal's name is "
+                                           "taken (%1): no signal at the next restart")
+                                .arg(mw::endingevent::trustText(trust)));
+            return nullptr;
+        }
+        ::ResetEvent(event);
+    }
+    return event;
+}
+
+/// After PRESHUTDOWN: the servers were told (serviceControl); wait a little
+/// for the processes of this executable in session 0 to end, so that the
+/// system does not end them in the middle of taking their holes off the
+/// router. Bounded (kServiceWaitMs), and on process ends only: nothing a server
+/// says makes the wait longer or shorter.
+void waitForServers()
+{
+    std::vector<mw::endingevent::Seen> seen;
+    HANDLE snapshot = ::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot != INVALID_HANDLE_VALUE) {
+        PROCESSENTRY32W entry = {};
+        entry.dwSize = sizeof(entry);
+        for (BOOL more = ::Process32FirstW(snapshot, &entry); more;
+             more = ::Process32NextW(snapshot, &entry)) {
+            DWORD session = 0xFFFFFFFF;
+            if (!::ProcessIdToSessionId(entry.th32ProcessID, &session) || session != 0) continue;
+            mw::endingevent::Seen s;
+            s.pid = entry.th32ProcessID;
+            s.session = session;
+            s.sameExecutable =
+                ConsoleSession::isThisExecutable(ConsoleSession::processImage(entry.th32ProcessID));
+            seen.push_back(s);
+        }
+        ::CloseHandle(snapshot);
+    }
+    std::vector<HANDLE> handles;
+    for (const quint32 pid : mw::endingevent::waitedFor(seen, ::GetCurrentProcessId())) {
+        HANDLE process = ::OpenProcess(SYNCHRONIZE, FALSE, pid);
+        if (process) handles.push_back(process);
+    }
+    const auto started = std::chrono::steady_clock::now();
+    if (!handles.empty())
+        ::WaitForMultipleObjects(static_cast<DWORD>(handles.size()), handles.data(), TRUE,
+                                 static_cast<DWORD>(mw::endingevent::kServiceWaitMs));
+    const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now() - started)
+                          .count();
+    int ended = 0;
+    for (HANDLE process : handles) {
+        if (::WaitForSingleObject(process, 0) == WAIT_OBJECT_0) ++ended;
+        ::CloseHandle(process);
+    }
+    Logger::info(QStringLiteral("[WorkerService] restart or shutdown: the servers were told; "
+                                "%1 process(es) of this program in session 0 waited for, %2 "
+                                "ended, in %3 ms")
+                     .arg(handles.size())
+                     .arg(ended)
+                     .arg(took));
+}
+
 void WINAPI serviceMain(DWORD, LPWSTR*)
 {
     const std::wstring name = WorkerService::serviceName().toStdWString();
@@ -834,10 +952,20 @@ void WINAPI serviceMain(DWORD, LPWSTR*)
         report(SERVICE_STOPPED, ::GetLastError());
         return;
     }
+    // Before RUNNING: PRESHUTDOWN is accepted from then on, and finds it made.
+    g_Ending = makeEndingEvent();
     report(SERVICE_RUNNING);
     Logger::info("[WorkerService] listening for worker requests");
     controlLoop();
+    if (g_Preshutdown.load()) {
+        if (g_Ending.load())
+            waitForServers();
+        else
+            Logger::info("[WorkerService] restart or shutdown: no signal to give the servers");
+    }
     Logger::info("[WorkerService] stopped");
+    // Never reset: a server that has not seen it yet still does.
+    if (HANDLE ending = g_Ending.exchange(nullptr)) ::CloseHandle(ending);
     ::CloseHandle(g_StopEvent);
     g_StopEvent = nullptr;
     report(SERVICE_STOPPED);
@@ -1077,8 +1205,10 @@ int installService()
             return 1;
         }
     } else {
+        // SERVICE_CHANGE_CONFIG: ChangeServiceConfig2W below needs it, for the
+        // description as for the preshutdown timeout.
         service =
-            ::CreateServiceW(scm, name.c_str(), name.c_str(), SERVICE_START,
+            ::CreateServiceW(scm, name.c_str(), name.c_str(), SERVICE_START | SERVICE_CHANGE_CONFIG,
                              SERVICE_WIN32_OWN_PROCESS, SERVICE_AUTO_START, SERVICE_ERROR_NORMAL,
                              command.c_str(), nullptr, nullptr, nullptr, L"LocalSystem", nullptr);
         if (!service) {
@@ -1094,6 +1224,16 @@ int installService()
         description.lpDescription = const_cast<LPWSTR>(text.c_str());
         ::ChangeServiceConfig2W(service, SERVICE_CONFIG_DESCRIPTION, &description);
     }
+
+    // How long the system waits for this service after PRESHUTDOWN: above its
+    // own wait for the servers (common/EndingEvent.h). Set on every install and
+    // update; without it the system's default applies, and nothing else changes.
+    SERVICE_PRESHUTDOWN_INFO preshutdown = {};
+    preshutdown.dwPreshutdownTimeout = mw::endingevent::kPreshutdownTimeoutMs;
+    if (!::ChangeServiceConfig2W(service, SERVICE_CONFIG_PRESHUTDOWN_INFO, &preshutdown))
+        Logger::warning(QStringLiteral("[WorkerService] the wait at a restart could not be set "
+                                       "(error %1)")
+                            .arg(::GetLastError()));
 
     // Start it now; an install should not need a reboot to gain the feature.
     if (!::StartServiceW(service, 0, nullptr)) {

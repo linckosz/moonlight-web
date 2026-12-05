@@ -104,6 +104,7 @@
 #include "server/OwnerLinkWait.h"
 #include "server/QuitServer.h"
 #include "common/QuitSignals.h"
+#include "common/ServiceEnding.h"
 #include "common/SessionEnd.h"
 #include "server/QuitRefusal.h"
 #include "server/RestRouter.h"
@@ -9692,9 +9693,10 @@ int main(int argc, char* argv[])
         const bool watched = mw::sessionend::install(
             [&routerPorts](mw::sessionend::End end) {
                 Logger::info(
-                    QStringLiteral("[System] Quit asked by the end of the Windows session (%1%2)")
+                    QStringLiteral("[System] Quit asked by the end of the Windows session (%1%2%3)")
                         .arg(mw::sessionend::nameOf(end.kind),
-                             end.forced ? QStringLiteral(", forced") : QString()));
+                             end.forced ? QStringLiteral(", forced") : QString(),
+                             end.byService ? QStringLiteral(", told by the service") : QString()));
                 mw::beginQuit();
                 routerPorts.releaseBeforeExit(mw::sessionend::kReleaseBudgetMs);
                 QCoreApplication::exit(0);
@@ -9705,6 +9707,63 @@ int main(int argc, char* argv[])
                 QStringLiteral("[System] The end of the Windows session is not watched: %1")
                     .arg(why));
     }
+
+    // A server in session 0 (a boot task, a service wrapper) gets no
+    // WM_ENDSESSION before Windows ends it at a restart: the edition's worker
+    // service tells it instead (common/ServiceEnding.h), and it quits the same
+    // way, through the same once-only guard. Watched in every session: where
+    // WM_ENDSESSION came first, the service's word calls nothing.
+    const bool sessionZero = mw::serviceending::runsInSessionZero();
+    mw::serviceending::Watch::Options endingOptions;
+    endingOptions.sessionZero = sessionZero;
+    mw::serviceending::Watch endingWatch(
+        std::move(endingOptions), []() { mw::sessionend::endFromService(); },
+        [sessionZero, &routerPorts](mw::serviceending::Watch::Note note,
+                                    mw::endingevent::Trust trust) {
+            using Note = mw::serviceending::Watch::Note;
+            const QString service = WorkerService::serviceName();
+            switch (note) {
+            case Note::Watched:
+                if (sessionZero)
+                    Logger::info(
+                        QStringLiteral("[System] In session 0: a restart is told by the %1 service")
+                            .arg(service));
+                else
+                    Logger::debug(
+                        QStringLiteral("[System] A restart is also told by the %1 service")
+                            .arg(service));
+                break;
+            case Note::WatchedLate:
+                Logger::info(
+                    QStringLiteral("[System] In session 0: a restart is told by the %1 service now")
+                        .arg(service));
+                break;
+            case Note::Refused:
+                Logger::warning(
+                    QStringLiteral("[System] The end-of-restart signal is not trusted (%1): it is "
+                                   "ignored until the next start")
+                        .arg(mw::endingevent::trustText(trust)));
+                break;
+            case Note::Missing:
+                // Only for a run that may hold something on the router: not
+                // LAN-only, UPnP and Internet Access on. Anywhere else there
+                // is nothing to leave behind, and nothing to warn about.
+                if (mw::edition::lanOnly() || !routerPorts.enabled()) {
+                    Logger::debug(QStringLiteral("[System] In session 0 without the %1 service "
+                                                 "(nothing is asked of the router here)")
+                                      .arg(service));
+                    break;
+                }
+                Logger::warning(
+                    QStringLiteral("[System] In session 0 without the %1 service: at a restart, "
+                                   "what this server holds on the router, if anything, stays "
+                                   "there until its next start takes it back, or until its "
+                                   "lease ends")
+                        .arg(service));
+                break;
+            }
+        });
+    endingWatch.start();
 #endif
 
     // The admin page's box "One shared port for streams" is applied by a

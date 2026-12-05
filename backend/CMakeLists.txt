@@ -416,6 +416,9 @@ add_executable(mw-server
     src/common/QuitSignals.cpp
     # The end of the Windows session quits as the quit route does.
     src/common/SessionEnd.cpp
+    # A restart told by the worker service, to a server no WM_ENDSESSION reaches.
+    src/common/EndingEvent.cpp
+    src/common/ServiceEnding.cpp
     src/network/RendezvousClient.cpp
     src/network/AddressRace.cpp
     src/network/UPNPClient.cpp

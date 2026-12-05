@@ -234,6 +234,31 @@ void run_session_end_tests()
         other.join();
         CHECK(!elsewhere);
         CHECK(mw::sessionend::window() == nullptr);
+        mw::sessionend::resetForTests();
+    }
+
+    SECTION("session end: no window made, the service's word still quits, once");
+    {
+        mw::sessionend::resetForTests();
+        int calls = 0;
+        mw::sessionend::End seen;
+        // Made elsewhere than on the thread of the loop: no window.
+        bool made = true;
+        std::thread other([&made, &calls, &seen]() {
+            made = mw::sessionend::install([&calls, &seen](mw::sessionend::End end) {
+                ++calls;
+                seen = end;
+            });
+        });
+        other.join();
+        CHECK(!made);
+        CHECK(mw::sessionend::window() == nullptr);
+        CHECK(mw::sessionend::endFromService());
+        CHECK(calls == 1);
+        CHECK(seen.byService);
+        CHECK(!mw::sessionend::endFromService());
+        CHECK(calls == 1);
+        mw::sessionend::resetForTests();
     }
 
     SECTION("session end: asked, cancelled, then ended: one call, only at the end");
@@ -273,6 +298,58 @@ void run_session_end_tests()
         mw::sessionend::stopWatching();
         CHECK(::SendMessageW(ownWindow(), WM_QUERYENDSESSION, 0, 0) == TRUE);
         CHECK(::SendMessageW(ownWindow(), WM_ENDSESSION, TRUE, 0) == 0);
+        CHECK(calls == 0);
+        CHECK(mw::sessionend::mayEnd());
+        mw::sessionend::resetForTests();
+    }
+
+    SECTION("session end: told by the service first, then WM_ENDSESSION: one call");
+    {
+        mw::sessionend::resetForTests();
+        int calls = 0;
+        mw::sessionend::End seen;
+        CHECK(mw::sessionend::install([&calls, &seen](mw::sessionend::End end) {
+            ++calls;
+            seen = end;
+        }));
+        CHECK(!mw::sessionend::mayEnd());
+        CHECK(mw::sessionend::endFromService());
+        CHECK(calls == 1);
+        CHECK(seen.kind == Kind::Shutdown);
+        CHECK(seen.byService);
+        CHECK(!seen.forced);
+        CHECK(mw::sessionend::mayEnd());
+        CHECK(::SendMessageW(ownWindow(), WM_ENDSESSION, TRUE, 0) == 0);
+        CHECK(!mw::sessionend::endFromService());
+        CHECK(calls == 1);
+        mw::sessionend::resetForTests();
+    }
+
+    SECTION("session end: WM_ENDSESSION first, then the service: one call");
+    {
+        mw::sessionend::resetForTests();
+        int calls = 0;
+        mw::sessionend::End seen;
+        CHECK(mw::sessionend::install([&calls, &seen](mw::sessionend::End end) {
+            ++calls;
+            seen = end;
+        }));
+        CHECK(::SendMessageW(ownWindow(), WM_QUERYENDSESSION, 0, 0) == TRUE);
+        CHECK(::SendMessageW(ownWindow(), WM_ENDSESSION, TRUE, 0) == 0);
+        CHECK(calls == 1);
+        CHECK(!seen.byService);
+        CHECK(!mw::sessionend::endFromService());
+        CHECK(calls == 1);
+        mw::sessionend::resetForTests();
+    }
+
+    SECTION("session end: once the loop is over, the service's word calls nothing");
+    {
+        mw::sessionend::resetForTests();
+        int calls = 0;
+        CHECK(mw::sessionend::install([&calls](mw::sessionend::End) { ++calls; }));
+        mw::sessionend::stopWatching();
+        CHECK(!mw::sessionend::endFromService());
         CHECK(calls == 0);
         CHECK(mw::sessionend::mayEnd());
         mw::sessionend::resetForTests();

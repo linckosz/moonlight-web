@@ -102,6 +102,10 @@ bool install(std::function<void(End)> onEnd, QString* why)
         return false;
     };
     if (g_Window) return fail(QStringLiteral("already installed"));
+    // The quit path first, and kept whatever happens to the window below: the
+    // worker service's word (endFromService()) reaches it without the window.
+    g_OnEnd = std::move(onEnd);
+    g_Watching.store(true);
     QCoreApplication* app = QCoreApplication::instance();
     if (!app || QThread::currentThread() != app->thread())
         return fail(QStringLiteral("not on the thread of the event loop"));
@@ -121,9 +125,7 @@ bool install(std::function<void(End)> onEnd, QString* why)
                                     nullptr, module, nullptr);
     if (!window) return fail(QStringLiteral("window refused (%1)").arg(::GetLastError()));
 
-    g_OnEnd = std::move(onEnd);
     g_Window = window;
-    g_Watching.store(true);
     return true;
 }
 
@@ -135,6 +137,18 @@ void stopWatching()
 bool mayEnd()
 {
     return g_MayEnd.load();
+}
+
+bool endFromService()
+{
+    g_MayEnd.store(true);
+    if (g_Ended.exchange(true)) return false;
+    if (!g_Watching.load() || !g_OnEnd) return false;
+    End end;
+    end.kind = Kind::Shutdown;
+    end.byService = true;
+    g_OnEnd(end);
+    return true;
 }
 
 const wchar_t* windowClass()

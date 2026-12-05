@@ -153,6 +153,7 @@ void run_quit_signals_tests();
 int run_quit_signals_child(int argc, char** argv);
 void run_session_end_tests();
 int run_session_end_child(int argc, char** argv);
+void run_ending_event_tests();
 int run_quit_server_child(int argc, char** argv);
 int run_owned_child_sleep(int argc, char** argv);
 int run_restart_linger_child(int argc, char** argv);
@@ -350,6 +351,7 @@ int main(int argc, char** argv)
     run_router_quit_tests();
     run_quit_signals_tests();
     run_session_end_tests();
+    run_ending_event_tests();
     run_lan_http_tests();
     run_lan_http_pairing_tests();
     run_connection_history_tests();
