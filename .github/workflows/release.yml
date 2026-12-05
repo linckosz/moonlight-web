@@ -324,20 +324,27 @@ jobs:
       # are needed because a bare .exe and an Inno installer are different
       # shapes to SignPath.
       #
-      # All of it is skipped when SIGNPATH_API_TOKEN is unset, so forks and runs
-      # without the MoonlightWeb environment keep emitting the same unsigned
-      # installer as before — loudly, via a run annotation, not silently.
+      # Only a v* tag asks SignPath: a dev or staging build, from a dispatch or
+      # from CI on a branch, sends no signing request at all, and the token is
+      # not even handed to this step then. All of it is also skipped when
+      # SIGNPATH_API_TOKEN is unset, so forks and runs without the MoonlightWeb
+      # environment keep emitting the same unsigned installer as before —
+      # loudly, via a run annotation, not silently.
       - name: Detect signing secrets
         id: signing
         shell: pwsh
         # Through env:, never into the script's text: a secret written into
         # the source is one quote away from being code.
         env:
-          SIGNPATH_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_TOKEN: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.SIGNPATH_API_TOKEN || '' }}
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
         run: |
-          $on = -not [string]::IsNullOrWhiteSpace($env:SIGNPATH_TOKEN)
+          $tag = $env:RELEASE_TAG -eq 'true'
+          $on = $tag -and -not [string]::IsNullOrWhiteSpace($env:SIGNPATH_TOKEN)
           "enabled=$($on.ToString().ToLower())" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
-          if (-not $on) {
+          if (-not $tag) {
+            Write-Host "::warning title=Unsigned build::Not a v* tag - no signing request is sent; this test installer is UNSIGNED and will trip SmartScreen."
+          } elseif (-not $on) {
             Write-Host "::warning title=Unsigned build::No SignPath token configured - this installer is UNSIGNED and will trip SmartScreen."
           }
 
