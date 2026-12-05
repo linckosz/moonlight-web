@@ -223,6 +223,91 @@ void run_feed_ipc_tests()
         pub.stop();
     }
 
+    SECTION("Feed info — the sound's frame, and only that one passed on");
+    {
+        CHECK_EQ(feedinfo::audioFrameOf(QJsonObject{{QStringLiteral("audio_frame"), 480}}), 480);
+        CHECK_EQ(feedinfo::audioFrameOf(QJsonObject{{QStringLiteral("audio_frame"), 960}}), 960);
+        // Absent, of another size, or not a number: 240, the frame of a
+        // native session left alone.
+        CHECK_EQ(feedinfo::audioFrameOf(QJsonObject{}), 240);
+        for (const QJsonValue& v : {QJsonValue(0), QJsonValue(241), QJsonValue(1920),
+                                    QJsonValue(480.5), QJsonValue(QStringLiteral("480"))})
+            CHECK_EQ(feedinfo::audioFrameOf(QJsonObject{{QStringLiteral("audio_frame"), v}}), 240);
+        // A packet of the announced frame size goes on; any other is dropped,
+        // so the browser's RTP clock never runs off.
+        CHECK(feedinfo::audioPacketFits(480, 480));
+        CHECK(!feedinfo::audioPacketFits(240, 480));
+        CHECK(!feedinfo::audioPacketFits(960, 480));
+        CHECK(!feedinfo::audioPacketFits(0, 0));
+        CHECK(!feedinfo::audioPacketFits(480, -480));
+    }
+
+    SECTION("Feed pipe — the sound arrives in order and whole, between the pictures");
+    {
+        const QString name = feedpipe::newName(QStringLiteral("test"));
+        const QByteArray token = feedpipe::newToken();
+        FeedPublisher pub(name, token);
+        CHECK(pub.start());
+        pub.setInfo(QJsonObject{{QStringLiteral("type"), QStringLiteral("info")}});
+
+        std::mutex mutex;
+        std::vector<uint8_t> marks;
+        std::vector<uint32_t> frames;
+        int pictures = 0;
+        bool intact = true;
+        FeedSubscriber guest(name, token, 2);
+        guest.setFrameCallback([&](const mw::native::feed::Header&, const uint8_t*, size_t) {
+            std::lock_guard<std::mutex> lock(mutex);
+            ++pictures;
+        });
+        guest.setAudioCallback(
+            [&](const mw::native::feed::Header& h, const uint8_t* data, size_t size) {
+                std::lock_guard<std::mutex> lock(mutex);
+                if (size != 60) intact = false;
+                for (size_t i = 0; i < size; ++i)
+                    if (data[i] != data[0]) intact = false;
+                marks.push_back(data[0]);
+                frames.push_back(h.frameNumber);
+            });
+        QJsonObject info;
+        CHECK(guest.start(3000, &info, nullptr));
+        CHECK(waitFor([&]() { return pub.subscribers() == 1; }));
+
+        for (uint8_t n = 0; n < 30; ++n) {
+            const std::vector<uint8_t> packet(60, n);
+            pub.publishAudio(packet.data(), packet.size(), 480, 1000 + n);
+            if (n % 3 == 0) {
+                const std::vector<uint8_t> frame(500, n);
+                FeedPublisher::Stamps st;
+                st.frameNumber = n;
+                pub.publishFrame(frame.data(), frame.size(), n == 0, st);
+            }
+            QThread::msleep(2);
+        }
+        // Never sent: no Opus size, or a frame size the feed does not encode.
+        const std::vector<uint8_t> big(mw::native::feed::kMaxAudioPayload + 1, 99);
+        pub.publishAudio(big.data(), big.size(), 480, 0);
+        const std::vector<uint8_t> odd(60, 98);
+        pub.publishAudio(odd.data(), odd.size(), 441, 0);
+        pub.publishAudio(odd.data(), 0, 480, 0);
+        CHECK(waitFor([&]() {
+            std::lock_guard<std::mutex> lock(mutex);
+            return marks.size() == 30 && pictures == 10;
+        }));
+        QThread::msleep(50);
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            CHECK_EQ(marks.size(), size_t(30));
+            bool ordered = true;
+            for (size_t i = 0; i < marks.size(); ++i)
+                if (marks[i] != i || frames[i] != 480) ordered = false;
+            CHECK(ordered);
+            CHECK(intact);
+        }
+        guest.stop();
+        pub.stop();
+    }
+
     SECTION("Feed pipe — control messages both ways: idr up, cursor down");
     {
         const QString name = feedpipe::newName(QStringLiteral("test"));

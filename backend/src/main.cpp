@@ -8599,6 +8599,8 @@ int main(int argc, char* argv[])
             feedSpec.videoPipeline = appSettings.nativeVideoPipeline();
             feedSpec.tuning = appSettings.nativeTuning();
             feedSpec.portalToken = appSettings.portalRestoreToken(portalVirtual);
+            // The guests' sound, as each guest's own session takes it.
+            feedSpec.audioSource = streamableAudioSource(appSettings.audioSource());
         }
         auto feedTicket = std::make_shared<SharedFeed::Ticket>();
         auto onFeed = std::make_shared<bool>(false);

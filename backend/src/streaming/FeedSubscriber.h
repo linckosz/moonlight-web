@@ -55,6 +55,10 @@ public:
     /// the bitstream, valid for the duration of the call only.
     using FrameCallback = std::function<void(const mw::native::feed::Header& header,
                                              const uint8_t* data, size_t size)>;
+    /// One Opus packet of the host's sound: its header (frameNumber is its
+    /// frame size, checked by FeedWire) and the packet, 1 to
+    /// feed::kMaxAudioPayload bytes, valid for the duration of the call only.
+    using AudioCallback = FrameCallback;
 
     /// How long a subscriber waits for a feed that went away to come back
     /// (the server relaunches a feed that died, under the same name) before
@@ -66,6 +70,8 @@ public:
 
     /// Before start(): where the pictures go.
     void setFrameCallback(FrameCallback callback);
+    /// Before start(): where the sound goes.
+    void setAudioCallback(AudioCallback callback);
 
     /// Connect, present the token, and wait for the feed's `info` — at most
     /// @p timeoutMs, trying again while the feed is not there yet (it may be
@@ -104,6 +110,7 @@ private:
     QByteArray m_Token;
     int m_Slot = -1;
     FrameCallback m_OnFrame;
+    AudioCallback m_OnAudio;
     QThread* m_Thread = nullptr;
     Client* m_Client = nullptr; ///< lives on m_Thread
     std::atomic<bool> m_Connected{false};

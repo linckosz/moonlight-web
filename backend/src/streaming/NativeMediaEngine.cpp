@@ -390,10 +390,21 @@ void NativeMediaEngine::startCapture(const StartParams& params)
     // engine's audio thread. Emitted as the same signal the GameStream engine
     // emits from moonlight-common-c's audio thread: the relays already copy
     // the bytes onto their own thread and stamp the RTP clock by
-    // audioSamplesPerFrame(), the frame the engine produces. None at all for the guests' feed,
-    // whose guests each capture their own.
+    // audioSamplesPerFrame(), the frame the engine produces. The guests' feed
+    // hands them to its guests instead, once for them all (publishAudio); it
+    // has no relay of its own.
     mw::native::AudioCallback onAudio;
-    if (params.captureAudio) {
+    if (params.captureAudio && params.feedPublisher) {
+        onAudio = [this](const mw::native::AudioPacket& packet) {
+            if (!packet.data || packet.size == 0) return;
+            // Set once the session is up, as for the pictures: nobody is
+            // subscribed before the feed's `info` anyway.
+            if (FeedPublisher* out = m_Publisher)
+                out->publishAudio(packet.data, packet.size,
+                                  static_cast<uint32_t>(packet.samplesPerChannel),
+                                  packet.capturedUs);
+        };
+    } else if (params.captureAudio) {
         onAudio = [this](const mw::native::AudioPacket& packet) {
             if (!packet.data || packet.size == 0) return;
             noteAudioEmitted(packet);
@@ -534,8 +545,11 @@ void NativeMediaEngine::publishInfo()
 {
     if (!m_Publisher || !m_Session) return;
     const mw::native::SessionInfo& info = m_Session->info();
-    m_Publisher->setInfo(
-        feedinfo::toJson(info, formatFromSession(info), describeEncoder(), describeSession()));
+    QJsonObject json =
+        feedinfo::toJson(info, formatFromSession(info), describeEncoder(), describeSession());
+    // The sound's frame, which each guest's RTP clock advances by.
+    json.insert(QStringLiteral("audio_frame"), audioSamplesPerFrame());
+    m_Publisher->setInfo(json);
 }
 
 void NativeMediaEngine::startSubscriber(const StartParams& params)
@@ -545,6 +559,11 @@ void NativeMediaEngine::startSubscriber(const StartParams& params)
     m_Subscriber->setFrameCallback([this](const mw::native::feed::Header& header,
                                           const uint8_t* data,
                                           size_t size) { onFeedFrame(header, data, size); });
+    // The host's sound, captured once by the feed for every guest: this
+    // worker captures none of its own.
+    m_Subscriber->setAudioCallback([this](const mw::native::feed::Header& header,
+                                          const uint8_t* data,
+                                          size_t size) { onFeedAudio(header, data, size); });
     // Emitted on the subscriber's thread; handled on this engine's.
     connect(m_Subscriber.get(), &FeedSubscriber::controlReceived, this,
             &NativeMediaEngine::onFeedControl, Qt::QueuedConnection);
@@ -585,14 +604,10 @@ void NativeMediaEngine::startSubscriber(const StartParams& params)
     config.onAudioAppChanged = params.onAudioAppChanged;
 
     std::string error;
+    // No audio callback: the session opens no capture of its own, the sound
+    // comes from the feed (onFeedAudio).
     m_Session = mw::native::NativeHost::createSession(
-        config, nullptr,
-        [this](const mw::native::AudioPacket& packet) {
-            if (!packet.data || packet.size == 0) return;
-            noteAudioEmitted(packet);
-            emit audioSampleReady(QByteArray(reinterpret_cast<const char*>(packet.data),
-                                             static_cast<qsizetype>(packet.size)));
-        },
+        config, nullptr, nullptr,
         [this](const mw::native::RumbleEvent& event) {
             QMetaObject::invokeMethod(
                 this,
@@ -648,8 +663,33 @@ bool NativeMediaEngine::takeFeedInfo(const QJsonObject& info)
         m_FeedEncoder = encoder;
         m_FeedDescription = description;
     }
+    // The feed's sound frame: what this worker's relay advances its RTP
+    // clock by, and the only frame size it passes on (onFeedAudio).
+    m_AudioSamplesPerFrame.store(feedinfo::audioFrameOf(info), std::memory_order_release);
     m_NegotiatedVideoFormat.store(format, std::memory_order_release);
     return true;
+}
+
+void NativeMediaEngine::onFeedAudio(const mw::native::feed::Header& header, const uint8_t* data,
+                                    size_t size)
+{
+    // Only the frame size the feed announced: another would put the
+    // browser's RTP clock off by the difference at every packet.
+    const int announced = m_AudioSamplesPerFrame.load(std::memory_order_acquire);
+    if (!feedinfo::audioPacketFits(header.frameNumber, announced)) {
+        if (m_FeedAudioMisfits.fetch_add(1, std::memory_order_relaxed) == 0)
+            qWarning() << "[NativeMediaEngine] the feed's sound came in" << header.frameNumber
+                       << "samples a frame, not the" << announced << "it announced: dropped";
+        return;
+    }
+    mw::native::AudioPacket packet;
+    packet.data = data;
+    packet.size = size;
+    packet.samplesPerChannel = announced;
+    packet.capturedUs = header.capturedUs;
+    noteAudioEmitted(packet);
+    emit audioSampleReady(
+        QByteArray(reinterpret_cast<const char*>(data), static_cast<qsizetype>(size)));
 }
 
 void NativeMediaEngine::onFeedFrame(const mw::native::feed::Header& header, const uint8_t* data,

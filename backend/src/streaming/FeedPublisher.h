@@ -113,6 +113,14 @@ public:
     /// that is in; never blocks on a pipe.
     void publishFrame(const uint8_t* data, size_t size, bool keyframe, const Stamps& stamps);
 
+    /// One Opus packet of the host's sound, from any thread — the audio
+    /// encoder's — for every subscriber that is in. @p samplesPerChannel:
+    /// its frame size (240, 480 or 960). A packet of no Opus size, or of
+    /// another frame size, is not sent. Never blocks on a pipe; past what a
+    /// subscriber may have waiting, its oldest packets go (FeedWire.h).
+    void publishAudio(const uint8_t* data, size_t size, uint32_t samplesPerChannel,
+                      int64_t capturedUs);
+
     /// A control message for every subscriber that is in (cursor,
     /// displayFormat, codec, bye). Any thread; never dropped.
     void publishControl(const QJsonObject& message);

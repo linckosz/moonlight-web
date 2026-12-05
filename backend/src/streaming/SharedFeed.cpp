@@ -190,6 +190,7 @@ bool SharedFeed::launch(bool relaunch)
     cfg[QStringLiteral("nativeVideoPipeline")] = m_Spec.videoPipeline;
     cfg[QStringLiteral("nativeTuning")] = m_Spec.tuning;
     cfg[QStringLiteral("portalRestoreToken")] = m_Spec.portalToken;
+    cfg[QStringLiteral("audioSource")] = m_Spec.audioSource;
 
     auto* worker = new StreamWorkerHost(this);
     connect(worker, &StreamWorkerHost::exited, worker, &QObject::deleteLater);

@@ -106,8 +106,9 @@ void run_feed_header_tests()
         CHECK_EQ(why, std::string("not the feed's magic"));
 
         std::copy(bytes, bytes + kHeaderSize, wrong);
-        wrong[4] = 2; // version 2
+        wrong[4] = 1; // version 1, before the sound
         CHECK(decodeHeader(wrong, kHeaderSize, out, &why) == Parse::Bad);
+        CHECK_EQ(why, std::string("another version of the feed's wire"));
 
         std::copy(bytes, bytes + kHeaderSize, wrong);
         wrong[6] = 9; // no such kind
@@ -191,5 +192,107 @@ void run_feed_header_tests()
         CHECK_EQ(q.size(), 2u);
         CHECK(q.take().kind == Kind::Control);
         CHECK_EQ(numberOf(q.take()), 5u);
+    }
+
+    SECTION("Feed wire — an audio packet: an Opus size, a known frame size, never a keyframe");
+    {
+        const auto audioHeader = [](uint32_t size, uint32_t samples, bool keyframe) {
+            Header h;
+            h.kind = Kind::Audio;
+            h.payloadSize = size;
+            h.frameNumber = samples;
+            h.keyframe = keyframe;
+            std::vector<uint8_t> bytes(kHeaderSize);
+            encodeHeader(h, bytes.data());
+            return bytes;
+        };
+        Header out;
+        std::string why;
+        for (uint32_t samples : {240u, 480u, 960u}) {
+            CHECK(decodeHeader(audioHeader(120, samples, false).data(), kHeaderSize, out) ==
+                  Parse::Ok);
+            CHECK(out.kind == Kind::Audio);
+            CHECK_EQ(out.frameNumber, samples);
+            CHECK_EQ(out.payloadSize, 120u);
+        }
+        CHECK(decodeHeader(audioHeader(kMaxAudioPayload, 480, false).data(), kHeaderSize, out) ==
+              Parse::Ok);
+        // No packet, or more than one network packet: refused.
+        CHECK(decodeHeader(audioHeader(0, 480, false).data(), kHeaderSize, out, &why) ==
+              Parse::Bad);
+        CHECK_EQ(why, std::string("an audio packet of no Opus size"));
+        CHECK(decodeHeader(audioHeader(kMaxAudioPayload + 1, 480, false).data(), kHeaderSize, out,
+                           &why) == Parse::Bad);
+        // A frame size the feed never encodes: refused.
+        for (uint32_t samples : {0u, 120u, 241u, 1920u, 0xffffffffu}) {
+            CHECK(decodeHeader(audioHeader(120, samples, false).data(), kHeaderSize, out, &why) ==
+                  Parse::Bad);
+            CHECK_EQ(why, std::string("an audio frame of no known size"));
+        }
+        CHECK(decodeHeader(audioHeader(120, 480, true).data(), kHeaderSize, out, &why) ==
+              Parse::Bad);
+        // The header alone is not the packet: read on for its payload.
+        CHECK(decodeHeader(audioHeader(120, 480, false).data(), kHeaderSize - 1, out) ==
+              Parse::NeedMore);
+        CHECK(!isAudioFrameSamples(0) && isAudioFrameSamples(960));
+    }
+
+    SECTION(
+        "Feed queue — the sound is never replaced by a picture, and waits no more than its bound");
+    {
+        const auto audioBytes = [](uint8_t mark) {
+            Header h;
+            h.kind = Kind::Audio;
+            h.frameNumber = 480;
+            const uint8_t payload[2] = {mark, mark};
+            return message(h, payload, sizeof(payload));
+        };
+        const auto markOf = [](const FreshestQueue::Item& item) { return item.bytes[kHeaderSize]; };
+
+        FreshestQueue q;
+        q.pushFrame(frameBytes(1, false), false);
+        CHECK_EQ(q.pushAudio(audioBytes(1)), 0);
+        // The delta behind the sound is still the last picture waiting: the
+        // next one replaces it, and the sound stays.
+        CHECK_EQ(q.pushFrame(frameBytes(2, false), false), 1);
+        CHECK_EQ(q.size(), 2u);
+        // A keyframe drops the pictures, not the sound.
+        q.pushAudio(audioBytes(2));
+        CHECK_EQ(q.pushFrame(frameBytes(3, true), true), 1);
+        CHECK_EQ(q.size(), 3u);
+        FreshestQueue::Item first = q.take();
+        CHECK(first.kind == Kind::Audio);
+        CHECK_EQ(markOf(first), uint8_t(1));
+        FreshestQueue::Item second = q.take();
+        CHECK(second.kind == Kind::Audio);
+        CHECK_EQ(markOf(second), uint8_t(2));
+        CHECK_EQ(numberOf(q.take()), 3u);
+        CHECK(q.empty());
+
+        // In order, and the oldest goes first past the bound.
+        FreshestQueue slow;
+        int dropped = 0;
+        for (int i = 0; i < int(FreshestQueue::kMaxAudioWaitPackets) + 5; ++i)
+            dropped += slow.pushAudio(audioBytes(uint8_t(i)));
+        CHECK_EQ(dropped, 5);
+        CHECK_EQ(slow.audioDropped(), int64_t(5));
+        CHECK_EQ(slow.dropped(), int64_t(0));
+        CHECK_EQ(slow.size(), FreshestQueue::kMaxAudioWaitPackets);
+        for (uint8_t expect = 5; !slow.empty(); ++expect) {
+            const FreshestQueue::Item item = slow.take();
+            CHECK_EQ(markOf(item), expect);
+        }
+
+        // A control message keeps its place among the sound.
+        FreshestQueue mixed;
+        Header c;
+        c.kind = Kind::Control;
+        const std::string json = "{}";
+        mixed.pushAudio(audioBytes(7));
+        mixed.pushControl(message(c, reinterpret_cast<const uint8_t*>(json.data()), json.size()));
+        mixed.pushAudio(audioBytes(8));
+        CHECK(mixed.take().kind == Kind::Audio);
+        CHECK(mixed.take().kind == Kind::Control);
+        CHECK_EQ(markOf(mixed.take()), uint8_t(8));
     }
 }

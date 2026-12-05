@@ -54,6 +54,15 @@ QJsonObject toJson(const mw::native::SessionInfo& info, int format, const QStrin
     return j;
 }
 
+int audioFrameOf(const QJsonObject& json)
+{
+    const QJsonValue v = json.value(QStringLiteral("audio_frame"));
+    if (!v.isDouble()) return 240;
+    const double d = v.toDouble();
+    if (d == 240 || d == 480 || d == 960) return static_cast<int>(d);
+    return 240;
+}
+
 bool fromJson(const QJsonObject& j, mw::native::SessionInfo& out, int& format, QString& encoder,
               QString& description)
 {

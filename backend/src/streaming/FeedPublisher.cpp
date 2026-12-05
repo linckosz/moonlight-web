@@ -395,6 +395,27 @@ void FeedPublisher::publishFrame(const uint8_t* data, size_t size, bool keyframe
     m_Server->scheduleFlush();
 }
 
+void FeedPublisher::publishAudio(const uint8_t* data, size_t size, uint32_t samplesPerChannel,
+                                 int64_t capturedUs)
+{
+    if (!m_Server || !data || size == 0 || size > feed::kMaxAudioPayload) return;
+    if (!feed::isAudioFrameSamples(samplesPerChannel)) return;
+    if (m_Subscribers.load(std::memory_order_acquire) == 0) return;
+    feed::Header h;
+    h.kind = feed::Kind::Audio;
+    h.frameNumber = samplesPerChannel;
+    h.capturedUs = capturedUs;
+    h.publishedUs = steadyNowUs();
+    std::vector<uint8_t> bytes = feed::message(h, data, size);
+    {
+        std::lock_guard<std::mutex> lock(m_Server->m_Mutex);
+        size_t left = m_Server->m_Queues.size();
+        for (auto& [id, q] : m_Server->m_Queues)
+            q.pushAudio(--left == 0 ? std::move(bytes) : bytes);
+    }
+    m_Server->scheduleFlush();
+}
+
 void FeedPublisher::publishControl(const QJsonObject& message)
 {
     if (!m_Server) return;

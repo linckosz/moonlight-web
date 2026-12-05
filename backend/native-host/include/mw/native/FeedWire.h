@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -46,7 +47,7 @@ namespace mw::native::feed {
 
 /// "MWF1", read as a little-endian word.
 constexpr uint32_t kMagic = 0x3146574Du;
-constexpr uint16_t kVersion = 1;
+constexpr uint16_t kVersion = 2;
 
 /// Fixed, and a multiple of 8 so the stamps sit aligned in a copy.
 constexpr size_t kHeaderSize = 64;
@@ -55,6 +56,17 @@ constexpr size_t kHeaderSize = 64;
 /// past this is a stream that has gone wrong, not a frame.
 constexpr uint32_t kMaxPayload = 32u * 1024u * 1024u;
 
+/// The largest audio packet either end accepts: one Opus packet, which a
+/// network packet carries whole.
+constexpr uint32_t kMaxAudioPayload = 1500;
+
+/// The audio frame sizes the feed may encode, in samples per channel at 48
+/// kHz (5, 10 or 20 ms): anything else is a feed gone wrong.
+inline bool isAudioFrameSamples(uint32_t samples)
+{
+    return samples == 240 || samples == 480 || samples == 960;
+}
+
 enum class Kind : uint8_t
 {
     /// An encoded picture: Annex B (H.264, HEVC) or OBUs (AV1).
@@ -62,6 +74,9 @@ enum class Kind : uint8_t
     /// A control message, UTF-8 JSON with a "type" field: hello, info, idr,
     /// link, cursor, displayFormat, codec, bye.
     Control = 2,
+    /// One Opus packet of the host's sound, the same for every guest of the
+    /// feed: 1 to kMaxAudioPayload bytes, its frame size in the header.
+    Audio = 3,
 };
 
 struct Header
@@ -69,7 +84,9 @@ struct Header
     Kind kind = Kind::Frame;
     bool keyframe = false;
     uint32_t payloadSize = 0;
-    /// The feed's own number for the frame (EncodedFrame::frameNumber).
+    /// The feed's own number for the frame (EncodedFrame::frameNumber); for
+    /// an Audio message, its frame size in samples per channel
+    /// (isAudioFrameSamples).
     uint32_t frameNumber = 0;
     /// EncodedFrame's stamps, µs on the host's steady clock; zero on a
     /// control message.
@@ -124,8 +141,8 @@ inline int64_t get64(const uint8_t* p)
 /// The header in its 64 bytes, little-endian whatever the machine:
 ///
 ///   0 magic  4 version  6 kind  7 flags (bit 0: keyframe)  8 payload size
-///   12 frame number  16 present  24 captured  32 submitted  40 converted
-///   48 encoded  56 published
+///   12 frame number (an Audio message: its samples per channel)  16 present
+///   24 captured  32 submitted  40 converted  48 encoded  56 published
 inline void encodeHeader(const Header& h, uint8_t out[kHeaderSize])
 {
     using namespace detail;
@@ -166,7 +183,8 @@ inline Parse decodeHeader(const uint8_t* data, size_t size, Header& out, std::st
     if (get32(data) != kMagic) return bad("not the feed's magic");
     if (get16(data + 4) != kVersion) return bad("another version of the feed's wire");
     const uint8_t kind = data[6];
-    if (kind != static_cast<uint8_t>(Kind::Frame) && kind != static_cast<uint8_t>(Kind::Control))
+    if (kind != static_cast<uint8_t>(Kind::Frame) && kind != static_cast<uint8_t>(Kind::Control) &&
+        kind != static_cast<uint8_t>(Kind::Audio))
         return bad("an unknown kind of message");
     if (data[7] & ~1u) return bad("unknown flags");
     const uint32_t size32 = get32(data + 8);
@@ -177,6 +195,11 @@ inline Parse decodeHeader(const uint8_t* data, size_t size, Header& out, std::st
     if (h.kind == Kind::Control && h.keyframe) return bad("a control message marked keyframe");
     h.payloadSize = size32;
     h.frameNumber = get32(data + 12);
+    if (h.kind == Kind::Audio) {
+        if (h.keyframe) return bad("an audio packet marked keyframe");
+        if (size32 == 0 || size32 > kMaxAudioPayload) return bad("an audio packet of no Opus size");
+        if (!isAudioFrameSamples(h.frameNumber)) return bad("an audio frame of no known size");
+    }
     h.presentUs = get64(data + 16);
     h.capturedUs = get64(data + 24);
     h.submittedUs = get64(data + 32);
@@ -212,7 +235,11 @@ inline std::vector<uint8_t> message(const Header& h, const uint8_t* payload, siz
 ///    and a newer keyframe replaces every picture still waiting, itself
 ///    included: it needs nothing before it;
 ///  - control messages are never dropped, and keep their order with the
-///    pictures around them.
+///    pictures around them;
+///  - the sound is neither replaced by a picture nor dropped by a keyframe:
+///    its packets go out in order, but no more than kMaxAudioWaitPackets of
+///    them wait, the oldest going first past that — a gap in the sound
+///    rather than a delay that grows.
 ///
 /// Single-threaded: its owner locks around it.
 class FreshestQueue
@@ -224,6 +251,10 @@ public:
         Kind kind = Kind::Frame;
         bool keyframe = false;
     };
+
+    /// How many audio packets may wait, at most: 200 ms of 5 ms packets,
+    /// more time than that at 10 or 20 ms.
+    static constexpr size_t kMaxAudioWaitPackets = 40;
 
     /// A picture, as one whole message. Returns the pictures dropped for it.
     int pushFrame(std::vector<uint8_t> bytes, bool keyframe)
@@ -238,10 +269,16 @@ public:
                     ++it;
                 }
             }
-        } else if (!m_Items.empty() && m_Items.back().kind == Kind::Frame &&
-                   !m_Items.back().keyframe) {
-            m_Items.pop_back();
-            ++dropped;
+        } else {
+            // The last picture still waiting, past the sound queued after it.
+            for (auto it = m_Items.rbegin(); it != m_Items.rend(); ++it) {
+                if (it->kind == Kind::Audio) continue;
+                if (it->kind == Kind::Frame && !it->keyframe) {
+                    m_Items.erase(std::next(it).base());
+                    ++dropped;
+                }
+                break;
+            }
         }
         m_Items.push_back(Item{std::move(bytes), Kind::Frame, keyframe});
         m_Dropped += dropped;
@@ -251,6 +288,28 @@ public:
     void pushControl(std::vector<uint8_t> bytes)
     {
         m_Items.push_back(Item{std::move(bytes), Kind::Control, false});
+    }
+
+    /// One audio packet, as one whole message. Returns the audio packets
+    /// dropped for it: the oldest, past kMaxAudioWaitPackets waiting.
+    int pushAudio(std::vector<uint8_t> bytes)
+    {
+        m_Items.push_back(Item{std::move(bytes), Kind::Audio, false});
+        int dropped = 0;
+        size_t waiting = 0;
+        for (const Item& item : m_Items)
+            if (item.kind == Kind::Audio) ++waiting;
+        for (auto it = m_Items.begin(); waiting > kMaxAudioWaitPackets && it != m_Items.end();) {
+            if (it->kind == Kind::Audio) {
+                it = m_Items.erase(it);
+                --waiting;
+                ++dropped;
+            } else {
+                ++it;
+            }
+        }
+        m_AudioDropped += dropped;
+        return dropped;
     }
 
     bool empty() const { return m_Items.empty(); }
@@ -266,10 +325,13 @@ public:
 
     /// Pictures dropped since this subscriber arrived.
     int64_t dropped() const { return m_Dropped; }
+    /// Audio packets dropped since this subscriber arrived.
+    int64_t audioDropped() const { return m_AudioDropped; }
 
 private:
     std::deque<Item> m_Items;
     int64_t m_Dropped = 0;
+    int64_t m_AudioDropped = 0;
 };
 
 } // namespace mw::native::feed

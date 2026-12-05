@@ -524,6 +524,8 @@ private:
     /// A picture from the feed, on the subscriber's thread, borrowed for the
     /// call: the same road as one this engine encoded itself.
     void onFeedFrame(const mw::native::feed::Header& header, const uint8_t* data, size_t size);
+    /// One packet of the feed's sound, on the subscriber's thread.
+    void onFeedAudio(const mw::native::feed::Header& header, const uint8_t* data, size_t size);
     /// A control message from the feed (a later `info`, `displayFormat`,
     /// `codec`, `bye`), on this engine's thread.
     void onFeedControl(const QJsonObject& message);
@@ -670,6 +672,8 @@ private:
     /// Samples per channel of the session's Opus frames (EncoderTuning's
     /// `audioframe=`), the relays' RTP step: 240 unless the bench says 480/960.
     std::atomic<int> m_AudioSamplesPerFrame{240};
+    /// The feed's audio packets dropped for a frame size it did not announce.
+    std::atomic<int64_t> m_FeedAudioMisfits{0};
 
     // ── The guests' shared feed ─────────────────────────────────────────────
 

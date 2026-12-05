@@ -501,8 +501,12 @@ int runFeedWorker(const QJsonObject& cfg)
     p.governorFloorPercent = cfg["governorFloorPercent"].toInt(60);
     p.followDisplayShape = true;
     p.viewerAdmin = false;
+    // The host's sound, once for every guest of the feed (FeedPublisher::
+    // publishAudio), from the source the server gives its guests. Never the
+    // owner's mute: that is the owner's stream's own.
     p.muteHostAudio = false;
-    p.captureAudio = false;
+    p.captureAudio = true;
+    p.audioSource = cfg["audioSource"].toString().toStdString();
     p.portalRestoreToken = cfg["portalRestoreToken"].toString();
     mw::native::parseVideoPipeline(cfg["nativeVideoPipeline"].toString().toStdString(),
                                    p.videoPipeline);

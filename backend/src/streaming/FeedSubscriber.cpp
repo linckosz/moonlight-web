@@ -167,6 +167,13 @@ private:
                 if (m_Owner->m_OnFrame) m_Owner->m_OnFrame(h, payload, h.payloadSize);
                 continue;
             }
+            if (h.kind == feed::Kind::Audio) {
+                // Its size and frame size were checked with its header, and
+                // the whole of it is here: nothing is read past it.
+                if (!m_GotInfo) continue;
+                if (m_Owner->m_OnAudio) m_Owner->m_OnAudio(h, payload, h.payloadSize);
+                continue;
+            }
             const QJsonObject msg =
                 QJsonDocument::fromJson(
                     QByteArray::fromRawData(reinterpret_cast<const char*>(payload),
@@ -315,6 +322,11 @@ FeedSubscriber::~FeedSubscriber()
 void FeedSubscriber::setFrameCallback(FrameCallback callback)
 {
     m_OnFrame = std::move(callback);
+}
+
+void FeedSubscriber::setAudioCallback(AudioCallback callback)
+{
+    m_OnAudio = std::move(callback);
 }
 
 bool FeedSubscriber::start(int timeoutMs, QJsonObject* info, QString* error)

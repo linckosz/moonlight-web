@@ -69,6 +69,9 @@ public:
         QString videoPipeline;
         QString tuning;
         QString portalToken;
+        /// What of the host's sound its guests hear (audio_source), the same
+        /// for every guest: the feed captures it once for them all.
+        QString audioSource;
         /// The owner left the height to Auto (issue #67, step 2): the feed
         /// follows its guests' screens, and @p height is this guest's wish.
         bool autoHeight = false;
@@ -83,10 +86,12 @@ public:
         int hostScreenHeight = 0;
 
         /// In Auto, every guest of the display shares the feed whatever its
-        /// own height; on a rung, those at that height do.
+        /// own height; on a rung, those at that height do. And only those who
+        /// hear the same sound.
         bool sameFeed(const Spec& o) const
         {
-            if (hostUuid != o.hostUuid || appId != o.appId || autoHeight != o.autoHeight)
+            if (hostUuid != o.hostUuid || appId != o.appId || autoHeight != o.autoHeight ||
+                audioSource != o.audioSource)
                 return false;
             return autoHeight || height == o.height;
         }
