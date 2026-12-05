@@ -414,6 +414,8 @@ add_executable(mw-server
     src/common/ChildStdio.cpp
     # A stop by signal quits as the quit route does (Unix), and no worker starts after it.
     src/common/QuitSignals.cpp
+    # The end of the Windows session quits as the quit route does.
+    src/common/SessionEnd.cpp
     src/network/RendezvousClient.cpp
     src/network/AddressRace.cpp
     src/network/UPNPClient.cpp

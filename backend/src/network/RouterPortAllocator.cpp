@@ -686,6 +686,10 @@ public:
     /// ever posted to (queued), and outlives this thread: its destructor
     /// ends the thread first. It must stay so: no direct connection from
     /// here to an object of the main thread, and no read of the settings.
+    /// The main thread may wait for this from inside a window procedure
+    /// (the end of the Windows session, common/SessionEnd.h), where it runs
+    /// nothing else: anything this needed from it would only come after the
+    /// budget, or never.
     void releaseBeforeExit(QDeadlineTimer deadline)
     {
         if (m_Renew) m_Renew->stop();

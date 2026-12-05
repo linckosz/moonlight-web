@@ -104,6 +104,7 @@
 #include "server/OwnerLinkWait.h"
 #include "server/QuitServer.h"
 #include "common/QuitSignals.h"
+#include "common/SessionEnd.h"
 #include "server/QuitRefusal.h"
 #include "server/RestRouter.h"
 #include "server/AuthManager.h"
@@ -9680,6 +9681,30 @@ int main(int argc, char* argv[])
             Logger::warning(
                 QStringLiteral("[System] Signals keep their default action: %1").arg(why));
     }
+#else
+    // Signing out of Windows, a restart or a shutdown: Windows may end this
+    // process as soon as it has been told, so what is held on the router is
+    // taken off right there, within a budget under the system's wait, before
+    // the message is answered (common/SessionEnd.h). Then the loop is asked to
+    // end, for the case where only this application is asked to close.
+    {
+        QString why;
+        const bool watched = mw::sessionend::install(
+            [&routerPorts](mw::sessionend::End end) {
+                Logger::info(
+                    QStringLiteral("[System] Quit asked by the end of the Windows session (%1%2)")
+                        .arg(mw::sessionend::nameOf(end.kind),
+                             end.forced ? QStringLiteral(", forced") : QString()));
+                mw::beginQuit();
+                routerPorts.releaseBeforeExit(mw::sessionend::kReleaseBudgetMs);
+                QCoreApplication::exit(0);
+            },
+            &why);
+        if (!watched)
+            Logger::warning(
+                QStringLiteral("[System] The end of the Windows session is not watched: %1")
+                    .arg(why));
+    }
 #endif
 
     // The admin page's box "One shared port for streams" is applied by a
@@ -9708,14 +9733,22 @@ int main(int argc, char* argv[])
     // Whatever ended the loop: a signal from here on ends the process at once,
     // rather than being written to a pipe nobody reads any more.
     mw::quitsignals::restoreDefaults();
+    const int releaseBudgetMs = 4000;
+#else
+    // The window's procedure calls nothing from here on: what it would use
+    // is torn down below. The end of a session that ended the loop through
+    // another way is met by the release below, within the same short budget.
+    mw::sessionend::stopWatching();
+    const int releaseBudgetMs = mw::sessionend::mayEnd() ? mw::sessionend::kReleaseBudgetMs : 4000;
 #endif
     MicUplink::setHostStateElsewhere(nullptr);
     // The router first, before anything else is torn down: what this host
     // holds there is taken off within a budget, so that an uninstall or an
     // update that asked this process to quit (--quit-server) leaves nothing
     // on the box. A router that does not answer in time leaves the rest to
-    // the record, for the next start.
-    routerPorts.releaseBeforeExit(4000);
+    // the record, for the next start. Already done when the end of the
+    // Windows session asked for it: this call then returns at once.
+    routerPorts.releaseBeforeExit(releaseBudgetMs);
     // A stream still running as the server stops: its line says so.
     const QStringList stillOpen = g_HistoryOpen.keys();
     for (const QString& streamId : stillOpen)
