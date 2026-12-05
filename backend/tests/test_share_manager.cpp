@@ -1148,6 +1148,46 @@ void test_the_streams_end_sends_a_joined_device_back()
     delete mgr;
 }
 
+void test_the_idle_end_and_an_empty_joined_seat()
+{
+    SECTION("share: nobody used the stream: the guest goes as idle, a joined device as the end");
+    ShareManager* mgr = freshManager();
+    ShareManager::Permissions viewer;
+    QString tInvite, pInvite;
+    ShareManager::SlotStatus st;
+    CHECK(mgr->activate(kSlot, kHost, kApp, kTtl, tInvite, pInvite, st));
+    const int joined = ShareManager::kLastSlot;
+    const int empty = ShareManager::kLastSlot - 1;
+    QString tJoined, cJoined, tEmpty, cEmpty;
+    CHECK(mgr->activateBound(joined, kHost, kApp, viewer, QStringLiteral("LAPTOP-SAM"), QString(),
+                             tJoined, cJoined));
+    CHECK(mgr->activateBound(empty, QStringLiteral("host-uuid-B"), 7, viewer,
+                             QStringLiteral("IPAD-ALEX"), QString(), tEmpty, cEmpty));
+    for (int slot : {kSlot, joined})
+        mgr->setStreaming(slot, true);
+
+    QHash<int, int> reasons;
+    QObject::connect(mgr, &ShareManager::playerMustDisconnect,
+                     [&reasons](int slot, int reason) { reasons.insert(slot, reason); });
+
+    // The seat of a device that went without leaving: freed alone, as a
+    // device that left, with no stream to cut.
+    CHECK(mgr->deactivate(empty, ShareManager::EndReason::GuestLeft));
+    CHECK(!reasons.contains(empty));
+    CHECK(!mgr->isBooth(empty));
+    CHECK_EQ(mgr->slotForCookie(cEmpty), -1);
+    CHECK(!reasons.contains(kSlot));
+    CHECK(!reasons.contains(joined));
+
+    // Nobody used the host's stream: the invitation ends as idle, the joined
+    // device as the stream's end.
+    mgr->deactivateForHost(kHost, ShareManager::EndReason::IdleTimeout);
+    CHECK_EQ(reasons.value(kSlot, -1), static_cast<int>(ShareManager::EndReason::IdleTimeout));
+    CHECK_EQ(reasons.value(joined, -1), static_cast<int>(ShareManager::EndReason::StreamEnded));
+    CHECK_EQ(mgr->slotForCookie(cJoined), -1);
+    delete mgr;
+}
+
 void run_share_manager_tests()
 {
     test_activation_mints_distinct_secrets();
@@ -1178,4 +1218,5 @@ void run_share_manager_tests()
     test_a_booth_join_is_never_saved();
     test_a_booth_guests_level_is_not_the_rows();
     test_the_streams_end_sends_a_joined_device_back();
+    test_the_idle_end_and_an_empty_joined_seat();
 }

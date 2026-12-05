@@ -110,22 +110,23 @@ public:
     /// so it can show a graceful "session interrupted" exit before the channels
     /// close. Sent on the control channel just before stop(); implementations
     /// flush it synchronously, since the caller tears down immediately after.
-    /// @p detail: how it was let go and by whom, in a booth whose streams have
-    /// PINs (TakeoverNotice), added to the notice as it is; empty otherwise.
-    virtual void notifyClientTakenOver(const QJsonObject& detail = QJsonObject())
-    {
-        Q_UNUSED(detail);
-    }
+    virtual void notifyClientTakenOver() {}
 
     /// Notify the browser that its device access was revoked by the admin,
     /// so it can show a graceful "access revoked" exit before the channels
     /// close. Same delivery guarantee as notifyClientTakenOver().
     virtual void notifyClientRevoked() {}
 
-    /// Notify an invited player that the owner ended the shared session, so the
-    /// player's page can explain it rather than showing a connection error.
-    /// Same delivery guarantee as notifyClientTakenOver().
-    virtual void notifyClientSessionEnded() {}
+    /// Notify an invited player that the owner ended the shared session, or any
+    /// viewer that its stream was ended for it, so the page can explain it
+    /// rather than showing a connection error. Same delivery guarantee as
+    /// notifyClientTakenOver(). @p detail: why, when the stream ended because
+    /// nobody used it (TakeoverNotice), added to the notice as it is; empty
+    /// otherwise.
+    virtual void notifyClientSessionEnded(const QJsonObject& detail = QJsonObject())
+    {
+        Q_UNUSED(detail);
+    }
 
     /// Restrict what this session's client may send to the host. Set before
     /// the relay starts, from the share activation the player joined with (the

@@ -919,6 +919,29 @@ void run_app_settings_tests()
         CHECK(after.contains("multi_session_enabled"));
     }
 
+    // Its log lines name the file actually read, as --config may give
+    // another than server.json.
+    {
+        AppSettings other;
+        other.m_FilePath = tmp.path() + "/my-config.json";
+        other.writeAll(QJsonObject{{"booth_stream_pin", true}, {"multi_session_pin", "12345"}});
+        QStringList lines;
+        Logger::instance()->setTap(
+            [&lines](Logger::Level, const QString& line) { lines.append(line); });
+        other.seedDocumentedDefaults();
+        Logger::instance()->setTap({});
+        const auto said = [&lines](const QString& start) {
+            for (const QString& line : lines)
+                if (line.startsWith(start)) return true;
+            return false;
+        };
+        CHECK(said(QStringLiteral("my-config.json: booth_stream_pin, booth_join_level and ")));
+        CHECK(said(QStringLiteral("my-config.json: multi_session_pin is not six digits")));
+        // Never the PIN as written.
+        for (const QString& line : lines)
+            CHECK(!line.contains(QStringLiteral("12345")));
+    }
+
     // The native host is offered unless someone says otherwise — and an absent
     // key says nothing, which is the state every install before this setting is
     // in. Only an explicit false hides the card.

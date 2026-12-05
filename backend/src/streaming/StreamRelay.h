@@ -46,17 +46,17 @@ public:
 
     /// Notify the browser (over the WS) that its session was taken over by
     /// another device, just before stop() closes the socket. Flushed before
-    /// returning, so the close that follows cannot drop it. @p detail: as
-    /// RelayBase's.
-    void notifyClientTakenOver(const QJsonObject& detail = QJsonObject());
+    /// returning, so the close that follows cannot drop it.
+    void notifyClientTakenOver();
 
     /// Notify the browser (over the WS) that its device access was revoked,
     /// just before stop() closes the socket. Flushed before returning.
     void notifyClientRevoked();
 
     /// Notify an invited player (over the WS) that the owner ended the shared
-    /// session, just before stop(). Flushed before returning.
-    void notifyClientSessionEnded();
+    /// session, or any viewer that its stream was ended for it, just before
+    /// stop(). Flushed before returning. @p detail: as RelayBase's.
+    void notifyClientSessionEnded(const QJsonObject& detail = QJsonObject());
 
     /// Restrict what this session's client may send to the host. Set once
     /// before start(), from the share activation the player joined with; the

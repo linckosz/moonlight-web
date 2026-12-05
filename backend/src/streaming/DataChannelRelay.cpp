@@ -1947,7 +1947,7 @@ void DataChannelRelay::onInputMessage(const std::string& message, int64_t recvUs
 
     // An invited player only gets what the owner ticked. Dropped in silence.
     if (!InputMsg::allowed(type, m_InputPolicy)) return;
-    // Somebody using the stream, for a booth's idle take-over (InputActivity).
+    // Somebody using the stream, for the idle timeout (InputActivity).
     InputActivity::noteIfActivity(type);
 
     // A message the client stamped (the click → flag probe, the uplink bench)
@@ -3093,9 +3093,9 @@ void DataChannelRelay::logHostUplink(const mw::hostuplink::Notice::Event& ev)
 
 // --- Stop ---
 
-void DataChannelRelay::notifyClientTakenOver(const QJsonObject& detail)
+void DataChannelRelay::notifyClientTakenOver()
 {
-    sendExitNotice("takeover", detail);
+    sendExitNotice("takeover");
 }
 
 void DataChannelRelay::notifyClientRevoked()
@@ -3103,9 +3103,9 @@ void DataChannelRelay::notifyClientRevoked()
     sendExitNotice("revoked");
 }
 
-void DataChannelRelay::notifyClientSessionEnded()
+void DataChannelRelay::notifyClientSessionEnded(const QJsonObject& detail)
 {
-    sendExitNotice("session-ended");
+    sendExitNotice("session-ended", detail);
 }
 
 void DataChannelRelay::sendExitNotice(const char* type, const QJsonObject& detail)

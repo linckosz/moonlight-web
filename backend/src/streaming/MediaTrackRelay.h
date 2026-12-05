@@ -71,10 +71,10 @@ public:
 
     void endFromSignaling() override;
 
-    void notifyClientTakenOver(const QJsonObject& detail = QJsonObject()) override;
+    void notifyClientTakenOver() override;
 
     void notifyClientRevoked() override;
-    void notifyClientSessionEnded() override;
+    void notifyClientSessionEnded(const QJsonObject& detail = QJsonObject()) override;
 
     void requestIdrFrame() override;
 

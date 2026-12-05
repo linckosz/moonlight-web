@@ -126,7 +126,8 @@ public:
         Expired,     ///< the eight hours ran out
         PinAbuse,    ///< too many wrong PINs on this activation
         GuestLeft,   ///< a device that joined the stream left
-        StreamEnded  ///< the stream a device joined ended for everyone
+        StreamEnded, ///< the stream a device joined ended for everyone
+        IdleTimeout  ///< nobody used the stream for the idle time
     };
     Q_ENUM(EndReason)
 

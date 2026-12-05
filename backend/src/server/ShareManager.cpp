@@ -53,6 +53,7 @@ const char* reasonName(ShareManager::EndReason reason)
     case ShareManager::EndReason::PinAbuse: return "pin-abuse";
     case ShareManager::EndReason::GuestLeft: return "guest-left";
     case ShareManager::EndReason::StreamEnded: return "stream-ended";
+    case ShareManager::EndReason::IdleTimeout: return "idle";
     }
     return "unknown";
 }

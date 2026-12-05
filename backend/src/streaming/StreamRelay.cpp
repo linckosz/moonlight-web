@@ -213,9 +213,9 @@ bool StreamRelay::start()
     return true;
 }
 
-void StreamRelay::notifyClientTakenOver(const QJsonObject& detail)
+void StreamRelay::notifyClientTakenOver()
 {
-    sendExitNotice("takeover", detail);
+    sendExitNotice("takeover");
 }
 
 void StreamRelay::notifyClientRevoked()
@@ -223,9 +223,9 @@ void StreamRelay::notifyClientRevoked()
     sendExitNotice("revoked");
 }
 
-void StreamRelay::notifyClientSessionEnded()
+void StreamRelay::notifyClientSessionEnded(const QJsonObject& detail)
 {
-    sendExitNotice("session-ended");
+    sendExitNotice("session-ended", detail);
 }
 
 void StreamRelay::sendExitNotice(const char* type, const QJsonObject& detail)
@@ -680,7 +680,7 @@ void StreamRelay::onWsTextMessage(const QString& message)
 
     // An invited player only gets what the owner ticked. Dropped in silence.
     if (!InputMsg::allowed(type, m_InputPolicy)) return;
-    // Somebody using the stream, for a booth's idle take-over (InputActivity).
+    // Somebody using the stream, for the idle timeout (InputActivity).
     InputActivity::noteIfActivity(type);
 
     if (type == "keydown" || type == "keyup") {

@@ -1,10 +1,10 @@
 /*
  * MoonlightWeb — TNR suite. Copyright (C) 2026 Bruno Martin. GPLv3.
  *
- * What a take-over notice says beyond "taken over", in a booth whose streams
- * have PINs (issue #68): how the stream was let go and by which machine, and
- * nothing else whatever the command line carried — never a PIN, never a
- * session, never a name that could draw on the viewer's page.
+ * What a stream's end notice says beyond "the stream ended" (issue #68): that
+ * nobody used it for the idle time, and how long that was, and nothing else
+ * whatever the command line carried — never a machine, an account, a
+ * session or a count of devices.
  */
 
 #include "test_framework.h"
@@ -14,59 +14,41 @@
 
 void run_takeover_notice_tests()
 {
-    SECTION("TakeoverNotice — with its PIN, or after the idle time, by a machine");
+    SECTION("End notice — a stream nobody used for the idle time");
 
-    QJsonObject n = TakeoverNotice::withPin(QStringLiteral("LAPTOP-SAM"));
-    CHECK(n.value("reason").toString() == QStringLiteral("pin"));
-    CHECK(n.value("by").toString() == QStringLiteral("LAPTOP-SAM"));
-    CHECK(!n.contains("idle_minutes"));
+    QJsonObject n = TakeoverNotice::idleEnd(30);
+    CHECK(n.value("reason").toString() == QStringLiteral("idle"));
+    CHECK_EQ(n.value("idle_minutes").toInt(), 30);
     CHECK_EQ(n.size(), 2);
 
-    n = TakeoverNotice::afterIdle(QStringLiteral("LAPTOP-SAM"), 15);
-    CHECK(n.value("reason").toString() == QStringLiteral("idle"));
-    CHECK_EQ(n.value("idle_minutes").toInt(), 15);
-    CHECK_EQ(n.size(), 3);
-
-    SECTION("TakeoverNotice — only what a notice may carry");
+    SECTION("End notice — only what a notice may carry");
 
     // Whatever else rode along on the command is dropped: the command name, a
-    // PIN, a token, a field nobody named.
-    const QJsonObject raw{{"cmd", "takenOver"}, {"reason", "pin"},       {"by", "PC"},
-                          {"pin", "482913"},    {"booth_pin", "482913"}, {"token", "session-sam"},
-                          {"idle_minutes", 15}, {"extra", true}};
+    // machine, a token, a field nobody named.
+    const QJsonObject raw{{"cmd", "sessionEnded"}, {"reason", "idle"},       {"by", "LAPTOP-SAM"},
+                          {"pin", "482913"},       {"token", "session-sam"}, {"idle_minutes", 15},
+                          {"devices", 3},          {"extra", true}};
     n = TakeoverNotice::clean(raw);
-    CHECK(n.keys() == QStringList({"by", "reason"}));
+    CHECK(n.keys() == QStringList({"idle_minutes", "reason"}));
 
-    // No reason it knows: nothing, and the page shows the plain take-over.
-    for (const char* reason : {"", "takeover", "PIN", "admin", "idle "})
-        CHECK(TakeoverNotice::clean({{"reason", reason}, {"by", "PC"}}).isEmpty());
-    CHECK(TakeoverNotice::clean({{"by", "PC"}}).isEmpty());
+    // No reason it knows: nothing, and the page shows the plain notice. The
+    // 0.5.0 take-over with a stream's PIN is no reason any more.
+    for (const char* reason : {"", "pin", "takeover", "IDLE", "admin", "idle "})
+        CHECK(TakeoverNotice::clean({{"reason", reason}, {"idle_minutes", 15}}).isEmpty());
+    CHECK(TakeoverNotice::clean({{"idle_minutes", 15}}).isEmpty());
     CHECK(TakeoverNotice::clean({{"reason", 1}}).isEmpty());
 
-    // Idle minutes only for an idle take-over, and only as the key allows them.
-    CHECK(!TakeoverNotice::afterIdle("PC", 0).contains("idle_minutes"));
-    CHECK(!TakeoverNotice::afterIdle("PC", -5).contains("idle_minutes"));
-    CHECK(!TakeoverNotice::afterIdle("PC", 241).contains("idle_minutes"));
-    CHECK_EQ(TakeoverNotice::afterIdle("PC", 240).value("idle_minutes").toInt(), 240);
+    // Idle minutes only as session_idle_timeout_minutes allows them: a whole
+    // number from 1 to 1440.
+    CHECK(!TakeoverNotice::idleEnd(0).contains("idle_minutes"));
+    CHECK(!TakeoverNotice::idleEnd(-5).contains("idle_minutes"));
+    CHECK(!TakeoverNotice::idleEnd(1441).contains("idle_minutes"));
+    CHECK_EQ(TakeoverNotice::idleEnd(1440).value("idle_minutes").toInt(), 1440);
+    CHECK_EQ(TakeoverNotice::idleEnd(1).value("idle_minutes").toInt(), 1);
     CHECK(!TakeoverNotice::clean({{"reason", "idle"}, {"idle_minutes", "15"}})
                .contains("idle_minutes"));
-
-    SECTION("TakeoverNotice — a machine name as the page may show it");
-
-    // Control and format characters go, the rest is trimmed and cut.
-    CHECK(TakeoverNotice::cleanName(QStringLiteral("  LAPTOP-SAM \n")) ==
-          QStringLiteral("LAPTOP-SAM"));
-    CHECK(TakeoverNotice::cleanName(QString::fromUtf8("A\x07"
-                                                      "B\x1b[31m\xe2\x80\xae"
-                                                      "C")) == QStringLiteral("AB[31mC"));
-    CHECK(TakeoverNotice::cleanName(QString(200, QLatin1Char('x'))).size() ==
-          TakeoverNotice::kMaxNameLength);
-    CHECK(TakeoverNotice::cleanName(QString::fromUtf8("Poste de Léo")) ==
-          QString::fromUtf8("Poste de Léo"));
-    // No name at all: the reason alone.
-    n = TakeoverNotice::withPin(QStringLiteral(" \t"));
-    CHECK(!n.contains("by"));
-    CHECK(n.value("reason").toString() == QStringLiteral("pin"));
-    // Not a string: no name.
-    CHECK(!TakeoverNotice::clean({{"reason", "pin"}, {"by", 42}}).contains("by"));
+    CHECK(!TakeoverNotice::clean({{"reason", "idle"}, {"idle_minutes", 2.5}})
+               .contains("idle_minutes"));
+    // Without its minutes, the reason alone.
+    CHECK(TakeoverNotice::clean({{"reason", "idle"}}).keys() == QStringList({"reason"}));
 }

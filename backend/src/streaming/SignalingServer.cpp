@@ -1042,7 +1042,7 @@ void SignalingServer::handleWsFallbackInput(const QString& message)
     // The fallback path bypasses the relay's own switch, so it has to apply the
     // same policy — read from the relay so the two can never drift apart.
     if (m_Relay && !InputMsg::allowed(type, m_Relay->inputPolicy())) return;
-    // Somebody using the stream, for a booth's idle take-over (InputActivity).
+    // Somebody using the stream, for the idle timeout (InputActivity).
     InputActivity::noteIfActivity(type);
 
     // Same input handling as DataChannelRelay::onInputMessage

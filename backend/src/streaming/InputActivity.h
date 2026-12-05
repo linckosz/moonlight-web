@@ -32,14 +32,27 @@
 // input path, nothing more.
 
 #include <QString>
+#include <QtGlobal>
 
 #include <atomic>
+#include <chrono>
 
 namespace InputActivity {
 
 /// How often the worker tells the server, at most: the idle time it serves is
 /// counted in minutes.
 constexpr int kReportMs = 30 * 1000;
+
+/// The server's clock for the idle time, in ms: steady, so that a wall clock
+/// set back or forward neither keeps a stream nor ends it early. Read by the
+/// server only, as it hears of a stream or of its input, never taken from a
+/// worker or a page.
+inline qint64 monotonicMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
 
 /// Whether a message of this type is a person acting on the host. A list, so
 /// that a type added later is not activity until it is named here.

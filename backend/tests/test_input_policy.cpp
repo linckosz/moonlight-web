@@ -87,7 +87,7 @@ void run_input_policy_tests()
     CHECK(allowed("ping", guest));
     CHECK(allowed("inputstate", guest));
 
-    SECTION("InputActivity — somebody using the stream, for a booth's idle take-over");
+    SECTION("InputActivity — somebody using the stream, for the idle timeout");
 
     // A person: keys, the mouse (a finger comes as the mouse), a pad.
     for (const char* t :
@@ -116,6 +116,9 @@ void run_input_policy_tests()
     CHECK(InputActivity::take());
     CHECK(!InputActivity::take());
     CHECK(InputActivity::kReportMs <= 60 * 1000);
+    // The idle time's clock only goes forward.
+    const qint64 before = InputActivity::monotonicMs();
+    CHECK(InputActivity::monotonicMs() >= before);
 
     SECTION("SignInScreen — the user's own desktop");
 

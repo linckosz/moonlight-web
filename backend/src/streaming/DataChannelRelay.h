@@ -122,10 +122,10 @@ public:
         RelayBase::setInputPolicy(policy);
     }
 
-    void notifyClientTakenOver(const QJsonObject& detail = QJsonObject()) override;
+    void notifyClientTakenOver() override;
 
     void notifyClientRevoked() override;
-    void notifyClientSessionEnded() override;
+    void notifyClientSessionEnded(const QJsonObject& detail = QJsonObject()) override;
 
     /// Retrieve and clear the buffered keyframe (if any).
     /// Used by SignalingServer before stop() to preserve the keyframe for

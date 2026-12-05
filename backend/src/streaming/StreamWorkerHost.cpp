@@ -681,12 +681,10 @@ void StreamWorkerHost::killIfStillRunningAfter(const char* what)
     });
 }
 
-void StreamWorkerHost::notifyTakenOver(const QJsonObject& detail)
+void StreamWorkerHost::notifyTakenOver()
 {
     m_StopAsked = true;
-    QJsonObject command = TakeoverNotice::clean(detail);
-    command.insert(QStringLiteral("cmd"), QStringLiteral("takenOver"));
-    sendJson(command);
+    sendCommand("takenOver");
     killIfStillRunningAfter("takenOver");
 }
 
@@ -697,10 +695,12 @@ void StreamWorkerHost::notifyRevoked()
     killIfStillRunningAfter("revoked");
 }
 
-void StreamWorkerHost::notifySessionEnded()
+void StreamWorkerHost::notifySessionEnded(const QJsonObject& detail)
 {
     m_StopAsked = true;
-    sendCommand("sessionEnded");
+    QJsonObject command = TakeoverNotice::clean(detail);
+    command.insert(QStringLiteral("cmd"), QStringLiteral("sessionEnded"));
+    sendJson(command);
     killIfStillRunningAfter("sessionEnded");
 }
 
@@ -794,7 +794,7 @@ void StreamWorkerHost::onStdoutData(const QByteArray& data)
         } else if (type == QLatin1String("iceMux")) {
             onMuxEvent(event);
         } else if (type == QLatin1String("inputSeen")) {
-            m_LastInputMs = QDateTime::currentMSecsSinceEpoch();
+            m_LastInputMs = InputActivity::monotonicMs();
         } else if (type == QLatin1String("mouseKeys")) {
             m_MouseKeysHeld = event["on"].toBool();
             m_MouseKeysSaved = m_MouseKeysHeld ? event["saved"].toObject() : QJsonObject();

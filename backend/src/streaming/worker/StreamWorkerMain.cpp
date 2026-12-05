@@ -246,9 +246,9 @@ void relayMouseKeys(IMediaEngine* engine)
 /// stops calling back into a relay about to be destroyed), then stop + delete
 /// the relay. Exits the process once the relay graphs are gone, 3 s after this
 /// began at the latest (RelayGraphWatch).
-/// @p takeoverDetail: what a take-over notice says beyond itself (TakeoverNotice).
+/// @p endDetail: what a session-ended notice says beyond itself (TakeoverNotice).
 void teardownAndExit(int notify /*0=none, 1=takenOver, 2=revoked, 3=sessionEnded*/,
-                     const QJsonObject& takeoverDetail = QJsonObject())
+                     const QJsonObject& endDetail = QJsonObject())
 {
     if (!g_State || g_State->exiting) return;
     g_State->exiting = true;
@@ -261,9 +261,9 @@ void teardownAndExit(int notify /*0=none, 1=takenOver, 2=revoked, 3=sessionEnded
     if (g_State->relay) {
         DataChannelRelay* r = g_State->relay;
         g_State->relay = nullptr;
-        if (notify == 1 && r->isConnected()) r->notifyClientTakenOver(takeoverDetail);
+        if (notify == 1 && r->isConnected()) r->notifyClientTakenOver();
         if (notify == 2) r->notifyClientRevoked();
-        if (notify == 3) r->notifyClientSessionEnded();
+        if (notify == 3) r->notifyClientSessionEnded(endDetail);
         QObject::disconnect(r, &DataChannelRelay::sessionEnded, nullptr, nullptr);
         graph.watch(r, r->mediaEngine());
         if (r->mediaEngine()) {
@@ -276,9 +276,9 @@ void teardownAndExit(int notify /*0=none, 1=takenOver, 2=revoked, 3=sessionEnded
     if (g_State->mediaRelay) {
         MediaTrackRelay* r = g_State->mediaRelay;
         g_State->mediaRelay = nullptr;
-        if (notify == 1 && r->isConnected()) r->notifyClientTakenOver(takeoverDetail);
+        if (notify == 1 && r->isConnected()) r->notifyClientTakenOver();
         if (notify == 2) r->notifyClientRevoked();
-        if (notify == 3) r->notifyClientSessionEnded();
+        if (notify == 3) r->notifyClientSessionEnded(endDetail);
         QObject::disconnect(r, &MediaTrackRelay::sessionEnded, nullptr, nullptr);
         graph.watch(r, r->mediaEngine());
         if (r->mediaEngine()) {
@@ -291,9 +291,9 @@ void teardownAndExit(int notify /*0=none, 1=takenOver, 2=revoked, 3=sessionEnded
     if (g_State->streamRelay) {
         StreamRelay* r = g_State->streamRelay;
         g_State->streamRelay = nullptr;
-        if (notify == 1 && r->isClientConnected()) r->notifyClientTakenOver(takeoverDetail);
+        if (notify == 1 && r->isClientConnected()) r->notifyClientTakenOver();
         if (notify == 2) r->notifyClientRevoked();
-        if (notify == 3) r->notifyClientSessionEnded();
+        if (notify == 3) r->notifyClientSessionEnded(endDetail);
         QObject::disconnect(r, &StreamRelay::sessionEnded, nullptr, nullptr);
         graph.watch(r, r->mediaEngine());
         if (r->mediaEngine()) {
@@ -1044,8 +1044,8 @@ int runStreamWorker(QCoreApplication& app)
             relayMouseKeys(r->mediaEngine());
         });
     // Somebody used the stream since the last beat: the server keeps when, for
-    // a booth whose streams have PINs (its idle take-over). One line per beat
-    // at most, and none while nobody touches anything.
+    // the idle timeout (session_idle_timeout_minutes). One line per beat at
+    // most, and none while nobody touches anything.
     auto* activityBeat = new QTimer(qApp);
     activityBeat->setInterval(InputActivity::kReportMs);
     QObject::connect(activityBeat, &QTimer::timeout, qApp, []() {
@@ -1070,15 +1070,15 @@ int runStreamWorker(QCoreApplication& app)
             if (cmd == QLatin1String("quit")) {
                 QMetaObject::invokeMethod(qApp, []() { teardownAndExit(0); }, Qt::QueuedConnection);
             } else if (cmd == QLatin1String("takenOver")) {
-                // How it was let go, in a booth whose streams have PINs: only
-                // what a notice may carry reaches the page.
-                const QJsonObject detail = TakeoverNotice::clean(msg);
-                QMetaObject::invokeMethod(
-                    qApp, [detail]() { teardownAndExit(1, detail); }, Qt::QueuedConnection);
+                QMetaObject::invokeMethod(qApp, []() { teardownAndExit(1); }, Qt::QueuedConnection);
             } else if (cmd == QLatin1String("revoked")) {
                 QMetaObject::invokeMethod(qApp, []() { teardownAndExit(2); }, Qt::QueuedConnection);
             } else if (cmd == QLatin1String("sessionEnded")) {
-                QMetaObject::invokeMethod(qApp, []() { teardownAndExit(3); }, Qt::QueuedConnection);
+                // Why, when nobody used the stream: only what a notice may
+                // carry reaches the page.
+                const QJsonObject detail = TakeoverNotice::clean(msg);
+                QMetaObject::invokeMethod(
+                    qApp, [detail]() { teardownAndExit(3, detail); }, Qt::QueuedConnection);
             } else if (cmd == QLatin1String("micAllowed")) {
                 // The host's word on viewers' microphones (issue #69), given as
                 // this worker joined the pool and at each change: refused, the

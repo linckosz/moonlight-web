@@ -856,7 +856,7 @@ void MediaTrackRelay::onInputMessage(const std::string& message)
 
     // An invited player only gets what the owner ticked. Dropped in silence.
     if (!InputMsg::allowed(type, m_InputPolicy)) return;
-    // Somebody using the stream, for a booth's idle take-over (InputActivity).
+    // Somebody using the stream, for the idle timeout (InputActivity).
     InputActivity::noteIfActivity(type);
 
     if (type == "keydown" || type == "keyup") {
@@ -1133,9 +1133,9 @@ void MediaTrackRelay::onIceCheckTimeout()
 
 // ── Stop ────────────────────────────────────────────────────────────────────────
 
-void MediaTrackRelay::notifyClientTakenOver(const QJsonObject& detail)
+void MediaTrackRelay::notifyClientTakenOver()
 {
-    sendExitNotice("takeover", detail);
+    sendExitNotice("takeover");
 }
 
 void MediaTrackRelay::notifyClientRevoked()
@@ -1143,9 +1143,9 @@ void MediaTrackRelay::notifyClientRevoked()
     sendExitNotice("revoked");
 }
 
-void MediaTrackRelay::notifyClientSessionEnded()
+void MediaTrackRelay::notifyClientSessionEnded(const QJsonObject& detail)
 {
-    sendExitNotice("session-ended");
+    sendExitNotice("session-ended", detail);
 }
 
 void MediaTrackRelay::sendExitNotice(const char* type, const QJsonObject& detail)

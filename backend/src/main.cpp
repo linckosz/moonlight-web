@@ -111,6 +111,7 @@
 #include "server/AuthManager.h"
 #include "server/NetClassify.h"
 #include "server/RequestGuard.h"
+#include "server/IdleSweep.h"
 #include "server/MultiSessionEnd.h"
 #include "server/MultiSessionGate.h"
 #include "server/MultiSessionPin.h"
@@ -167,6 +168,8 @@
 #include "streaming/SharedFeed.h"
 #include "streaming/StreamEnds.h"
 #include "streaming/StreamWorkerHost.h"
+#include "streaming/InputActivity.h"
+#include "streaming/TakeoverNotice.h"
 #include "streaming/MuxRefuse.h"
 #include "streaming/MicUplink.h"
 #include "streaming/WorkerService.h"
@@ -3167,6 +3170,19 @@ int main(int argc, char* argv[])
     };
     QHash<quint64, GatePendingStart> gatePendingStarts;
     quint64 gatePendingSeq = 0;
+    // Every start under way, an owner's or a guest's, whatever the key: the
+    // idle sweep ends nothing a start is on its way to, and frees no seat a
+    // start is on its way to fill. Until the start answers, or for
+    // kGatePendingMs at most. Times on InputActivity::monotonicMs().
+    struct StartInFlight
+    {
+        QString hostUuid;
+        int slot = -1; // a guest's seat; -1 for an owner's start
+        QString clientUniqueId;
+        qint64 sinceMs = 0;
+    };
+    QHash<quint64, StartInFlight> startsInFlight;
+    quint64 startsInFlightSeq = 0;
 
     // Thin names kept over the pool: they read better at the call sites and
     // leave the slot arithmetic in one place.
@@ -3541,11 +3557,11 @@ int main(int argc, char* argv[])
     // down. Suppresses the slot's normal ended-cleanup (no Sunshine /cancel:
     // take-over and standby-restart both want the Sunshine session kept alive
     // for the /resume that follows). The host object self-deletes on exit.
-    // @p takeoverDetail: what a take-over notice says beyond itself
-    // (TakeoverNotice); empty everywhere else.
+    // @p endDetail: what a session-ended notice says beyond itself
+    // (TakeoverNotice: a stream nobody used); empty everywhere else.
     auto detachWorkerSlot = [&g_Pool, &authManager, &g_StreamEnds,
                              &historyEnd](int i, bool takenOver, bool sessionEnded = false,
-                                          const QJsonObject& takeoverDetail = QJsonObject()) {
+                                          const QJsonObject& endDetail = QJsonObject()) {
         SessionPool::Slot& sl = g_Pool.at(i);
         StreamWorkerHost* old = g_Pool.workerAs<StreamWorkerHost>(i);
         const QString token = sl.sessionToken;
@@ -3586,9 +3602,9 @@ int main(int argc, char* argv[])
         // tray disconnected, gets its own notice, so their page can explain
         // what happened instead of showing a connection error.
         if (sessionEnded)
-            old->notifySessionEnded();
+            old->notifySessionEnded(endDetail);
         else if (takenOver)
-            old->notifyTakenOver(takeoverDetail);
+            old->notifyTakenOver();
         else
             old->requestQuit();
         return old;
@@ -3711,13 +3727,14 @@ int main(int argc, char* argv[])
     // Tear the player workers of @p hostUuid down and revoke their shares.
     // Called when the app the players resumed into ends on that host. Guests
     // invited to another host are not on that app, and stay.
-    auto endPlayerSessions = [&g_Pool, &detachWorkerSlot, &shareManager, &sharedFeed](
-                                 const QString& hostUuid, ShareManager::EndReason reason) {
+    auto endPlayerSessions = [&g_Pool, &detachWorkerSlot, &shareManager,
+                              &sharedFeed](const QString& hostUuid, ShareManager::EndReason reason,
+                                           const QJsonObject& endDetail = QJsonObject()) {
         if (hostUuid.isEmpty()) return;
         for (int i = kOwnerSlots; i < kTotalSlots; ++i)
             if (g_Pool.at(i).worker &&
                 (g_Pool.at(i).hostUuid == hostUuid || shareManager.hostForSlot(i) == hostUuid))
-                detachWorkerSlot(i, false, true);
+                detachWorkerSlot(i, false, true, endDetail);
         shareManager.deactivateForHost(hostUuid, reason);
         if (sharedFeed.hostUuid() == hostUuid) sharedFeed.reset();
     };
@@ -4628,7 +4645,7 @@ int main(int argc, char* argv[])
                             &slotWsPath, &anyOtherSlotLive, &reapCoopSession, &server, &appSettings,
                             &authManager, &sessionMetrics, &routerPorts, stunServer, &historyBegin,
                             &historyEnd, &streamGate, &gateRefusal, &gatePendingStarts,
-                            &gatePendingSeq,
+                            &gatePendingSeq, &startsInFlight, &startsInFlightSeq,
                             &seatRefusal](const HttpRequest& req, ResponseCallback respond) {
         QString uuid = req.pathParams.value("id");
         if (uuid.isEmpty()) {
@@ -4891,6 +4908,16 @@ int main(int argc, char* argv[])
                                                  QDateTime::currentMSecsSinceEpoch()});
             respond = [respond, pendingId, &gatePendingStarts](HttpResponse r) {
                 gatePendingStarts.remove(pendingId);
+                respond(std::move(r));
+            };
+        }
+        // Under way for the idle sweep, key or not, until it answers.
+        {
+            const quint64 inFlightId = ++startsInFlightSeq;
+            startsInFlight.insert(inFlightId, {uuid, -1, sanitizeClientUniqueId(reqDevice),
+                                               InputActivity::monotonicMs()});
+            respond = [respond, inFlightId, &startsInFlight](HttpResponse r) {
+                startsInFlight.remove(inFlightId);
                 respond(std::move(r));
             };
         }
@@ -7492,6 +7519,69 @@ int main(int argc, char* argv[])
                 device);
         });
 
+    // Every stream of a host ends, and every Sunshine session this process
+    // knows there is cancelled: stop-session's way, and the idle timeout's.
+    // It checks nothing and answers nobody: its callers have decided (the
+    // stop-session route after its own checks, the idle sweep), and no route
+    // reaches it otherwise. @p endDetail: what every page is told beyond
+    // "ended" (TakeoverNotice); empty, the owner's streams quit as by their
+    // Stop and the guests are told the owner ended theirs. @p done: once the
+    // last cancel came back.
+    const auto forceHostDown =
+        [&computerManager, &g_Pool, &g_LiveSunshineUids, &detachWorkerSlot,
+         &endPlayerSessions](NvComputer* host, ShareManager::EndReason reason,
+                             const QJsonObject& endDetail, std::function<void()> done) {
+            // This host's guests: the cancels below end their app too.
+            endPlayerSessions(host->uuid, reason, endDetail);
+            for (int i : g_Pool.slotsOnHost(host->uuid, kOwnerSlots)) {
+                if (endDetail.isEmpty())
+                    detachWorkerSlot(i, false);
+                else
+                    detachWorkerSlot(i, false, true, endDetail);
+            }
+
+            // Sunshine's /cancel is keyed by the uniqueid that launched the
+            // session, so every live one has to be named. The set is emptied
+            // either way: whatever is left after this is not ours any more. A
+            // trailing empty-uid /cancel sweeps a session this process never saw
+            // (a previous run, a crash) — the case the button exists for.
+            QStringList cancelQueue;
+            if (host->takesHostCancel()) {
+                for (const QString& uid : g_LiveSunshineUids)
+                    cancelQueue.append(uid);
+                cancelQueue.append(QString()); // unscoped sweep, always last
+            }
+            g_LiveSunshineUids.clear();
+            auto* identity = IdentityManager::get();
+
+            // Send the cancels SEQUENTIALLY, and only report "stopped" once the
+            // last one has come back. Sunshine's HTTPS server is single-threaded
+            // and its session teardown is not instant: firing the cancels
+            // concurrently races that teardown, so a leg can return before the
+            // app is actually gone. The frontend then re-enables the tile and the
+            // next /launch hits a still-running session — which Sunshine answers
+            // by blocking, not erroring, so it stalls for the full launch timeout.
+            // Serialising and awaiting means the host is genuinely free before the
+            // caller can relaunch.
+            auto sendNext = std::make_shared<std::function<void()>>();
+            *sendNext = [&computerManager, host, identity, cancelQueue, sendNext, done,
+                         idx = 0]() mutable {
+                if (idx >= cancelQueue.size()) {
+                    if (done) done();
+                    return;
+                }
+                const QString uid = cancelQueue.at(idx++);
+                auto* reply = computerManager.http()->quitAppAsync(
+                    host->activeAddress, host->activeHttpsPort, identity->getCertificate(),
+                    identity->getPrivateKey(), host->serverCertPem, uid);
+                QObject::connect(reply, &QNetworkReply::finished, reply, [reply, sendNext]() {
+                    reply->deleteLater();
+                    (*sendNext)();
+                });
+            };
+            (*sendNext)();
+        };
+
     // POST /api/hosts/:id/stop-session — the escape hatch.
     //
     // The normal Stop is scoped to a browser's own session: it needs a live view
@@ -7505,10 +7595,9 @@ int main(int argc, char* argv[])
     server.router()->postAsync(
         "/api/hosts/:id/stop-session",
         launchGate.guardStop([&computerManager, &g_Pool, &g_LiveSunshineUids, &detachWorkerSlot,
-                              &endPlayerSessions, &quitsPerDevice, &quitDeviceApp,
-                              &releaseSeatIfIdle, &streamGate, &gateRefusal, &seatRefusal,
-                              &shareManager](const HttpRequest& req,
-                                             const ResponseCallback& respond) {
+                              &forceHostDown, &quitsPerDevice, &quitDeviceApp, &releaseSeatIfIdle,
+                              &streamGate, &gateRefusal, &seatRefusal, &shareManager](
+                                 const HttpRequest& req, const ResponseCallback& respond) {
             NvComputer* host = computerManager.getHost(req.pathParams.value("id"));
             if (!host) {
                 respond(HttpResponse::error(404, "Host not found"));
@@ -7606,60 +7695,156 @@ int main(int argc, char* argv[])
             }
 
             qInfo() << "[stop-session] Forcing the host session down";
-            // This host's guests: the cancels below end their app too.
-            endPlayerSessions(host->uuid, ShareManager::EndReason::OwnerStop);
-            for (int i : g_Pool.slotsOnHost(host->uuid, kOwnerSlots))
-                endSlot(i);
-
-            // Sunshine's /cancel is keyed by the uniqueid that launched the
-            // session, so every live one has to be named. The set is emptied
-            // either way: whatever is left after this is not ours any more. A
-            // trailing empty-uid /cancel sweeps a session this process never saw
-            // (a previous run, a crash) — the case the button exists for.
-            QStringList cancelQueue;
-            if (host->takesHostCancel()) {
-                for (const QString& uid : g_LiveSunshineUids)
-                    cancelQueue.append(uid);
-                cancelQueue.append(QString()); // unscoped sweep, always last
-            }
-            g_LiveSunshineUids.clear();
-            auto* identity = IdentityManager::get();
-
-            // Send the cancels SEQUENTIALLY, and only report "stopped" once the
-            // last one has come back. Sunshine's HTTPS server is single-threaded
-            // and its session teardown is not instant: firing the cancels
-            // concurrently races that teardown, so a leg can return before the
-            // app is actually gone. The frontend then re-enables the tile and the
-            // next /launch hits a still-running session — which Sunshine answers
-            // by blocking, not erroring, so it stalls for the full launch timeout.
-            // Serialising and awaiting means the host is genuinely free before the
-            // caller can relaunch.
-            auto sendNext = std::make_shared<std::function<void()>>();
-            *sendNext = [&computerManager, host, identity, cancelQueue, sendNext, respond,
-                         idx = 0]() mutable {
-                if (idx >= cancelQueue.size()) {
-                    // Read back what the host runs now, so the card stops
-                    // offering to resume at once. Sunshine's /cancel is
-                    // synchronous, so this is 0 unless the app would not die.
-                    const QString hostUuid = host->uuid;
-                    computerManager.refreshRunningApp(hostUuid, [respond](bool ok, int appId) {
-                        QJsonObject out{{"status", QStringLiteral("stopped")}};
-                        if (ok) out["currentGameId"] = appId;
-                        respond(HttpResponse::json(out));
-                    });
-                    return;
-                }
-                const QString uid = cancelQueue.at(idx++);
-                auto* reply = computerManager.http()->quitAppAsync(
-                    host->activeAddress, host->activeHttpsPort, identity->getCertificate(),
-                    identity->getPrivateKey(), host->serverCertPem, uid);
-                QObject::connect(reply, &QNetworkReply::finished, reply, [reply, sendNext]() {
-                    reply->deleteLater();
-                    (*sendNext)();
-                });
-            };
-            (*sendNext)();
+            forceHostDown(host, ShareManager::EndReason::OwnerStop, QJsonObject(),
+                          [&computerManager, host, respond]() {
+                              // Read back what the host runs now, so the card stops
+                              // offering to resume at once. Sunshine's /cancel is
+                              // synchronous, so this is 0 unless the app would not die.
+                              const QString hostUuid = host->uuid;
+                              computerManager.refreshRunningApp(
+                                  hostUuid, [respond](bool ok, int appId) {
+                                      QJsonObject out{{"status", QStringLiteral("stopped")}};
+                                      if (ok) out["currentGameId"] = appId;
+                                      respond(HttpResponse::json(out));
+                                  });
+                          });
         }));
+
+    // ── The idle timeout (session_idle_timeout_minutes, issue #68) ─────────────────
+    //
+    // Under --noadmin only, a stream nobody used for that long ends, and the
+    // app it runs closes: every stream of the host where everyone on it shares
+    // the app, the device's own seat where each device runs its own. "Used"
+    // is a key, the mouse, a finger or a pad the stream's input policy let
+    // through (InputActivity), on any stream of the group: a view-only guest,
+    // or a page talking on its own, keeps nothing up. A start under way keeps
+    // its host. Every page is told why. Streams that run in this process
+    // rather than in a worker (stream_worker_enabled off) are not swept.
+    //
+    // And, whatever the mode, the seat of a device that joined a stream and
+    // went without leaving is freed after two minutes with no stream on it,
+    // so it does not count against the seven.
+    //
+    // Every time here is this process's own, on its steady clock, taken as it
+    // heard of a stream or of its input (InputActivity::monotonicMs).
+    IdleSweep::EmptySeats emptyJoinedSeats;
+    auto* idleSweep = new QTimer(&app);
+    idleSweep->setInterval(InputActivity::kReportMs);
+    QObject::connect(
+        idleSweep, &QTimer::timeout, &app,
+        [&computerManager, &g_Pool, &g_LiveSunshineUids, &shareManager, &appSettings,
+         &startsInFlight, &emptyJoinedSeats, &detachWorkerSlot, &noteEndedBy, &forceHostDown,
+         &quitsPerDevice, &quitDeviceApp, &releaseSeatIfIdle, adminLocked]() {
+            const qint64 nowMs = InputActivity::monotonicMs();
+
+            // Starts under way; one older than the gate's window answers no more.
+            QSet<QString> pendingHosts;
+            QSet<int> pendingSeats;
+            for (auto it = startsInFlight.begin(); it != startsInFlight.end();) {
+                if (nowMs - it->sinceMs > kGatePendingMs) {
+                    it = startsInFlight.erase(it);
+                    continue;
+                }
+                pendingHosts.insert(it->hostUuid);
+                if (it->slot >= 0) pendingSeats.insert(it->slot);
+                ++it;
+            }
+
+            // Seats of devices that joined, gone without leaving.
+            QList<IdleSweep::Seat> seats;
+            for (int i = kOwnerSlots; i < kTotalSlots; ++i)
+                if (shareManager.isBooth(i))
+                    seats.append({i, !g_Pool.at(i).worker.isNull(), pendingSeats.contains(i),
+                                  shareManager.joinedAt(i)});
+            for (int slot : emptyJoinedSeats.abandoned(seats, nowMs)) {
+                Logger::info(QStringLiteral("[Join] Slot %1: the device that joined went without "
+                                            "leaving — seat freed")
+                                 .arg(slot));
+                shareManager.deactivate(slot, ShareManager::EndReason::GuestLeft);
+            }
+
+            const int minutes =
+                IdleSweep::effectiveMinutes(adminLocked, appSettings.sessionIdleTimeoutMinutes());
+            if (minutes <= 0) return;
+
+            // What ends together: the host, a device's own seat on it, or the
+            // host's guests (IdleSweep::groupOf).
+            QList<IdleSweep::Stream> live;
+            QHash<QString, QList<int>> slotsOf;
+            QHash<QString, QString> uidOf;
+            QSet<QString> guestGroups;
+            QSet<QString> pendingGroups;
+            for (int i = 0; i < g_Pool.size(); ++i) {
+                const auto* worker = g_Pool.workerAs<StreamWorkerHost>(i);
+                if (!worker) continue;
+                const SessionPool::Slot& sl = g_Pool.at(i);
+                const QString hostUuid =
+                    !sl.hostUuid.isEmpty() ? sl.hostUuid : shareManager.hostForSlot(i);
+                if (hostUuid.isEmpty()) continue;
+                const IdleSweep::Group group =
+                    IdleSweep::groupOf(hostUuid, quitsPerDevice(hostUuid),
+                                       i < kOwnerSlots || i >= kTotalSlots, sl.clientUniqueId);
+                live.append({group, worker->lastInputMs(), worker->createdMs()});
+                slotsOf[group.key].append(i);
+                uidOf.insert(group.key, sl.clientUniqueId);
+                if (group.guests) guestGroups.insert(group.key);
+                // A start under way on the host keeps every stream of it.
+                if (pendingHosts.contains(hostUuid)) pendingGroups.insert(group.key);
+            }
+
+            for (const QString& group :
+                 IdleSweep::expiredGroups(live, nowMs, minutes, pendingGroups)) {
+                const QString hostUuid = IdleSweep::hostOf(group);
+                const QJsonObject why = TakeoverNotice::idleEnd(minutes);
+                for (int i : slotsOf.value(group))
+                    noteEndedBy(i, ConnectionHistory::EndedBy::Server);
+                NvComputer* host = computerManager.getHost(hostUuid);
+                if (guestGroups.contains(group)) {
+                    // The guests of a host where each device runs its own app:
+                    // their streams, and nothing of a seat's app (a guest
+                    // never closes the app, issue #68).
+                    Logger::info(QStringLiteral("[Idle] Nobody used the guests' streams on host "
+                                                "%1 for %2 min — ending them")
+                                     .arg(hostUuid)
+                                     .arg(minutes));
+                    for (int i : slotsOf.value(group))
+                        detachWorkerSlot(i, false, true, why);
+                    continue;
+                }
+                if (group != hostUuid) {
+                    const QString uid = uidOf.value(group);
+                    // A device's own seat: its streams, and its seat's app.
+                    Logger::info(QStringLiteral("[Idle] Nobody used a device's stream on host %1 "
+                                                "for %2 min — ending it and quitting its app")
+                                     .arg(hostUuid)
+                                     .arg(minutes));
+                    for (int i : slotsOf.value(group))
+                        detachWorkerSlot(i, false, true, why);
+                    g_LiveSunshineUids.remove(uid);
+                    quitDeviceApp(hostUuid, uid,
+                                  [releaseSeatIfIdle, hostUuid, uid](bool ok, QString failure) {
+                                      if (!ok) qWarning() << "[Idle] Seat quit failed:" << failure;
+                                      releaseSeatIfIdle(hostUuid, uid);
+                                  });
+                    continue;
+                }
+                Logger::info(QStringLiteral("[Idle] Nobody used the stream on host %1 for %2 min "
+                                            "— ending it and closing the app")
+                                 .arg(hostUuid)
+                                 .arg(minutes));
+                if (!host) {
+                    // The host left the list: its streams end all the same.
+                    for (int i : slotsOf.value(group))
+                        detachWorkerSlot(i, false, true, why);
+                    continue;
+                }
+                forceHostDown(host, ShareManager::EndReason::IdleTimeout, why,
+                              [&computerManager, hostUuid]() {
+                                  computerManager.refreshRunningApp(hostUuid);
+                              });
+            }
+        });
+    idleSweep->start();
 
     // ── Rendezvous line ──────────────────────────────────────────────────────
     //
@@ -7968,10 +8153,11 @@ int main(int argc, char* argv[])
                                    &g_PlayerUids, &g_PlayerJoiners, &cancelGuestHostSessionSoon,
                                    &dropPendingHostCancel, &releaseGuestHoleSoon, &keepGuestHole,
                                    &g_PlayerRetiring, &g_StreamEnds, &sharedFeed, &historyBegin,
-                                   &historyEnd](int slot, int height, QString aspect,
-                                                ShareManager::Permissions perms, QString serverHost,
-                                                int transportIndex, const HttpRequest& req,
-                                                ResponseCallback respond) {
+                                   &historyEnd, &startsInFlight, &startsInFlightSeq](
+                                      int slot, int height, QString aspect,
+                                      ShareManager::Permissions perms, QString serverHost,
+                                      int transportIndex, const HttpRequest& req,
+                                      ResponseCallback respond) {
         // The share is bound to ONE host at activation (ShareManager::activate).
         // A player is routed there and nowhere else — never to "whichever owner
         // slot is up", which is what let a link minted on one host reach a
@@ -7981,6 +8167,17 @@ int main(int argc, char* argv[])
         if (hostUuid.isEmpty()) {
             respond(HttpResponse::json(QJsonObject{{"error", "session_ended"}}, 409));
             return;
+        }
+        // Under way for the idle sweep, which leaves this seat be until it
+        // answers.
+        {
+            const quint64 inFlightId = ++startsInFlightSeq;
+            startsInFlight.insert(inFlightId,
+                                  {hostUuid, slot, QString(), InputActivity::monotonicMs()});
+            respond = [respond, inFlightId, &startsInFlight](HttpResponse r) {
+                startsInFlight.remove(inFlightId);
+                respond(std::move(r));
+            };
         }
         int appId = shareManager.appForSlot(slot);
         bool ownerOnBoundHost = false;
