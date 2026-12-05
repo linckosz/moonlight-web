@@ -14,6 +14,7 @@
 
 #include <QDateTime>
 #include <QFile>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -1097,6 +1098,56 @@ void test_a_booth_guests_level_is_not_the_rows()
 
 } // namespace
 
+void test_the_streams_end_sends_a_joined_device_back()
+{
+    SECTION("share: the stream's end sends a joined device back to the apps, a guest as ever");
+    ShareManager* mgr = freshManager();
+    const QString hostB = QStringLiteral("host-uuid-B");
+    ShareManager::Permissions viewer;
+
+    // An invitation and a joined device on this host, a joined device on another.
+    QString tInvite, pInvite;
+    ShareManager::SlotStatus st;
+    CHECK(mgr->activate(kSlot, kHost, kApp, kTtl, tInvite, pInvite, st));
+    const int here = ShareManager::kLastSlot;
+    const int there = ShareManager::kLastSlot - 1;
+    QString tHere, cHere, tThere, cThere;
+    CHECK(mgr->activateBound(here, kHost, kApp, viewer, QStringLiteral("LAPTOP-SAM"), QString(),
+                             tHere, cHere));
+    CHECK(mgr->activateBound(there, hostB, 7, viewer, QStringLiteral("IPAD-ALEX"), QString(),
+                             tThere, cThere));
+    for (int slot : {kSlot, here, there})
+        mgr->setStreaming(slot, true);
+
+    // When each joined, for a stop-session to tell a start under way; an
+    // invitation is no joined device's.
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    CHECK(mgr->joinedAt(here) >= now - 5 && mgr->joinedAt(here) <= now);
+    CHECK_EQ(mgr->joinedAt(kSlot), qint64(0));
+    QString againToken, againCookie;
+    CHECK(mgr->reissueBound(here, againToken, againCookie));
+    CHECK(mgr->joinedAt(here) >= now);
+
+    QHash<int, int> reasons;
+    QObject::connect(mgr, &ShareManager::playerMustDisconnect,
+                     [&reasons](int slot, int reason) { reasons.insert(slot, reason); });
+
+    // This host's stream ended, whoever ended it: the joined device goes as
+    // the stream's end, the invited guest as the owner's doing.
+    mgr->deactivateForHost(kHost, ShareManager::EndReason::OwnerStop);
+    CHECK_EQ(reasons.value(here, -1), static_cast<int>(ShareManager::EndReason::StreamEnded));
+    CHECK_EQ(reasons.value(kSlot, -1), static_cast<int>(ShareManager::EndReason::OwnerStop));
+    CHECK(!reasons.contains(there));
+    CHECK(mgr->isBooth(there));
+    CHECK_EQ(mgr->slotForCookie(againCookie), -1);
+
+    // Every stream ending at once: the same.
+    mgr->deactivateAll(ShareManager::EndReason::OwnerStop);
+    CHECK_EQ(reasons.value(there, -1), static_cast<int>(ShareManager::EndReason::StreamEnded));
+    CHECK_EQ(mgr->slotForCookie(cThere), -1);
+    delete mgr;
+}
+
 void run_share_manager_tests()
 {
     test_activation_mints_distinct_secrets();
@@ -1126,4 +1177,5 @@ void run_share_manager_tests()
     test_joins_fill_the_seats_above_the_invitation_rows();
     test_a_booth_join_is_never_saved();
     test_a_booth_guests_level_is_not_the_rows();
+    test_the_streams_end_sends_a_joined_device_back();
 }

@@ -29,11 +29,6 @@ Decision make(Verdict verdict, Why why)
     return d;
 }
 
-bool ends(Action action)
-{
-    return action == Action::Quit || action == Action::StopSession;
-}
-
 } // namespace
 
 bool quitReaches(bool endsTheApp, const QString& quitUniqueId, const QString& slotUniqueId)
@@ -60,7 +55,10 @@ Decision decide(const Input& in)
     if (first < 0)
         return make(Verdict::Allow, in.inReach.isEmpty() ? Why::NothingInReach : Why::SameOwner);
 
-    if (ends(in.action) && in.administrator) return make(Verdict::Allow, Why::Administrator);
+    // The administrator ends every stream on purpose, with stop-session. A
+    // Stop is the administrator's device leaving, like anyone's (issue #68).
+    if (in.action == Action::StopSession && in.administrator)
+        return make(Verdict::Allow, Why::Administrator);
 
     Decision d;
     switch (in.action) {

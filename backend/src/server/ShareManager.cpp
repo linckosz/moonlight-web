@@ -52,6 +52,7 @@ const char* reasonName(ShareManager::EndReason reason)
     case ShareManager::EndReason::Expired: return "expired";
     case ShareManager::EndReason::PinAbuse: return "pin-abuse";
     case ShareManager::EndReason::GuestLeft: return "guest-left";
+    case ShareManager::EndReason::StreamEnded: return "stream-ended";
     }
     return "unknown";
 }
@@ -332,6 +333,7 @@ bool ShareManager::activateBound(int slot, const QString& hostUuid, int appId,
     if (!act.permissions.gamepad) act.permissions.hid = false;
     act.ttlSecs = 0; // as long as the stream it joined
     act.activatedAt = now;
+    act.joinedAtSecs = now;
     act.hostUuid = hostUuid;
     act.appId = appId;
     act.booth = true;
@@ -352,6 +354,11 @@ bool ShareManager::isBooth(int slot)
     pruneExpired();
     const Slot* s = slotFor(slot);
     return s && s->activation.live() && s->activation.booth;
+}
+
+qint64 ShareManager::joinedAt(int slot)
+{
+    return isBooth(slot) ? m_Slots[slot].activation.joinedAtSecs : 0;
 }
 
 void ShareManager::markHolder(int slot, const QString& holder)
@@ -383,6 +390,8 @@ bool ShareManager::reissueBound(int slot, QString& outToken, QString& outCookie)
     outCookie = randomToken();
     // One device's seat: the new cookie replaces the old one.
     s->activation.cookieHashes = QStringList{hash(outCookie)};
+    // Joined again: its start is under way again.
+    s->activation.joinedAtSecs = QDateTime::currentSecsSinceEpoch();
     emit slotChanged(slot);
     return true;
 }
@@ -532,8 +541,9 @@ void ShareManager::deactivateAll(EndReason reason)
 {
     bool any = false;
     for (int slot = kFirstSlot; slot <= kLastSlot; ++slot) {
-        if (!m_Slots[slot].activation.live()) continue;
-        clearActivation(slot, reason);
+        const Activation& act = m_Slots[slot].activation;
+        if (!act.live()) continue;
+        clearActivation(slot, act.booth ? EndReason::StreamEnded : reason);
         any = true;
     }
     if (any) {
@@ -550,7 +560,10 @@ void ShareManager::deactivateForHost(const QString& hostUuid, EndReason reason)
     for (int slot = kFirstSlot; slot <= kLastSlot; ++slot) {
         const Activation& act = m_Slots[slot].activation;
         if (!act.live() || act.hostUuid != hostUuid) continue;
-        clearActivation(slot, reason);
+        // A device that joined goes because the stream it joined ended for
+        // everyone, whatever ended it: its page goes back to the host's apps
+        // (issue #68). An invited guest's goes as the owner's doing.
+        clearActivation(slot, act.booth ? EndReason::StreamEnded : reason);
         any = true;
     }
     if (any) {

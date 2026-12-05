@@ -112,16 +112,25 @@ void testNoTakeOverOfAnyKind()
 
 void testTheAdministratorsWayOut()
 {
-    SECTION("multi-session gate: the administrator ends a stream, never starts one");
-    // Which wins (the administrator's way out over the gate): a Stop and a
-    // stop-session go on; a start still joins, and a second leg or a start
-    // again after a crash is still refused.
-    for (const Action a : {Action::Quit, Action::StopSession}) {
-        MultiSessionGate::Input in = samStreams(a);
+    SECTION("multi-session gate: the administrator ends every stream with stop-session only");
+    // Which wins (the administrator's way out over the gate): a stop-session
+    // goes on; a Stop is the administrator's device leaving, so one that
+    // reaches someone else's stream is refused like anyone's; a start still
+    // joins, and a second leg or a start again after a crash is still refused.
+    {
+        MultiSessionGate::Input in = samStreams(Action::StopSession);
         in.administrator = true;
         const auto d = MultiSessionGate::decide(in);
         CHECK(d.allowed());
         CHECK(d.why == Why::Administrator);
+    }
+    {
+        MultiSessionGate::Input in = samStreams(Action::Quit);
+        in.administrator = true;
+        const auto d = MultiSessionGate::decide(in);
+        CHECK(d.verdict == Verdict::Refuse);
+        CHECK(d.code() == QStringLiteral("not_your_stream"));
+        CHECK_EQ(d.status(), 403);
     }
     for (const Action a : {Action::Fresh, Action::Fallback}) {
         MultiSessionGate::Input in = samStreams(a);

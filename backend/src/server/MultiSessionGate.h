@@ -38,10 +38,11 @@
  * In this order, the first that applies decides:
  *  - the key off: as without it;
  *  - nobody's stream in reach, or only the caller's own: as without it;
- *  - a Stop or stop-session from the administrator (this machine, or an admin
+ *  - a stop-session from the administrator (this machine, or an admin
  *    unlock; never a TV on plain HTTP nor the tunnel): as without it — a stuck
  *    stream has a way out without a restart. Never a start: the administrator
- *    joins like anyone;
+ *    joins like anyone; nor a Stop, which is the administrator's device
+ *    leaving like anyone's;
  *  - a start (fresh, or the same start on the next transport): join instead;
  *  - a second leg or a start again after a crash: no;
  *  - a Stop or stop-session: no.
@@ -98,8 +99,9 @@ struct Input
     /// The streams the request would end, replace or share on that host,
     /// one entry per slot (a standby leg is its stream again).
     QList<Stream> inReach;
-    /// The administrator's way out (SeatClaims::adminEscape): ends a stream,
-    /// never starts one.
+    /// The administrator's way out (SeatClaims::adminEscape): ends every
+    /// stream with stop-session, never starts one nor reaches another's with
+    /// a Stop.
     bool administrator = false;
 };
 

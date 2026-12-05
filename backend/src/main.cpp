@@ -111,6 +111,7 @@
 #include "server/AuthManager.h"
 #include "server/NetClassify.h"
 #include "server/RequestGuard.h"
+#include "server/MultiSessionEnd.h"
 #include "server/MultiSessionGate.h"
 #include "server/MultiSessionPin.h"
 #include "server/OwnerProof.h"
@@ -7091,31 +7092,115 @@ int main(int argc, char* argv[])
             // Stop, which ends the app for everyone.
             // A TV on plain HTTP stops its own stream and nothing else: never
             // the app under another device or a guest (issue #42).
-            const bool quitApp = !req.lanHttp && qbody["quit_app"].toBool(false);
-            const bool keepHostSession = qbody["keep_host_session"].toBool(false) ||
-                                         (appOutlivesStream(host->uuid) && !quitApp);
+            bool quitApp = !req.lanHttp && qbody["quit_app"].toBool(false);
+            bool keepHostSession = qbody["keep_host_session"].toBool(false) ||
+                                   (appOutlivesStream(host->uuid) && !quitApp);
 
             // The authenticated device asking to quit, read the same way /start
             // records it. Empty for localhost.
             const QString quitSessionToken = HttpServer::streamTokenFromRequest(req);
 
+            // The streams this Stop ends, as the loops below pick them: an
+            // owner slot of the asking device (one leg, when the page names
+            // it), and the app slots of that device on this host.
+            const int rawSlot =
+                qbody.contains("session_slot") ? qbody["session_slot"].toInt(-1) : -1;
+            const auto stopReachesOwnerSlot = [&](int i) {
+                const SessionPool::Slot& sl = g_Pool.at(i);
+                if (quitSlot >= 0 && i != quitSlot) return false;
+                const bool slotOwned = sl.clientUniqueId.isEmpty() || quitUniqueId.isEmpty() ||
+                                       quitUniqueId == sl.clientUniqueId;
+                if (!slotOwned) {
+                    qInfo() << "[quit] Slot" << i << "owned by another uniqueid — skipping";
+                    return false;
+                }
+                // Second, stronger guard: the authenticated device. A browser
+                // picks its own uniqueid, so it alone cannot keep one device
+                // from ending another's stream once sessions are independent.
+                // Either side empty means "unknown" (localhost has no session
+                // row), which keeps today's single-owner behaviour intact.
+                if (!quitSessionToken.isEmpty() && !sl.sessionToken.isEmpty() &&
+                    quitSessionToken != sl.sessionToken) {
+                    qInfo() << "[quit] Slot" << i << "belongs to another device session — skipping";
+                    return false;
+                }
+                // A TV: its own slot only, its token on both sides.
+                if (req.lanHttp &&
+                    (quitSessionToken.isEmpty() || sl.sessionToken != quitSessionToken)) {
+                    qInfo() << "[quit] Slot" << i << "is not this TV's — skipping";
+                    return false;
+                }
+                return true;
+            };
+            const auto stopReachesAppSlot = [&](int i) {
+                if (!g_Pool.quitReachesAppSlot(i, host->uuid, quitUniqueId, quitSessionToken,
+                                               rawSlot))
+                    return false;
+                return !req.lanHttp || (!quitSessionToken.isEmpty() &&
+                                        g_Pool.at(i).sessionToken == quitSessionToken);
+            };
+
+            // Several devices on one stream (issue #68): a Stop is this device
+            // leaving. While anyone else still streams the host — another
+            // device, one that joined, a guest — the app stays and nobody else
+            // is touched: no cancel, no guest sent away, and "Quit the app
+            // when the stream stops" is left for the last one out. The
+            // administrator's Stop too; stop-session is the way to end them all.
+            if (req.multiSession && !keepHostSession) {
+                MultiSessionEnd::Input end;
+                end.keyOn = true;
+                end.appPerDevice = quitsPerDevice(host->uuid);
+                for (int i = 0; i < g_Pool.size() && !end.othersStay; ++i) {
+                    const SessionPool::Slot& sl = g_Pool.at(i);
+                    if (sl.worker.isNull()) continue;
+                    // A slot with no host yet is still setting up: counted, as
+                    // anyOtherSlotLive counts it.
+                    if (!sl.hostUuid.isEmpty() && sl.hostUuid != host->uuid) continue;
+                    const bool own =
+                        i < kOwnerSlots ? stopReachesOwnerSlot(i) : stopReachesAppSlot(i);
+                    if (!own) end.othersStay = true;
+                }
+                if (MultiSessionEnd::leavesOnly(end)) {
+                    qInfo() << "[quit] Others still stream this host — this device leaves, the app "
+                               "stays";
+                    keepHostSession = true;
+                    quitApp = false;
+                }
+            }
+
             // Several devices on one stream: a Stop ends the caller's own
-            // streams only, unless the administrator asks (MultiSessionGate).
-            // The browser's id is the page's word, so it never names a stream
-            // to end on its own: one it reaches that is someone else's refuses
-            // the whole Stop, its /cancel included. And a Stop that ends the
-            // host's app for everyone (the host-wide /cancel below) reaches
-            // every stream there, whatever id it names. Asked before anything
-            // of the host is touched or remembered.
+            // streams only (MultiSessionGate). The browser's id is the page's
+            // word, so it never names a stream to end on its own: one it
+            // reaches that is someone else's refuses the whole Stop, its
+            // /cancel included. And a Stop that ends the host's app for
+            // everyone (the host-wide /cancel below) reaches every stream
+            // there, whatever id it names. Asked before anything of the host
+            // is touched or remembered.
             if (req.multiSession) {
+                const auto ask = [&](bool endsTheApp) {
+                    return streamGate(
+                        req, host->uuid, MultiSessionGate::Action::Quit,
+                        [endsTheApp, &quitUniqueId](const SessionPool::Slot& sl, int) {
+                            return MultiSessionGate::quitReaches(endsTheApp, quitUniqueId,
+                                                                 sl.clientUniqueId);
+                        });
+                };
                 const bool endsTheApp =
                     !keepHostSession && host->takesHostCancel() && !quitsPerDevice(host->uuid);
-                const GateCall call =
-                    streamGate(req, host->uuid, MultiSessionGate::Action::Quit,
-                               [endsTheApp, &quitUniqueId](const SessionPool::Slot& sl, int) {
-                                   return MultiSessionGate::quitReaches(endsTheApp, quitUniqueId,
-                                                                        sl.clientUniqueId);
-                               });
+                GateCall call = ask(endsTheApp);
+                // Only the app's end reached someone else's stream (a start on
+                // its way, the stream this process runs itself): the device
+                // leaves, and the app stays for them.
+                if (endsTheApp && !call.decision.allowed()) {
+                    GateCall leaving = ask(false);
+                    if (leaving.decision.allowed()) {
+                        qInfo() << "[quit] Another's stream is on its way — this device leaves, "
+                                   "the app stays";
+                        keepHostSession = true;
+                        quitApp = false;
+                        call = leaving;
+                    }
+                }
                 if (auto refused = gateRefusal(call)) {
                     qInfo() << "[quit] Refused: it reaches another's stream";
                     respond(*refused);
@@ -7172,29 +7257,7 @@ int main(int argc, char* argv[])
             for (int i = 0; i < kOwnerSlots; ++i) {
                 SessionPool::Slot& sl = g_Pool.at(i);
                 if (!sl.worker) continue;
-                if (quitSlot >= 0 && i != quitSlot) continue;
-                const bool slotOwned = sl.clientUniqueId.isEmpty() || quitUniqueId.isEmpty() ||
-                                       quitUniqueId == sl.clientUniqueId;
-                if (!slotOwned) {
-                    qInfo() << "[quit] Slot" << i << "owned by another uniqueid — skipping";
-                    continue;
-                }
-                // Second, stronger guard: the authenticated device. A browser
-                // picks its own uniqueid, so it alone cannot keep one device
-                // from ending another's stream once sessions are independent.
-                // Either side empty means "unknown" (localhost has no session
-                // row), which keeps today's single-owner behaviour intact.
-                if (!quitSessionToken.isEmpty() && !sl.sessionToken.isEmpty() &&
-                    quitSessionToken != sl.sessionToken) {
-                    qInfo() << "[quit] Slot" << i << "belongs to another device session — skipping";
-                    continue;
-                }
-                // A TV: its own slot only, its token on both sides.
-                if (req.lanHttp &&
-                    (quitSessionToken.isEmpty() || sl.sessionToken != quitSessionToken)) {
-                    qInfo() << "[quit] Slot" << i << "is not this TV's — skipping";
-                    continue;
-                }
+                if (!stopReachesOwnerSlot(i)) continue;
                 qInfo() << "[quit] Stopping stream worker slot" << i
                         << (keepHostSession ? "(keeping host session)" : "");
                 // The native host's apps outlive their stream (HostAppLauncher);
@@ -7224,15 +7287,8 @@ int main(int argc, char* argv[])
             // not always the one its launch carried, so the slot it names from
             // the session that started it is enough (12/11/2026: a second Wolf
             // device's Stop found nothing and left its lobby running).
-            const int rawSlot =
-                qbody.contains("session_slot") ? qbody["session_slot"].toInt(-1) : -1;
             for (int i = kOwnerSlots; i < g_Pool.size(); ++i) {
-                if (!g_Pool.quitReachesAppSlot(i, host->uuid, quitUniqueId, quitSessionToken,
-                                               rawSlot))
-                    continue;
-                if (req.lanHttp &&
-                    (quitSessionToken.isEmpty() || g_Pool.at(i).sessionToken != quitSessionToken))
-                    continue;
+                if (!stopReachesAppSlot(i)) continue;
                 SessionPool::Slot& sl = g_Pool.at(i);
                 qInfo() << "[quit] Stopping stream worker slot" << i << "(app slot of this device)";
                 takeCoopSession(sl);
@@ -7450,8 +7506,9 @@ int main(int argc, char* argv[])
         "/api/hosts/:id/stop-session",
         launchGate.guardStop([&computerManager, &g_Pool, &g_LiveSunshineUids, &detachWorkerSlot,
                               &endPlayerSessions, &quitsPerDevice, &quitDeviceApp,
-                              &releaseSeatIfIdle, &streamGate, &gateRefusal, &seatRefusal](
-                                 const HttpRequest& req, const ResponseCallback& respond) {
+                              &releaseSeatIfIdle, &streamGate, &gateRefusal, &seatRefusal,
+                              &shareManager](const HttpRequest& req,
+                                             const ResponseCallback& respond) {
             NvComputer* host = computerManager.getHost(req.pathParams.value("id"));
             if (!host) {
                 respond(HttpResponse::error(404, "Host not found"));
@@ -7524,6 +7581,28 @@ int main(int argc, char* argv[])
                             uid);
                     });
                 return;
+            }
+
+            // A device that joined this host's stream is someone else's stream
+            // too, though it plays in a guest's slot, and so is one whose start
+            // is under way: only the administrator ends them (issue #68). A
+            // guest of the owner's invitation goes with the owner's stream, as
+            // ever.
+            if (req.multiSession) {
+                QList<MultiSessionEnd::JoinedSeat> joined;
+                for (int i = kOwnerSlots; i < kTotalSlots; ++i) {
+                    if (!shareManager.isBooth(i) || shareManager.hostForSlot(i) != host->uuid)
+                        continue;
+                    joined.append({!g_Pool.at(i).worker.isNull(), shareManager.joinedAt(i)});
+                }
+                if (MultiSessionEnd::stopSessionRefused(true, SeatClaims::adminEscape(req), joined,
+                                                        QDateTime::currentSecsSinceEpoch())) {
+                    qInfo() << "[stop-session] Refused: a device that joined streams this host";
+                    respond(HttpResponse::json(
+                        QJsonObject{{QStringLiteral("error"), QStringLiteral("not_your_stream")}},
+                        403));
+                    return;
+                }
             }
 
             qInfo() << "[stop-session] Forcing the host session down";
@@ -7810,13 +7889,16 @@ int main(int argc, char* argv[])
                                           int slot, const QString& boundHost, const QString& uid,
                                           int graceMs = kHostCancelGraceMs) {
         NvComputer* host = computerManager.getHost(boundHost);
-        if (!host || uid.isEmpty() || anyOtherSlotLive(slot, boundHost)) {
+        const bool othersStay = anyOtherSlotLive(slot, boundHost);
+        if (!host || uid.isEmpty() || othersStay) {
             g_LiveSunshineUids.remove(uid);
             return;
         }
         // The last guest leaving is not a reason to end the owner's game: the
-        // owner may have stepped away (Stop) and resume it later.
-        if (appOutlivesStream(boundHost)) {
+        // owner may have stepped away (Stop) and resume it later. A device
+        // that joined is a guest here: it never closes the app (issue #68).
+        if (!MultiSessionEnd::closesApp(MultiSessionEnd::Leaver::Guest, othersStay, false,
+                                        appOutlivesStream(boundHost))) {
             qInfo() << "[share] Last guest left — the app keeps running for the owner";
             computerManager.refreshRunningApp(boundHost);
             return;

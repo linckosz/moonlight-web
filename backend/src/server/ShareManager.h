@@ -125,7 +125,8 @@ public:
         OwnerStop,   ///< owner stopped the stream / the app went away
         Expired,     ///< the eight hours ran out
         PinAbuse,    ///< too many wrong PINs on this activation
-        GuestLeft    ///< a guest who joined by a booth's stream PIN left
+        GuestLeft,   ///< a device that joined the stream left
+        StreamEnded  ///< the stream a device joined ended for everyone
     };
     Q_ENUM(EndReason)
 
@@ -243,6 +244,10 @@ public:
 
     /// Whether @p slot's live activation is a joined device's seat.
     bool isBooth(int slot);
+    /// When the device of @p slot's joined seat last joined it, unix seconds:
+    /// its start is under way for a while after (MultiSessionEnd). 0 when the
+    /// slot holds no joined seat.
+    qint64 joinedAt(int slot);
 
     /// Who holds a joined seat: an opaque, stable digest of the joining session
     /// (never its token), set once with markHolder(). One session holds at most
@@ -309,10 +314,12 @@ public:
     bool deactivate(int slot, EndReason reason);
 
     /// Revoke every slot at once (owner pressed Stop, or the host app is gone).
+    /// A device that joined goes with StreamEnded, whatever @p reason says.
     void deactivateAll(EndReason reason);
 
     /// Revoke the slots whose invitation leads to @p hostUuid, and only those:
-    /// a host's app ending says nothing about another host's guests.
+    /// a host's app ending says nothing about another host's guests. A device
+    /// that joined goes with StreamEnded, whatever @p reason says.
     void deactivateForHost(const QString& hostUuid, EndReason reason);
 
     /// The opening a live slot carries right now (SlotStatus::opening), empty
@@ -471,6 +478,9 @@ private:
         bool booth = false;
         QString label;
         QString holder; ///< booth only: who joined (markHolder), a digest
+        /// Booth only: when its device last joined (activateBound,
+        /// reissueBound), unix seconds. Runtime only, like the seat.
+        qint64 joinedAtSecs = 0;
 
         bool live() const { return !tokenHash.isEmpty(); }
         qint64 expiresAt() const { return expiresAtSecs; }

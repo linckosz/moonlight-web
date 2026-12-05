@@ -23,6 +23,7 @@ void run_share_manager_tests();
 void run_multi_session_pin_tests();
 void run_join_routes_tests();
 void run_multi_session_gate_tests();
+void run_multi_session_end_tests();
 void run_seat_claims_tests();
 void run_pairing_binding_tests();
 void run_owner_proof_tests();
@@ -48,6 +49,7 @@ int main(int argc, char** argv)
     run_multi_session_pin_tests();
     run_join_routes_tests();
     run_multi_session_gate_tests();
+    run_multi_session_end_tests();
     run_seat_claims_tests();
     run_pairing_binding_tests();
     run_owner_proof_tests();
