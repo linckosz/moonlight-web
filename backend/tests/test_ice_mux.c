@@ -15,6 +15,7 @@
 #include "juice/juice.h"
 
 #include "addr.h"
+#include "agent.h"
 #include "conn_poll.h"
 #include "ice.h"
 #include "socket.h"
@@ -1735,6 +1736,274 @@ static void test_tcp_other_agents_check(void) {
 	tcp_only_stop(&h, &front);
 }
 
+// ── A reflexive address for each shared port (MUXSRFLX) ─────────────────────
+
+// A STUN server on the loopback. It answers each Binding request with an outside address of its
+// own making, 198.51.100.7 at the request's source port plus one: each shared port gets an
+// address of its own, as behind a router that maps them apart. How it answers:
+enum {
+	STUN_STRAIGHT,  // to the request's source, from its own socket
+	STUN_CROSSED,   // to the other shared port, from its own socket
+	STUN_ELSEWHERE, // to the request's source, from another socket of the test
+};
+
+typedef struct stun_fake {
+	socket_t sock;
+	uint16_t port;
+	socket_t other;
+	uint16_t shared_port[PORTS]; // the holder's, for STUN_CROSSED
+	int mode;
+	atomic(int) answers;
+	atomic(int) source_count; // distinct source ports the requests came from
+	uint16_t sources[8];
+	atomic(int) stop;
+	thread_t thread;
+} stun_fake_t;
+
+static thread_return_t THREAD_CALL stun_fake_run(void *arg) {
+	stun_fake_t *f = arg;
+	while (!atomic_load(&f->stop)) {
+		struct pollfd pfd;
+		pfd.fd = f->sock;
+		pfd.events = POLLIN;
+		pfd.revents = 0;
+		if (poll(&pfd, 1, 20) <= 0)
+			continue;
+		char buffer[DATAGRAM_MAX];
+		struct sockaddr_in src;
+		socklen_t src_len = sizeof(src);
+		int len = recvfrom(f->sock, buffer, sizeof(buffer), 0, (struct sockaddr *)&src, &src_len);
+		if (len <= 0)
+			continue;
+		stun_message_t msg;
+		if (!is_stun_datagram(buffer, (size_t)len) || stun_read(buffer, (size_t)len, &msg) < 0 ||
+		    msg.msg_class != STUN_CLASS_REQUEST || msg.msg_method != STUN_METHOD_BINDING)
+			continue;
+
+		const uint16_t from = ntohs(src.sin_port);
+		int known = atomic_load(&f->source_count);
+		bool seen = false;
+		for (int i = 0; i < known; ++i)
+			seen = seen || f->sources[i] == from;
+		if (!seen && known < 8) {
+			f->sources[known] = from;
+			atomic_store(&f->source_count, known + 1);
+		}
+
+		stun_message_t answer;
+		memset(&answer, 0, sizeof(answer));
+		answer.msg_class = STUN_CLASS_RESP_SUCCESS;
+		answer.msg_method = STUN_METHOD_BINDING;
+		memcpy(answer.transaction_id, msg.transaction_id, STUN_TRANSACTION_ID_SIZE);
+		struct sockaddr_in *mapped = (struct sockaddr_in *)&answer.mapped.addr;
+		mapped->sin_family = AF_INET;
+		mapped->sin_addr.s_addr = htonl(0xC6336407); // 198.51.100.7, documentation
+		mapped->sin_port = htons((uint16_t)(from + 1));
+		answer.mapped.len = sizeof(*mapped);
+		answer.mapped.socktype = SOCK_DGRAM;
+		char out[DATAGRAM_MAX];
+		int size = stun_write(out, sizeof(out), &answer, NULL);
+		if (size <= 0)
+			continue;
+
+		struct sockaddr_in to = src;
+		socket_t by = f->sock;
+		if (f->mode == STUN_CROSSED)
+			to.sin_port = htons(from == f->shared_port[0] ? f->shared_port[1] : f->shared_port[0]);
+		else if (f->mode == STUN_ELSEWHERE)
+			by = f->other;
+		if (sendto(by, out, size, 0, (const struct sockaddr *)&to, sizeof(to)) == size)
+			atomic_store(&f->answers, atomic_load(&f->answers) + 1);
+	}
+	return (thread_return_t)0;
+}
+
+static bool stun_fake_start(stun_fake_t *f, const holder_t *h, int mode) {
+	memset(f, 0, sizeof(*f));
+	f->mode = mode;
+	f->sock = udp_loopback(&f->port, NULL);
+	f->other = udp_loopback(NULL, NULL);
+	if (h)
+		for (int via = 0; via < PORTS; ++via)
+			f->shared_port[via] = h->port[via];
+	return f->sock != INVALID_SOCKET && f->other != INVALID_SOCKET &&
+	       thread_init(&f->thread, stun_fake_run, f) == 0;
+}
+
+static void stun_fake_stop(stun_fake_t *f) {
+	atomic_store(&f->stop, 1);
+	thread_join(f->thread, NULL);
+	closesocket(f->sock);
+	closesocket(f->other);
+}
+
+// The server reflexive candidates an agent gave: their ports, in the order given
+typedef struct reflexive {
+	mutex_t lock;
+	int count;
+	int port[8];
+} reflexive_t;
+
+static void on_reflexive(juice_agent_t *agent, const char *sdp, void *user_ptr) {
+	(void)agent;
+	reflexive_t *r = user_ptr;
+	if (!strstr(sdp, "typ srflx"))
+		return;
+	int port = 0;
+	char unused[JUICE_MAX_CANDIDATE_SDP_STRING_LEN];
+	if (!candidate_with_port(sdp, 0, unused, sizeof(unused), &port))
+		return;
+	mutex_lock(&r->lock);
+	if (r->count < 8)
+		r->port[r->count] = port;
+	++r->count;
+	mutex_unlock(&r->lock);
+}
+
+static int reflexive_count(reflexive_t *r) {
+	mutex_lock(&r->lock);
+	const int count = r->count;
+	mutex_unlock(&r->lock);
+	return count;
+}
+
+static bool reflexive_has(reflexive_t *r, int port) {
+	mutex_lock(&r->lock);
+	bool yes = false;
+	for (int i = 0; i < r->count && i < 8; ++i)
+		yes = yes || r->port[i] == port;
+	mutex_unlock(&r->lock);
+	return yes;
+}
+
+static bool reached_count(reflexive_t *r, int count, int ms) {
+	for (int t = 0; t < ms && reflexive_count(r) < count; t += 20)
+		sleep_ms(20);
+	return reflexive_count(r) >= count;
+}
+
+// An agent that asks the fake server; on the holder's shared sockets when `h` is given, on a
+// socket of its own otherwise
+static juice_agent_t *stun_agent(reflexive_t *r, const stun_fake_t *f, holder_t *h) {
+	memset(r, 0, sizeof(*r));
+	mutex_init(&r->lock, 0);
+	juice_config_t config;
+	memset(&config, 0, sizeof(config));
+	config.concurrency_mode = JUICE_CONCURRENCY_MODE_POLL;
+	config.bind_address = h ? NULL : "127.0.0.1";
+	config.stun_server_host = "127.0.0.1";
+	config.stun_server_port = f->port;
+	config.cb_candidate = on_reflexive;
+	config.user_ptr = r;
+	juice_agent_t *agent = juice_create(&config);
+	if (agent && h) {
+		juice_set_local_ice_attributes(agent, h->ufrag[0], PASSWORD);
+		juice_shared_sockets_t shared = shared_of(h, 0);
+		CHECK(juice_set_shared_sockets(agent, &shared) == JUICE_ERR_SUCCESS);
+	}
+	return agent;
+}
+
+static void test_reflexive_per_shared_port(void) {
+	printf("STUN through each shared port: one server reflexive address per port, each from the "
+	       "answer to its own request\n");
+	holder_t h;
+	CHECK(holder_start(&h, "hostSSSS", NULL));
+	stun_fake_t f;
+	CHECK(stun_fake_start(&f, &h, STUN_STRAIGHT));
+	reflexive_t r;
+	juice_agent_t *agent = stun_agent(&r, &f, &h);
+	CHECK(agent != NULL);
+	CHECK(agent_stun_sockets(agent) == PORTS);
+	CHECK(juice_gather_candidates(agent) == 0);
+	CHECK(reached_count(&r, 2, 5000));
+	CHECK(reflexive_count(&r) == 2);
+	CHECK(reflexive_has(&r, h.port[0] + 1));
+	CHECK(reflexive_has(&r, h.port[1] + 1));
+	// The requests left by both shared ports, and by nothing else
+	CHECK(atomic_load(&f.source_count) == 2);
+	CHECK((f.sources[0] == h.port[0] && f.sources[1] == h.port[1]) ||
+	      (f.sources[0] == h.port[1] && f.sources[1] == h.port[0]));
+	juice_destroy(agent);
+	mutex_destroy(&r.lock);
+	stun_fake_stop(&f);
+	holder_stop(&h);
+}
+
+static void test_reflexive_answer_taken_only_where_asked(int mode) {
+	printf("STUN through the shared ports: an answer %s is not taken\n",
+	       mode == STUN_CROSSED ? "heard on the other shared port"
+	                            : "with the right transaction from another address");
+	holder_t h;
+	CHECK(holder_start(&h, "hostSSSS", NULL));
+	stun_fake_t f;
+	CHECK(stun_fake_start(&f, &h, mode));
+	reflexive_t r;
+	juice_agent_t *agent = stun_agent(&r, &f, &h);
+	CHECK(agent != NULL);
+	CHECK(juice_gather_candidates(agent) == 0);
+	for (int t = 0; t < 3000 && atomic_load(&f.answers) < 2; t += 20)
+		sleep_ms(20);
+	CHECK(atomic_load(&f.answers) >= 2);
+	sleep_ms(500);
+	CHECK(reflexive_count(&r) == 0);
+	juice_destroy(agent);
+	mutex_destroy(&r.lock);
+	stun_fake_stop(&f);
+	holder_stop(&h);
+}
+
+static void test_reflexive_on_its_own_socket(void) {
+	printf("STUN on a socket of its own: one request, one server reflexive address\n");
+	stun_fake_t f;
+	CHECK(stun_fake_start(&f, NULL, STUN_STRAIGHT));
+	reflexive_t r;
+	juice_agent_t *agent = stun_agent(&r, &f, NULL);
+	CHECK(agent != NULL);
+	CHECK(agent_stun_sockets(agent) == 1);
+	CHECK(juice_gather_candidates(agent) == 0);
+	CHECK(reached_count(&r, 1, 5000));
+	sleep_ms(500);
+	CHECK(reflexive_count(&r) == 1);
+	CHECK(atomic_load(&f.source_count) == 1);
+	CHECK(reflexive_has(&r, f.sources[0] + 1));
+	juice_destroy(agent);
+	mutex_destroy(&r.lock);
+	stun_fake_stop(&f);
+}
+
+static void test_reflexive_room(void) {
+	printf("STUN through the shared ports: the first two only, with room for their entries and "
+	       "their candidates\n");
+	CHECK(MAX_STUN_ENTRIES_COUNT >=
+	      MAX_CANDIDATE_PAIRS_COUNT + MAX_SERVER_ENTRIES_COUNT * AGENT_STUN_SHARED_SOCKETS_MAX);
+	holder_t h;
+	CHECK(holder_start(&h, "hostSSSS", NULL));
+	for (int count = 1; count <= JUICE_SHARED_SOCKETS_MAX; ++count) {
+		juice_config_t config;
+		memset(&config, 0, sizeof(config));
+		config.concurrency_mode = JUICE_CONCURRENCY_MODE_POLL;
+		juice_agent_t *agent = juice_create(&config);
+		juice_shared_sockets_t shared = shared_of(&h, 0);
+		for (int via = PORTS; via < count; ++via)
+			shared.send[via] = shared.send[via % PORTS];
+		shared.send_count = count;
+		CHECK(juice_set_shared_sockets(agent, &shared) == JUICE_ERR_SUCCESS);
+		CHECK(agent_stun_sockets(agent) == (count < AGENT_STUN_SHARED_SOCKETS_MAX
+		                                        ? count
+		                                        : AGENT_STUN_SHARED_SOCKETS_MAX));
+		juice_destroy(agent);
+	}
+	holder_stop(&h);
+	// One server reflexive candidate per record and socket is set aside for the passive TCP ones
+	CHECK(agent_tcp_passive_room_with(9, 0, 1) == agent_tcp_passive_room(9, 0));
+	CHECK(agent_tcp_passive_room_with(9, 0, 0) == agent_tcp_passive_room(9, 0));
+	CHECK(agent_tcp_passive_room_with(9, 0, 2) ==
+	      agent_tcp_passive_room(9, 0) - MAX_STUN_SERVER_RECORDS_COUNT);
+	CHECK(agent_tcp_passive_room_with(9, 0, 4) == agent_tcp_passive_room_with(9, 0, 2));
+	CHECK(agent_tcp_passive_room_with(40, 0, 2) == 0);
+}
+
 int ice_mux_tests(void) {
 	test_header();
 	test_via_is_part_of_an_address();
@@ -1758,5 +2027,10 @@ int ice_mux_tests(void) {
 	test_tcp_offered_to_a_listener();
 	test_tcp_listener_and_offers_at_once(false);
 	test_tcp_listener_and_offers_at_once(true);
+	test_reflexive_per_shared_port();
+	test_reflexive_answer_taken_only_where_asked(STUN_CROSSED);
+	test_reflexive_answer_taken_only_where_asked(STUN_ELSEWHERE);
+	test_reflexive_on_its_own_socket();
+	test_reflexive_room();
 	return failures;
 }

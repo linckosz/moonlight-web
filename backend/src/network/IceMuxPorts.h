@@ -134,7 +134,8 @@ public:
         QList<uint16_t> tcpPorts;
     };
     /// As of now: asked when a stream starts. No port when the router
-    /// forwards none, or its public address is not known.
+    /// forwards none, or its outside address is not known or not public (a
+    /// second NAT in front of it).
     Announced announced() const;
 
 private:

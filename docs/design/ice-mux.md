@@ -233,7 +233,20 @@ interface, and the relay does with each what it does with a stream's own port
 - the internal address itself goes only to a peer of our own network, as ever.
 
 When the router forwards none of the shared ports, the candidates go out as
-they are, as for a stream without a hole.
+they are, as for a stream without a hole. So do they when the router's outside
+address is not a public one: the router sits behind a second NAT (a provider's,
+or another router of the house), and nothing outside reaches its address. The
+holes stay held, since they are what lets the outer NAT's mappings reach this
+PC; only the copies at that address are not made. The same rule holds for a
+stream on a port of its own (`RouterPortAllocator::announcedPublicIp`). One
+INFO line says it at each discovery of the router, without the address.
+
+Each shared port also learns its own outside address: the agent asks the STUN
+server through each of its first two shared sockets (the conferencing port and
+the block port), each request with its own transaction, and takes an answer
+only from the server's address and on the socket its request left by. Behind
+a second NAT the two ports get two server reflexive candidates, each at the
+outside port the outer NAT gave it.
 
 A passive TCP candidate is treated the same way, by the ports the router
 forwards in TCP, which the config line names apart: a shared port whose TCP
@@ -525,8 +538,6 @@ clone, as in the CI, is not concerned.
 
 ## Not there yet
 
-- Without a hole, the public address of the block port: an agent asks the STUN
-  server from its first shared port only.
 - A switch in the environment serves the latency bench and nothing else:
   `MW_ICEMUX_STATS=1` (every ten seconds the server logs its counters and its
   CPU time, and each worker the delay between the server's read of a datagram

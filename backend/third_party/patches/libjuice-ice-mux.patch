@@ -108,7 +108,7 @@ index 2cef8b6..601d05d 100644
  
  int addr_resolve(const char *hostname, const char *service, int socktype, addr_record_t *records, size_t count);
 diff --git a/src/agent.c b/src/agent.c
-index b15f505..c225c79 100644
+index b15f505..ceaea7e 100644
 --- a/src/agent.c
 +++ b/src/agent.c
 @@ -7,6 +7,7 @@
@@ -127,7 +127,7 @@ index b15f505..c225c79 100644
  			for (int i = 0; i < 2; ++i) {
  				int family = families[i];
  				for (int j = 0; j < records_count; ++j) {
-@@ -286,29 +288,41 @@ int agent_gather_candidates(juice_agent_t *agent) {
+@@ -286,29 +288,42 @@ int agent_gather_candidates(juice_agent_t *agent) {
  						addr_record_t tcp_record;
  						memcpy(&tcp_record, record, sizeof(addr_record_t));
  						tcp_record.socktype = SOCK_STREAM;
@@ -162,8 +162,9 @@ index b15f505..c225c79 100644
 -							break;
 -						}
 -					}
-+				const int room = agent_tcp_passive_room(agent->local.candidates_count,
-+				                                        agent->config.turn_servers_count);
++				const int room = agent_tcp_passive_room_with(agent->local.candidates_count,
++				                                             agent->config.turn_servers_count,
++				                                             agent_stun_sockets(agent));
 +				int chosen[ICE_MAX_CANDIDATES_COUNT];
 +				int left_out = 0;
 +				const int count =
@@ -183,7 +184,55 @@ index b15f505..c225c79 100644
  			}
  		} else {
  			JLOG_WARN("No local host candidates gathered, unable to add TCP candidates");
-@@ -795,8 +809,9 @@ int agent_get_selected_candidate_pair(juice_agent_t *agent, ice_candidate_t *loc
+@@ -487,20 +502,33 @@ int agent_resolve_servers(juice_agent_t *agent) {
+ 
+ 			JLOG_INFO("Using STUN server %s:%s", agent->config.stun_server_host, service);
+ 
+-			for (int i = 0; i < records_count; ++i) {
+-				if (i >= MAX_SERVER_ENTRIES_COUNT)
+-					break;
+-				JLOG_VERBOSE("Registering STUN entry %d for server request", agent->entries_count);
+-				agent_stun_entry_t *entry = agent->entries + agent->entries_count;
+-				entry->type = AGENT_STUN_ENTRY_TYPE_SERVER;
+-				entry->state = AGENT_STUN_ENTRY_STATE_PENDING;
+-				entry->pair = NULL;
+-				entry->record = records[i];
+-				juice_random(entry->transaction_id, STUN_TRANSACTION_ID_SIZE);
+-				entry->transaction_id_expired = false;
+-				++agent->entries_count;
+-
+-				agent_arm_transmission(agent, entry, STUN_PACING_TIME * i);
++			// MoonlightWeb patch: on shared sockets, the server is asked through each of the first
++			// ones (agent_stun_sockets), so that each port gets its own outside address: a router
++			// behind another maps them apart. Each entry has its own transaction ID and leaves by
++			// its socket (record.via); its answer is taken only from the server's address, on that
++			// socket (agent_dispatch_stun). An agent with a socket of its own asks through that one.
++			const int stun_sockets = agent_stun_sockets(agent);
++			int registered = 0;
++			for (int via = 0; via < stun_sockets; ++via) {
++				for (int i = 0; i < records_count; ++i) {
++					if (i >= MAX_SERVER_ENTRIES_COUNT ||
++					    agent->entries_count >= MAX_STUN_ENTRIES_COUNT)
++						break;
++					JLOG_VERBOSE("Registering STUN entry %d for server request",
++					             agent->entries_count);
++					agent_stun_entry_t *entry = agent->entries + agent->entries_count;
++					entry->type = AGENT_STUN_ENTRY_TYPE_SERVER;
++					entry->state = AGENT_STUN_ENTRY_STATE_PENDING;
++					entry->pair = NULL;
++					entry->record = records[i];
++					entry->record.via = via;
++					juice_random(entry->transaction_id, STUN_TRANSACTION_ID_SIZE);
++					entry->transaction_id_expired = false;
++					++agent->entries_count;
++
++					agent_arm_transmission(agent, entry, STUN_PACING_TIME * registered);
++					++registered;
++				}
+ 			}
+ 		} else {
+ 			JLOG_ERROR("STUN server address resolution failed");
+@@ -795,8 +823,9 @@ int agent_get_selected_candidate_pair(juice_agent_t *agent, ice_candidate_t *loc
  		// transport and family says what the pair runs on: the passive one for a peer that dialled.
  		bool tcp = pair->remote->transport != ICE_CANDIDATE_TRANSPORT_UDP;
  		// A peer that dialled reached one address of the listener, the one getsockname() named
@@ -195,7 +244,7 @@ index b15f505..c225c79 100644
  		bool named = false;
  		if (pair->remote->transport == ICE_CANDIDATE_TRANSPORT_TCP_TYPE_ACTIVE &&
  		    agent->tcp_passive_local.len > 0) {
-@@ -1278,7 +1293,12 @@ int agent_bookkeeping(juice_agent_t *agent, timestamp_t *next_timestamp) {
+@@ -1278,7 +1307,12 @@ int agent_bookkeeping(juice_agent_t *agent, timestamp_t *next_timestamp) {
  			agent_change_state(agent, JUICE_STATE_CONNECTED);
  
  			if (agent->mode == AGENT_MODE_CONTROLLING && !selected_pair->nomination_requested) {
@@ -209,7 +258,7 @@ index b15f505..c225c79 100644
  				    (agent->nomination_timestamp && now >= agent->nomination_timestamp)) {
  					// Nominate selected
  					JLOG_DEBUG("Requesting pair nomination (controlling)");
-@@ -1357,16 +1377,17 @@ int agent_verify_stun_binding(juice_agent_t *agent, void *buf, size_t size,
+@@ -1357,16 +1391,17 @@ int agent_verify_stun_binding(juice_agent_t *agent, void *buf, size_t size,
  		char username[STUN_MAX_USERNAME_LEN];
  		strcpy(username, msg->credentials.username);
  		char *separator = strchr(username, ':');
@@ -230,7 +279,7 @@ index b15f505..c225c79 100644
  			return -1;
  		}
  		// RFC 8445 7.3. STUN Server Procedures:
-@@ -1375,8 +1396,7 @@ int agent_verify_stun_binding(juice_agent_t *agent, void *buf, size_t size,
+@@ -1375,8 +1410,7 @@ int agent_verify_stun_binding(juice_agent_t *agent, void *buf, size_t size,
  		// immediately generate a response.
  		if (*agent->remote.ice_ufrag != '\0' &&
  		    strcmp(remote_ufrag, agent->remote.ice_ufrag) != 0) {
@@ -240,7 +289,7 @@ index b15f505..c225c79 100644
  			return -1;
  		}
  	}
-@@ -1388,7 +1408,7 @@ int agent_verify_stun_binding(juice_agent_t *agent, void *buf, size_t size,
+@@ -1388,7 +1422,7 @@ int agent_verify_stun_binding(juice_agent_t *agent, void *buf, size_t size,
  		return -1;
  	}
  	if (!stun_check_integrity(buf, size, msg, password)) {
@@ -249,7 +298,22 @@ index b15f505..c225c79 100644
  		return -1;
  	}
  	return 0;
-@@ -1805,7 +1825,7 @@ int agent_send_stun_binding(juice_agent_t *agent, agent_stun_entry_t *entry, stu
+@@ -1453,6 +1487,14 @@ int agent_dispatch_stun(juice_agent_t *agent, void *buf, size_t size, stun_messa
+ 			JLOG_DEBUG("No STUN entry matching transaction ID, ignoring");
+ 			return -1;
+ 		}
++		// MoonlightWeb patch: on shared sockets, a STUN server's answer counts only from that
++		// server's address, on the socket its request left by: one heard on another socket says
++		// nothing of this one's outside address, and one from elsewhere is not the server's.
++		if (agent->shared.send_count > 0 && entry->type == AGENT_STUN_ENTRY_TYPE_SERVER &&
++		    (relayed || !addr_record_is_equal(&entry->record, src, true))) {
++			JLOG_DEBUG("STUN server answer from another address or socket, ignoring");
++			return -1;
++		}
+ 	} else {
+ 		JLOG_VERBOSE("STUN message is a request or indication, looking for remote address");
+ 		entry = agent_find_entry_from_record(agent, src, relayed);
+@@ -1805,7 +1847,7 @@ int agent_send_stun_binding(juice_agent_t *agent, agent_stun_entry_t *entry, stu
  			int family = entry->record.addr.ss_family;
  			int index = entry->pair && entry->pair->local
  			                ? (int)(entry->pair->local - agent->local.candidates)
@@ -258,7 +322,7 @@ index b15f505..c225c79 100644
  			msg.priority =
  			    ice_compute_priority(ICE_CANDIDATE_TYPE_PEER_REFLEXIVE, family, 1, index, false);
  
-@@ -2442,7 +2462,9 @@ int agent_add_remote_reflexive_candidate(juice_agent_t *agent, ice_candidate_typ
+@@ -2442,7 +2484,9 @@ int agent_add_remote_reflexive_candidate(juice_agent_t *agent, ice_candidate_typ
  		if (other->transport == ICE_CANDIDATE_TRANSPORT_TCP_TYPE_ACTIVE &&
  		    other->type != ICE_CANDIDATE_TYPE_PEER_REFLEXIVE)
  			continue; // announced, and so without a pair: not the connection the request came on
@@ -268,7 +332,7 @@ index b15f505..c225c79 100644
  		    addr_is_equal((const struct sockaddr *)&other->resolved.addr,
  		                  (const struct sockaddr *)&record->addr, true)) {
  			JLOG_VERBOSE("A remote candidate exists for the remote address");
-@@ -2470,7 +2492,9 @@ int agent_add_remote_reflexive_candidate(juice_agent_t *agent, ice_candidate_typ
+@@ -2470,7 +2514,9 @@ int agent_add_remote_reflexive_candidate(juice_agent_t *agent, ice_candidate_typ
  	JLOG_DEBUG("Obtained a new remote reflexive candidate, priority=%lu", (unsigned long)priority);
  
  	ice_candidate_t *remote = agent->remote.candidates + agent->remote.candidates_count - 1;
@@ -279,7 +343,7 @@ index b15f505..c225c79 100644
  
  	return agent_add_candidate_pairs_for_remote(agent, remote);
  }
-@@ -2505,6 +2529,61 @@ int agent_add_local_tcp_passive_candidate(juice_agent_t *agent, addr_record_t *r
+@@ -2505,6 +2551,79 @@ int agent_add_local_tcp_passive_candidate(juice_agent_t *agent, addr_record_t *r
  	return 0;
  }
  
@@ -288,12 +352,30 @@ index b15f505..c225c79 100644
 +// ones of the TURN servers given and a few peer reflexive ones learned during the checks are set
 +// aside.
 +int agent_tcp_passive_room(int local_count, int turn_servers_count) {
++	return agent_tcp_passive_room_with(local_count, turn_servers_count, 1);
++}
++
++// MoonlightWeb patch: the same, for an agent that asks the STUN server through `stun_sockets`
++// sockets: one server reflexive candidate per record and socket is set aside.
++int agent_tcp_passive_room_with(int local_count, int turn_servers_count, int stun_sockets) {
 +	int relays = turn_servers_count > 0 ? turn_servers_count : 0;
 +	if (relays > MAX_RELAY_ENTRIES_COUNT)
 +		relays = MAX_RELAY_ENTRIES_COUNT;
-+	int room = ICE_MAX_CANDIDATES_COUNT - MAX_STUN_SERVER_RECORDS_COUNT - relays -
++	int sockets = stun_sockets > 1 ? stun_sockets : 1;
++	if (sockets > AGENT_STUN_SHARED_SOCKETS_MAX)
++		sockets = AGENT_STUN_SHARED_SOCKETS_MAX;
++	int room = ICE_MAX_CANDIDATES_COUNT - MAX_STUN_SERVER_RECORDS_COUNT * sockets - relays -
 +	           AGENT_LOCAL_PRFLX_RESERVE - local_count;
 +	return room > 0 ? room : 0;
++}
++
++// MoonlightWeb patch: the sockets the STUN server is asked through: the first shared ones, at
++// most AGENT_STUN_SHARED_SOCKETS_MAX; one (its own) without shared sockets.
++int agent_stun_sockets(const juice_agent_t *agent) {
++	int count = agent->shared.send_count;
++	if (count > AGENT_STUN_SHARED_SOCKETS_MAX)
++		count = AGENT_STUN_SHARED_SOCKETS_MAX;
++	return count > 0 ? count : 1;
 +}
 +
 +// MoonlightWeb patch: the records that get a passive TCP candidate, as indices into `records`
@@ -341,7 +423,7 @@ index b15f505..c225c79 100644
  int agent_add_candidate_pair(juice_agent_t *agent, ice_candidate_t *local, // local may be NULL
                               ice_candidate_t *remote) {
  	ice_candidate_pair_t pair;
-@@ -2875,6 +2954,30 @@ int agent_set_ice_tcp_mode(juice_agent_t *agent, juice_ice_tcp_mode_t ice_tcp_mo
+@@ -2875,6 +2994,30 @@ int agent_set_ice_tcp_mode(juice_agent_t *agent, juice_ice_tcp_mode_t ice_tcp_mo
  	return JUICE_ERR_SUCCESS;
  }
  
@@ -373,10 +455,19 @@ index b15f505..c225c79 100644
  	if (!entry->pair || entry->pair->remote->type != ICE_CANDIDATE_TYPE_HOST)
  		return;
 diff --git a/src/agent.h b/src/agent.h
-index 1bd47b0..9964e2e 100644
+index 1bd47b0..a2879b4 100644
 --- a/src/agent.h
 +++ b/src/agent.h
-@@ -76,6 +76,10 @@
+@@ -72,10 +72,18 @@
+ #define MAX_HOST_CANDIDATES_COUNT ((ICE_MAX_CANDIDATES_COUNT - MAX_STUN_SERVER_RECORDS_COUNT) / 2)
+ #define MAX_PEER_REFLEXIVE_CANDIDATES_COUNT MAX_HOST_CANDIDATES_COUNT
+ #define MAX_CANDIDATE_PAIRS_COUNT (ICE_MAX_CANDIDATES_COUNT * (1 + MAX_RELAY_ENTRIES_COUNT))
+-#define MAX_STUN_ENTRIES_COUNT (MAX_CANDIDATE_PAIRS_COUNT + MAX_STUN_SERVER_RECORDS_COUNT)
++// MoonlightWeb patch: on shared sockets the STUN server is asked through each of the first ones
++// (the conferencing port and the stream block port), so that each gets its own server entries
++#define AGENT_STUN_SHARED_SOCKETS_MAX 2
++#define MAX_SHARED_SERVER_ENTRIES_COUNT (MAX_SERVER_ENTRIES_COUNT * AGENT_STUN_SHARED_SOCKETS_MAX)
++#define MAX_STUN_ENTRIES_COUNT (MAX_CANDIDATE_PAIRS_COUNT + MAX_SHARED_SERVER_ENTRIES_COUNT)
  
  #define AGENT_TURN_MAP_SIZE ICE_MAX_CANDIDATES_COUNT
  
@@ -387,7 +478,7 @@ index 1bd47b0..9964e2e 100644
  typedef enum agent_mode {
  	AGENT_MODE_UNKNOWN,
  	AGENT_MODE_CONTROLLED,
-@@ -158,6 +162,9 @@ struct juice_agent {
+@@ -158,6 +166,9 @@ struct juice_agent {
  	// MoonlightWeb patch: the local address of the connection the passive listener accepted, as
  	// getsockname() gives it (len 0 before one). Set and read under the conn lock.
  	addr_record_t tcp_passive_local;
@@ -397,7 +488,7 @@ index 1bd47b0..9964e2e 100644
  };
  
  juice_agent_t *agent_create(const juice_config_t *config);
-@@ -186,6 +193,7 @@ int agent_conn_recv(juice_agent_t *agent, char *buf, size_t len, const addr_reco
+@@ -186,6 +197,7 @@ int agent_conn_recv(juice_agent_t *agent, char *buf, size_t len, const addr_reco
  int agent_conn_update(juice_agent_t *agent, timestamp_t *next_timestamp);
  int agent_conn_tcp_state(juice_agent_t *agent, const addr_record_t *dst, tcp_state_t state);
  int agent_conn_tcp_admit(juice_agent_t *agent, char *buf, size_t len);
@@ -405,17 +496,19 @@ index 1bd47b0..9964e2e 100644
  int agent_conn_fail(juice_agent_t *agent);
  
  int agent_input(juice_agent_t *agent, char *buf, size_t len, const addr_record_t *src,
-@@ -230,6 +238,9 @@ int agent_add_remote_reflexive_candidate(juice_agent_t *agent, ice_candidate_typ
+@@ -230,6 +242,11 @@ int agent_add_remote_reflexive_candidate(juice_agent_t *agent, ice_candidate_typ
                                           uint32_t priority, const addr_record_t *record);
  int agent_add_local_tcp_active_candidate(juice_agent_t *agent, addr_record_t *record);
  int agent_add_local_tcp_passive_candidate(juice_agent_t *agent, addr_record_t *record);
 +int agent_tcp_passive_room(int local_count, int turn_servers_count);
++int agent_tcp_passive_room_with(int local_count, int turn_servers_count, int stun_sockets);
++int agent_stun_sockets(const juice_agent_t *agent);
 +int agent_pick_tcp_passive(const addr_record_t *records, int count, int room, int *chosen,
 +                           int *left_out);
  int agent_add_candidate_pair(juice_agent_t *agent, ice_candidate_t *local,
                               ice_candidate_t *remote); // local may be NULL
  int agent_add_candidate_pairs_for_remote(juice_agent_t *agent, ice_candidate_t *remote);
-@@ -249,5 +260,6 @@ agent_find_entry_from_record(juice_agent_t *agent, const addr_record_t *record,
+@@ -249,5 +266,6 @@ agent_find_entry_from_record(juice_agent_t *agent, const addr_record_t *record,
                               const addr_record_t *relayed); // relayed may be NULL
  void agent_translate_host_candidate_entry(juice_agent_t *agent, agent_stun_entry_t *entry);
  int agent_set_ice_tcp_mode(juice_agent_t *agent, juice_ice_tcp_mode_t ice_tcp_mode);

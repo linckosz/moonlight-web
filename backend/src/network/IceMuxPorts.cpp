@@ -16,6 +16,7 @@
  */
 
 #include "IceMuxPorts.h"
+#include "Tcp443Guard.h"
 
 #include <QDebug>
 
@@ -233,7 +234,13 @@ IceMuxPorts::Announced IceMuxPorts::announced() const
     Announced out;
     if (!m_InUse) return out;
     out.publicIp = m_Router.publicIp();
-    if (out.publicIp.isEmpty()) return out;
+    // Behind a second NAT the router's outside address is a private one that
+    // nothing outside reaches: nothing is announced at it. The holes stay
+    // held; each shared port's own STUN answer gives the browser its address.
+    if (!mw::tcp443::publicIpv4(out.publicIp)) {
+        out.publicIp.clear();
+        return out;
+    }
     for (int which = 0; which < IceMux::kRoles; ++which) {
         // The hole and the port that serves are one number, or the hole is
         // not this port's: nothing is announced on a guess.

@@ -44,7 +44,7 @@ struct ScriptedRouter : IceMuxPorts::Router
     int looks = 0, claims = 0, releases = 0;
     uint16_t holes[IceMux::kRoles] = {0, 0};
     bool tcpHoles[IceMux::kRoles] = {true, true};
-    QString ip = QStringLiteral("203.0.113.7");
+    QString ip = QStringLiteral("1.2.3.4");
     std::set<uint16_t> neighbours;
     std::set<uint16_t> refused;
     QList<uint16_t> walk[IceMux::kRoles];
@@ -337,7 +337,7 @@ void run_ice_mux_ports_tests()
         // A router that does not say its public address: nothing to announce
         r.router.ip.clear();
         CHECK(r.ports.announced().ports.isEmpty());
-        r.router.ip = QStringLiteral("203.0.113.7");
+        r.router.ip = QStringLiteral("1.2.3.4");
         // A hole the router gave to another machine: its port is announced no
         // more, though it still serves this LAN
         r.router.holes[kStandard] = 0;
@@ -358,6 +358,36 @@ void run_ice_mux_ports_tests()
         r.ports.switchedOff();
         CHECK(r.ports.announced().ports.isEmpty());
         CHECK(r.mux.port(kStandard) == s2 && r.mux.port(kBlock) == b1);
+    }
+
+    SECTION("IceMuxPorts: behind a second NAT, nothing is announced at the router's address");
+    {
+        Rig r(standard, block);
+        r.router.state = Gateway::Ready;
+        CHECK(r.ports.start(&why));
+        r.router.answer();
+        r.router.answer();
+        CHECK(r.ports.announced().ports == (QList<uint16_t>{s1, b1}));
+        // The router's outside address is a private one, an operator's shared
+        // range, link-local, loopback, 0/8 or a documentation range: nothing
+        // outside reaches it, nothing is announced at it
+        for (const char* inner :
+             {"192.168.1.2", "10.0.0.2", "172.16.5.4", "100.64.0.1", "100.127.255.254",
+              "169.254.1.1", "127.0.0.1", "0.1.2.3", "192.0.2.10", "198.51.100.7", "203.0.113.7"}) {
+            r.router.ip = QString::fromLatin1(inner);
+            CHECK(r.ports.announced().ports.isEmpty());
+            CHECK(r.ports.announced().tcpPorts.isEmpty());
+            CHECK(r.ports.announced().publicIp.isEmpty());
+        }
+        // The holes stay held and the ports serve: only the announcement went
+        CHECK(r.router.holes[kStandard] == s1 && r.router.holes[kBlock] == b1);
+        CHECK(r.mux.port(kStandard) == s1 && r.mux.port(kBlock) == b1);
+        CHECK(r.router.releases == 0);
+        // Read anew at each call: public again (the router was found again
+        // with a public address), announced again
+        r.router.ip = QStringLiteral("1.2.3.4");
+        CHECK(r.ports.announced().ports == (QList<uint16_t>{s1, b1}));
+        CHECK(r.ports.announced().publicIp == QStringLiteral("1.2.3.4"));
     }
 
     SECTION("IceMuxPorts: a neighbour on the block port, and the mux moves up the block");

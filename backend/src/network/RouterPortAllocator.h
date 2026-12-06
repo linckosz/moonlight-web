@@ -126,6 +126,11 @@ public:
     GatewayState gatewayState() const { return m_State; }
     /// This host's address as the router reports it; empty until Ready.
     QString publicIp() const { return m_PublicIp; }
+    /// The same, for a stream to announce at its router hole: empty when it is
+    /// not a public address (the router is behind a second NAT, or reports a
+    /// private, shared or documentation range). Nothing outside reaches such an
+    /// address; the stream is then told what STUN sees. Read anew at each call.
+    QString announcedPublicIp() const;
     /// The gateway's own address and this host's address on its LAN; empty
     /// until Ready.
     QString gatewayAddress() const { return m_GatewayAddress; }

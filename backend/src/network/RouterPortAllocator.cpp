@@ -863,6 +863,10 @@ void RouterPortAllocator::onDiscovered(bool ok, const QString& publicIp, const Q
     m_GatewayAddress = gateway;
     Logger::info(QStringLiteral("[UPNP] Gateway found, public %1, this host %2")
                      .arg(publicIp.isEmpty() ? QStringLiteral("(unknown)") : publicIp, lanIp));
+    if (!publicIp.isEmpty() && !mw::tcp443::publicIpv4(publicIp))
+        Logger::info(QStringLiteral(
+            "[UPNP] The router's outside address is not a public one (a second NAT is in "
+            "front of it): its holes are kept, and streams announce what STUN sees instead"));
     // The address the remembered ports will have been obtained under, from
     // now on. The worker already took the previous one for the reclaim rule.
     m_Settings->setRouterLanIp(lanIp);
@@ -871,6 +875,11 @@ void RouterPortAllocator::onDiscovered(bool ok, const QString& publicIp, const Q
     // address is looked for now; 443 itself is asked for once the streams'
     // shared port has its hole
     consider443();
+}
+
+QString RouterPortAllocator::announcedPublicIp() const
+{
+    return mw::tcp443::publicIpv4(m_PublicIp) ? m_PublicIp : QString();
 }
 
 void RouterPortAllocator::consider443()

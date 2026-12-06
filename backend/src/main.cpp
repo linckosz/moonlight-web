@@ -1900,10 +1900,16 @@ static void claimOwnHoleWhenAsked(RouterPortAllocator& routerPorts, StreamWorker
                     const bool workerLive = live && live->isRunning();
                     switch (mw::muxrefuse::onAnswer(mw::quitting(), current, workerLive,
                                                     claim.external != 0, bool(guestOver))) {
-                    case mw::muxrefuse::Answer::Use:
-                        live->sendIceMuxHole(routerPorts.publicIp(),
-                                             static_cast<quint16>(claim.external));
+                    case mw::muxrefuse::Answer::Use: {
+                        // Behind a second NAT the router's outside address
+                        // leads nowhere: the hole is kept, nothing is
+                        // announced at it, and the stream uses what STUN sees
+                        const QString publicIp = routerPorts.announcedPublicIp();
+                        live->sendIceMuxHole(publicIp, publicIp.isEmpty()
+                                                           ? quint16(0)
+                                                           : static_cast<quint16>(claim.external));
                         return;
+                    }
                     case mw::muxrefuse::Answer::Release:
                         qInfo() << "[Session] Slot" << slot
                                 << "router hole came back while the server quits — taken off";
@@ -6659,7 +6665,7 @@ int main(int argc, char* argv[])
                         }
                         QJsonObject withHole = cfg;
                         if (claim.external != 0) {
-                            withHole["upnpPublicIp"] = routerPorts.publicIp();
+                            withHole["upnpPublicIp"] = routerPorts.announcedPublicIp();
                             withHole["upnpExternalPort"] = static_cast<int>(claim.external);
                         } else {
                             qInfo() << "[Session] No router hole for this stream —" << why;
@@ -6951,7 +6957,8 @@ int main(int argc, char* argv[])
                             return;
                         }
                         if (claim.external != 0)
-                            guarded->setUpnpMapping(routerPorts.publicIp(), claim.external);
+                            guarded->setUpnpMapping(routerPorts.announcedPublicIp(),
+                                                    claim.external);
                         else
                             qInfo() << "[Session] No router hole for this stream —" << why;
                         guarded->start();
@@ -8616,7 +8623,7 @@ int main(int argc, char* argv[])
                     }
                     QJsonObject withHole = cfg;
                     if (claim.external != 0) {
-                        withHole["upnpPublicIp"] = routerPorts.publicIp();
+                        withHole["upnpPublicIp"] = routerPorts.announcedPublicIp();
                         withHole["upnpExternalPort"] = static_cast<int>(claim.external);
                     } else {
                         qInfo() << "[Session] No router hole for this player stream —" << why;

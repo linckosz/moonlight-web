@@ -534,6 +534,32 @@ void unclaimed()
     CHECK(to(r, far, response, 500'000).empty());
 }
 
+void serverAnswers()
+{
+    SECTION("IceMuxCore: a STUN server's answers through every shared port, all agents at once");
+    // Each agent asks the STUN server through its two first shared ports
+    // (libjuice, AGENT_STUN_SHARED_SOCKETS_MAX): twice the answers of one
+    // port. With every agent registering in the same second, they all pass
+    // within the budget of responses nobody is known to wait for.
+    static_assert(Router::kUnclaimedPerSecond >= 2 * Router::kAgentsMax,
+                  "two answers per agent, every agent at once, fit the budget");
+    Router r;
+    for (uint32_t feed = 1; feed <= Router::kAgentsMax; ++feed)
+        CHECK(r.addAgent(feed, "agent" + std::to_string(1000000 + feed), 0));
+    const Bytes response = stun(0x0101);
+    uint32_t passed = 0, everyone = 0;
+    for (uint32_t i = 0; i < 2 * Router::kAgentsMax; ++i) {
+        const Peer server = peer(77, 3478, static_cast<uint8_t>(i % 2));
+        const std::vector<uint32_t> got = to(r, server, response, 500 + i);
+        passed += got.empty() ? 0 : 1;
+        everyone += got.size() == Router::kAgentsMax ? 1 : 0;
+    }
+    CHECK(passed == 2 * Router::kAgentsMax);
+    CHECK(everyone == 2 * Router::kAgentsMax);
+    // None of them made the server anybody's peer
+    CHECK(r.provisionalCount() == 0 && r.confirmedCount() == 0);
+}
+
 void fragments()
 {
     SECTION("IceMuxCore: the fragment an agent is known by");
@@ -559,5 +585,6 @@ void run_ice_mux_core_tests()
     shares();
     sharedResponses();
     unclaimed();
+    serverAnswers();
     fragments();
 }
