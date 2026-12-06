@@ -162,7 +162,7 @@ const DIAG_MAX_PAIRS = 512;
 
 const DIAG_TYPES = new Set(['host', 'srflx', 'prflx', 'relay']);
 
-/** How long the hello waits for the STUN probe of this network (udpGetsOut). */
+/** How long the hello waits for the STUN probe of this network (probeBrowser). */
 const UDP_PROBE_MS = 1500;
 
 /**
@@ -182,17 +182,40 @@ let noRouteBefore = false;
  * router for it. Advice, and nothing more: a yes, never a port.
  */
 export async function udpGetsOut(stunHost, timeoutMs = UDP_PROBE_MS) {
+    return (await probeBrowser(stunHost, timeoutMs)).udp;
+}
+
+/**
+ * udpGetsOut's answer (`udp`), plus what the same gathering says about the
+ * browser itself (`limit`, issue #73), by the rule of the application's own
+ * probe (frontend/js/api/UdpProbe.js). Some browsers ship with WebRTC cut
+ * down by their own settings, and the connection to the machine is WebRTC:
+ *
+ *  - 'off': no RTCPeerConnection at all (WebRTC turned off);
+ *  - 'relay-only': the gathering ENDED without a single candidate, not even
+ *    the browser's own address. That is a browser told to use relay (TURN)
+ *    servers only — hardened Firefox builds set media.peerconnection.ice.
+ *    relay_only — and there is no relay. A network that lets no UDP out still
+ *    yields the browser's own address, so it is not taken for this.
+ *
+ * Only an ended gathering counts: a probe cut short by its timer says nothing
+ * about the browser.
+ *
+ * @returns {Promise<{udp: boolean|null, limit: null|'off'|'relay-only'}>}
+ */
+export async function probeBrowser(stunHost, timeoutMs = UDP_PROBE_MS) {
     const PC = globalThis.RTCPeerConnection;
-    if (typeof PC !== 'function') return null;
+    if (typeof PC !== 'function') return { udp: null, limit: 'off' };
     let pc;
     try {
         pc = new PC({ iceServers: [{ urls: `stun:${stunHost}:3478` }] });
     } catch {
-        return null;
+        return { udp: null, limit: null };
     }
     return new Promise((resolve) => {
         let done = false;
-        const finish = (verdict) => {
+        let seen = 0;
+        const finish = (udp, limit = null) => {
             if (done) return;
             done = true;
             clearTimeout(timer);
@@ -201,13 +224,16 @@ export async function udpGetsOut(stunHost, timeoutMs = UDP_PROBE_MS) {
             } catch {
                 /* already closed */
             }
-            resolve(verdict);
+            resolve({ udp, limit });
         };
         const timer = setTimeout(() => finish(false), timeoutMs);
         pc.onicecandidate = (ev) => {
             const c = ev.candidate;
-            // The end of gathering: every server was asked and none answered.
-            if (!c) return finish(false);
+            // The end of gathering: every server was asked and none answered —
+            // and with nothing at all, not even the browser's own address, the
+            // browser itself allows no direct path.
+            if (!c) return finish(false, seen === 0 ? 'relay-only' : null);
+            seen++;
             const type = c.type || (/ typ (\w+)/.exec(c.candidate || '') || [])[1];
             const udp = (c.protocol || '').toLowerCase() === 'udp' || / udp /i.test(c.candidate);
             if (type === 'srflx' && udp) finish(true);
@@ -371,6 +397,33 @@ function noRouteError() {
     err.hint =
         'This network is not letting the two ends reach each other. Company networks and ' +
         'public Wi-Fi often block what that takes. A phone hotspot is the quickest way to tell.';
+    return err;
+}
+
+/**
+ * The failure where this browser's own settings rule out the connection to the
+ * machine (probeBrowser, issue #73): WebRTC turned off, or allowed through
+ * relay servers only, and there is no relay. Neither the network nor the
+ * machine is at fault, and nothing changes by waiting, so it is marked neither
+ * `mayPass` nor `transient`: the page says what to change and does not call
+ * again. The words are fixed; nothing of an exception's own message is shown.
+ */
+export function browserLimitError(limit) {
+    const off = limit === 'off';
+    const err = new Error(
+        off
+            ? 'This browser has WebRTC turned off.'
+            : 'This browser only lets WebRTC go through relay servers.',
+    );
+    err.browserLimit = off ? 'off' : 'relay-only';
+    err.hint = off
+        ? 'This link reaches your machine over WebRTC, so it cannot connect from this browser. ' +
+          "Turn WebRTC back on in the browser's privacy settings, or open this link in another " +
+          'browser.'
+        : 'This link reaches your machine directly over WebRTC, with no relay, so it cannot ' +
+          "connect from this browser. Allow direct WebRTC connections in the browser's " +
+          'settings (in Firefox-based browsers, set media.peerconnection.ice.relay_only to ' +
+          'false in about:config), or open this link in another browser.';
     return err;
 }
 
@@ -641,6 +694,11 @@ export class Tunnel {
         // Candidates the host sent before there was anywhere to put them. See
         // _onRemoteCandidate: nearly all of them arrive that early.
         this._earlyCandidates = [];
+        // How many local candidates this connection gathered, and whether its
+        // gathering has ended: none at all, ended, is the browser's settings
+        // (_gatheredNothing), not the network's.
+        this._localCount = 0;
+        this._gatherEnded = false;
         // Kinds of local address this browser found (host, srflx). Reported if
         // the connection fails, where it is the difference between "this
         // network blocks everything" and "it found its public address and the
@@ -707,7 +765,7 @@ export class Tunnel {
         this._status('calling');
         // Asked while the line comes up: the hello waits for it, a few hundred
         // milliseconds where UDP gets out, UDP_PROBE_MS where it does not.
-        this._udpOut = udpGetsOut(location.hostname).catch(() => null);
+        this._probe = probeBrowser(location.hostname).catch(() => ({ udp: null, limit: null }));
         await new Promise((resolve, reject) => {
             const deadline = setTimeout(() => {
                 this.overdue = true;
@@ -811,7 +869,22 @@ export class Tunnel {
      * heard from it and the plain reading is the right one.
      */
     _deadlineError() {
-        return this._pc ? noRouteError() : silentError();
+        return this._pc ? this._noRouteError() : silentError();
+    }
+
+    /**
+     * Whether this connection's own gathering ended without a single local
+     * candidate: the browser's settings (probeBrowser's 'relay-only'), seen on
+     * the connection itself, for when the probe was cut short by its timer.
+     */
+    _gatheredNothing() {
+        if (!this._pc || this._localCount > 0) return false;
+        return this._gatherEnded || this._pc.iceGatheringState === 'complete';
+    }
+
+    /** No route to the machine: the network's doing, unless the browser's. */
+    _noRouteError() {
+        return this._gatheredNothing() ? browserLimitError('relay-only') : noRouteError();
     }
 
     /** Returns whether the payload went out on the line. */
@@ -831,8 +904,10 @@ export class Tunnel {
     async _reportNoRoute(why) {
         if (this._diagSent || this._answeredAt === null || !this._pc) return;
         this._diagSent = true;
-        // The next try of this page says it needs 443 (helloWith443)
-        noRouteBefore = true;
+        // The next try of this page says it needs 443 (helloWith443) — unless
+        // this browser found no address of its own: no port of the router
+        // helps it.
+        if (!this._gatheredNothing()) noRouteBefore = true;
         this._stopCheckSampler();
         const pc = this._pc;
         const checks = await checkCounts(pc, this._checkTally);
@@ -880,8 +955,15 @@ export class Tunnel {
         if (frame.t === 'ready') {
             this.hostProto = Number.isInteger(frame.v) && frame.v > 0 ? frame.v : 1;
             this._status('binding');
-            const udpOut = await this._udpOut;
-            this._sendSignal(helloWith443(helloMessage(this.identity), udpOut, noRouteBefore));
+            const probe = await this._probe;
+            // This browser's own settings rule the connection out (issue #73):
+            // nothing is asked of the machine — no hello, so no offer and no
+            // port of its router — and the page says what to change.
+            if (probe.limit) {
+                settle(browserLimitError(probe.limit));
+                return;
+            }
+            this._sendSignal(helloWith443(helloMessage(this.identity), probe.udp, noRouteBefore));
             return;
         }
         if (frame.t !== 'msg' || !frame.d) return;
@@ -913,11 +995,24 @@ export class Tunnel {
         //
         // No fallback list, deliberately. If this server is unreachable the
         // WebSocket above is down too and there is no session to rescue.
-        this._pc = new RTCPeerConnection({
-            iceServers: [{ urls: `stun:${location.hostname}:3478` }],
-        });
+        let made;
+        try {
+            made = new RTCPeerConnection({
+                iceServers: [{ urls: `stun:${location.hostname}:3478` }],
+            });
+        } catch {
+            // No WebRTC after all, where the probe could not tell (issue #73):
+            // said in fixed words, never the exception's own.
+            settle(browserLimitError('off'));
+            return;
+        }
+        this._pc = made;
         this._pc.onicecandidate = (ev) => {
+            // The end of this gathering: with no candidate before it, the
+            // browser itself allows no direct path (_gatheredNothing).
+            if (!ev.candidate) this._gatherEnded = true;
             if (ev.candidate) {
+                this._localCount++;
                 // Kept for the failure log below: which kinds of address this
                 // browser managed to find is most of the diagnosis, and it is
                 // otherwise only visible in chrome://webrtc-internals.
@@ -949,7 +1044,7 @@ export class Tunnel {
                 // Sent before the verdict: the page that hears it may close the
                 // signalling line at once.
                 if (state === 'failed') await this._reportNoRoute('failed');
-                waiting(noRouteError());
+                waiting(this._noRouteError());
             }
             this._teardown('the connection ended');
         };

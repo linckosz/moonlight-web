@@ -99,6 +99,26 @@ describe('protocol revision', () => {
     });
 
     it("learns the machine's revision from the ready frame, defaulting to 1", async () => {
+        // A browser whose STUN probe gets an answer. Without WebRTC at all the
+        // page sends no hello (tunnelBrowserLimit.test.js).
+        vi.stubGlobal(
+            'RTCPeerConnection',
+            class {
+                createDataChannel() {}
+                createOffer() {
+                    return Promise.resolve({});
+                }
+                setLocalDescription() {
+                    setTimeout(() =>
+                        this.onicecandidate?.({
+                            candidate: { type: 'srflx', protocol: 'udp', candidate: '' },
+                        }),
+                    );
+                    return Promise.resolve();
+                }
+                close() {}
+            },
+        );
         for (const [frame, want] of [
             [{ t: 'ready', v: 1 }, 1],
             [{ t: 'ready' }, 1], // a server that predates the field
@@ -113,7 +133,7 @@ describe('protocol revision', () => {
             ws.frame(frame);
             expect(t.hostProto).toBe(want);
             // ready is answered with the hello, whatever the revision, once the
-            // STUN probe of the network has answered (null here: no WebRTC).
+            // STUN probe of the network has answered (yes here).
             await vi.waitFor(() =>
                 expect(ws.sent.map((s) => JSON.parse(s).d.type)).toEqual(['hello']),
             );
