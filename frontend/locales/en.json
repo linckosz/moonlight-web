@@ -1017,6 +1017,7 @@
         "connecting": "Connecting...",
         "startingVideo": "Starting video stream...",
         "streamReady": "Stream ready!",
+        "tapToShowPicture": "Tap or click to show the picture.",
         "signalAcquired": "SIGNAL ACQUIRED",
         "fullscreen": "Fullscreen",
         "enterFullscreen": "Enter fullscreen",

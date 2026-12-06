@@ -39,6 +39,13 @@
 const GESTURE_EVENTS = ['pointerdown', 'mousedown', 'keydown', 'touchstart', 'click'];
 
 /**
+ * The same, plus the end of a tap: on a touch screen the browser counts the
+ * activation when the finger lifts (pointerup, touchend), and a stream page
+ * that takes the touch for itself never lets a click through.
+ */
+const VIDEO_GESTURE_EVENTS = [...GESTURE_EVENTS, 'pointerup', 'touchend'];
+
+/**
  * Elements currently armed → their cleanup function. A WeakMap so an element
  * dropped with its view is never kept alive by this module.
  * @type {WeakMap<HTMLMediaElement, () => void>}
@@ -59,15 +66,41 @@ const armed = new WeakMap();
  *   leaving before any gesture does not leak a listener on window.
  */
 export function armAudioPlayRetry(mediaEl) {
+    return armPlayRetry(mediaEl, GESTURE_EVENTS, 'audio', false);
+}
+
+/**
+ * The same net for the stream's <video> (webrtc-media), whose play() a
+ * browser refuses where it blocks even silent video until a tap. It listens
+ * to the end of a tap as well, and disarms on the element's own "playing"
+ * too. The listeners only replay: they never prevent or stop the gesture,
+ * which still reaches what it was meant for.
+ *
+ * @param {HTMLMediaElement} mediaEl - the <video> whose play() was refused.
+ * @returns {() => void} cleanup — removes every listener it added.
+ */
+export function armVideoPlayRetry(mediaEl) {
+    return armPlayRetry(mediaEl, VIDEO_GESTURE_EVENTS, 'video', true);
+}
+
+/**
+ * @param {HTMLMediaElement} mediaEl
+ * @param {string[]} events - the gesture events listened to on window.
+ * @param {string} what - "audio" or "video", for the log line.
+ * @param {boolean} untilPlaying - also disarm on the element's "playing".
+ * @returns {() => void}
+ */
+function armPlayRetry(mediaEl, events, what, untilPlaying) {
     if (!mediaEl) return () => {};
 
     const existing = armed.get(mediaEl);
     if (existing) return existing;
 
     const cleanup = () => {
-        for (const ev of GESTURE_EVENTS) {
+        for (const ev of events) {
             window.removeEventListener(ev, onGesture, true);
         }
+        if (untilPlaying) mediaEl.removeEventListener('playing', cleanup);
         armed.delete(mediaEl);
     };
 
@@ -81,7 +114,7 @@ export function armAudioPlayRetry(mediaEl) {
             const p = mediaEl.play();
             if (p && p.then) {
                 p.then(() => {
-                    console.log('[audioAutoplay] audio resumed on user gesture');
+                    console.log(`[audioAutoplay] ${what} resumed on user gesture`);
                     cleanup();
                 }).catch(() => {
                     /* stay armed — the next gesture gets another try */
@@ -95,9 +128,10 @@ export function armAudioPlayRetry(mediaEl) {
         }
     };
 
-    for (const ev of GESTURE_EVENTS) {
+    for (const ev of events) {
         window.addEventListener(ev, onGesture, true);
     }
+    if (untilPlaying) mediaEl.addEventListener('playing', cleanup);
     armed.set(mediaEl, cleanup);
     return cleanup;
 }

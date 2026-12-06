@@ -986,6 +986,22 @@ body.streaming-active::after {
     white-space: nowrap;
 }
 
+/* The browser waits for a tap or a click to start the picture (its autoplay
+   rule, webrtc-media): one line under the steps says so. */
+.startup-hint {
+    margin-top: 6px;
+    max-width: 90vw;
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 0.2px;
+    color: rgba(255, 255, 255, 0.95);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.startup-hint[hidden] {
+    display: none;
+}
+
 /* ── Loader — thin track + single smooth sweeping arc ──────────────────── */
 .startup-loader {
     position: relative;

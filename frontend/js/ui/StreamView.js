@@ -332,6 +332,17 @@ const MOBILE_CURSOR_CLIENT_DRAWN = true;
 const GAMING_HINT_SHOW_MS = 5000;
 
 /**
+ * How long a stream whose <video> the browser would not start waits for the
+ * tap or click that starts it (webrtc-media). Past it, the stream goes on as
+ * one that showed no video: a page left alone does not hold the host's
+ * session, its encoder or a seat for ever.
+ */
+export const PLAY_WAIT_CAP_MS = 60000;
+
+/** The no-video watchdog: a connected stream that showed nothing by then. */
+const NO_VIDEO_MS = 15000;
+
+/**
  * How long to wait for the host's first position before placing the pointer
  * in the middle of the picture anyway. A host that predates `cursorpos` sends
  * the shape and nothing else; without this the phone would have no pointer at
@@ -4605,6 +4616,8 @@ export class StreamView {
     _markFirstFrame() {
         const first = !this._firstFrameRendered;
         this._firstFrameRendered = true;
+        // A tap started the picture, if one was waited for.
+        this._endPlayWait();
         // Whatever this view was showing in place of a picture is now stale.
         this._clearStalePoster();
         this.setStatus('live', 'Live');
@@ -5840,6 +5853,81 @@ export class StreamView {
     }
 
     /**
+     * Arm the no-video watchdog (NO_VIDEO_MS), unless the stream already waits
+     * for the tap that starts its <video> (_onVideoPlayRefused), whose own
+     * cap then stands in for it.
+     */
+    _armNoVideoWatchdog() {
+        if (this._noVideoTimer) clearTimeout(this._noVideoTimer);
+        this._noVideoTimer = null;
+        if (this._playWaitTimer) return;
+        this._noVideoTimer = setTimeout(() => {
+            this._noVideoTimer = null;
+            this._noVideo(NO_VIDEO_MS / 1000 + 's after connect');
+        }, NO_VIDEO_MS);
+    }
+
+    /**
+     * No picture ever came on a transport that connected: the decode/render
+     * path is the one at fault. Handed to the transport chain (decoder_unsupported
+     * when WebCodecs decoded nothing, no_video otherwise), or the stream ends.
+     * @param {string} why - for the log line.
+     */
+    _noVideo(why) {
+        if (this._firstFrameRendered || this._quitting || this._manualQuitting) return;
+        const webcodecs = this._transport !== 'webrtc-media';
+        const reason = webcodecs && this.stats.decoded === 0 ? 'decoder_unsupported' : 'no_video';
+        console.error('[StreamView] No video ' + why + ' (' + reason + ')');
+        if (this._reportConnectionFailed(reason)) return;
+        this.setStatus('error', 'No video received');
+        this.quit();
+    }
+
+    /**
+     * The browser would not start the <video> on its own (webrtc-media; its
+     * autoplay rule): it waits for a tap, a click or a key, which the
+     * transport replays it on. Said on the startup screen, and the no-video
+     * watchdog waits with it, up to PLAY_WAIT_CAP_MS after the refusal.
+     */
+    _onVideoPlayRefused() {
+        if (this._firstFrameRendered || this._quitting || this._manualQuitting) return;
+        if (this._playWaitTimer) return;
+        console.warn('[StreamView] The browser waits for a tap or a click to show the picture');
+        if (this._noVideoTimer) clearTimeout(this._noVideoTimer);
+        this._noVideoTimer = null;
+        this._showPlayHint(true);
+        this._playWaitTimer = setTimeout(() => {
+            this._playWaitTimer = null;
+            this._showPlayHint(false);
+            if (this.webrtc && typeof this.webrtc.dropVideoRetry === 'function')
+                this.webrtc.dropVideoRetry();
+            this._noVideo('after ' + PLAY_WAIT_CAP_MS / 1000 + ' s without a tap or a click');
+        }, PLAY_WAIT_CAP_MS);
+    }
+
+    /** The wait for that tap ends: the picture came, or the stream ends. */
+    _endPlayWait() {
+        if (this._playWaitTimer) clearTimeout(this._playWaitTimer);
+        this._playWaitTimer = null;
+        this._showPlayHint(false);
+    }
+
+    /** The startup screen's line asking for the tap that starts the picture. */
+    _showPlayHint(on) {
+        const overlay = this._startupOverlay;
+        if (!overlay) return;
+        let el = overlay.querySelector('.startup-hint');
+        if (on && !el) {
+            el = document.createElement('div');
+            el.className = 'startup-hint';
+            el.setAttribute('role', 'status');
+            el.textContent = t('stream.tapToShowPicture');
+            overlay.appendChild(el);
+        }
+        if (el) el.hidden = !on;
+    }
+
+    /**
      * The link went after it had connected: hand the ending to MoonlightApp
      * (onLinkLost), which asks the host how the stream ended before anything
      * shows. Once: a transport error comes with its close. Returns false when
@@ -5909,17 +5997,7 @@ export class StreamView {
             // e.g. WebCodecs can't decode on a GPU-less box while the native
             // <video> path would. Hand it to the transport chain instead of
             // sitting on the "Waiting for stream" overlay forever.
-            if (this._noVideoTimer) clearTimeout(this._noVideoTimer);
-            this._noVideoTimer = setTimeout(() => {
-                if (this._firstFrameRendered || this._quitting || this._manualQuitting) return;
-                const webcodecs = this._transport !== 'webrtc-media';
-                const reason =
-                    webcodecs && this.stats.decoded === 0 ? 'decoder_unsupported' : 'no_video';
-                console.error('[StreamView] No video 15s after connect (' + reason + ')');
-                if (this._reportConnectionFailed(reason)) return;
-                this.setStatus('error', 'No video received');
-                this.quit();
-            }, 15000);
+            this._armNoVideoWatchdog();
 
             // Start ping timer for browser-side RTT measurement.
             // Sends a ping every 2s on the input DC; backend echoes back a pong.
@@ -6208,6 +6286,8 @@ export class StreamView {
             );
             this._reportConnectionFailed(NO_LOCAL_UDP);
         };
+        // The browser would not start the <video> (webrtc-media only).
+        this.webrtc.onVideoBlocked = () => this._onVideoPlayRefused();
         // Video frames: DataChannel mode uses WebCodecs callbacks
         if (this._transport !== 'webrtc-media') {
             this.webrtc.onVideo = (frame, isKeyframe, backendTs, frameId, zones) =>
@@ -14984,6 +15064,7 @@ export class StreamView {
             clearTimeout(this._noVideoTimer);
             this._noVideoTimer = null;
         }
+        this._endPlayWait();
         if (this._overlayEl) {
             this._overlayEl.style.display = 'none';
         }

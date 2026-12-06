@@ -1017,6 +1017,7 @@
         "connecting": "Bağlanıyor...",
         "startingVideo": "Video yayını başlatılıyor...",
         "streamReady": "Yayın hazır!",
+        "tapToShowPicture": "Görüntüyü göstermek için dokunun veya tıklayın.",
         "signalAcquired": "SİNYAL ALINDI",
         "fullscreen": "Tam ekran",
         "enterFullscreen": "Tam ekrana geç",

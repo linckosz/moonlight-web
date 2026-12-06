@@ -1017,6 +1017,7 @@
         "connecting": "正在连接…",
         "startingVideo": "正在启动视频串流…",
         "streamReady": "串流就绪！",
+        "tapToShowPicture": "轻触或点击以显示画面。",
         "signalAcquired": "已获取信号",
         "fullscreen": "全屏",
         "enterFullscreen": "进入全屏",
