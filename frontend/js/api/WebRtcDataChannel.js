@@ -175,7 +175,7 @@ export class WebRtcDataChannel {
         this.onSessionEnded = null; // () the owner ended the session we were invited to
         this.onHostEnded = null; // () the host ended the stream on purpose (app closed there)
         this.onHostLost = null; // () the host side failed (Sunshine crashed, encoder died)
-        // (udpCount, iceConnected) this pc's gathering ended (util/LocalUdp.js)
+        // (udpCount, iceConnected, anyCount) this pc's gathering ended (util/LocalUdp.js)
         this.onGatheringEnd = null;
 
         // Stats
@@ -894,12 +894,16 @@ export class WebRtcDataChannel {
         console.log('[WebRTC] ICE servers:', JSON.stringify(iceServers));
 
         this.pc = new RTCPeerConnection(config);
-        // This pc's own UDP candidates, judged when its gathering ends.
+        // This pc's own candidates (UDP ones, and all), judged when its gathering ends.
         const localUdp = new LocalUdpCount();
         const gatheringEnded = () => {
             if (typeof this.onGatheringEnd !== 'function') return;
             const state = this.pc ? this.pc.iceConnectionState : '';
-            this.onGatheringEnd(localUdp.count, state === 'connected' || state === 'completed');
+            this.onGatheringEnd(
+                localUdp.count,
+                state === 'connected' || state === 'completed',
+                localUdp.any,
+            );
         };
         this.pc.onicegatheringstatechange = () => {
             if (this.pc && this.pc.iceGatheringState === 'complete' && localUdp.end())

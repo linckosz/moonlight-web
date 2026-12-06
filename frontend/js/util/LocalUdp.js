@@ -31,6 +31,13 @@
 export const NO_LOCAL_UDP = 'no_local_udp';
 
 /**
+ * The failure reason of a rung whose connection signalled no candidate at all:
+ * no host one, no reflexive one, TCP included. No rung of this launch can
+ * pair; a "-udp" rung ends with it too, since it has no UDP one either.
+ */
+export const NO_LOCAL_CANDIDATE = 'no_local_candidate';
+
+/**
  * A candidate this browser signals that can carry UDP: host (an mDNS name
  * counts), server-reflexive or peer-reflexive. A relay never does here: the
  * transports drop it, there is no TURN server.
@@ -58,10 +65,34 @@ export function isLocalUdp(candidate) {
     return line !== '';
 }
 
-/** The UDP candidates one RTCPeerConnection signals, until its gathering ends. */
+/**
+ * A candidate this browser signals, of any protocol, that could pair: every
+ * one but a relay. Read the way isLocalUdp reads it: a line that says
+ * something and cannot be read counts, an empty line does not.
+ *
+ * @param {RTCIceCandidate|{candidate?: string, type?: string}|string|null|undefined} candidate
+ * @returns {boolean}
+ */
+export function isLocalCandidate(candidate) {
+    const obj = candidate && typeof candidate === 'object' ? candidate : null;
+    const type = obj && typeof obj.type === 'string' ? obj.type.toLowerCase() : '';
+    if (type) return type !== 'relay';
+    const line = (
+        typeof candidate === 'string' ? candidate : String((obj && obj.candidate) || '')
+    ).trim();
+    const m = /^(?:a=)?candidate:\S+ \d+ \S+ \d+ \S+ \d+ typ (\S+)/i.exec(line);
+    if (m) return m[1].toLowerCase() !== 'relay';
+    return line !== '';
+}
+
+/**
+ * The candidates one RTCPeerConnection signals, until its gathering ends:
+ * those that carry UDP (count), and all of them (any).
+ */
 export class LocalUdpCount {
     constructor() {
         this.count = 0;
+        this.any = 0;
         this.ended = false;
     }
 
@@ -74,6 +105,7 @@ export class LocalUdpCount {
         if (this.ended) return false;
         if (candidate === null || candidate === undefined) return this.end();
         if (isLocalUdp(candidate)) this.count++;
+        if (isLocalCandidate(candidate)) this.any++;
         return false;
     }
 
@@ -97,4 +129,16 @@ export class LocalUdpCount {
  */
 export function endsForNoLocalUdp({ mode, connected, count }) {
     return /-udp$/.test(String(mode || '')) && connected !== true && count === 0;
+}
+
+/**
+ * Whether the rung ends once its gathering ended because this browser
+ * signalled no candidate at all: any rung but wss, ICE not connected, and a
+ * count of none that the transport did give (an unknown count never ends it).
+ *
+ * @param {{mode?: string, connected?: boolean, any?: number}} at
+ * @returns {boolean}
+ */
+export function endsForNoLocalCandidate({ mode, connected, any }) {
+    return /-(udp|tcp)$/.test(String(mode || '')) && connected !== true && any === 0;
 }

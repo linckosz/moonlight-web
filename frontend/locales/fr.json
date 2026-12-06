@@ -1232,6 +1232,7 @@
         "connectFailed": "Connexion {{from}} échouée — tentative avec {{to}}…",
         "allFailed": "Échec de la connexion — tous les modes de transport ont échoué",
         "noDecoder": "Échec de la connexion — ce navigateur n'a pas pu décoder la vidéo. Choisissez H.264 dans Paramètres de streaming → Codec vidéo, ou ouvrez cette page dans un autre navigateur.",
+        "noCandidate": "Ce navigateur ne donne aucune adresse réseau au stream (un réglage de confidentialité). Si ce serveur a un lien, ouvrez MoonlightWeb par ce lien ; sinon, autorisez-la dans les réglages du navigateur.",
         "identityRefused": "Cet hôte n'a pas pu prouver son identité, le stream n'a donc pas été lancé. Si MoonlightWeb y a été réinstallé, appairez à nouveau ce navigateur avec un PIN.",
         "keyRefused": "Cet hôte a refusé ce navigateur, le stream n'a donc pas été lancé. Appairez-le à nouveau avec un PIN.",
         "hostKeyMissing": "Ce navigateur n'a plus la clé de cet hôte : il n'a pas pu le vérifier, le stream n'a donc pas été lancé. Appairez-le à nouveau avec un PIN.",

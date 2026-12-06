@@ -1232,6 +1232,7 @@
         "connectFailed": "{{from}} connection failed — trying {{to}}…",
         "allFailed": "Connection failed — all transport modes failed",
         "noDecoder": "Connection failed — this browser could not decode the video. Choose H.264 in Streaming Settings → Video Codec, or open this page in another browser.",
+        "noCandidate": "This browser gives the stream no network address (a privacy setting). If this server has a link, open MoonlightWeb with it; otherwise allow it in the browser's settings.",
         "identityRefused": "This host could not prove its identity, so the stream was not started. If MoonlightWeb was reinstalled on it, pair this browser again with a PIN.",
         "keyRefused": "This host refused this browser, so the stream was not started. Pair it again with a PIN.",
         "hostKeyMissing": "This browser no longer holds this host's key, so it could not check the host and the stream was not started. Pair it again with a PIN.",

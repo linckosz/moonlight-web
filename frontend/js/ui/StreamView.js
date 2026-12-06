@@ -51,7 +51,12 @@ import { HidPassthrough } from '../hid/HidPassthrough.js';
 import { GamepadRemapDialog } from './GamepadRemapDialog.js';
 import { padKey, padName } from '../stream/gamepadMapping.js';
 import { armAudioPlayRetry } from '../util/audioAutoplay.js';
-import { NO_LOCAL_UDP, endsForNoLocalUdp } from '../util/LocalUdp.js';
+import {
+    NO_LOCAL_CANDIDATE,
+    NO_LOCAL_UDP,
+    endsForNoLocalCandidate,
+    endsForNoLocalUdp,
+} from '../util/LocalUdp.js';
 import {
     NalParser,
     splitNals,
@@ -6275,11 +6280,19 @@ export class StreamView {
             Toast.error(t('stream.webrtcError'));
         };
         // The pc's gathering ended with not one UDP candidate of this
-        // browser's own (util/LocalUdp.js): a "-udp" rung can never pair. Handed
-        // to the chain at once, instead of at the end of its ICE time.
-        this.webrtc.onGatheringEnd = (udpCount, iceConnected) => {
+        // browser's own (util/LocalUdp.js): a "-udp" rung can never pair. With
+        // no candidate at all, no rung can (a "-tcp" one neither). Handed to the
+        // chain at once, instead of at the end of its ICE time.
+        this.webrtc.onGatheringEnd = (udpCount, iceConnected, anyCount) => {
             if (this._quitting || this._manualQuitting || this._everConnected) return;
             const mode = this._transportMode;
+            if (endsForNoLocalCandidate({ mode, connected: iceConnected, any: anyCount })) {
+                console.warn(
+                    `[StreamView] ${mode}: no candidate of this browser's own — this rung cannot pair`,
+                );
+                this._reportConnectionFailed(NO_LOCAL_CANDIDATE);
+                return;
+            }
             if (!endsForNoLocalUdp({ mode, connected: iceConnected, count: udpCount })) return;
             console.warn(
                 `[StreamView] ${mode}: no UDP candidate of this browser's own — this rung cannot pair`,

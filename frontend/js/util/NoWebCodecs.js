@@ -28,13 +28,21 @@ export const NO_WEBCODECS_TRANSPORT = 'webrtc-media-udp';
  * launch: the chain walks forward and never skips one, so those at or below
  * the current index were tried. The transports' ('transport.allFailed')
  * otherwise: a MediaTrack transport that failed is a matter of the path.
+ * For any other last failure, a launch where every rung that failed signalled
+ * no candidate of the browser's own ends on 'transport.noCandidate': a browser
+ * setting, not the path.
  * @param {string} reason the last failure
  * @param {string[]} chain the transports of this launch
  * @param {number} cur the index of the transport that failed last
- * @returns {'transport.noDecoder'|'transport.allFailed'}
+ * @param {{noCandidate?: boolean}} [launch] what this launch learnt
+ * @returns {'transport.noDecoder'|'transport.noCandidate'|'transport.allFailed'}
  */
-export function chainEndKey(reason, chain, cur) {
-    if (reason !== 'decoder_unsupported') return 'transport.allFailed';
+export function chainEndKey(reason, chain, cur, launch = {}) {
+    if (reason !== 'decoder_unsupported') {
+        return launch && launch.noCandidate === true
+            ? 'transport.noCandidate'
+            : 'transport.allFailed';
+    }
     const tried = (chain || []).slice(0, Math.max(0, cur) + 1);
     return tried.some((m) => String(m).startsWith('webrtc-media'))
         ? 'transport.allFailed'

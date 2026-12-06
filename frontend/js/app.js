@@ -140,7 +140,7 @@ import {
     wantsOwnVideo,
 } from './util/NoWebCodecs.js';
 import { usableRung } from './util/RungWalk.js';
-import { NO_LOCAL_UDP } from './util/LocalUdp.js';
+import { NO_LOCAL_CANDIDATE, NO_LOCAL_UDP } from './util/LocalUdp.js';
 import {
     startRefreshRateMonitor,
     currentRefreshMilliHz,
@@ -2835,6 +2835,9 @@ export const MoonlightApp = {
             // No UDP candidate of this browser's own on a rung of this launch
             // (_onTransportFailed): asked again by every launch.
             this._noLocalUdp = false;
+            // Every rung of this launch that failed signalled no candidate at
+            // all (_onTransportFailed): undefined until one fails.
+            this._noCandidateAtAll = undefined;
         }
 
         // Store host/app for HEVC fallback re-launch
@@ -5229,7 +5232,11 @@ export const MoonlightApp = {
         // no "-udp" rung of this launch can pair, the retry included. Kept for
         // this launch only and never written to UdpMemory: the next launch
         // asks again.
-        const noLocalUdp = reason === NO_LOCAL_UDP;
+        // No candidate at all is no UDP one either. Whether every failed rung
+        // of this launch had none picks the words at the end of the chain.
+        const noLocalCandidate = reason === NO_LOCAL_CANDIDATE;
+        this._noCandidateAtAll = this._noCandidateAtAll !== false && noLocalCandidate;
+        const noLocalUdp = reason === NO_LOCAL_UDP || noLocalCandidate;
         if (noLocalUdp) this._noLocalUdp = true;
         if (cur === 0 && (iceTimedOut || noLocalUdp)) this._firstTransportRetried = true;
         if (cur === 0 && !this._firstTransportRetried && !decoderFail && !iceTimedOut) {
@@ -5262,8 +5269,15 @@ export const MoonlightApp = {
                 `[MW] All transports failed (last: ${chain[cur] || '?'}, reason: ${reason})`,
             );
             // A decoder that showed nothing, with no MediaTrack transport in
-            // this launch: the browser's words, not the network's.
-            Toast.error(t(chainEndKey(reason, chain, cur)));
+            // this launch: the browser's words, not the network's. No
+            // candidate of the browser's on any rung: its words too.
+            Toast.error(
+                t(
+                    chainEndKey(reason, chain, cur, {
+                        noCandidate: this._noCandidateAtAll === true,
+                    }),
+                ),
+            );
             // quit() fires onQuit → _onStreamingQuit, which handles navigation
             // back to the apps view. silent: suppress the "Stream end" toast.
             this._endAfterFailedLaunch();
