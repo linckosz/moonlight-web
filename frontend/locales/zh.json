@@ -620,7 +620,7 @@
         "keyboardMappingDesc": "实验性功能：将任意按键作为另一个按键发送到主机，或将其禁用。由此浏览器为所有主机保存，从下一次串流开始生效。",
         "keyMappingHint": "每一行将一个物理按键作为另一个按键发送到主机。目标留空即可禁用该按键。串流自身的快捷键（Shift+Ctrl+Alt+…）始终不变。浏览器无法捕获所有系统快捷键。",
         "keyMappingExample": "例如，从 Windows 电脑到 macOS 主机：AltLeft → MetaLeft 和 MetaLeft → AltLeft。",
-        "keyMappingSwapNote": "移动 Cmd（Meta）或 Ctrl 的行将替代这些按键的“在 Mac 与 PC 之间保留我的快捷键”。",
+        "keyMappingSwapNote": "映射 Cmd（Meta）或 Ctrl 的行，会替代这些按键上的“在 Mac 与 PC 之间保留我的快捷键”。",
         "keyMappingFrom": "按键",
         "keyMappingTo": "发送为",
         "keyMappingRemove": "移除",
