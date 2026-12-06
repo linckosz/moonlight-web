@@ -289,9 +289,11 @@ export class ShareBoard {
                 this._secrets.delete(s.slot);
             }
         }
+        // A device that joined the stream (issue #68) has no link here, and
+        // the server refuses to hand one out.
         await Promise.all(
             this.slots
-                .filter((s) => s.state !== 'off' && !this._secrets.has(s.slot))
+                .filter((s) => s.state !== 'off' && !s.joined && !this._secrets.has(s.slot))
                 .map((s) => this._fetchSecrets(s.slot)),
         );
         for (const s of this.slots) {
@@ -319,6 +321,7 @@ export class ShareBoard {
             this.slots.map((s) => [
                 s.slot,
                 s.state,
+                s.joined === true,
                 s.name,
                 s.permissions?.gamepad,
                 s.permissions?.keyboardMouse,
@@ -583,6 +586,7 @@ export class ShareBoard {
     }
 
     _playerRowHtml(row, index) {
+        if (row.joined) return this._joinedRowHtml(row, index);
         const slot = row.slot;
         const busy = this._busySlots.has(slot);
         const state = row.state || 'off';
@@ -636,6 +640,33 @@ export class ShareBoard {
                 </span>
             </div>
             ${this._detailHtml(row)}
+          </div>
+        `;
+    }
+
+    /**
+     * A device that joined the stream itself (multi_session_enabled, issue
+     * #68): listed, and managed by nobody from here, so no inputs, no button
+     * and no link.
+     */
+    _joinedRowHtml(row, index) {
+        const name = row.name || t('sharing.playerN', { n: index + 1 });
+        const level = row.access_level || 'viewer';
+        return `
+          <div class="share-player share-player-joined" data-state="joined" data-slot="${row.slot}"
+               ${row.streaming ? 'data-streaming="1"' : ''}>
+            <div class="share-brow" data-state="joined" data-slot="${row.slot}"
+                 ${row.streaming ? 'data-streaming="1"' : ''}>
+                <span class="status-icon ready">${Icons.monitor}</span>
+                <span class="share-brow-state">${escapeHtml(t('sharing.state.joined'))}</span>
+                <span class="share-brow-id">
+                    <span class="share-name-text">${escapeHtml(name)}</span>
+                    <span class="share-brow-hint">${escapeHtml(this._hintFor(row))}</span>
+                </span>
+                <span class="share-access-badge" data-level="${escapeHtml(level)}">${escapeHtml(
+                    t(`sharing.access.${level}`),
+                )}</span>
+            </div>
           </div>
         `;
     }
@@ -925,7 +956,7 @@ export class ShareBoard {
                 if (typeof data?.link_address === 'string') this._linkAddress = data.link_address;
                 // A live row keeps its token and PIN: only the address in front
                 // of them moved, so its link is read again.
-                const live = this.slots.filter((s) => s.state !== 'off');
+                const live = this.slots.filter((s) => s.state !== 'off' && !s.joined);
                 live.forEach((s) => this._secrets.delete(s.slot));
                 await this._write(() => Promise.all(live.map((s) => this._fetchSecrets(s.slot))));
             } catch (err) {
@@ -938,6 +969,8 @@ export class ShareBoard {
     }
 
     _wirePlayerRow(row) {
+        // A joined device's row has nothing to wire.
+        if (row.joined) return;
         const slot = row.slot;
         const el = /** @type {HTMLElement} */ (
             this.board.querySelector(`.share-brow[data-slot="${slot}"]`)

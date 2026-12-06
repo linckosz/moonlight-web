@@ -172,7 +172,7 @@ export class WebRtcDataChannel {
         this.onStats = null; // (msg: object) stats/pong messages from backend
         this.onTakeover = null; // () session taken over by another device
         this.onRevoked = null; // () this device's access was revoked by the admin
-        this.onSessionEnded = null; // () the owner ended the session we were invited to
+        this.onSessionEnded = null; // (notice) the stream ended: the owner, the tray, or nobody used it
         this.onHostEnded = null; // () the host ended the stream on purpose (app closed there)
         this.onHostLost = null; // () the host side failed (Sunshine crashed, encoder died)
         // (udpCount, iceConnected, anyCount) this pc's gathering ended (util/LocalUdp.js)
@@ -1179,7 +1179,7 @@ export class WebRtcDataChannel {
                     } else if (msg.type === 'revoked') {
                         if (this.onRevoked) this.onRevoked();
                     } else if (msg.type === 'session-ended') {
-                        if (this.onSessionEnded) this.onSessionEnded();
+                        if (this.onSessionEnded) this.onSessionEnded(msg);
                     } else if (msg.type === 'host-ended') {
                         if (this.onHostEnded) this.onHostEnded();
                     } else if (msg.type === 'host-lost') {
@@ -2024,7 +2024,7 @@ export class WebRtcDataChannel {
                 } else if (msg.type === 'revoked' && this.onRevoked) {
                     this.onRevoked();
                 } else if (msg.type === 'session-ended' && this.onSessionEnded) {
-                    this.onSessionEnded();
+                    this.onSessionEnded(msg);
                 } else if (msg.type === 'host-ended' && this.onHostEnded) {
                     this.onHostEnded();
                 } else if (msg.type === 'host-lost' && this.onHostLost) {
@@ -2095,7 +2095,7 @@ export class WebRtcDataChannel {
                 } else if (msg.type === 'revoked') {
                     if (this.onRevoked) this.onRevoked();
                 } else if (msg.type === 'session-ended') {
-                    if (this.onSessionEnded) this.onSessionEnded();
+                    if (this.onSessionEnded) this.onSessionEnded(msg);
                 } else if (msg.type === 'host-ended') {
                     if (this.onHostEnded) this.onHostEnded();
                 } else if (msg.type === 'host-lost') {

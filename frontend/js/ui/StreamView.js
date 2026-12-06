@@ -176,9 +176,9 @@ import { keyMapperFor, normalizeMappings, touchesCmdCtrl } from '../util/KeyMapp
 import { shortcutsGridHtml, shortcutsTitle } from '../util/shortcutsHelp.js';
 import { Icons } from './icons.js';
 import { ShareMenu } from './ShareMenu.js';
-import { BoothPinMenu } from './BoothPinMenu.js';
 import { GuestPresence } from './SharePresence.js';
-import { boothTakeoverBody } from './BoothText.js';
+import { idleEndBody, leftStreamText } from './MultiSessionText.js';
+import { noticeDialog } from './ConfirmDialog.js';
 import { openSupportPage, showSupportButton } from '../util/supportNudge.js';
 import { BMC_LOGO } from './bmcLogo.js';
 import { fitStreamBrand } from './streamBrandFit.js';
@@ -1797,13 +1797,13 @@ export class StreamView {
         this.webrtc.onStats = (msg) => this._handleStatsMessage(msg);
 
         // Session taken over by another device → graceful cyberpunk exit.
-        this.webrtc.onTakeover = (notice) => this._handleTakeover(notice);
+        this.webrtc.onTakeover = () => this._handleTakeover();
 
         // Device access revoked by the admin → same forced-exit path.
         this.webrtc.onRevoked = () => this._handleRevoked();
 
         // The owner stopped the session a player was invited to.
-        this.webrtc.onSessionEnded = () => this._handleSessionEnded();
+        this.webrtc.onSessionEnded = (notice) => this._handleSessionEnded(notice);
 
         // The host ended the stream on purpose (the app was closed there).
         this.webrtc.onHostEnded = () => this._handleHostEnded();
@@ -5030,14 +5030,6 @@ export class StreamView {
         // model is settled. Gate on the declared capability, not the product
         // name: the day this comes back, it comes back for every co-op backend.
         if (this.host?.supportsLobbies === true) return;
-        // A booth with stream PINs (booth_stream_pin, issue #68): the stream's
-        // PIN where Share would be, in place of the links.
-        if (BackendClient.boothPinMode) {
-            const pin = new BoothPinMenu(header, quitBtn, this.host);
-            this._shareMenu = pin;
-            pin.mount();
-            return;
-        }
         // Booth mode (--noadmin) lets no guest in, unless the owner set
         // share_in_booth_mode (issue #40).
         if (BackendClient.adminLocked && !BackendClient.boothShare) return;
@@ -14362,12 +14354,10 @@ export class StreamView {
     /**
      * The session was taken over by another device. Show a 2s cyberpunk
      * "connection terminated" transition, then quit. Guarded so the generic
-     * onClose disconnect path stays silent. In a booth whose streams have
-     * PINs, @p notice says how and by which machine (issue #68).
-     * @param {any} [notice]
+     * onClose disconnect path stays silent.
      */
-    _handleTakeover(notice) {
-        this._handleForcedExit(t('stream.takenOverTitle'), boothTakeoverBody(notice));
+    _handleTakeover() {
+        this._handleForcedExit(t('stream.takenOverTitle'), t('stream.takenOverBody'));
     }
 
     /**
@@ -14387,15 +14377,30 @@ export class StreamView {
      * Anyone else hears it when the host's tray disconnected them (a TV on
      * plain HTTP, a browser): the calm exit of a stream ended on purpose,
      * saying where.
+     *
+     * A stream nobody used for the idle time (@p notice: {reason: 'idle',
+     * idle_minutes}) says so instead, to everyone on it; the owner reads it
+     * in a notice that stays until OK, since nobody was there to see it go.
+     * @param {any} [notice] what the end notice says beyond itself
      */
-    _handleSessionEnded() {
+    _handleSessionEnded(notice) {
+        const idle = idleEndBody(notice);
         if (!this._playerMode) {
             if (this._quitting || this._takenOver || this._manualQuitting || this._standby) return;
+            if (idle) {
+                this._handleCalmExit(t('multiSession.idleTitle'), escapeHtml(idle), () =>
+                    noticeDialog(t('multiSession.idleTitle'), idle),
+                );
+                return;
+            }
             this._handleCalmExit(t('stream.stoppedOnHostTitle'), t('stream.stoppedOnHostBody'));
             return;
         }
         this._sessionEndedByOwner = true;
-        this._handleForcedExit(t('player.endedTitle'), t('player.endedBody'));
+        // The page after it (PlayerJoinView, or a joined device's app list)
+        // says why.
+        this._sessionEndNotice = notice || null;
+        this._handleForcedExit(t('player.endedTitle'), idle || t('player.endedBody'));
     }
 
     /**
@@ -14439,8 +14444,9 @@ export class StreamView {
      * session is already gone, and the backend cleans up the slot on its own).
      * @param {string} title
      * @param {string} body
+     * @param {() => void} [after] once the stream is gone
      */
-    _handleCalmExit(title, body) {
+    _handleCalmExit(title, body, after) {
         this._manualQuitting = true;
         this.connected = false;
         // The relay closes its channels right after the notice: keep that
@@ -14473,7 +14479,10 @@ export class StreamView {
             try {
                 el.classList.add('is-closing');
             } catch (e) {}
-            this._playPowerOff(() => this.quit({ takenOver: true }));
+            this._playPowerOff(() => {
+                this.quit({ takenOver: true });
+                if (after) after();
+            });
         }, 1200);
     }
 
@@ -14530,12 +14539,20 @@ export class StreamView {
     _handleManualQuit(opts = {}) {
         if (this._quitting || this._takenOver || this._manualQuitting) return;
         // With people watching, Stop is two different intentions. Ask which one
-        // before the exit animation starts, not after.
-        if (opts.keepHostSession === undefined && this.hasActiveShare()) {
+        // before the exit animation starts, not after. Not with several devices
+        // on one stream (multi_session_enabled): a Stop there leaves, and the
+        // app stays for whoever is still on it, which the server decides.
+        if (
+            opts.keepHostSession === undefined &&
+            !BackendClient.multiSession &&
+            this.hasActiveShare()
+        ) {
             this._askShareExit();
             return;
         }
         this._manualQuitting = true;
+        // Its own Stop, or a guest's own Leave: the page after it says nothing.
+        this._leftByHand = true;
         this.connected = false;
 
         // Pre-build the apps view in the background during the ~1.8s exit
@@ -15274,17 +15291,22 @@ export class StreamView {
                 if (keepHostSession) quitExtras.keep_host_session = true;
                 if (quitApp) quitExtras.quit_app = true;
                 if (dualFailed) quitExtras.dual_failed = true;
-                await BackendClient.quitApp(this.host.uuid, quitExtras);
+                const answer = await BackendClient.quitApp(this.host.uuid, quitExtras);
                 this.webrtc.close();
                 if (!silent) {
                     await Toast.dismissAll();
+                    // Several devices on one stream: this one only left it, and
+                    // the app keeps running for the others.
+                    const left = leftStreamText(answer);
+                    if (left) Toast.info(left);
                     // Say where the app went: still running, and where to get
                     // back to it — the viewer used to it closing would look for it.
-                    Toast.success(
-                        this.host && this.host.resumableApps && !quitApp
-                            ? t('stream.streamEndAppRunning')
-                            : t('stream.streamEnd'),
-                    );
+                    else
+                        Toast.success(
+                            this.host && this.host.resumableApps && !quitApp
+                                ? t('stream.streamEndAppRunning')
+                                : t('stream.streamEnd'),
+                        );
                 }
             } catch (err) {
                 console.warn('[StreamView] Quit failed:', err);

@@ -44,8 +44,12 @@ export type StreamTransport = (WebRtcDataChannel | WebRtcMedia) & {
     onTakeover?: (() => void) | null;
     /** This device's access was revoked by an admin. */
     onRevoked?: (() => void) | null;
-    /** The owner ended the shared session this player was invited to. */
-    onSessionEnded?: (() => void) | null;
+    /**
+     * The stream ended on purpose: the owner ended the session this player was
+     * invited to, the host's tray disconnected this viewer, or nobody used the
+     * stream for the idle time ({reason: 'idle', idle_minutes}).
+     */
+    onSessionEnded?: ((notice?: { reason?: string; idle_minutes?: number }) => void) | null;
 
     /**
      * Surface ICE failure as an error so MoonlightApp can relaunch on the next

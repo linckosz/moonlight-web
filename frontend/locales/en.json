@@ -19,7 +19,8 @@
         "unknown": "Unknown",
         "verifying": "Verifying...",
         "add": "Add",
-        "confirm": "Confirm"
+        "confirm": "Confirm",
+        "ok": "OK"
     },
     "header": {
         "serverSettings": "Server Settings",
@@ -1326,7 +1327,8 @@
         "state": {
             "off": "Off",
             "shared": "Shared",
-            "binded": "Binded"
+            "binded": "Binded",
+            "joined": "Joined"
         },
         "nameLabel": "Name",
         "access": {
@@ -1365,31 +1367,35 @@
         "unavailable": "Session sharing is not available on this server.",
         "openFailed": "Could not open this invitation."
     },
-    "booth": {
-        "pin": "PIN",
-        "pinTitle": "This stream's PIN: another device of this booth enters it to join",
-        "panelTitle": "Stream PIN",
-        "newPin": "New PIN",
-        "level": "Level",
-        "remove": "Remove",
-        "noGuests": "Nobody has joined yet.",
-        "panelNote": "Anyone who sees this PIN on a device this booth knows can join, or start another game, which ends yours. The PIN changes after each use.",
-        "pinChangedFailures": "Wrong PINs were tried: the PIN changed.",
+    "multiSession": {
         "inUseTitle": "{{host}} is in use",
-        "inUsePlaying": "{{owner}} is playing {{app}}.",
-        "inUseHint": "Enter the PIN shown at the top right of their screen.",
+        "inUsePlaying": "{{owner}} is playing {{app}}. Join their stream to play along.",
+        "inUsePin": "{{owner}} is playing {{app}}. To join, enter the PIN the person who runs this MoonlightWeb gave you.",
+        "pin": "PIN",
         "join": "Join their stream",
-        "startInstead": "Start {{app}} instead (ends theirs)",
+        "someone": "Someone",
         "wrongPin": "Wrong PIN. {{n}} tries left.",
         "wrongPinOne": "Wrong PIN. 1 try left.",
         "tooManyTries": "Too many tries. Try again in {{s}} s.",
-        "roomFull": "All 4 guest seats are taken.",
+        "roomFull": "This stream already has its 8 devices.",
         "streamEnded": "Their stream has just ended: you can start yours.",
-        "needsPairing": "This device has to be paired again before it can use a PIN.",
-        "ownerOnly": "Only the device streaming this PC can end its stream.",
-        "someone": "Someone",
-        "takenOverPin": "{{name}} used your PIN to start another game.",
-        "takenOverIdle": "{{name}} started another game: this stream had no input for {{minutes}} minutes."
+        "needsPairing": "This device has to be paired again before it can join a stream.",
+        "notYourStream": "Only the device streaming this PC can end its stream.",
+        "stopSessionRefused": "A device joined this stream: only the administrator can end it for everyone.",
+        "streamEndedToast": "The stream on {{host}} has ended.",
+        "idleTitle": "Stream ended",
+        "idleBody": "Nobody used this stream for {{minutes}} minutes, so it ended.",
+        "idleBodyOne": "Nobody used this stream for 1 minute, so it ended.",
+        "idleToast": "Nobody used the stream on {{host}} for {{minutes}} minutes: it has ended.",
+        "idleToastOne": "Nobody used the stream on {{host}} for 1 minute: it has ended.",
+        "leftMany": "You left the stream: the app keeps running for the {{count}} other devices.",
+        "leftOne": "You left the stream: the app keeps running for the other device.",
+        "leftOthers": "You left the stream: the app keeps running for the others.",
+        "videoNote": "Several devices share this stream: the server sets its video for all of them, {{video}}. Your choices here count again when the server turns sharing off.",
+        "bitrateAuto": "automatic bitrate",
+        "onlyOff": "You can turn it off for this device only.",
+        "codecDown": "Only the server's codec ({{codec}}) or simpler.",
+        "setByServer": "Set by the server while several devices share the stream."
     },
     "player": {
         "loading": "Loading...",

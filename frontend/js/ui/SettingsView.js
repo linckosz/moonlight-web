@@ -177,6 +177,7 @@ import {
 } from '../audio/MicUplink.js';
 
 import { openKeyMappingDialog } from './KeyMappingDialog.js';
+import { CODEC_NAMES, serverVideoText } from './MultiSessionText.js';
 
 const STORAGE_KEY = 'mw-streaming-settings';
 
@@ -371,6 +372,8 @@ export class SettingsView {
         // Whether a host this page knows codes PyroWave (its card says so:
         // util/PyrowaveCodec.js); null until the host list answers.
         this._pyrowaveHost = null;
+        /** The server's video while several devices share a stream, else null. */
+        this._multiSessionVideo = null;
         // What the hosts offer for the other screens ({inherited}), or null:
         // the box shows only where an admin allows it.
         this._othersOffOffer = null;
@@ -764,6 +767,12 @@ export class SettingsView {
             this._keyboardMapping = data.keyboard_mapping === true;
             // The administrator's ceilings: what the controls below may offer.
             setStreamLimits(data);
+            // Several devices on one stream (multi_session_enabled, issue #68):
+            // the server's video for all of them, while the key is on.
+            this._multiSessionVideo =
+                data.multi_session_video && typeof data.multi_session_video === 'object'
+                    ? data.multi_session_video
+                    : null;
             // Where the host sees this browser, as a launch reads it: the
             // automatic bitrate takes the LAN rule there (util/AutoBitrate.js),
             // and the bitrate's line says which. A server that does not say:
@@ -898,6 +907,90 @@ export class SettingsView {
         this._customHeight = Math.max(CUSTOM_SIZE_MIN, Math.min(this._customHeight, most.height));
         this._streamFps = limitFps(this._streamFps);
         this._streamBitrateMbps = limitBitrateMbps(this._streamBitrateMbps);
+    }
+
+    /**
+     * Several devices on one stream (multi_session_enabled, issue #68): the
+     * server sets the video for all of them (multi_session_video). This
+     * device's own choices stay on screen, greyed, and count again once the
+     * key is off; one line says what the server streams. What a device may
+     * still lower stays live: a simpler codec, and HDR or 4:4:4 turned off
+     * for itself, when the server streams them.
+     */
+    _lockToServerVideo() {
+        const ms = this._multiSessionVideo;
+        if (!ms) return;
+        const root = this.container;
+        const lock = (el) => {
+            if (!el) return;
+            el.disabled = true;
+            el.closest('.settings-field')?.classList.add('settings-field-locked');
+        };
+        const say = (field, key, params) => {
+            if (!field || field.querySelector('.settings-note-ms')) return;
+            const note = document.createElement('div');
+            note.className = 'settings-note settings-note-ms';
+            note.textContent = t(key, params);
+            field.append(note);
+        };
+        for (const sel of [
+            '#settings-stream-height',
+            '#settings-custom-width',
+            '#settings-custom-height',
+            '#settings-stream-aspect',
+            '#settings-stream-fps',
+            '#settings-stream-bitrate',
+            '#settings-bitrate-back-to-auto',
+            '#settings-mute-host',
+            '#settings-audio-source',
+        ])
+            lock(root.querySelector(sel));
+        for (const btn of root.querySelectorAll('.settings-preset-btn')) lock(btn);
+
+        // HDR and 4:4:4: off for every device when the server streams neither;
+        // otherwise a device may turn them off for itself.
+        for (const [sel, on] of [
+            ['#settings-hdr', ms.hdr_enabled === true],
+            ['#settings-chroma-444', ms.chroma_444_enabled === true],
+        ]) {
+            const box = root.querySelector(sel);
+            if (!box) continue;
+            if (on) say(box.closest('.settings-field'), 'multiSession.onlyOff');
+            else lock(box);
+        }
+
+        // The codec: the server's, or one simpler to decode; never the
+        // browser's own (PyroWave), which the server does not take here.
+        const rank = { h264: 0, hevc: 1, av1: 2 };
+        const server = rank[ms.video_codec] !== undefined ? ms.video_codec : 'h264';
+        const codec = root.querySelector('#settings-video-codec');
+        if (codec) {
+            for (const option of codec.querySelectorAll('option')) {
+                const r = rank[option.value];
+                if (option.value === CODEC_PYROWAVE || (r !== undefined && r > rank[server]))
+                    option.disabled = true;
+            }
+            say(codec.closest('.settings-field'), 'multiSession.codecDown', {
+                codec: CODEC_NAMES[server],
+            });
+        }
+        say(
+            root.querySelector('#settings-mute-host')?.closest('.settings-field'),
+            'multiSession.setByServer',
+        );
+        say(
+            root.querySelector('#settings-audio-source')?.closest('.settings-field'),
+            'multiSession.setByServer',
+        );
+
+        // What the server streams, under the Video section.
+        const section = root.querySelector('#settings-stream-height')?.closest('.settings-section');
+        if (section && !section.querySelector('.settings-note-ms-video')) {
+            const note = document.createElement('div');
+            note.className = 'settings-note settings-note-ms-video';
+            note.textContent = t('multiSession.videoNote', { video: serverVideoText(ms) });
+            section.append(note);
+        }
     }
 
     /** The line that says what the administrator holds streams to, or ''. */
@@ -3062,6 +3155,7 @@ export class SettingsView {
                 </div>
             </div>
         `;
+        this._lockToServerVideo();
 
         // Live bitrate label updates on slider input
         const slider = this.container.querySelector('#settings-stream-bitrate');

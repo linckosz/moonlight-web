@@ -7236,11 +7236,16 @@ int main(int argc, char* argv[])
             // is touched: no cancel, no guest sent away, and "Quit the app
             // when the stream stops" is left for the last one out. The
             // administrator's Stop too; stop-session is the way to end them all.
+            // The page is told it only left, and how many devices stay when
+            // that is known.
+            bool onlyLeft = false;
+            std::optional<int> othersOnStream;
             if (req.multiSession && !keepHostSession) {
                 MultiSessionEnd::Input end;
                 end.keyOn = true;
                 end.appPerDevice = quitsPerDevice(host->uuid);
-                for (int i = 0; i < g_Pool.size() && !end.othersStay; ++i) {
+                QList<MultiSessionEnd::OtherStream> others;
+                for (int i = 0; i < g_Pool.size(); ++i) {
                     const SessionPool::Slot& sl = g_Pool.at(i);
                     if (sl.worker.isNull()) continue;
                     // A slot with no host yet is still setting up: counted, as
@@ -7248,13 +7253,16 @@ int main(int argc, char* argv[])
                     if (!sl.hostUuid.isEmpty() && sl.hostUuid != host->uuid) continue;
                     const bool own =
                         i < kOwnerSlots ? stopReachesOwnerSlot(i) : stopReachesAppSlot(i);
-                    if (!own) end.othersStay = true;
+                    if (!own) others.append({i < kOwnerSlots, sl.clientUniqueId});
                 }
+                end.othersStay = !others.isEmpty();
                 if (MultiSessionEnd::leavesOnly(end)) {
                     qInfo() << "[quit] Others still stream this host — this device leaves, the app "
                                "stays";
                     keepHostSession = true;
                     quitApp = false;
+                    onlyLeft = true;
+                    othersOnStream = MultiSessionEnd::othersOnStream(others);
                 }
             }
 
@@ -7288,6 +7296,9 @@ int main(int argc, char* argv[])
                                    "the app stays";
                         keepHostSession = true;
                         quitApp = false;
+                        // A start under way: nobody can say yet how many stay.
+                        onlyLeft = true;
+                        othersOnStream.reset();
                         call = leaving;
                     }
                 }
@@ -7484,7 +7495,13 @@ int main(int argc, char* argv[])
                     computerManager.refreshRunningApp(host->uuid);
                 // A seat whose game already ended goes back to the pool.
                 releaseSeatIfIdle(host->uuid, quitUniqueId);
-                respond(HttpResponse::json(QJsonObject{{"status", "quit"}}));
+                QJsonObject quit{{"status", "quit"}};
+                // Several devices on one stream: this one only left it.
+                if (onlyLeft) {
+                    quit["left"] = true;
+                    if (othersOnStream) quit["others_on_stream"] = *othersOnStream;
+                }
+                respond(HttpResponse::json(quit));
                 return;
             }
 

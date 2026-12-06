@@ -88,6 +88,23 @@ void testStopSessionSparesAJoinedDevice()
     CHECK(!stopSessionRefused(false, false, {streaming}, now));
 }
 
+void testOthersOnStream()
+{
+    SECTION("multi-session end: the devices still on the stream, each counted once");
+    using MultiSessionEnd::othersOnStream;
+    using MultiSessionEnd::OtherStream;
+    CHECK_EQ(othersOnStream({}), 0);
+    // Each guest's seat is a device of its own, whatever id it carries.
+    CHECK_EQ(othersOnStream({{false, QString()}, {false, QString()}}), 2);
+    CHECK_EQ(othersOnStream({{false, "AAAA"}, {false, "AAAA"}}), 2);
+    // An owner's two legs, its stream and its standby: one device.
+    CHECK_EQ(othersOnStream({{true, "AAAA"}, {true, "AAAA"}}), 1);
+    // Two devices of the owner's slots, and the guests beside them.
+    CHECK_EQ(othersOnStream({{true, "AAAA"}, {true, "BBBB"}, {false, "AAAA"}}), 3);
+    // An owner's slot naming no device counts for one.
+    CHECK_EQ(othersOnStream({{true, QString()}, {true, QString()}}), 2);
+}
+
 } // namespace
 
 void run_multi_session_end_tests()
@@ -95,4 +112,5 @@ void run_multi_session_end_tests()
     testAStopLeaves();
     testTheLastOneOut();
     testStopSessionSparesAJoinedDevice();
+    testOthersOnStream();
 }

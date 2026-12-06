@@ -331,7 +331,13 @@ export class HostListView {
                     stopSessionBtn.disabled = true;
                     stopSessionBtn.textContent = t('hosts.stopSessionWorking');
                     BackendClient.stopHostSession(uuid)
-                        .catch((err) => console.error('[MW] Stop session failed:', err))
+                        .catch((err) => {
+                            console.error('[MW] Stop session failed:', err);
+                            // Several devices on one stream: one that joined it
+                            // keeps it from being ended for all of them here.
+                            if (err?.responseBody?.error === 'not_your_stream')
+                                Toast.error(t('multiSession.stopSessionRefused'));
+                        })
                         .finally(() => {
                             this._closeAllMenus();
                             this.refresh();
@@ -450,7 +456,11 @@ export class HostListView {
                         })
                         .catch((err) => {
                             console.error('[MW] Quit app failed:', err);
-                            Toast.error(t('apps.quitFailed', { name }));
+                            Toast.error(
+                                err?.responseBody?.error === 'not_your_stream'
+                                    ? t('multiSession.stopSessionRefused')
+                                    : t('apps.quitFailed', { name }),
+                            );
                         })
                         .finally(() => {
                             this.renderList();

@@ -188,18 +188,15 @@ import { GuestLadder } from './stream/GuestLadder.js';
 import * as iosAudioUnlock from './audio/iosAudioUnlock.js';
 import { init as i18nInit, applyDOM, t } from './i18n/i18n.js';
 import { escapeHtml } from './util/escapeHtml.js';
-import { showBoothPinDialog } from './ui/BoothPinDialog.js';
-import { boothErrorText } from './ui/BoothText.js';
-
-/** What a host answers a start whose take-over PIN it would not take: asked again. */
-const BOOTH_PIN_REFUSALS = new Set([
-    'booth_pin_invalid',
-    'rate_limited',
-    'owner_proof_required',
-    'owner_proof_refused',
-    'pairing_key_required',
-    'booth_session_required',
-]);
+import { showMultiSessionJoinDialog } from './ui/MultiSessionJoinDialog.js';
+import { joinedEndToast } from './ui/MultiSessionText.js';
+import {
+    backToApps,
+    guestPageAddress,
+    joinedHere,
+    rememberJoin,
+    takeAppsToast,
+} from './util/JoinedSeat.js';
 import { micRequested, micSupported } from './audio/MicUplink.js';
 import {
     HOST_KEY_MISSING,
@@ -484,6 +481,11 @@ export const MoonlightApp = {
             await this._initPlayerMode();
             return;
         }
+
+        // Back from a stream this device joined, which ended for everyone
+        // (multi_session_enabled, issue #68): the app list says so once.
+        const joinedEnd = takeAppsToast();
+        if (joinedEnd) Toast.info(joinedEnd);
 
         // iOS: pre-buffer the audio-session unlock element and authorize it on
         // the first user interaction, so the launch-click unlock reliably starts
@@ -943,8 +945,21 @@ export const MoonlightApp = {
                         });
                         return;
                     }
+                    // A device that joined someone else's stream (issue #68) is
+                    // signed in here: back to its app list once the stream
+                    // ended, or once it left, saying so only for the end.
+                    const joined = joinedHere(token);
+                    if (joined && streamView._sessionEndedByOwner) {
+                        backToApps(joinedEndToast(streamView._sessionEndNotice, joined.host));
+                        return;
+                    }
+                    if (joined && streamView._leftByHand) {
+                        backToApps();
+                        return;
+                    }
                     // Back to the join screen: the invitation outlives the stream.
-                    if (streamView._sessionEndedByOwner) view.renderEnded();
+                    if (streamView._sessionEndedByOwner)
+                        view.renderEnded(streamView._sessionEndNotice);
                     else view.refresh();
                 };
                 streamView.onConnectionFailed = async (reason) => {
@@ -3321,20 +3336,12 @@ export const MoonlightApp = {
         );
 
         try {
-            // A booth whose streams have PINs (issue #68): this start takes
-            // another device's stream over with its PIN. For this start only:
-            // the settings kept for a relaunch carry neither the PIN nor its
-            // proof, and need neither once the stream is this browser's.
-            const boothFields =
-                opts && opts.boothPin
-                    ? await BackendClient.boothTakeoverFields(host.uuid, opts.boothPin)
-                    : null;
             // Asked once more if the line to the machine drops under it
             // (launchAppKeepingLine): the second press the person would make.
             const result = await BackendClient.launchAppKeepingLine(
                 host.uuid,
                 app.id,
-                boothFields ? { ...streamingSettings, ...boothFields } : streamingSettings,
+                streamingSettings,
             );
             // Log only safe fields — never log the full response as it may contain
             // internal IP info (e.g. sessionUrl exposes Sunshine's LAN address).
@@ -3440,21 +3447,18 @@ export const MoonlightApp = {
                 this.transition('app_list');
                 return;
             }
-            // A booth whose streams have PINs (issue #68): another device
-            // streams this host. Its PIN joins their stream or starts this app
-            // in its place; a PIN this start brought and the host refused is
-            // asked again, with why.
-            const boothCode = err && err.responseBody && err.responseBody.error;
-            const boothAsks = err && err.statusCode === 409 && boothCode === 'booth_pin_required';
-            if (boothAsks || (opts && opts.boothPin && BOOTH_PIN_REFUSALS.has(boothCode))) {
+            // Several devices on one stream (multi_session_enabled, issue #68):
+            // another device streams this host, and nobody's stream is ended
+            // from here. Theirs can be joined.
+            if (
+                err &&
+                err.statusCode === 409 &&
+                err.responseBody &&
+                err.responseBody.error === 'stream_in_use'
+            ) {
                 if (this.hostListView) this.hostListView.clearLaunching();
                 this.transition('app_list');
-                this._showBoothPinPrompt(
-                    host,
-                    app,
-                    boothAsks ? err.responseBody : opts.boothInfo,
-                    boothAsks ? undefined : boothErrorText(err),
-                );
+                this._showJoinPrompt(host, err.responseBody);
                 return;
             }
             // Sunshine couldn't start video capture (503) — usually no awake
@@ -3505,8 +3509,8 @@ export const MoonlightApp = {
                     ? t('launch.timeout')
                     : err && err.statusCode === 409 && err.message === 'somebody_signed_in'
                       ? t('hosts.somebodySignedIn')
-                      : err && err.message === 'booth_owner_only'
-                        ? t('booth.ownerOnly')
+                      : err && err.message === 'not_your_stream'
+                        ? t('multiSession.notYourStream')
                         : err.message || t('launch.failed');
             Toast.error(msg);
             this.transition('app_list');
@@ -3531,42 +3535,34 @@ export const MoonlightApp = {
      * click, so the iOS audio unlock keeps a gesture to hang on to.
      */
     /**
-     * A booth whose streams have PINs (issue #68): @p info's device streams
-     * this host. Its PIN, read at the top of their screen, joins their stream
-     * as a guest, or starts @p app in its place, which ends theirs.
+     * Several devices on one stream (multi_session_enabled, issue #68): @p
+     * info's device streams this host. This one may join their stream, with
+     * the server's PIN when it asks for one; nothing here ends theirs.
      * @param {object} host
-     * @param {object} app
      * @param {{owner?: string, app_id?: number}} info what the host said of their stream
-     * @param {{text: string, lockoutSeconds: number}} [refusal] why a PIN was just refused
      */
-    _showBoothPinPrompt(host, app, info, refusal) {
-        if (document.querySelector('.booth-prompt-overlay')) return;
+    _showJoinPrompt(host, info) {
+        if (document.querySelector('.ms-join-overlay')) return;
         const theirAppId = Number(info && info.app_id) || 0;
         const entry =
             this.hostListView && this.hostListView.appsByHost
                 ? this.hostListView.appsByHost[host.uuid]
                 : null;
         const theirs = ((entry && entry.apps) || []).find((a) => a.id === theirAppId);
-        showBoothPinDialog({
-            hostName: host.displayName || host.name || '',
-            ownerName: (info && typeof info.owner === 'string' && info.owner) || t('booth.someone'),
+        const hostName = host.displayName || host.name || '';
+        showMultiSessionJoinDialog({
+            hostName,
+            ownerName:
+                (info && typeof info.owner === 'string' && info.owner) || t('multiSession.someone'),
             theirApp: theirs ? theirs.name : t('appRunning.unknownApp'),
-            myApp: app.name,
-            initial: refusal,
+            pinRequired: BackendClient.multiSessionPinRequired === true,
             onJoin: async (pin) => {
-                const joined = await BackendClient.boothJoin(host.uuid, theirAppId, pin);
+                const joined = await BackendClient.joinStream(host.uuid, theirAppId, pin);
                 // The guest page of their stream; the seat's cookie is set.
-                if (joined && typeof joined.url === 'string' && joined.url.startsWith('/p/'))
-                    window.location.assign(joined.url);
-            },
-            onStartInstead: (pin) => {
-                if (this.hostListView) this.hostListView.clearLaunching();
-                this.launchApp(host, app, undefined, undefined, {
-                    skipSelfStreamWarn: true,
-                    runningChecked: true,
-                    boothPin: pin,
-                    boothInfo: info,
-                });
+                if (joined && typeof joined.url === 'string' && joined.url.startsWith('/p/')) {
+                    rememberJoin(joined.url, hostName);
+                    window.location.assign(guestPageAddress(joined.url));
+                }
             },
             onCancel: () => {
                 if (this.hostListView) {
@@ -3654,13 +3650,17 @@ export const MoonlightApp = {
             try {
                 await BackendClient.stopHostSession(host.uuid);
             } catch (e) {
-                // A booth whose streams have PINs: another device streams it,
-                // and only their PIN ends it (issue #68).
-                if (e && e.statusCode === 409 && e.responseBody?.error === 'booth_pin_required') {
+                // Several devices on one stream (issue #68): one that joined
+                // it keeps it from being ended for everyone from here.
+                if (e && e.responseBody?.error === 'not_your_stream') {
                     busy = false;
                     cleanup();
                     iosAudioUnlock.release();
-                    this._showBoothPinPrompt(host, app, e.responseBody);
+                    if (this.hostListView) {
+                        this.hostListView.clearLaunching();
+                        this.hostListView.start();
+                    }
+                    Toast.error(t('multiSession.stopSessionRefused'));
                     return;
                 }
                 console.error('[MW] Quitting the running app failed:', e);

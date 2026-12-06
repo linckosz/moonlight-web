@@ -812,4 +812,35 @@ describe('ShareBoard', () => {
         });
         expect(document.querySelector('.share-board-feed')).toBeNull();
     });
+
+    // multi_session_enabled (issue #68): a device that joined the stream itself
+    // is listed, and managed by nobody from here.
+    it('lists a joined device with no input, no button and no link', async () => {
+        await openBoard([
+            slot(2, { state: 'binded', streaming: true }),
+            slot(3),
+            slot(4),
+            slot(5),
+            slot(8, {
+                state: 'binded',
+                streaming: true,
+                joined: true,
+                name: 'LAPTOP-SAM <b>',
+                access_level: 'full',
+            }),
+        ]);
+        const row = rowFor(8);
+        expect(row).not.toBeNull();
+        expect(row.dataset.state).toBe('joined');
+        expect(row.querySelector('.share-brow-state').textContent).toBe('sharing.state.joined');
+        // Its name as text, never as markup, and never a field.
+        expect(row.querySelector('.share-name-text').textContent).toBe('LAPTOP-SAM <b>');
+        expect(row.querySelector('b')).toBeNull();
+        expect(row.querySelector('input, button')).toBeNull();
+        expect(document.querySelector('.share-brow-detail[data-slot="8"]')).toBeNull();
+        expect(badgeFor(8).dataset.level).toBe('full');
+        // The invitation's live row reads its link; the joined one does not.
+        expect(BackendClient.shareCredentials).toHaveBeenCalledWith(2);
+        expect(BackendClient.shareCredentials).not.toHaveBeenCalledWith(8);
+    });
 });

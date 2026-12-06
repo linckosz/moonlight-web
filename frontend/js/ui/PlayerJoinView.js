@@ -43,6 +43,7 @@ import {
     sourceBadge,
 } from './GamepadRemapDialog.js';
 import { padKey, padName, isAutoMapped } from '../stream/gamepadMapping.js';
+import { idleEndBody } from './MultiSessionText.js';
 
 const HEIGHTS = [720, 1080, 1440];
 
@@ -298,11 +299,18 @@ export class PlayerJoinView {
     }
 
     /** The owner stopped the session mid-stream (or before we could join). */
-    renderEnded() {
+    /**
+     * The stream this guest was invited to ended. A stream nobody used for the
+     * idle time (@p notice: {reason: 'idle', idle_minutes}) says so in place
+     * of the host stopping it.
+     * @param {any} [notice] the end notice, if the stream sent one
+     */
+    renderEnded(notice) {
+        const idle = idleEndBody(notice);
         this._shell(
             `
             <h1>${escapeHtml(t('player.endedTitle'))}</h1>
-            <p>${escapeHtml(t('player.endedBody'))}</p>
+            <p>${escapeHtml(idle || t('player.endedBody'))}</p>
             <p class="player-muted">${escapeHtml(t('player.endedHint'))}</p>
         `,
             'unplugged',

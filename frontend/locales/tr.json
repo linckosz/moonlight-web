@@ -19,7 +19,8 @@
         "unknown": "Bilinmiyor",
         "verifying": "Doğrulanıyor...",
         "add": "Ekle",
-        "confirm": "Onayla"
+        "confirm": "Onayla",
+        "ok": "Tamam"
     },
     "header": {
         "serverSettings": "Sunucu Ayarları",
@@ -1326,7 +1327,8 @@
         "state": {
             "off": "Kapalı",
             "shared": "Paylaşıldı",
-            "binded": "Bağlandı"
+            "binded": "Bağlandı",
+            "joined": "Katıldı"
         },
         "nameLabel": "Ad",
         "access": {
@@ -1365,31 +1367,35 @@
         "unavailable": "Oturum paylaşımı bu sunucuda kullanılamıyor.",
         "openFailed": "Bu davet açılamadı."
     },
-    "booth": {
-        "pin": "PIN",
-        "pinTitle": "Bu akışın PIN'i: bu fuarın başka bir cihazı katılmak için bunu girer",
-        "panelTitle": "Akış PIN'i",
-        "newPin": "Yeni PIN",
-        "level": "Seviye",
-        "remove": "Kaldır",
-        "noGuests": "Henüz kimse katılmadı.",
-        "panelNote": "Bu PIN'i bu fuarın tanıdığı bir cihazda gören herkes katılabilir ya da sizinkini sonlandıran başka bir oyun başlatabilir. PIN her kullanımdan sonra değişir.",
-        "pinChangedFailures": "Yanlış PIN'ler denendi: PIN değişti.",
+    "multiSession": {
         "inUseTitle": "{{host}} kullanımda",
-        "inUsePlaying": "{{owner}} {{app}} oynuyor.",
-        "inUseHint": "Ekranlarının sağ üstünde gösterilen PIN'i girin.",
-        "join": "Akışlarına katıl",
-        "startInstead": "Bunun yerine {{app}} başlat (onlarınkini sonlandırır)",
+        "inUsePlaying": "{{owner}} şu an {{app}} oynuyor. Birlikte oynamak için yayınına katılın.",
+        "inUsePin": "{{owner}} şu an {{app}} oynuyor. Katılmak için bu MoonlightWeb'i yöneten kişinin verdiği PIN'i girin.",
+        "pin": "PIN",
+        "join": "Yayınına katıl",
+        "someone": "Biri",
         "wrongPin": "Yanlış PIN. {{n}} deneme hakkı kaldı.",
         "wrongPinOne": "Yanlış PIN. 1 deneme hakkı kaldı.",
         "tooManyTries": "Çok fazla deneme. {{s}} sn sonra tekrar deneyin.",
-        "roomFull": "4 misafir koltuğunun hepsi dolu.",
-        "streamEnded": "Akışları az önce sona erdi: kendinizinkini başlatabilirsiniz.",
-        "needsPairing": "Bu cihazın PIN kullanabilmesi için yeniden eşleştirilmesi gerekiyor.",
-        "ownerOnly": "Bu bilgisayarın akışını yalnızca onu yayınlayan cihaz sonlandırabilir.",
-        "someone": "Birisi",
-        "takenOverPin": "{{name}} PIN'inizi kullanarak başka bir oyun başlattı.",
-        "takenOverIdle": "{{name}} başka bir oyun başlattı: bu akışta {{minutes}} dakikadır hiçbir giriş yoktu."
+        "roomFull": "Bu yayında zaten 8 cihaz var.",
+        "streamEnded": "Yayını az önce sona erdi: kendi yayınınızı başlatabilirsiniz.",
+        "needsPairing": "Bu cihazın bir yayına katılabilmesi için yeniden eşleştirilmesi gerekiyor.",
+        "notYourStream": "Bu bilgisayarın yayınını yalnızca onu yayınlayan cihaz sonlandırabilir.",
+        "stopSessionRefused": "Bu yayına bir cihaz katıldı: yayını herkes için yalnızca yönetici sonlandırabilir.",
+        "streamEndedToast": "{{host}} üzerindeki yayın sona erdi.",
+        "idleTitle": "Yayın sona erdi",
+        "idleBody": "Bu yayını {{minutes}} dakika boyunca kimse kullanmadığı için sona erdi.",
+        "idleBodyOne": "Bu yayını 1 dakika boyunca kimse kullanmadığı için sona erdi.",
+        "idleToast": "{{host}} üzerindeki yayını {{minutes}} dakika boyunca kimse kullanmadı: yayın sona erdi.",
+        "idleToastOne": "{{host}} üzerindeki yayını 1 dakika boyunca kimse kullanmadı: yayın sona erdi.",
+        "leftMany": "Yayından ayrıldınız: uygulama diğer {{count}} cihaz için çalışmaya devam ediyor.",
+        "leftOne": "Yayından ayrıldınız: uygulama diğer cihaz için çalışmaya devam ediyor.",
+        "leftOthers": "Yayından ayrıldınız: uygulama diğerleri için çalışmaya devam ediyor.",
+        "videoNote": "Bu yayını birden fazla cihaz paylaşıyor: sunucu görüntüyü hepsi için belirliyor, {{video}}. Sunucu paylaşımı kapattığında buradaki seçimleriniz yeniden geçerli olur.",
+        "bitrateAuto": "otomatik bit hızı",
+        "onlyOff": "Yalnızca bu cihaz için kapatabilirsiniz.",
+        "codecDown": "Yalnızca sunucunun codec'i ({{codec}}) veya daha basit olanı.",
+        "setByServer": "Birden fazla cihaz yayını paylaşırken sunucu tarafından belirlenir."
     },
     "player": {
         "loading": "Yükleniyor...",

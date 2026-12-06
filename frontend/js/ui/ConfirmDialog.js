@@ -78,3 +78,45 @@ export function confirmAction(message, opts = {}) {
         document.body.appendChild(el);
     });
 }
+
+/**
+ * A notice that stays until it is read: a title, a line, and OK. In the
+ * page's own dialog everywhere, OK focused; Escape and the backdrop close it
+ * too, since there is nothing to choose.
+ * @param {string} title
+ * @param {string} message
+ * @returns {Promise<void>} once it is closed
+ */
+export function noticeDialog(title, message) {
+    return new Promise((resolve) => {
+        const el = document.createElement('div');
+        el.className = 'share-popin-overlay mw-confirm-overlay mw-notice-overlay';
+        el.innerHTML = `
+            <div class="share-popin" role="alertdialog" aria-modal="true">
+                <h3>${escapeHtml(title)}</h3>
+                <p>${escapeHtml(message)}</p>
+                <div class="share-popin-actions">
+                    <button type="button" class="btn" data-answer="ok" data-nav-initial>${escapeHtml(t('common.ok'))}</button>
+                </div>
+            </div>
+        `;
+        const done = () => {
+            document.removeEventListener('keydown', onKey, true);
+            el.remove();
+            resolve();
+        };
+        const onKey = (e) => {
+            if (e.key !== 'Escape') return;
+            e.preventDefault();
+            e.stopPropagation();
+            done();
+        };
+        el.addEventListener('click', (e) => {
+            const target = /** @type {Element} */ (e.target);
+            if (target === el || target.closest('[data-answer]')) done();
+        });
+        document.addEventListener('keydown', onKey, true);
+        document.body.appendChild(el);
+        /** @type {HTMLElement|null} */ (el.querySelector('[data-answer]'))?.focus();
+    });
+}

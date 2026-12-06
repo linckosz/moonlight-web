@@ -18,6 +18,8 @@
 #pragma once
 
 #include <QList>
+#include <QSet>
+#include <QString>
 #include <QtGlobal>
 
 /**
@@ -50,6 +52,34 @@ struct Input
 inline bool leavesOnly(const Input& in)
 {
     return in.keyOn && !in.appPerDevice && in.othersStay;
+}
+
+/// A stream still on the host once a leaving device's own are gone.
+struct OtherStream
+{
+    /// One of the owner's slots, where a device may hold two legs (its
+    /// stream and its standby); otherwise a guest's seat, one device each.
+    bool ownerSlot = false;
+    /// The device of an owner's slot (its client_uniqueid); empty when it
+    /// names none, which counts as a device of its own.
+    QString device;
+};
+
+/// How many devices still stream the host after a Stop that only left
+/// (leavesOnly), for the leaving device's page to say: each guest's seat, and
+/// the owner's slots by device, so two legs of one device count once.
+inline int othersOnStream(const QList<OtherStream>& others)
+{
+    QSet<QString> devices;
+    int count = 0;
+    for (const OtherStream& other : others) {
+        if (other.ownerSlot && !other.device.isEmpty()) {
+            if (devices.contains(other.device)) continue;
+            devices.insert(other.device);
+        }
+        ++count;
+    }
+    return count;
 }
 
 /// Who leaves the host's app.

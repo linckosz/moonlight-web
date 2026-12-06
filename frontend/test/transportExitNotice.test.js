@@ -39,14 +39,24 @@ describe.each([
         expect(onTakeover).toHaveBeenCalledTimes(1);
     });
 
-    // A booth whose streams have PINs adds how and by whom (issue #68): the
-    // view reads it, so the transport hands the whole notice on.
+    // The transport hands every exit notice on whole: what it says beyond its
+    // type is the view's to read.
     it('hands the take-over notice on as it came', () => {
         const t = make();
         t.onTakeover = vi.fn();
         const notice = { type: 'takeover', reason: 'idle', by: 'LAPTOP-SAM', idle_minutes: 15 };
         inputChannel(t, label)(notice);
         expect(t.onTakeover).toHaveBeenCalledWith(notice);
+    });
+
+    // A stream nobody used for the idle time ends with why and how long
+    // (issue #68), for the view to say.
+    it('hands the end of a stream on with what it says', () => {
+        const t = make();
+        t.onSessionEnded = vi.fn();
+        const notice = { type: 'session-ended', reason: 'idle', idle_minutes: 30 };
+        inputChannel(t, label)(notice);
+        expect(t.onSessionEnded).toHaveBeenCalledWith(notice);
     });
 
     it('invokes onRevoked for a revoked message', () => {

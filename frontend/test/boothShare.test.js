@@ -11,16 +11,6 @@ vi.mock('../js/ui/ShareMenu.js', () => ({
         }
     },
 }));
-vi.mock('../js/ui/BoothPinMenu.js', () => ({
-    BoothPinMenu: class {
-        constructor() {
-            this.isBoothPin = true;
-        }
-        mount() {
-            return Promise.resolve(true);
-        }
-    },
-}));
 
 import { BackendClient } from '../js/api/BackendClient.js';
 import { StreamView } from '../js/ui/StreamView.js';
@@ -95,36 +85,42 @@ describe('booth mode and Share', () => {
         const v = view();
         mount(v);
         expect(v._shareMenu).not.toBeNull();
-        expect(v._shareMenu.isBoothPin).toBeUndefined();
     });
 
-    // booth_stream_pin (issue #68): the stream's PIN in place of Share.
-    it('reads booth_pin only under admin_locked, and keeps boothPin() a call', async () => {
-        await authStatus({ authenticated: true, admin_locked: true, booth_pin: true });
-        expect(BackendClient.boothPinMode).toBe(true);
-        expect(typeof BackendClient.boothPin).toBe('function');
-        await authStatus({ authenticated: true, admin_locked: false, booth_pin: true });
-        expect(BackendClient.boothPinMode).toBe(false);
-        await authStatus({ authenticated: true, admin_locked: true });
-        expect(BackendClient.boothPinMode).toBe(false);
-        expect(typeof BackendClient.boothPin).toBe('function');
-    });
-
-    it('a booth with stream PINs shows the PIN in place of Share, share_in_booth_mode or not', async () => {
-        for (const boothShare of [false, true]) {
+    // multi_session_enabled (issue #68): read from the status, in admin mode and
+    // under --noadmin alike, and the PIN only ever as whether one is asked.
+    it('reads multi_session and whether joining asks for the PIN', async () => {
+        for (const adminLocked of [false, true]) {
             await authStatus({
                 authenticated: true,
-                admin_locked: true,
-                booth_pin: true,
-                booth_share: boothShare,
+                admin_locked: adminLocked,
+                multi_session: true,
+                multi_session_pin_required: true,
             });
-            const v = view();
-            mount(v);
-            expect(v._shareMenu?.isBoothPin).toBe(true);
+            expect(BackendClient.multiSession).toBe(true);
+            expect(BackendClient.multiSessionPinRequired).toBe(true);
         }
+        await authStatus({ authenticated: true, multi_session: true });
+        expect(BackendClient.multiSession).toBe(true);
+        expect(BackendClient.multiSessionPinRequired).toBe(false);
+        // The key off: no PIN, whatever else the status says.
+        await authStatus({ authenticated: true, multi_session_pin_required: true });
+        expect(BackendClient.multiSession).toBe(false);
+        expect(BackendClient.multiSessionPinRequired).toBe(false);
     });
 
-    // A take-over notice names the machine that took the stream (issue #68):
+    it('a stream with several devices offers Share as any other, booth mode or not', async () => {
+        await authStatus({ authenticated: true, multi_session: true });
+        const v = view();
+        mount(v);
+        expect(v._shareMenu).not.toBeNull();
+        await authStatus({ authenticated: true, admin_locked: true, multi_session: true });
+        const booth = view();
+        mount(booth);
+        expect(booth._shareMenu).toBeNull();
+    });
+
+    // A machine's name in an exit notice comes from somebody else's device:
     // whatever it says is drawn as text.
     it("draws a forced exit's words as text, never as markup", () => {
         vi.useFakeTimers();

@@ -19,7 +19,8 @@
         "unknown": "Inconnu",
         "verifying": "Vérification...",
         "add": "Ajouter",
-        "confirm": "Confirmer"
+        "confirm": "Confirmer",
+        "ok": "OK"
     },
     "header": {
         "serverSettings": "Paramètres serveur",
@@ -1326,7 +1327,8 @@
         "state": {
             "off": "Off",
             "shared": "Partagé",
-            "binded": "Lié"
+            "binded": "Lié",
+            "joined": "A rejoint"
         },
         "nameLabel": "Nom",
         "access": {
@@ -1365,31 +1367,35 @@
         "unavailable": "Le partage de session n'est pas disponible sur ce serveur.",
         "openFailed": "Impossible d'ouvrir cette invitation."
     },
-    "booth": {
-        "pin": "PIN",
-        "pinTitle": "Le PIN de ce stream : un autre appareil de ce poste le saisit pour le rejoindre",
-        "panelTitle": "PIN du stream",
-        "newPin": "Nouveau PIN",
-        "level": "Niveau",
-        "remove": "Retirer",
-        "noGuests": "Personne n'a encore rejoint.",
-        "panelNote": "Toute personne qui voit ce PIN sur un appareil connu de ce poste peut rejoindre le stream, ou lancer un autre jeu, ce qui arrête le vôtre. Le PIN change après chaque usage.",
-        "pinChangedFailures": "Des PIN erronés ont été essayés : le PIN a changé.",
+    "multiSession": {
         "inUseTitle": "{{host}} est occupé",
-        "inUsePlaying": "{{owner}} joue à {{app}}.",
-        "inUseHint": "Saisissez le PIN affiché en haut à droite de son écran.",
+        "inUsePlaying": "{{owner}} joue à {{app}}. Rejoignez son stream pour jouer ensemble.",
+        "inUsePin": "{{owner}} joue à {{app}}. Pour rejoindre, saisissez le PIN donné par la personne qui gère ce MoonlightWeb.",
+        "pin": "PIN",
         "join": "Rejoindre son stream",
-        "startInstead": "Lancer {{app}} à la place (arrête le sien)",
+        "someone": "Quelqu'un",
         "wrongPin": "PIN incorrect. Encore {{n}} essais.",
         "wrongPinOne": "PIN incorrect. Encore 1 essai.",
         "tooManyTries": "Trop d'essais. Réessayez dans {{s}} s.",
-        "roomFull": "Les 4 places d'invité sont prises.",
+        "roomFull": "Ce stream a déjà ses 8 appareils.",
         "streamEnded": "Son stream vient de se terminer : vous pouvez lancer le vôtre.",
-        "needsPairing": "Cet appareil doit être appairé de nouveau pour utiliser un PIN.",
-        "ownerOnly": "Seul l'appareil qui streame ce PC peut arrêter son stream.",
-        "someone": "Quelqu'un",
-        "takenOverPin": "{{name}} a utilisé votre PIN pour lancer un autre jeu.",
-        "takenOverIdle": "{{name}} a lancé un autre jeu : ce stream n'a reçu aucune commande pendant {{minutes}} minutes."
+        "needsPairing": "Cet appareil doit être appairé de nouveau pour rejoindre un stream.",
+        "notYourStream": "Seul l'appareil qui streame ce PC peut arrêter son stream.",
+        "stopSessionRefused": "Un appareil a rejoint ce stream : seul l'administrateur peut l'arrêter pour tout le monde.",
+        "streamEndedToast": "Le stream sur {{host}} est terminé.",
+        "idleTitle": "Stream terminé",
+        "idleBody": "Personne n'a utilisé ce stream pendant {{minutes}} minutes : il s'est arrêté.",
+        "idleBodyOne": "Personne n'a utilisé ce stream pendant 1 minute : il s'est arrêté.",
+        "idleToast": "Personne n'a utilisé le stream sur {{host}} pendant {{minutes}} minutes : il est terminé.",
+        "idleToastOne": "Personne n'a utilisé le stream sur {{host}} pendant 1 minute : il est terminé.",
+        "leftMany": "Vous avez quitté le stream : l'appli continue pour les {{count}} autres appareils.",
+        "leftOne": "Vous avez quitté le stream : l'appli continue pour l'autre appareil.",
+        "leftOthers": "Vous avez quitté le stream : l'appli continue pour les autres.",
+        "videoNote": "Plusieurs appareils partagent ce stream : le serveur fixe sa vidéo pour tous, {{video}}. Vos choix ici comptent de nouveau quand le serveur arrête le partage.",
+        "bitrateAuto": "débit automatique",
+        "onlyOff": "Vous pouvez le couper pour cet appareil seulement.",
+        "codecDown": "Seulement le codec du serveur ({{codec}}) ou plus simple.",
+        "setByServer": "Fixé par le serveur tant que plusieurs appareils partagent le stream."
     },
     "player": {
         "loading": "Chargement...",

@@ -852,66 +852,35 @@ export class BackendClient {
         return this.post(`/api/share/slots/${slot}/deactivate`);
     }
 
-    // A booth's stream PIN (booth_stream_pin, issue #68). Every request is
-    // signed by this browser's pairing key over the host's single-use
-    // challenge, for that one action on that one host's stream — through the
-    // tunnel too. The booth's own machine has no key and signs nothing.
+    // Several devices on one stream (multi_session_enabled, issue #68): a join
+    // is signed by this browser's pairing key over the host's single-use
+    // challenge, for that one join of that one host's stream — through the
+    // tunnel too. The server's own machine has no key and signs nothing.
 
     /**
-     * The PIN of the stream this browser started on @p hostUuid, or a new one.
-     * → {pin, generation, changed_by_failures}
-     * @param {string} hostUuid
-     * @param {'read'|'new'} [action]
-     */
-    static async boothPin(hostUuid, action = 'read') {
-        return this._boothPostProven(
-            action === 'new' ? 'booth_pin_new' : 'booth_pin_read',
-            hostUuid,
-            '/api/booth/pin',
-            { host_uuid: hostUuid, action },
-        );
-    }
-    /**
-     * Join the stream another device is watching on @p hostUuid with its PIN.
+     * Join the stream another device is watching on @p hostUuid, with the
+     * server's PIN when it asks for one (multiSessionPinRequired).
      * → {status, slot, url} — the guest page to open; the cookie is set.
      * @param {string} hostUuid
      * @param {number|undefined} appId
-     * @param {string} pin
+     * @param {string} [pin]
      */
-    static async boothJoin(hostUuid, appId, pin) {
-        const body = { host_uuid: hostUuid, pin };
+    static async joinStream(hostUuid, appId, pin) {
+        const body = {};
         if (appId > 0) body.app_id = appId;
-        return this._boothPostProven('booth_join', hostUuid, '/api/booth/join', body);
-    }
-    /**
-     * What a start that takes another device's stream over with its PIN adds
-     * to its body, for that one start: the PIN, and this browser's proof for
-     * that one take-over on that one host. → {booth_pin, owner_proof?}
-     * @param {string} hostUuid
-     * @param {string} pin
-     */
-    static async boothTakeoverFields(hostUuid, pin) {
-        const fields = { booth_pin: pin };
+        if (pin) body.pin = pin;
         const challenge = await this.post('/api/share/owner-proof', {});
         if (challenge?.nonce) {
+            // The proof's action keeps its historical name (OwnerProof).
             const sig = await signBoothProof(
                 challenge.host_id,
                 challenge.nonce,
-                'booth_takeover',
+                'booth_join',
                 hostUuid,
             );
-            if (sig) fields.owner_proof = { nonce: challenge.nonce, sig };
+            if (sig) body.owner_proof = { nonce: challenge.nonce, sig };
         }
-        return fields;
-    }
-    static async _boothPostProven(action, hostUuid, path, body) {
-        const payload = { ...body };
-        const challenge = await this.post('/api/share/owner-proof', {});
-        if (challenge?.nonce) {
-            const sig = await signBoothProof(challenge.host_id, challenge.nonce, action, hostUuid);
-            if (sig) payload.owner_proof = { nonce: challenge.nonce, sig };
-        }
-        return this.post(path, payload);
+        return this.post(`/api/hosts/${encodeURIComponent(hostUuid)}/join`, body);
     }
 
     // Player side: no session cookie, no admin key — the mw_player cookie the
@@ -1092,8 +1061,11 @@ export class BackendClient {
         this.adminLocked = status.admin_locked === true;
         // share_in_booth_mode (issue #40): the booth still offers Share.
         this.boothShare = this.adminLocked && status.booth_share === true;
-        // booth_stream_pin (issue #68): a stream's PIN in place of Share.
-        this.boothPinMode = this.adminLocked && status.booth_pin === true;
+        // multi_session_enabled (issue #68): a device that opens an app someone
+        // else streams joins their stream, with the server's PIN when it asks.
+        this.multiSession = status.multi_session === true;
+        this.multiSessionPinRequired =
+            this.multiSession && status.multi_session_pin_required === true;
         return status;
     }
     /** End this browser's own session and clear its cookie. Works from anywhere
