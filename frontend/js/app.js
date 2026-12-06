@@ -139,6 +139,7 @@ import {
     launchWithoutWebCodecs,
     wantsOwnVideo,
 } from './util/NoWebCodecs.js';
+import { usableRung } from './util/RungWalk.js';
 import {
     startRefreshRateMonitor,
     currentRefreshMilliHz,
@@ -5045,6 +5046,20 @@ export const MoonlightApp = {
     },
 
     /**
+     * Whether this browser can only show the MediaTrack rungs' picture: the
+     * same question the launch asks when it chooses its own WebRTC video
+     * (util/NoWebCodecs.js). A TV on plain HTTP is not asked, its chain is
+     * MediaTrack only already.
+     */
+    _mediaRungsOnly() {
+        return wantsOwnVideo({
+            hasVideoDecoder: hasVideoDecoder(),
+            hasWebRtc: hasWebRtc(),
+            plainHttpTv: this._plainHttpTv === true,
+        });
+    },
+
+    /**
      * A transport failed to establish a connection. If there is a next entry in
      * the priority chain, relaunch with it (warning toast). Otherwise show a
      * final error and return to the apps view.
@@ -5113,7 +5128,9 @@ export const MoonlightApp = {
                 // phone whose UDP path is blocked needs. Walk on instead, but
                 // without granting another launch retry: one attempt per rung,
                 // so a genuinely wedged host still costs seconds, not minutes.
-                const nextRung = cur + 1;
+                const nextRung = usableRung(chain, cur + 1, {
+                    mediaOnly: this._mediaRungsOnly(),
+                });
                 if (!exhausted && this._firstTransportRetried && nextRung < chain.length) {
                     console.warn(
                         `[MW] Launch failed on ${chain[cur]} after a transport failure —` +
@@ -5211,13 +5228,14 @@ export const MoonlightApp = {
             return;
         }
 
-        let next = cur + 1;
         // On a decode-capability failure, skip every other WebCodecs-based
         // transport (webrtc-dc-*, wss) and jump straight to a native-media one
-        // (<video> RTP decodes via the browser's regular media stack).
-        if (decoderFail) {
-            while (next < chain.length && !chain[next].startsWith('webrtc-media')) next++;
-        }
+        // (<video> RTP decodes via the browser's regular media stack). A
+        // browser with no VideoDecoder at all does the same from its first
+        // failure on: those rungs cannot show it a picture.
+        const next = usableRung(chain, cur + 1, {
+            mediaOnly: decoderFail || this._mediaRungsOnly(),
+        });
         if (next < chain.length) {
             console.warn(`[MW] Transport ${chain[cur]} failed (${reason}) — trying ${chain[next]}`);
             Toast.warning(
