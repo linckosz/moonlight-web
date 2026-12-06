@@ -153,7 +153,12 @@ bool LogArchive::start(const QStringList& logDirs, const QString& extraFile,
         ZipWriter zip;
         QString error;
         // One scrubber for the whole archive: an address or a name gets the
-        // same stand-in in every file.
+        // same stand-in in every file. The accounts first, from every file:
+        // one may be named in a file before the file that says it is one.
+        for (const QFileInfo& f : files) {
+            QFile in(f.absoluteFilePath());
+            if (in.open(QIODevice::ReadOnly)) scrub->learnAccounts(QString::fromUtf8(in.readAll()));
+        }
         zip.addFile(QStringLiteral("about.txt"), scrub->scrub(about), QDateTime::currentDateTime());
         for (const QFileInfo& f : files) {
             QFile in(f.absoluteFilePath());

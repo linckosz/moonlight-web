@@ -325,6 +325,13 @@ QByteArray ErrorReports::build(const Snapshot& snap, const LogScrubber::Names& n
     // One scrubber for the whole report, oldest line first: a machine keeps one
     // letter throughout, in order of appearance, as in the archive.
     LogScrubber scrubber(names);
+    // The accounts first, from every line: one may be named before the line
+    // that says it is one.
+    for (const Line& l : snap.host)
+        scrubber.learnAccounts(l.text);
+    for (const Page& page : snap.pages)
+        for (const Line& l : page.lines)
+            scrubber.learnAccounts(l.text);
     auto lineJson = [&](const Line& l) {
         QString text = scrubber.scrubLine(l.text);
         if (text.size() > kMaxLineChars) text = text.left(kMaxLineChars) + QStringLiteral(" […]");

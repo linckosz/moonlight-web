@@ -52,7 +52,9 @@
  *     router share its public address;
  *   - the instance's name and the OS account by instance-name and user, the
  *     account in home paths (C:\Users\<name>, /home/<name>, /Users/<name>)
- *     too, and the instance's own moonlightweb.top subdomain by instance.
+ *     too, and the instance's own moonlightweb.top subdomain by instance. An
+ *     account the server starts a worker as is user when it is that same
+ *     account, else user-2, user-3... one per account.
  * Loopback, multicast and 0.0.0.0 stay: they are the same on every machine.
  *
  * A best effort over free text, not a guarantee: it knows the formats
@@ -92,6 +94,11 @@ public:
     LogScrubber();
     explicit LogScrubber(const Names& names);
 
+    /// The OS accounts @p text says a worker is started as, learned before any
+    /// line is scrubbed: a name written before that line, or in another file
+    /// of the same archive, gets its stand-in too. scrub() does it for its own
+    /// text; an archive of several files calls it on each file first.
+    void learnAccounts(const QString& text);
     /// A whole file (UTF-8), line by line.
     QByteArray scrub(const QByteArray& text);
     /// One line, no newline.
@@ -122,6 +129,11 @@ private:
     QString publicAddress(const QString& key);
     void replaceNames(QString& line);
     void replaceAddresses(QString& line);
+    /// The stand-in of an OS account the log names: user for the one the
+    /// server runs as, user-2, user-3... for the others, in order of
+    /// appearance. From then on the name is replaced wherever it is written.
+    QString accountWord(const QString& name);
+    void addNameRule(const QString& name, int machine, const QString& word);
 
     struct NameRule
     {
@@ -143,4 +155,6 @@ private:
     QHash<QString, int> m_SubnetHosts;             ///< subnet → addresses numbered so far
     int m_Subnets = 0;
     int m_Public = 0;
+    QHash<QString, QString> m_Accounts; ///< lower-cased account → its stand-in
+    int m_OtherAccounts = 1;            ///< user-2 is the first other account
 };

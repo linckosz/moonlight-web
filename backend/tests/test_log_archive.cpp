@@ -469,6 +469,116 @@ void run_log_scrubber_tests()
     CHECK_EQ(s.scrubLine("Cookie: mw_session=abc; mw_player=def"), QString("Cookie: (hidden)"));
     CHECK_EQ(s.scrubLine("[Tunnel] Ready — host key C1:EC:02:3F:44:BE:05:AC:66:7A:C8:E9:E0"),
              QString("[Tunnel] Ready — host key (hidden)"));
+    // Key ids (base64url, the first 12 characters), in the lines that write
+    // them: ControlTunnel, AuthManager, SignalingServer. The tunnel's and the
+    // hello's stay hidden even when an id reads like a word.
+    CHECK_EQ(s.scrubLine("[Tunnel] Session 1a2b3c4d bound — both fingerprints verified, key "
+                         "q1W2e3R4t5Y6"),
+             QString("[Tunnel] Session 1a2b3c4d bound — both fingerprints verified, key (hidden)"));
+    CHECK_EQ(s.scrubLine("[Tunnel] Session 1a2b3c4d bound — both fingerprints verified, key "
+                         "abcdefghijkl"),
+             QString("[Tunnel] Session 1a2b3c4d bound — both fingerprints verified, key (hidden)"));
+    // ...and the start of the session token it was bound to.
+    CHECK_EQ(s.scrubLine("[AuthManager] Bound pairing key Ab3dEf6hIj9k to session abcd1234"),
+             QString("[AuthManager] Bound pairing key (hidden) to session (hidden)"));
+    CHECK_EQ(s.scrubLine("[AuthManager] Bound pairing key Ab3dEf6hIj9k to session x-Y_9zQ1 "
+                         "(session of before the update)"),
+             QString("[AuthManager] Bound pairing key (hidden) to session (hidden) (session of "
+                     "before the update)"));
+    CHECK_EQ(s.scrubLine("hello announced key abcdefghijkl, session is paired with zz-YY_xx0011"),
+             QString("hello announced key (hidden), session is paired with (hidden)"));
+    // Any other key id after the word key: hex from 8, base64url from 12.
+    CHECK_EQ(s.scrubLine("signing key: 0123abcd ready"), QString("signing key: (hidden) ready"));
+    CHECK_EQ(s.scrubLine("Key 9F8E7D6C5B4A refused"), QString("Key (hidden) refused"));
+    CHECK_EQ(s.scrubLine("device key q1W2e3R4t5Y6Z_ was revoked"),
+             QString("device key (hidden) was revoked"));
+    // Words after "key" stay, and so does "keyboard".
+    for (const char* plain : {"[Input] waiting for a key press before the stream",
+                              "[Pair] key verification failed: the signature does not hold",
+                              "[Pair] Key Verification done", "[Input] keyboard layout 0000040C",
+                              "[Video] key frame requested, key 1234567 short"}) {
+        CHECK_EQ(s.scrubLine(plain), QString(plain));
+    }
+
+    // The account a worker is started as: user when it is the account the
+    // server runs as, else one stand-in per account, the same each time.
+    {
+        LogScrubber::Names n;
+        n.user = "owner.example";
+        LogScrubber t(n);
+        CHECK_EQ(
+            t.scrubLine(
+                R"~([StreamWorkerHost] Worker spawned in the console session as "OWNER.EXAMPLE" , pid= 4321)~"),
+            QString(
+                R"~([StreamWorkerHost] Worker spawned in the console session as "user" , pid= 4321)~"));
+        CHECK_EQ(
+            t.scrubLine(
+                R"~([StreamWorkerHost] Worker spawned in the console session as "alex.example" , pid= 11)~"),
+            QString(
+                R"~([StreamWorkerHost] Worker spawned in the console session as "user-2" , pid= 11)~"));
+        CHECK_EQ(
+            t.scrubLine(
+                R"~([StreamWorkerHost] Worker spawned through its launcher as "Casey.Example" , pid= 12)~"),
+            QString(
+                R"~([StreamWorkerHost] Worker spawned through its launcher as "user-3" , pid= 12)~"));
+        CHECK_EQ(
+            t.scrubLine(
+                R"~([StreamWorkerHost] Worker spawned in the console session as "ALEX.EXAMPLE" , pid= 13)~"),
+            QString(
+                R"~([StreamWorkerHost] Worker spawned in the console session as "user-2" , pid= 13)~"));
+        CHECK_EQ(
+            t.scrubLine("[StreamWorkerHost] Worker spawned through its launcher as svc_mw, pid=14"),
+            QString("[StreamWorkerHost] Worker spawned through its launcher as user-4, pid=14"));
+        // Named again later, anywhere: the same stand-in.
+        CHECK_EQ(t.scrubLine("[Session] profile of alex.example loaded"),
+                 QString("[Session] profile of user-2 loaded"));
+        CHECK_EQ(
+            t.scrubLine(
+                R"~([StreamWorkerHost] Worker spawned in the console session as "owner.example" , pid= 15)~"),
+            QString(
+                R"~([StreamWorkerHost] Worker spawned in the console session as "user" , pid= 15)~"));
+        // A note after the account stays, and is not part of it.
+        CHECK_EQ(
+            t.scrubLine(
+                R"~([StreamWorkerHost] Worker spawned in the console session as "alex.example (elevated)" , pid= 16)~"),
+            QString(
+                R"~([StreamWorkerHost] Worker spawned in the console session as "user-2 (elevated)" , pid= 16)~"));
+        // A whole export: neither the account nor the key id is left.
+        const QByteArray out = t.scrub(
+            "[StreamWorkerHost] Worker spawned in the console session as \"alex.example\" , pid= "
+            "11\n"
+            "[Tunnel] Session 1a2b3c4d bound — both fingerprints verified, key q1W2e3R4t5Y6\n");
+        CHECK(!out.contains("alex.example"));
+        CHECK(!out.contains("q1W2e3R4t5Y6"));
+    }
+    // An account named before the line that says it is one: on line 1 in a
+    // path and in a sentence, its "launcher as" line on line 5.
+    {
+        LogScrubber::Names n;
+        n.user = "owner.example";
+        LogScrubber u(n);
+        const QByteArray out = u.scrub(
+            "[Settings] read C:\\Users\\sam.example\\AppData\\Local\\x.ini for sam.example\n"
+            "[Video] encoder ready\n"
+            "[Audio] device ready\n"
+            "[Session] launch asked\n"
+            "[StreamWorkerHost] Worker spawned through its launcher as \"sam.example\" , pid= 7\n");
+        const QList<QByteArray> lines = out.split('\n');
+        CHECK_EQ(QString::fromUtf8(lines.at(0)),
+                 QString("[Settings] read C:\\Users\\user-2\\AppData\\Local\\x.ini for user-2"));
+        CHECK(!out.contains("sam.example"));
+        // Across the files of one archive: the account learned from the
+        // second file first.
+        LogScrubber v(n);
+        v.learnAccounts(QStringLiteral("[StreamWorkerHost] Worker spawned in the console session "
+                                       "as \"jo.example\" , pid= 8\n"));
+        CHECK_EQ(v.scrubLine("[Settings] profile C:/Users/jo.example/Documents for jo.example"),
+                 QString("[Settings] profile C:/Users/user-2/Documents for user-2"));
+        // The server's own account in a path stays user.
+        CHECK_EQ(v.scrubLine("[Settings] profile C:/Users/owner.example/Documents"),
+                 QString("[Settings] profile C:/Users/user/Documents"));
+    }
+    CHECK(LogScrubber::notice().contains("user-2"));
     // Keystrokes: hidden, the line kept; the switch's own line stays.
     CHECK_EQ(s.scrubLine("[KBD] KeyA client 'a' (non-US) -> position VK 0x41 | Notepad: a"),
              QString("[KBD] (keystroke hidden)"));

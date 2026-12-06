@@ -136,10 +136,7 @@ LogScrubber::LogScrubber(const Names& names)
         if (name.size() < 3 || seen.contains(key) || genericNames().contains(key)) return;
         seen.insert(key);
         if (machine >= 0) m_NameMachine.insert(key, machine);
-        m_Names.append({name, machine, word,
-                        QRegularExpression(QStringLiteral("(?<![A-Za-z0-9])%1(?![A-Za-z0-9])")
-                                               .arg(QRegularExpression::escape(name)),
-                                           QRegularExpression::CaseInsensitiveOption)});
+        addNameRule(name, machine, word);
     };
     auto addMachine = [&](const Machine& m, int machine) {
         for (const QString& n : m.names) {
@@ -164,6 +161,8 @@ LogScrubber::LogScrubber(const Names& names)
         addMachine(h, m_Machines++);
     addName(names.instance, -1, QStringLiteral("instance-name"));
     addName(names.user, -1, QStringLiteral("user"));
+    if (const QString user = names.user.trimmed().toLower(); !user.isEmpty())
+        m_Accounts.insert(user, QStringLiteral("user"));
     for (const QString& app : names.apps)
         addName(app, -1, QStringLiteral("app"));
     for (const QString& device : names.devices)
@@ -172,8 +171,57 @@ LogScrubber::LogScrubber(const Names& names)
         addName(guest, -1, QStringLiteral("guest"));
     for (const QString& city : names.cities)
         addName(city, -1, QStringLiteral("city"));
-    std::sort(m_Names.begin(), m_Names.end(),
-              [](const NameRule& a, const NameRule& b) { return a.name.size() > b.name.size(); });
+}
+
+void LogScrubber::addNameRule(const QString& name, int machine, const QString& word)
+{
+    m_Names.append({name, machine, word,
+                    QRegularExpression(QStringLiteral("(?<![A-Za-z0-9])%1(?![A-Za-z0-9])")
+                                           .arg(QRegularExpression::escape(name)),
+                                       QRegularExpression::CaseInsensitiveOption)});
+    std::stable_sort(m_Names.begin(), m_Names.end(), [](const NameRule& a, const NameRule& b) {
+        return a.name.size() > b.name.size();
+    });
+}
+
+namespace {
+// The account a worker is started as (StreamWorkerHost), which need not be
+// the one the server runs as: qDebug quotes it.
+const QRegularExpression& startedAs()
+{
+    static const QRegularExpression r =
+        re(R"~(\b(console session as|launcher as)\s+(?:"([^"(]*?)(\s*\([^"]*\))?"|([^\s",]+)))~");
+    return r;
+}
+// The account alone: a note after it, "name (elevated)", is not part of it.
+QString startedAsName(const QRegularExpressionMatch& m)
+{
+    return m.capturedStart(2) >= 0 ? m.captured(2) : m.captured(4);
+}
+} // namespace
+
+void LogScrubber::learnAccounts(const QString& text)
+{
+    if (!text.contains(QLatin1String(" as "), Qt::CaseInsensitive)) return;
+    QRegularExpressionMatchIterator it = startedAs().globalMatch(text);
+    while (it.hasNext()) {
+        const QString name = startedAsName(it.next()).trimmed();
+        if (!name.isEmpty()) accountWord(name);
+    }
+}
+
+QString LogScrubber::accountWord(const QString& raw)
+{
+    const QString name = raw.trimmed();
+    const QString key = name.toLower();
+    auto it = m_Accounts.constFind(key);
+    if (it != m_Accounts.constEnd()) return *it;
+    const QString word = QStringLiteral("user-%1").arg(++m_OtherAccounts);
+    m_Accounts.insert(key, word);
+    // Written elsewhere too, from here on: the same stand-in. A word of the
+    // log itself ("admin") is left to the lines that say it is an account.
+    if (name.size() >= 3 && !genericNames().contains(key)) addNameRule(name, -1, word);
+    return word;
 }
 
 QString LogScrubber::machineTag(int machine)
@@ -393,6 +441,22 @@ QString LogScrubber::scrubLine(QString line)
     line.replace(fingerprint, kHidden);
     static const QRegularExpression keyId = re(R"(\b(pairing key|host key)\s+(?!\(hidden\))\S+)");
     line.replace(keyId, QStringLiteral("\\1 ") + kHidden);
+    // The start of the session token a pairing key was bound to (AuthManager).
+    static const QRegularExpression boundSession =
+        re(R"(\b(Bound pairing key \(hidden\) to session)\s+(?!\(hidden\))[^\s,;()]+)");
+    line.replace(boundSession, QStringLiteral("\\1 ") + kHidden);
+    // Any other key id after the word key: a hex run of 8 or more, or a
+    // base64url run of 12 or more that is not a plain word ("key verification"
+    // stays; a key id has a capital, a digit, - or _ after its first character).
+    // Case matters to that test, so "key" spells out its own cases.
+    static const QRegularExpression anyKey(QStringLiteral(
+        R"(\b([Kk][Ee][Yy])(\s*[:=]\s*|\s+)(?!\(hidden\))(?:[0-9A-Fa-f]{8,}|[A-Za-z0-9_-](?=[a-z]*[A-Z0-9_-])[A-Za-z0-9_-]{11,})(?![A-Za-z0-9_-]))"));
+    line.replace(anyKey, QStringLiteral("\\1\\2") + kHidden);
+    // The key a session is bound to, whatever it looks like, and the one a
+    // refused hello was compared with.
+    static const QRegularExpression boundKey = re(
+        R"(\b(fingerprints verified, key|hello announced key|session is paired with)\s+(?!\(hidden\))[^\s,]+)");
+    line.replace(boundKey, QStringLiteral("\\1 ") + kHidden);
 
     // A pairing reply's XML.
     static const QRegularExpression xml = re(
@@ -444,12 +508,22 @@ QString LogScrubber::scrubLine(QString line)
     // Home paths, in both of the log's spellings (Qt's << doubles backslashes).
     static const QRegularExpression home =
         re(R"(((?:[A-Z]:(?:\\{1,2}|/)+Users(?:\\{1,2}|/)+)|/home/|/Users/)([^\\/\s"':*?<>|]+))");
-    line = replaceEach(line, home, [](const QRegularExpressionMatch& m) {
+    line = replaceEach(line, home, [&](const QRegularExpressionMatch& m) {
         const QString who = m.captured(2).toLower();
         if (who == QLatin1String("public") || who == QLatin1String("default") ||
             who == QLatin1String("shared") || who == QLatin1String("user"))
             return m.captured(0);
-        return m.captured(1) + QStringLiteral("user");
+        // An account the log names has its own stand-in (user-2...).
+        const auto known = m_Accounts.constFind(who);
+        return m.captured(1) + (known != m_Accounts.constEnd() ? *known : QStringLiteral("user"));
+    });
+    // The account a worker is started as.
+    line = replaceEach(line, startedAs(), [&](const QRegularExpressionMatch& m) {
+        const bool quoted = m.capturedStart(2) >= 0;
+        if (startedAsName(m).trimmed().isEmpty()) return m.captured(0);
+        const QString word = accountWord(startedAsName(m));
+        return m.captured(1) + QLatin1Char(' ') +
+               (quoted ? QLatin1Char('"') + word + m.captured(3) + QLatin1Char('"') : word);
     });
     replaceNames(line);
     // A machine the host list does not know, by its LAN name (mDNS, DHCP):
@@ -482,6 +556,7 @@ QByteArray LogScrubber::scrub(const QByteArray& text)
         QRegularExpression::DotMatchesEverythingOption);
     s.replace(pem, QStringLiteral("-----BEGIN \\1----- (hidden) -----END \\1-----"));
 
+    learnAccounts(s);
     QStringList lines = s.split(QLatin1Char('\n'));
     for (QString& line : lines) {
         const bool cr = line.endsWith(QLatin1Char('\r'));
@@ -506,5 +581,6 @@ QString LogScrubber::notice()
         "                   network, a number for the address.\n"
         "  256.x.x.{1}      a public address (2xxx::{1} in IPv6).\n"
         "  x                a part of the address left out.\n"
-        "  instance-name, user   this instance's name, the account it runs as.\n");
+        "  instance-name, user   this instance's name, the account it runs as.\n"
+        "  user-2, user-3...     another account the log names, one per account.\n");
 }
