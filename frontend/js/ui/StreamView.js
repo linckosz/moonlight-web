@@ -2075,6 +2075,11 @@ export class StreamView {
         /** @type {(() => void) | null} */
         this._fsBarOutStop = null;
         this._fsBarWired = false;
+        // Out of fullscreen too, the handle and not the header by default
+        // (#83, StreamViewFullscreen._syncWinBar), and whether the handle's
+        // last press was a slide, not a tap.
+        this._winBar = false;
+        this._fsHandleSlid = false;
 
         // Keyboard Lock (Chrome/Edge): while in native fullscreen, lock the
         // Escape key so it is delivered to our handler (and forwarded to the
@@ -2587,6 +2592,8 @@ export class StreamView {
         this._setupMediaRectInvalidation();
         // Video element for native RTP media track mode (webrtc-media)
         this.videoEl = /** @type {HTMLVideoElement} */ (el.querySelector('#stream-video'));
+        // The header out of the way from the start, a handle to bring it (#83).
+        this._syncWinBar();
         // The video never receives pointer/touch events directly: input is
         // handled by the overlay (touch) and canvas (mouse). This also blocks
         // iOS gestures that would drag or zoom the <video> element.
@@ -2968,7 +2975,7 @@ export class StreamView {
                 if (!this._kbdVisible) return;
                 const t = e.target;
                 if (t === this._kbdCapture) return;
-                if (t && t.closest && t.closest('.stream-header')) return;
+                if (t && t.closest && t.closest('.stream-header, .stream-fs-handle')) return;
                 // Same exemption for the input-gate strip: its button is the
                 // only way out of a session where nothing else responds, and
                 // preventDefault here would swallow the tap that opens it.
@@ -5777,6 +5784,9 @@ export class StreamView {
         if (this._mediaRectListeners) return;
         const onChange = () => {
             this._invalidateMediaRect();
+            // A window reshaped or a fullscreen left may bring the header back
+            // or put it away (#83).
+            this._syncWinBar();
             // The picture moved on the glass; the pointer drawn over it must too,
             // and the fullscreen handle that sits above it (#62).
             this._placeClientCursor();
@@ -9909,6 +9919,14 @@ export class StreamView {
             performance.now() - c.t < this.MEDIA_RECT_TTL_MS
         ) {
             return c.rect;
+        }
+        // A picture that turned (a host screen rotated) may bring the header
+        // back in a window held upright, or put it away (#83). Later, not from
+        // inside a layout read.
+        const liesDown = (/** @type {number} */ w, /** @type {number} */ h) =>
+            !(w > 0 && h > 0) || w >= h;
+        if (c && liesDown(iw, ih) !== liesDown(c.iw, c.ih)) {
+            queueMicrotask(() => this._syncWinBar());
         }
 
         // A new size of picture (the host changed its resolution): its seat

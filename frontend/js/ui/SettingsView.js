@@ -2903,11 +2903,10 @@ export class SettingsView {
                         </label>
                         <span class="setting-desc">${t('settings.fullscreenOnStartDesc')}</span>
                     </div>
-                    ${
-                        // Phones and tablets only: the handle lives in the CSS
-                        // fullscreen that only they get (#62).
-                        IS_MOBILE_OR_TABLET
-                            ? `<div class="settings-field">
+                    <!-- Every device: out of fullscreen the stream starts with the
+                         handle there too (#83); hidden, the header stays above
+                         the picture. -->
+                    <div class="settings-field">
                         <label class="settings-checkbox-label">
                             <input type="checkbox" id="settings-hide-fs-handle"
                                 ${this._hideFsHandle ? 'checked' : ''} />
@@ -2915,10 +2914,12 @@ export class SettingsView {
                                 <strong>${t('settings.hideFsHandle')}</strong>
                             </span>
                         </label>
-                        <span class="setting-desc">${t('settings.hideFsHandleDesc')}</span>
-                    </div>`
-                            : ''
-                    }
+                        <span class="setting-desc">${t(
+                            IS_MOBILE_OR_TABLET
+                                ? 'settings.hideFsHandleDesc'
+                                : 'settings.hideFsHandleDescDesktop',
+                        )}</span>
+                    </div>
 
                     <!-- Allow tearing: disables VSync pacing + desynchronized
                          canvas. Dimmed + locked "(unavailable)" outside Chromium

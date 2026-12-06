@@ -96,6 +96,16 @@ const FS_HANDLE_HIT_TOP = 0;
 const FS_HANDLE_HIT_HEIGHT = 44;
 
 /**
+ * The handle can be slid along the top edge (#83). A press that moves less
+ * than this many CSS px is a tap, which brings the header down. Where it was
+ * left is kept per browser, as a fraction of the picture's width, under this
+ * key: a comfort of this viewer only, which a cleared storage just resets to
+ * the centre.
+ */
+const FS_HANDLE_DRAG_PX = 6;
+const FS_HANDLE_X_KEY = 'mw.fsHandleX';
+
+/**
  * Whether this device can be held in landscape by the page itself.
  *
  * screen.orientation.lock() works on Android browsers, and only while the page
@@ -326,6 +336,7 @@ export class StreamViewFullscreen {
         this._touchFsEnteredAt = performance.now();
         this._fsExitAsked = false;
         this._rootEl.classList.add('stream-touch-fs');
+        this._syncWinBar();
         this._mountFsHandle();
         if (this._hideFsHandle) this._showTransientHint(t('stream.fsThreeFingerHint'), FS_BAR_MS);
     }
@@ -343,6 +354,7 @@ export class StreamViewFullscreen {
         this._touchFullscreen = false;
         if (this._rootEl) this._rootEl.classList.remove('stream-touch-fs');
         this._hideFsBar();
+        this._syncWinBar();
         const dropped = performance.now() - this._touchFsEnteredAt < FS_DROPPED_MS;
         const asked = this._fsExitAsked;
         this._fsExitAsked = false;
@@ -574,6 +586,7 @@ export class StreamViewFullscreen {
         // Add CSS class to the stream-view container
         const streamView = this._rootEl || document.getElementById('stream-view');
         if (streamView) streamView.classList.add('stream-css-fs');
+        this._syncWinBar();
 
         // Hide the header fullscreen button: it shows again, as the way out,
         // in the header the handle brings down (CSS .stream-fs-bar).
@@ -655,11 +668,168 @@ export class StreamViewFullscreen {
             handle.setAttribute('aria-label', t('stream.fsHandle'));
             handle.addEventListener('click', (e) => {
                 e.stopPropagation();
+                // The click that ends a slide is not a tap.
+                if (this._fsHandleSlid) {
+                    this._fsHandleSlid = false;
+                    return;
+                }
                 this._showFsBar();
             });
+            this._wireFsHandleSlide(handle);
             area.appendChild(handle);
             this._fsHandleEl = handle;
         }
+        this._placeFsHandle();
+    }
+
+    /**
+     * The handle slides left and right along the top edge (#83), under a mouse,
+     * a finger or a pen, and stays where it was left (FS_HANDLE_X_KEY). It
+     * never leaves the picture's area.
+     * @this {StreamViewInstance}
+     * @param {HTMLButtonElement} handle
+     */
+    _wireFsHandleSlide(handle) {
+        /** @type {{ id: number, x0: number, c0: number, moving: boolean } | null} */
+        let drag = null;
+        handle.addEventListener('pointerdown', (e) => {
+            if (e.button !== 0) return;
+            const parent = handle.parentElement;
+            if (!parent) return;
+            const area = parent.getBoundingClientRect();
+            const box = handle.getBoundingClientRect();
+            drag = {
+                id: e.pointerId,
+                x0: e.clientX,
+                c0: box.left - area.left + box.width / 2,
+                moving: false,
+            };
+            this._fsHandleSlid = false;
+            try {
+                handle.setPointerCapture(e.pointerId);
+            } catch (err) {
+                /* a pointer the browser has released */
+            }
+            e.stopPropagation();
+        });
+        handle.addEventListener('pointermove', (e) => {
+            if (!drag || e.pointerId !== drag.id) return;
+            const dx = e.clientX - drag.x0;
+            if (!drag.moving && Math.abs(dx) < FS_HANDLE_DRAG_PX) return;
+            drag.moving = true;
+            const parent = handle.parentElement;
+            if (!parent) return;
+            const width = parent.getBoundingClientRect().width;
+            const centre = this._clampFsHandleCentre(drag.c0 + dx, width);
+            handle.style.left = Math.round(centre) + 'px';
+            e.stopPropagation();
+        });
+        const end = (/** @type {PointerEvent} */ e) => {
+            if (!drag || e.pointerId !== drag.id) return;
+            const moved = drag.moving;
+            drag = null;
+            if (!moved) return;
+            this._fsHandleSlid = e.type === 'pointerup';
+            const parent = handle.parentElement;
+            const width = parent ? parent.getBoundingClientRect().width : 0;
+            if (width > 0) {
+                const box = handle.getBoundingClientRect();
+                const area = /** @type {HTMLElement} */ (parent).getBoundingClientRect();
+                this._saveFsHandleX((box.left - area.left + box.width / 2) / width);
+            }
+            e.stopPropagation();
+        };
+        handle.addEventListener('pointerup', end);
+        handle.addEventListener('pointercancel', end);
+    }
+
+    /**
+     * A centre for the handle that keeps all of it inside a width.
+     * @this {StreamViewInstance}
+     * @param {number} centre
+     * @param {number} width
+     */
+    _clampFsHandleCentre(centre, width) {
+        const half = FS_HANDLE_WIDTH / 2;
+        if (!(width > FS_HANDLE_WIDTH)) return width / 2;
+        return Math.min(width - half, Math.max(half, centre));
+    }
+
+    /**
+     * Where the viewer left the handle, as a fraction of the width (0 to 1),
+     * or null for the centre. Storage may be missing or refuse: the centre then.
+     * @this {StreamViewInstance}
+     * @returns {number | null}
+     */
+    _savedFsHandleX() {
+        try {
+            const raw = window.localStorage.getItem(FS_HANDLE_X_KEY);
+            if (raw === null || raw.trim() === '') return null;
+            const f = Number(raw);
+            return Number.isFinite(f) && f >= 0 && f <= 1 ? f : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /**
+     * @this {StreamViewInstance}
+     * @param {number} f fraction of the width, 0 to 1
+     */
+    _saveFsHandleX(f) {
+        if (!Number.isFinite(f)) return;
+        try {
+            window.localStorage.setItem(FS_HANDLE_X_KEY, String(Math.min(1, Math.max(0, f))));
+        } catch (e) {
+            /* private window or blocked storage: the centre next time */
+        }
+    }
+
+    /**
+     * Out of fullscreen, the header gives its height back to the picture and a
+     * handle brings it down, as in fullscreen (#83), on every device. Not when
+     * the settings hide the handle: the header then stays above the picture.
+     * Nor when a window held upright shows a picture lying down: the black
+     * bands above and below leave the header room of its own.
+     * @this {StreamViewInstance}
+     */
+    _winBarWanted() {
+        if (!this._rootEl || this._hideFsHandle) return false;
+        if (this._cssFullscreen || this._touchFullscreen) return false;
+        const doc = /** @type {any} */ (document);
+        if (doc.fullscreenElement || doc.webkitFullscreenElement) return false;
+        const upright = window.innerHeight > window.innerWidth;
+        return !(upright && this._pictureLiesDown());
+    }
+
+    /**
+     * Whether the streamed picture is wider than tall. Before its first frame
+     * the size is unknown: a desktop's, lying down, is by far the likelier.
+     * @this {StreamViewInstance}
+     */
+    _pictureLiesDown() {
+        const [w, h] = this._surfaceIntrinsic(this._displayEl());
+        return !(w > 0 && h > 0) || w >= h;
+    }
+
+    /**
+     * Put the out-of-fullscreen handle on or off (#83), whenever what decides
+     * it may have changed: the stream's start, a fullscreen entered or left, a
+     * window reshaped, a picture turned.
+     * @this {StreamViewInstance}
+     */
+    _syncWinBar() {
+        if (!this._rootEl) return;
+        const on = this._winBarWanted();
+        if (on === !!this._winBar) return;
+        this._winBar = on;
+        this._rootEl.classList.toggle('stream-win-bar', on);
+        if (on) this._mountFsHandle();
+        else if (!this._fsBarAllowed()) this._hideFsBar();
+        // The picture's area grew or shrank by the header's height.
+        this._invalidateMediaRect();
+        this._updateGamingOverlay();
+        this._positionStatsOverlay();
         this._placeFsHandle();
     }
 
@@ -682,6 +852,15 @@ export class StreamViewFullscreen {
         const parent = handle.parentElement;
         if (!parent || !this._fsBarAllowed()) return;
         if (IS_IOS && IS_TABLET) handle.style.top = `${FS_HANDLE_IPAD_TOP}px`;
+        // Where the viewer slid it (#83), kept inside the picture's area.
+        const saved = this._savedFsHandleX();
+        if (saved !== null) {
+            const width = parent.getBoundingClientRect().width;
+            if (width > 0) {
+                const centre = this._clampFsHandleCentre(saved * width, width);
+                handle.style.left = Math.round(centre) + 'px';
+            }
+        }
         const pad = this._touchPadView;
         const button = pad && pad.isVisible() ? pad.toggleRect() : null;
         if (!button) return;
@@ -758,11 +937,12 @@ export class StreamViewFullscreen {
 
     /**
      * Whether the header is gone and the handle is its way back: CSS
-     * fullscreen, or native fullscreen on a phone or a tablet (#62).
+     * fullscreen, native fullscreen on a phone or a tablet (#62), or out of
+     * fullscreen by default (#83, _winBarWanted).
      * @this {StreamViewInstance}
      */
     _fsBarAllowed() {
-        return !!(this._cssFullscreen || this._touchFullscreen);
+        return !!(this._cssFullscreen || this._touchFullscreen || this._winBar);
     }
 
     /**
@@ -990,6 +1170,7 @@ export class StreamViewFullscreen {
         const streamView = this._rootEl || document.getElementById('stream-view');
         if (streamView) streamView.classList.remove('stream-css-fs');
         this._hideFsBar();
+        this._syncWinBar();
 
         // Restore header fullscreen button visibility (per current orientation)
         this._updateMobileFsButtonVisibility();

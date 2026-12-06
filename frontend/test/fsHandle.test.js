@@ -313,6 +313,8 @@ describe('the way back to the header in native fullscreen on a touch screen (#62
 
     it('lets the header and the handle go when fullscreen ends', () => {
         const v = view();
+        // A window that keeps its header out of fullscreen (#83, winBar.test.js).
+        v._winBarWanted = () => false;
         v._enterTouchFullscreen();
         v._showFsBar();
         v._leaveTouchFullscreen();
