@@ -200,6 +200,13 @@ static thread_return_t THREAD_CALL holder_run(void *arg) {
 // writes them from: nothing else can put a datagram in.
 static bool holder_start(holder_t *h, const char *ufrag_a, const char *ufrag_b) {
 	memset(h, 0, sizeof(*h));
+	// Every socket field named invalid first, ahead of anything that can fail:
+	// holder_stop_started() closes only what was opened
+	h->out = INVALID_SOCKET;
+	for (int via = 0; via < PORTS; ++via)
+		h->port_sock[via] = INVALID_SOCKET;
+	for (int host = 0; host < HOSTS_MAX; ++host)
+		h->feed[host] = INVALID_SOCKET;
 	struct sockaddr_in out_addr;
 	h->out = udp_loopback(NULL, &out_addr);
 	bool ok = h->out != INVALID_SOCKET;
@@ -216,6 +223,20 @@ static bool holder_start(holder_t *h, const char *ufrag_a, const char *ufrag_b) 
 		++h->hosts;
 	}
 	return ok && thread_init(&h->thread, holder_run, h) == 0;
+}
+
+// What a holder_start() that failed opened: holder_start() names every socket field invalid
+// first, ahead of anything that can fail, and starts the thread last.
+static void holder_stop_started(holder_t *h) {
+	if (h->out != INVALID_SOCKET)
+		closesocket(h->out);
+	for (int via = 0; via < PORTS; ++via)
+		if (h->port_sock[via] != INVALID_SOCKET)
+			closesocket(h->port_sock[via]);
+	for (int host = 0; host < HOSTS_MAX; ++host)
+		if (h->feed[host] != INVALID_SOCKET)
+			closesocket(h->feed[host]);
+	memset(h, 0, sizeof(*h));
 }
 
 static void holder_stop(holder_t *h) {
@@ -302,17 +323,28 @@ static bool got(end_t *end, int count, const char *text, int ms) {
 	}
 }
 
-static juice_agent_t *make_agent(end_t *end, const char *bind) {
+// Both in test_ice_tcp_passive.c: a port free here in TCP and in UDP, and how many times
+// libjuice said a passive listener could not bind its TCP port
+uint16_t free_port(socket_t *held);
+int juice_tests_passive_bind_refused(void);
+
+static juice_agent_t *make_agent_at(end_t *end, const char *bind, uint16_t port) {
 	juice_config_t config;
 	memset(&config, 0, sizeof(config));
 	config.concurrency_mode = JUICE_CONCURRENCY_MODE_POLL;
 	config.bind_address = bind;
+	config.local_port_range_begin = port;
+	config.local_port_range_end = port;
 	config.cb_candidate = on_candidate;
 	config.cb_recv = on_recv;
 	config.user_ptr = end;
 	mutex_init(&end->lock, 0);
 	end->agent = juice_create(&config);
 	return end->agent;
+}
+
+static juice_agent_t *make_agent(end_t *end, const char *bind) {
+	return make_agent_at(end, bind, 0);
 }
 
 static void destroy_agent(end_t *end) {
@@ -1122,18 +1154,36 @@ static int port_of(socket_t sock) {
 // The holder with nothing getting in by UDP, and the front on its port `via` (a second host,
 // `ufrag_b`, if not NULL). A port the system gave in UDP may be refused in TCP (Windows keeps
 // whole blocks for one protocol): another is drawn then.
+// The holder's ports are numbers the system picked for UDP; the listener needs the same number in
+// TCP. A system may keep whole blocks of numbers from TCP alone (Windows with Hyper-V or WSL
+// reserves blocks of a hundred, `netsh int ipv4 show excludedportrange protocol=tcp`), and hands
+// out UDP numbers nearly in sequence: the ports are picked again until one is free in TCP too.
+// Which step failed, if one did, is said.
+#define TCP_ONLY_ATTEMPTS 300
 static bool tcp_only_start_at(holder_t *h, front_t *f, int via_listened, const char *ufrag_b) {
 	memset(f, 0, sizeof(*f));
-	for (int attempt = 0; attempt < 20; ++attempt) {
-		if (!holder_start(h, "hostAAAA", ufrag_b))
-			return false;
+	int holder_failures = 0;
+	for (int attempt = 0; attempt < TCP_ONLY_ATTEMPTS; ++attempt) {
+		if (!holder_start(h, "hostAAAA", ufrag_b)) {
+			++holder_failures;
+			holder_stop_started(h);
+			continue;
+		}
 		for (int via = 0; via < PORTS; ++via)
 			atomic_store(&h->blocked[via], 1);
 		f->listener = tcp_loopback_listener(h->port[via_listened]);
-		if (f->listener != INVALID_SOCKET)
+		if (f->listener != INVALID_SOCKET) {
+			if (attempt > 0)
+				printf("  (setup: a TCP listener on a UDP port's number after %d attempt(s), "
+				       "%d of them with the holder's sockets refused)\n",
+				       attempt + 1, holder_failures);
 			return true;
+		}
 		holder_stop(h);
 	}
+	printf("  SETUP: no TCP listener on a UDP port's number in %d attempts (%d with the holder's "
+	       "sockets refused, %d with the TCP bind refused)\n",
+	       TCP_ONLY_ATTEMPTS, holder_failures, TCP_ONLY_ATTEMPTS - holder_failures);
 	return false;
 }
 
@@ -1418,7 +1468,8 @@ static void test_tcp_offers_from_another_thread(void) {
 static void connect_listening_pair(front_t *through, end_t *host, end_t *peer, bool peer_waits) {
 	memset(host, 0, sizeof(*host));
 	memset(peer, 0, sizeof(*peer));
-	make_agent(host, "127.0.0.1");
+	// Its listener takes the number of its UDP socket: one free in TCP too (free_port)
+	make_agent_at(host, "127.0.0.1", free_port(NULL));
 	make_agent(peer, "127.0.0.1");
 	host->peer = peer;
 	host->passive_only = true;
@@ -1442,6 +1493,19 @@ static void connect_listening_pair(front_t *through, end_t *host, end_t *peer, b
 		juice_gather_candidates(peer->agent);
 }
 
+// The port of the passive candidate the host gave, waited for; when none came, how many times
+// libjuice said a passive listener could not bind its TCP port is printed
+static int own_passive_port(end_t *host) {
+	for (int t = 0; t < 5000 && atomic_load(&host->tcp_port) == 0; t += 10)
+		sleep_ms(10);
+	const int own = atomic_load(&host->tcp_port);
+	if (own == 0)
+		printf("  (no passive candidate from the host: %d \"cannot bind\" line(s) from "
+		       "libjuice so far)\n",
+		       juice_tests_passive_bind_refused());
+	return own;
+}
+
 static void test_tcp_offered_to_a_listener(void) {
 	printf("TCP for an agent that listens itself: a connection accepted elsewhere for it is "
 	       "offered, and admitted by its gate\n");
@@ -1458,7 +1522,7 @@ static void test_tcp_offered_to_a_listener(void) {
 
 	// The session runs on the connection that was offered: on the front's port, not on the
 	// agent's own, where nobody dialled
-	const int own = atomic_load(&host.tcp_port);
+	const int own = own_passive_port(&host);
 	CHECK(own != 0 && own != port_of(front.listener));
 	char local[JUICE_MAX_CANDIDATE_SDP_STRING_LEN], remote[JUICE_MAX_CANDIDATE_SDP_STRING_LEN];
 	CHECK(juice_get_selected_candidates(host.agent, local, sizeof(local), remote,
@@ -1563,9 +1627,7 @@ static void test_tcp_listener_and_offers_at_once(bool offered) {
 	memset(&knock, 0, sizeof(knock));
 	CHECK(thread_init(&knock.thread, knockers_run, &knock) == 0);
 	// Its own port, as its candidate gave it
-	for (int t = 0; t < 5000 && atomic_load(&host.tcp_port) == 0; t += 10)
-		sleep_ms(10);
-	const int own = atomic_load(&host.tcp_port);
+	const int own = own_passive_port(&host);
 	CHECK(own != 0);
 	atomic_store(&knock.port, own);
 	CHECK(reached(&crowd.taken, 20, 5000));

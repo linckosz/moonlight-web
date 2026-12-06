@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -202,7 +203,7 @@ static void make(side_t *side, juice_ice_tcp_mode_t mode) {
 // 1 run in 15 failed on one machine, retrying 5 times did not always get out. Each system choice
 // here skips what its own protocol reserves; the other one is tried, and the next taken if it
 // fails. With `held`, the TCP socket stays open, listening, for the caller.
-static uint16_t free_port(socket_t *held) {
+uint16_t free_port(socket_t *held) { // also test_ice_mux.c
 	for (int attempt = 0; attempt < 2000; ++attempt) {
 		struct sockaddr_in sin;
 		memset(&sin, 0, sizeof(sin));
@@ -827,6 +828,14 @@ static void test_passive_on_every_address(void) {
 	CHECK(count == 7 && left == 0);
 	CHECK(all_distinct_and_first(records, chosen, count));
 
+	// An agent that asks the STUN server through both shared sockets sets aside a server
+	// reflexive place for each: with 14 UDP and 2 active candidates, room for 6, one left out
+	CHECK(agent_tcp_passive_room_with(16, 0, 2) == 6);
+	count =
+	    agent_pick_tcp_passive(records, n, agent_tcp_passive_room_with(16, 0, 2), chosen, &left);
+	CHECK(count == 6 && left == 1);
+	CHECK(all_distinct_and_first(records, chosen, count));
+
 	// Fourteen addresses, one socket: 14 UDP + 2 active leave room for 8; 6 left out, counted
 	n = fake_records(records, max, 12, 2, 1);
 	count = agent_pick_tcp_passive(records, n, agent_tcp_passive_room(16, 0), chosen, &left);
@@ -1088,12 +1097,43 @@ static void test_no_socket_passes_to_a_child(void) {
 	juice_destroy(p.agent);
 }
 
+// libjuice's log, read at INFO whatever is shown: a passive listener refused its TCP port says so
+// at INFO only ("Passive ICE-TCP: cannot bind TCP port"), and a test whose agent gave no passive
+// candidate prints how many such lines came (juice_tests_passive_bind_refused). Shown: WARN and
+// above, everything with JUICE_DEBUG set.
+static atomic(int) passive_bind_refused;
+static juice_log_level_t shown_level = JUICE_LOG_LEVEL_WARN;
+
+int juice_tests_passive_bind_refused(void) { return atomic_load(&passive_bind_refused); }
+
+static void on_log(juice_log_level_t level, const char *message) {
+	if (strstr(message, "Passive ICE-TCP: cannot bind"))
+		atomic_store(&passive_bind_refused, atomic_load(&passive_bind_refused) + 1);
+	if (level < shown_level)
+		return;
+	static const char *const names[] = {"VERBOSE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"};
+	const char *name = level <= JUICE_LOG_LEVEL_FATAL ? names[level] : "?"; // VERBOSE is 0
+	time_t now = time(NULL);
+	struct tm tm_now;
+#ifdef _WIN32
+	localtime_s(&tm_now, &now);
+#else
+	localtime_r(&now, &tm_now);
+#endif
+	printf("%02d:%02d:%02d %-7s %s\n", tm_now.tm_hour, tm_now.tm_min, tm_now.tm_sec, name,
+	       message);
+	fflush(stdout);
+}
+
 int main(void) {
 #ifdef _WIN32
 	WSADATA wsa;
 	WSAStartup(MAKEWORD(2, 2), &wsa);
 #endif
-	juice_set_log_level(getenv("JUICE_DEBUG") ? JUICE_LOG_LEVEL_DEBUG : JUICE_LOG_LEVEL_WARN);
+	const bool debug = getenv("JUICE_DEBUG") != NULL;
+	shown_level = debug ? JUICE_LOG_LEVEL_DEBUG : JUICE_LOG_LEVEL_WARN;
+	juice_set_log_handler(on_log);
+	juice_set_log_level(debug ? JUICE_LOG_LEVEL_DEBUG : JUICE_LOG_LEVEL_INFO);
 	test_connect_over_tcp_only();
 	test_selected_local_is_the_address_reached();
 	test_burst_over_tcp();
