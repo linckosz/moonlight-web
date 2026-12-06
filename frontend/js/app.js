@@ -133,6 +133,12 @@ import {
     plainHttpLaunchCodec,
 } from './util/CodecAuto.js';
 import {
+    hasVideoDecoder,
+    hasWebRtc,
+    launchWithoutWebCodecs,
+    wantsOwnVideo,
+} from './util/NoWebCodecs.js';
+import {
     startRefreshRateMonitor,
     currentRefreshMilliHz,
     autoFps,
@@ -3127,6 +3133,22 @@ export const MoonlightApp = {
         }
         if ((await this._udpProbe) === false || this._udpSkipped)
             streamingSettings.udp_blocked = true;
+        // No WebCodecs in this browser (a hardened Firefox turns them off): the
+        // DataChannel and WebSocket transports have no decoder to give frames
+        // to. The browser's own WebRTC video first, in H.264 (util/NoWebCodecs.js).
+        // After every codec step above, so none of them turns it back.
+        const codecsHere = {
+            hasVideoDecoder: hasVideoDecoder(),
+            hasWebRtc: hasWebRtc(),
+            plainHttpTv: this._plainHttpTv === true,
+        };
+        if (wantsOwnVideo(codecsHere)) {
+            streamingSettings = launchWithoutWebCodecs(streamingSettings, codecsHere);
+            console.log(
+                '[MW] No WebCodecs in this browser — asking H.264 on its own WebRTC video' +
+                    ` (${streamingSettings.transport_mode})`,
+            );
+        }
         // This browser's own settings leave WebRTC off or relay-only (issue
         // #73): no WebRTC rung can connect. The WebSocket transport needs no
         // WebRTC, but it rides the TLS connection that serves the page, so the

@@ -105,6 +105,7 @@ import {
     lockFreeLookWanted,
 } from '../util/BrowserDetect.js';
 import { Av1Watch, noteAv1Failed, noteAv1Proven, noteHevcFailed } from '../util/CodecAuto.js';
+import { hasVideoDecoder } from '../util/NoWebCodecs.js';
 import * as RemoteNav from './RemoteNav.js';
 import { StreamRemoteMenu } from './StreamRemoteMenu.js';
 import { RemotePointer } from '../stream/RemotePointer.js';
@@ -3155,6 +3156,17 @@ export class StreamView {
         this.decoderConfigured = false;
         this.decoderConfiguring = false;
 
+        // No WebCodecs in this browser: there is no decoder to make. Said to
+        // the transport chain at once, which goes to the browser's own WebRTC
+        // video where one is left.
+        if (!hasVideoDecoder()) {
+            console.error('[StreamView] No VideoDecoder in this browser');
+            if (this._reportConnectionFailed('decoder_unsupported')) return;
+            this.setStatus('error', 'Codec not supported by browser');
+            this.quit();
+            return;
+        }
+
         console.log('[StreamView] Creating new VideoDecoder');
         this.decoder = new VideoDecoder({
             output: (frame) => {
@@ -3453,6 +3465,8 @@ export class StreamView {
 
     configureDecoder() {
         if (this._quitting) return;
+        // No WebCodecs: setupDecoder() has already handed the failure on.
+        if (!hasVideoDecoder()) return;
         if (this.decoderConfigured || this.decoderConfiguring || !this.nalParser.isReady()) {
             return;
         }
