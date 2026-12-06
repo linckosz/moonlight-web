@@ -140,6 +140,7 @@ import {
     wantsOwnVideo,
 } from './util/NoWebCodecs.js';
 import { usableRung } from './util/RungWalk.js';
+import { NO_LOCAL_UDP } from './util/LocalUdp.js';
 import {
     startRefreshRateMonitor,
     currentRefreshMilliHz,
@@ -2831,6 +2832,9 @@ export const MoonlightApp = {
             // said whether this browser is on its network.
             this._udpSkipped = undefined;
             this._udpFailedHere = false;
+            // No UDP candidate of this browser's own on a rung of this launch
+            // (_onTransportFailed): asked again by every launch.
+            this._noLocalUdp = false;
         }
 
         // Store host/app for HEVC fallback re-launch
@@ -5130,6 +5134,7 @@ export const MoonlightApp = {
                 // so a genuinely wedged host still costs seconds, not minutes.
                 const nextRung = usableRung(chain, cur + 1, {
                     mediaOnly: this._mediaRungsOnly(),
+                    noUdp: this._noLocalUdp === true,
                 });
                 if (!exhausted && this._firstTransportRetried && nextRung < chain.length) {
                     console.warn(
@@ -5220,7 +5225,13 @@ export const MoonlightApp = {
         // A UDP rung that its path failed: remembered for this host once a
         // later rung shows the stream (_noteRungCarried).
         if (/-udp$/.test(chain[cur] || '') && pathFailure(reason)) this._udpFailedHere = true;
-        if (cur === 0 && iceTimedOut) this._firstTransportRetried = true;
+        // This browser signalled no UDP candidate of its own (util/LocalUdp.js):
+        // no "-udp" rung of this launch can pair, the retry included. Kept for
+        // this launch only and never written to UdpMemory: the next launch
+        // asks again.
+        const noLocalUdp = reason === NO_LOCAL_UDP;
+        if (noLocalUdp) this._noLocalUdp = true;
+        if (cur === 0 && (iceTimedOut || noLocalUdp)) this._firstTransportRetried = true;
         if (cur === 0 && !this._firstTransportRetried && !decoderFail && !iceTimedOut) {
             this._firstTransportRetried = true;
             console.warn(`[MW] Transport ${chain[0]} failed (${reason}) — retrying once (silent)`);
@@ -5235,6 +5246,7 @@ export const MoonlightApp = {
         // failure on: those rungs cannot show it a picture.
         const next = usableRung(chain, cur + 1, {
             mediaOnly: decoderFail || this._mediaRungsOnly(),
+            noUdp: this._noLocalUdp === true,
         });
         if (next < chain.length) {
             console.warn(`[MW] Transport ${chain[cur]} failed (${reason}) — trying ${chain[next]}`);

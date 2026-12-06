@@ -23,7 +23,8 @@
  * them only spends the user's time: a DataChannel or WebSocket rung decodes
  * the picture with WebCodecs, so a browser without a VideoDecoder never gets
  * one from them, while a MediaTrack rung (webrtc-media-*) is decoded by the
- * browser's own media stack.
+ * browser's own media stack. And a browser that signals no UDP candidate of
+ * its own (util/LocalUdp.js) cannot pair on any "-udp" rung of that launch.
  */
 
 /** A MediaTrack rung: its picture goes to a <video> the browser decodes. */
@@ -37,12 +38,15 @@ export function isMediaRung(mode) {
  *
  * @param {string[]} chain - the launch's transport chain.
  * @param {number} from - the first index to consider.
- * @param {{mediaOnly?: boolean}} [opts] - mediaOnly: only MediaTrack rungs.
+ * @param {{mediaOnly?: boolean, noUdp?: boolean}} [opts] - mediaOnly: only
+ *   MediaTrack rungs; noUdp: no "-udp" rung.
  * @returns {number}
  */
-export function usableRung(chain, from, { mediaOnly = false } = {}) {
+export function usableRung(chain, from, { mediaOnly = false, noUdp = false } = {}) {
     const list = Array.isArray(chain) ? chain : [];
+    const usable = (mode) =>
+        (!mediaOnly || isMediaRung(mode)) && (!noUdp || !String(mode || '').endsWith('-udp'));
     let i = Math.max(0, Math.trunc(Number(from) || 0));
-    while (i < list.length && mediaOnly && !isMediaRung(list[i])) i++;
+    while (i < list.length && !usable(list[i])) i++;
     return i;
 }

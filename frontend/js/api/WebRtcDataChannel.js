@@ -17,6 +17,7 @@
 
 import * as iosAudioUnlock from '../audio/iosAudioUnlock.js';
 import { armAudioPlayRetry } from '../util/audioAutoplay.js';
+import { LocalUdpCount } from '../util/LocalUdp.js';
 import { forceOpusStereo } from '../util/SdpUtils.js';
 import { openSignalingSocket } from '../net/tunnelBridge.js';
 import {
@@ -174,6 +175,8 @@ export class WebRtcDataChannel {
         this.onSessionEnded = null; // () the owner ended the session we were invited to
         this.onHostEnded = null; // () the host ended the stream on purpose (app closed there)
         this.onHostLost = null; // () the host side failed (Sunshine crashed, encoder died)
+        // (udpCount, iceConnected) this pc's gathering ended (util/LocalUdp.js)
+        this.onGatheringEnd = null;
 
         // Stats
         this.stats = {
@@ -891,6 +894,17 @@ export class WebRtcDataChannel {
         console.log('[WebRTC] ICE servers:', JSON.stringify(iceServers));
 
         this.pc = new RTCPeerConnection(config);
+        // This pc's own UDP candidates, judged when its gathering ends.
+        const localUdp = new LocalUdpCount();
+        const gatheringEnded = () => {
+            if (typeof this.onGatheringEnd !== 'function') return;
+            const state = this.pc ? this.pc.iceConnectionState : '';
+            this.onGatheringEnd(localUdp.count, state === 'connected' || state === 'completed');
+        };
+        this.pc.onicegatheringstatechange = () => {
+            if (this.pc && this.pc.iceGatheringState === 'complete' && localUdp.end())
+                gatheringEnded();
+        };
 
         // --- Native RTP audio track (Opus, browser-decoded) ---
         // The backend offers a send-only Opus track; the browser handles jitter
@@ -968,6 +982,7 @@ export class WebRtcDataChannel {
 
         // --- ICE candidate handler (filter TURN, prioritize UDP) ---
         this.pc.onicecandidate = (evt) => {
+            if (localUdp.see(evt.candidate)) gatheringEnded();
             if (
                 !evt.candidate ||
                 !this.signalingWs ||

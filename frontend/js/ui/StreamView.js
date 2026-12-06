@@ -51,6 +51,7 @@ import { HidPassthrough } from '../hid/HidPassthrough.js';
 import { GamepadRemapDialog } from './GamepadRemapDialog.js';
 import { padKey, padName } from '../stream/gamepadMapping.js';
 import { armAudioPlayRetry } from '../util/audioAutoplay.js';
+import { NO_LOCAL_UDP, endsForNoLocalUdp } from '../util/LocalUdp.js';
 import {
     NalParser,
     splitNals,
@@ -6194,6 +6195,18 @@ export class StreamView {
             if (!this._everConnected && this._reportConnectionFailed(err.message)) return;
             if (this._handOffLinkLoss(err)) return;
             Toast.error(t('stream.webrtcError'));
+        };
+        // The pc's gathering ended with not one UDP candidate of this
+        // browser's own (util/LocalUdp.js): a "-udp" rung can never pair. Handed
+        // to the chain at once, instead of at the end of its ICE time.
+        this.webrtc.onGatheringEnd = (udpCount, iceConnected) => {
+            if (this._quitting || this._manualQuitting || this._everConnected) return;
+            const mode = this._transportMode;
+            if (!endsForNoLocalUdp({ mode, connected: iceConnected, count: udpCount })) return;
+            console.warn(
+                `[StreamView] ${mode}: no UDP candidate of this browser's own — this rung cannot pair`,
+            );
+            this._reportConnectionFailed(NO_LOCAL_UDP);
         };
         // Video frames: DataChannel mode uses WebCodecs callbacks
         if (this._transport !== 'webrtc-media') {
