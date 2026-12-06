@@ -1230,6 +1230,7 @@
         "unavailableRemote": "\"{{mode}}\" uzak bağlantı üzerinden kullanılamıyor — bunun yerine {{used}} üzerinden yayınlanıyor",
         "connectFailed": "{{from}} bağlantısı başarısız oldu — {{to}} deneniyor…",
         "allFailed": "Bağlantı başarısız oldu — tüm taşıma modları başarısız",
+        "noDecoder": "Connection failed — this browser could not decode the video. Choose H.264 in Streaming Settings → Video Codec, or open this page in another browser.",
         "identityRefused": "Bu ana bilgisayar kimliğini kanıtlayamadı, bu yüzden yayın başlatılmadı. Üzerine MoonlightWeb yeniden kurulduysa bu tarayıcıyı bir PIN ile yeniden eşleştirin.",
         "keyRefused": "Bu ana bilgisayar bu tarayıcıyı reddetti, bu yüzden yayın başlatılmadı. Bir PIN ile yeniden eşleştirin.",
         "hostKeyMissing": "Bu tarayıcı artık bu ana bilgisayarın anahtarını tutmuyor, bu yüzden ana bilgisayarı denetleyemedi ve yayın başlatılmadı. Bir PIN ile yeniden eşleştirin.",

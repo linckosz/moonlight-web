@@ -22,6 +22,26 @@
 export const NO_WEBCODECS_TRANSPORT = 'webrtc-media-udp';
 
 /**
+ * The words that end a launch whose every transport failed. The decoder's
+ * ('transport.noDecoder') when the last failure is a decoder that showed no
+ * picture (decoder_unsupported) and no MediaTrack transport was tried in this
+ * launch: the chain walks forward and never skips one, so those at or below
+ * the current index were tried. The transports' ('transport.allFailed')
+ * otherwise: a MediaTrack transport that failed is a matter of the path.
+ * @param {string} reason the last failure
+ * @param {string[]} chain the transports of this launch
+ * @param {number} cur the index of the transport that failed last
+ * @returns {'transport.noDecoder'|'transport.allFailed'}
+ */
+export function chainEndKey(reason, chain, cur) {
+    if (reason !== 'decoder_unsupported') return 'transport.allFailed';
+    const tried = (chain || []).slice(0, Math.max(0, cur) + 1);
+    return tried.some((m) => String(m).startsWith('webrtc-media'))
+        ? 'transport.allFailed'
+        : 'transport.noDecoder';
+}
+
+/**
  * Whether this page has a VideoDecoder to give frames to.
  * @param {any} [scope] where VideoDecoder would be (tests pass their own)
  * @returns {boolean}

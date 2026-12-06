@@ -133,6 +133,7 @@ import {
     plainHttpLaunchCodec,
 } from './util/CodecAuto.js';
 import {
+    chainEndKey,
     hasVideoDecoder,
     hasWebRtc,
     launchWithoutWebCodecs,
@@ -5230,7 +5231,9 @@ export const MoonlightApp = {
             console.error(
                 `[MW] All transports failed (last: ${chain[cur] || '?'}, reason: ${reason})`,
             );
-            Toast.error(t('transport.allFailed'));
+            // A decoder that showed nothing, with no MediaTrack transport in
+            // this launch: the browser's words, not the network's.
+            Toast.error(t(chainEndKey(reason, chain, cur)));
             // quit() fires onQuit → _onStreamingQuit, which handles navigation
             // back to the apps view. silent: suppress the "Stream end" toast.
             this._endAfterFailedLaunch();
