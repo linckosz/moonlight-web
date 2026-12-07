@@ -38,6 +38,7 @@ export default defineConfig({
                 'js/util/Av1Utils.js',
                 'js/util/Mp4Muxer.js',
                 'js/util/BrowserDetect.js',
+                'js/util/spake2.js',
                 'js/util/VersionGuard.js',
                 'js/util/audioAutoplay.js',
                 'js/util/homeScreenKeys.js',

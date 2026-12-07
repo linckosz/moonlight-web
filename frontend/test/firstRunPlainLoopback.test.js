@@ -17,8 +17,9 @@ import { MoonlightApp } from '../js/app.js';
 import { BackendClient } from '../js/api/BackendClient.js';
 import {
     PLAIN_LOOPBACK,
-    clearIdentity,
+    commitPairing,
     loadOrCreateIdentity,
+    makePendingIdentity,
     onPlainLoopback,
     rememberHostIdentity,
 } from '../js/util/pairingCrypto.js';
@@ -88,7 +89,13 @@ describe('no key there, and nothing sent in its place', () => {
         await expect(loadOrCreateIdentity()).rejects.toThrow(PLAIN_LOOPBACK);
         await expect(loadOrCreateIdentity({ forHost: 'other' })).rejects.toThrow(PLAIN_LOOPBACK);
         expect(await rememberHostIdentity('a2V5', 'host')).toBe(false);
-        await clearIdentity();
+        await expect(makePendingIdentity()).rejects.toThrow(PLAIN_LOOPBACK);
+        const kept = await commitPairing(
+            { privateKey: {}, publicKeySpki: new Uint8Array(1) },
+            'a2V5',
+            'host',
+        );
+        expect(kept.stored).toBe(false);
         expect(opened).not.toHaveBeenCalled();
     });
 

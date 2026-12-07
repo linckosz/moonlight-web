@@ -1,6 +1,8 @@
-// Spending the key of a link on a page the host serves itself: this browser's
-// own key goes with it, and the host's identity comes back to be kept
-// (BackendClient.redeemHostKey). Through the rendezvous, neither.
+// Spending the key of a link on a page the host serves itself: a key of this
+// browser's own, made for this pairing, goes with it, and the pairing is kept
+// once the host has bound it (BackendClient.redeemHostKey). On this machine's
+// loopback page, the host's key may be renewed. Through the rendezvous, none
+// of it.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
@@ -8,13 +10,14 @@ vi.mock('../js/util/pairingCrypto.js', async (original) => {
     const real = await original();
     return {
         ...real,
-        loadOrCreateIdentity: vi.fn(),
-        rememberHostIdentity: vi.fn(),
+        makePendingIdentity: vi.fn(),
+        commitPairing: vi.fn(),
+        isLoopbackPage: vi.fn(() => false),
     };
 });
 
 import { BackendClient } from '../js/api/BackendClient.js';
-import { loadOrCreateIdentity, rememberHostIdentity } from '../js/util/pairingCrypto.js';
+import { commitPairing, isLoopbackPage, makePendingIdentity } from '../js/util/pairingCrypto.js';
 
 function jsonResponse(body, { ok = true, status = 200 } = {}) {
     return {
@@ -39,48 +42,72 @@ function mockFetch(answer) {
     return fetchMock;
 }
 
+const pending = {
+    publicKeyBase64: 'BROWSER-KEY',
+    privateKey: {},
+    publicKeySpki: new Uint8Array(1),
+};
+const bound = {
+    status: 'ok',
+    pairing_key: 'bound',
+    host_public_key: 'HOST-KEY',
+    host_id: 'HOST-ID',
+};
+
 describe('redeemHostKey on a page the host serves itself', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        isLoopbackPage.mockReturnValue(false);
+        commitPairing.mockResolvedValue({ stored: true, hostKeyChanged: false, reason: '' });
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
         BackendClient._hadSession = false;
     });
 
-    it("sends this browser's key with the key of the link", async () => {
-        loadOrCreateIdentity.mockResolvedValue({ publicKeyBase64: 'BROWSER-KEY' });
+    it('sends a key made for this pairing with the key of the link', async () => {
+        makePendingIdentity.mockResolvedValue(pending);
         const fetchMock = mockFetch(jsonResponse({ status: 'ok' }));
         await BackendClient.redeemHostKey('LINK-KEY', { direct: true });
         expect(fetchMock.sent()).toEqual({ key: 'LINK-KEY', public_key: 'BROWSER-KEY' });
         expect(BackendClient._hadSession).toBe(true);
     });
 
-    it("keeps the host's identity the answer carries", async () => {
-        loadOrCreateIdentity.mockResolvedValue({ publicKeyBase64: 'BROWSER-KEY' });
-        mockFetch(
-            jsonResponse({
-                status: 'ok',
-                pairing_key: 'bound',
-                host_public_key: 'HOST-KEY',
-                host_id: 'HOST-ID',
-            }),
-        );
-        await BackendClient.redeemHostKey('LINK-KEY', { direct: true });
-        expect(rememberHostIdentity).toHaveBeenCalledTimes(1);
-        expect(rememberHostIdentity).toHaveBeenCalledWith('HOST-KEY', 'HOST-ID');
+    it('keeps the pairing the host bound, with the host identity it names', async () => {
+        makePendingIdentity.mockResolvedValue(pending);
+        mockFetch(jsonResponse(bound));
+        const resp = await BackendClient.redeemHostKey('LINK-KEY', { direct: true });
+        expect(commitPairing).toHaveBeenCalledTimes(1);
+        expect(commitPairing).toHaveBeenCalledWith(pending, 'HOST-KEY', 'HOST-ID', {
+            hostKeyProved: false,
+        });
+        expect(resp.mwBind.stored).toBe(true);
     });
 
-    it('keeps nothing when the answer names no host', async () => {
-        loadOrCreateIdentity.mockResolvedValue({ publicKeyBase64: 'BROWSER-KEY' });
-        mockFetch(jsonResponse({ status: 'ok' }));
+    it("may renew the host's key on this machine's loopback page", async () => {
+        isLoopbackPage.mockReturnValue(true);
+        makePendingIdentity.mockResolvedValue(pending);
+        mockFetch(jsonResponse(bound));
         await BackendClient.redeemHostKey('LINK-KEY', { direct: true });
-        expect(rememberHostIdentity).not.toHaveBeenCalled();
+        expect(commitPairing).toHaveBeenCalledWith(pending, 'HOST-KEY', 'HOST-ID', {
+            hostKeyProved: true,
+        });
+    });
+
+    it('keeps nothing when the host bound no key', async () => {
+        makePendingIdentity.mockResolvedValue(pending);
+        mockFetch(jsonResponse({ status: 'ok' }));
+        const resp = await BackendClient.redeemHostKey('LINK-KEY', { direct: true });
+        expect(commitPairing).not.toHaveBeenCalled();
+        expect(resp.mwBind).toEqual({ stored: false, hostKeyChanged: false, reason: 'not_bound' });
     });
 
     it('sends the key of the link alone from a browser that can hold no key', async () => {
         // No WebCrypto, or no storage for it: the host answers that, not the page.
-        loadOrCreateIdentity.mockResolvedValue(null);
-        const fetchMock = mockFetch(jsonResponse({ status: 'ok' }));
+        makePendingIdentity.mockResolvedValue(null);
+        const fetchMock = mockFetch(jsonResponse(bound));
         await BackendClient.redeemHostKey('LINK-KEY', { direct: true });
         expect(fetchMock.sent()).toEqual({ key: 'LINK-KEY' });
+        expect(commitPairing).not.toHaveBeenCalled();
     });
 });
 
@@ -90,14 +117,12 @@ describe('redeemHostKey through the rendezvous', () => {
     });
 
     it("sends the key of the link alone: the line's key is the browser's", async () => {
-        loadOrCreateIdentity.mockResolvedValue({ publicKeyBase64: 'BROWSER-KEY' });
-        const fetchMock = mockFetch(
-            jsonResponse({ status: 'ok', host_public_key: 'HOST-KEY', host_id: 'HOST-ID' }),
-        );
+        makePendingIdentity.mockResolvedValue(pending);
+        const fetchMock = mockFetch(jsonResponse(bound));
         await BackendClient.redeemHostKey('LINK-KEY');
         expect(fetchMock.sent()).toEqual({ key: 'LINK-KEY' });
-        expect(loadOrCreateIdentity).not.toHaveBeenCalled();
+        expect(makePendingIdentity).not.toHaveBeenCalled();
         // The page pinned the host as it arrived on the line: nothing is rewritten.
-        expect(rememberHostIdentity).not.toHaveBeenCalled();
+        expect(commitPairing).not.toHaveBeenCalled();
     });
 });

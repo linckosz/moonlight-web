@@ -79,7 +79,12 @@ const RIDE_OUT_LOSS = true;
 import {
     LAUNCH_LABEL,
     QUIT_TICKET_LABEL,
+    base64ToBytes,
+    bytesToBase64,
+    commitPairing,
+    isLoopbackPage,
     loadOrCreateIdentity,
+    makePendingIdentity,
     quitProofFields,
     quitTicketFields,
     rememberHostIdentity,
@@ -91,6 +96,16 @@ import {
     startProofFields,
     stopProofFields,
 } from '../util/pairingCrypto.js';
+import {
+    PIN_PROTOCOL,
+    associatedData,
+    finishA,
+    lineChannel,
+    pinScalar,
+    sameBytes,
+    shareA,
+    tlsChannelOfDigest,
+} from '../util/spake2.js';
 import {
     CANVAS_TEARING_IS_REAL,
     decoderRidesOutGaps,
@@ -125,6 +140,34 @@ const TRANSLATED_ERROR_CODES = Object.freeze({
 
 /** How long the challenge of a launch or a Stop is waited for. */
 const LAUNCH_PROOF_TIMEOUT_MS = 10000;
+
+/**
+ * A PIN proof (MW-PIN-v1) that did not prove: shaped like the server's
+ * refusals, and said to the visitor as a connection that failed.
+ */
+function pinProofError(code) {
+    return Object.assign(new Error(t('login.connectionError')), {
+        statusCode: 0,
+        responseBody: { error: code },
+    });
+}
+
+/** Bytes of a base64 field the server sent, or null for anything that is not one. */
+function decodeBase64(text) {
+    if (typeof text !== 'string' || text === '') return null;
+    try {
+        return base64ToBytes(text);
+    } catch {
+        return null;
+    }
+}
+
+/** Bytes of a base64url field, unpadded, or null for anything that is not one. */
+function decodeBase64Url(text) {
+    if (typeof text !== 'string' || !/^[A-Za-z0-9_-]+$/.test(text)) return null;
+    const padded = text.replace(/-/g, '+').replace(/_/g, '/');
+    return decodeBase64(padded + '='.repeat((4 - (padded.length % 4)) % 4));
+}
 
 export class BackendClient {
     /**
@@ -972,23 +1015,125 @@ export class BackendClient {
 
     // ── Auth API ───────────────────────────────────────────────────────────
 
+    /**
+     * Keep what a proved pairing bound (pairingCrypto.commitPairing): the key
+     * pair made for it, and the host's key, once the host says it bound that
+     * key. A host key other than the one this browser holds is kept only when
+     * @p hostKeyProved. What became of the record rides on the answer as
+     * `mwBind` ({ stored, hostKeyChanged, reason }) for the page to say; the
+     * log says it with a reason, never a key or an id.
+     */
+    static async _keepPairing(pending, resp, { hostKeyProved = false } = {}) {
+        if (!pending || !resp || typeof resp !== 'object') return;
+        const outcome =
+            resp.pairing_key === 'bound' && resp.host_public_key && resp.host_id
+                ? await commitPairing(pending, resp.host_public_key, resp.host_id, {
+                      hostKeyProved,
+                  })
+                : { stored: false, hostKeyChanged: false, reason: 'not_bound' };
+        if (outcome.stored) {
+            console.log(
+                `[MW-BIND] pairing record replaced (host key changed: ${outcome.hostKeyChanged ? 'yes' : 'no'})`,
+            );
+        } else {
+            console.warn(`[MW-BIND] pairing record kept (${outcome.reason})`);
+        }
+        resp.mwBind = outcome;
+    }
+
+    /**
+     * MW-PIN-v1 (docs/design/tls-key-proof.md §3): SPAKE2 with the host, this
+     * browser's new key as A's identity and the host's key as B's, so the
+     * transcript's identities authenticate both keys. Null only when the host
+     * answers the first round 404 (no such route there); from then on any
+     * failure ends the pairing, with nothing kept and no other route tried.
+     * The host key kept is the one this transcript holds, never another the
+     * answer names.
+     */
+    static async _pinProof(pending, pin, machineName, remember) {
+        const w = await pinScalar(pin);
+        const a = shareA(w);
+        if (!a) throw pinProofError('pin_proof_failed');
+        let start;
+        try {
+            start = await this.post('/api/auth/pin/start', {
+                protocol: PIN_PROTOCOL,
+                public_key: pending.publicKeyBase64,
+                pa: bytesToBase64(a.element),
+            });
+        } catch (e) {
+            if (e?.statusCode === 404) return null;
+            throw e;
+        }
+        const hostKey = start?.host_public_key;
+        const hostId = start?.host_id;
+        const hostSpki = decodeBase64(hostKey);
+        const pB = decodeBase64(start?.pb);
+        if (!start?.exchange || !hostSpki || !hostId || !pB) {
+            throw pinProofError('pin_proof_failed');
+        }
+        // The channel as the host binds it: a page cannot read the TLS key it
+        // was served, so it takes the one the host names; on the line, the
+        // host's own key.
+        const tlsKey = start.tls_key ? decodeBase64Url(start.tls_key) : null;
+        if (start.tls_key && !tlsKey) throw pinProofError('pin_proof_failed');
+        const channel = tlsKey ? tlsChannelOfDigest(tlsKey) : await lineChannel(hostSpki);
+        const keys = await finishA(
+            w,
+            a,
+            pB,
+            pending.publicKeySpki,
+            hostSpki,
+            associatedData(channel),
+        );
+        if (!keys) throw pinProofError('pin_proof_failed');
+        const resp = await this.post('/api/auth/pin/finish', {
+            exchange: start.exchange,
+            confirm: bytesToBase64(keys.confirmA),
+            machine_name: machineName,
+            remember: remember !== false,
+        });
+        // The host's confirmation: it knew the PIN, under the key of this
+        // transcript. Anything else, and the session it opened is let go.
+        const named =
+            resp?.pairing_key !== 'bound' ||
+            (resp.host_public_key === hostKey && resp.host_id === hostId);
+        if (!sameBytes(decodeBase64(resp?.confirm), keys.confirmB) || !named) {
+            await this.post('/api/auth/logout').catch(() => {});
+            throw pinProofError('pin_proof_failed');
+        }
+        const proved = { ...resp, host_public_key: hostKey, host_id: hostId };
+        await this._keepPairing(pending, proved, { hostKeyProved: true });
+        resp.mwBind = proved.mwBind;
+        return resp;
+    }
+
     /** @param {boolean} remember Keep the session across browser restarts (the
      *  default). False asks the server for a session-scoped cookie and a short
      *  server-side lifetime — for a machine the visitor does not own. */
     static async validatePin(pin, machineName, remember = true) {
-        const identity = await loadOrCreateIdentity();
+        const pending = await makePendingIdentity();
+        // The PIN proved rather than sent (MW-PIN-v1), wherever the host offers
+        // it: the host's key comes back authenticated by the exchange itself.
+        // Only a host that has no such route (404) is given the PIN.
+        if (pending && globalThis.crypto?.subtle) {
+            const proved = await this._pinProof(pending, pin, machineName, remember);
+            if (proved) {
+                this._hadSession = true;
+                return proved;
+            }
+        }
         const resp = await this.post('/api/auth/validate', {
             pin,
             machine_name: machineName,
             remember: remember !== false,
             // MW-BIND-v1: pairing with a PIN is the moment this browser's key is
-            // registered. It is the only path allowed from the internet — the
-            // silent one below is restricted to peers that never crossed it.
-            public_key: identity?.publicKeyBase64 || undefined,
+            // registered, a key of its own for this pairing. It is the only path
+            // allowed from the internet — the silent one below is restricted to
+            // peers that never crossed it.
+            public_key: pending?.publicKeyBase64 || undefined,
         });
-        if (resp?.host_public_key) {
-            await rememberHostIdentity(resp.host_public_key, resp.host_id);
-        }
+        await this._keepPairing(pending, resp);
         // Credentials accepted is a session held, and the application carries on
         // from here without asking /api/auth/status again.
         this._hadSession = true;
@@ -1086,15 +1231,13 @@ export class BackendClient {
      */
     static async redeemHostKey(key, { direct = false } = {}) {
         const body = { key };
-        if (direct) {
-            const identity = await loadOrCreateIdentity();
-            if (identity?.publicKeyBase64) body.public_key = identity.publicKeyBase64;
-        }
+        const pending = direct ? await makePendingIdentity() : null;
+        if (pending?.publicKeyBase64) body.public_key = pending.publicKeyBase64;
         const resp = await this.post('/api/auth/host-key', body);
         this._hadSession = true;
-        if (direct && resp?.host_public_key) {
-            await rememberHostIdentity(resp.host_public_key, resp.host_id);
-        }
+        // A loopback page is this machine's own; its direct key may renew the
+        // host identity.
+        if (direct) await this._keepPairing(pending, resp, { hostKeyProved: isLoopbackPage() });
         return resp;
     }
     /**
@@ -1109,15 +1252,13 @@ export class BackendClient {
      * list is no longer sent.
      */
     static async redeemHomeScreenKey(key, machineName) {
-        const identity = await loadOrCreateIdentity();
+        const pending = await makePendingIdentity();
         const resp = await this.post('/api/auth/home-screen', {
             key,
             machine_name: machineName,
-            public_key: identity?.publicKeyBase64 || undefined,
+            public_key: pending?.publicKeyBase64 || undefined,
         });
-        if (resp?.host_public_key) {
-            await rememberHostIdentity(resp.host_public_key, resp.host_id);
-        }
+        await this._keepPairing(pending, resp);
         this._hadSession = true;
         return resp;
     }
@@ -1178,16 +1319,14 @@ export class BackendClient {
 
     /** Validate a certificate token (alternative to PIN). Sends the raw token content. */
     static async validateCertificate(certificateContent, machineName, remember = true) {
-        const identity = await loadOrCreateIdentity();
+        const pending = await makePendingIdentity();
         const resp = await this.post('/api/auth/validate', {
             certificate: certificateContent,
             machine_name: machineName,
             remember: remember !== false,
-            public_key: identity?.publicKeyBase64 || undefined,
+            public_key: pending?.publicKeyBase64 || undefined,
         });
-        if (resp?.host_public_key) {
-            await rememberHostIdentity(resp.host_public_key, resp.host_id);
-        }
+        await this._keepPairing(pending, resp);
         // Credentials accepted is a session held, and the application carries on
         // from here without asking /api/auth/status again.
         this._hadSession = true;

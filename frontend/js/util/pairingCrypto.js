@@ -196,7 +196,7 @@ function base64Url(bytes) {
  * fingerprint. The backend builds the same framing in
  * PairingCrypto::buildSignedMessage(); the two must not drift apart.
  */
-function buildSignedMessage(fields) {
+export function buildSignedMessage(fields) {
     const parts = fields.map((f) => (typeof f === 'string' ? new TextEncoder().encode(f) : f));
     let total = 0;
     for (const p of parts) total += 4 + p.length;
@@ -326,10 +326,10 @@ export async function loadOrCreateIdentity({ forHost } = {}) {
  * Remember the host's public key alongside our own, after pairing.
  *
  * Trust-on-first-use: the first host identity we see for this origin is the one
- * we keep. A *different* one arriving later is refused rather than accepted —
- * that is either a host that regenerated its key (the user re-pairs with a PIN,
- * which clears this record) or exactly the substitution this protocol exists to
- * catch. Returns false when the identity was refused.
+ * we keep. A *different* one arriving here is refused rather than accepted —
+ * that is either a host that regenerated its key, which a pairing that proves
+ * the host's key renews (commitPairing), or exactly the substitution this
+ * protocol exists to catch. Returns false when the identity was refused.
  *
  * @param {{ forHost?: string }} [options]  see loadOrCreateIdentity.
  */
@@ -360,14 +360,91 @@ export async function rememberHostIdentity(hostPublicKeyBase64, hostId, { forHos
     }
 }
 
-/** Forget everything, so the next visit pairs from scratch. */
-export async function clearIdentity() {
-    if (onPlainLoopback() || !globalThis.indexedDB) return;
+/**
+ * A fresh key pair for a pairing about to be proved (a PIN, a certificate, a
+ * key), held in memory only: commitPairing() writes it once the host has bound
+ * it, and nothing is written otherwise. Every proved pairing sends a key of its
+ * own, never one an earlier session held.
+ *
+ * Returns null where the browser gives no safe way to keep one (see
+ * loadOrCreateIdentity); throws PLAIN_LOOPBACK on the first-run wizard's
+ * plain-HTTP origin.
+ */
+export async function makePendingIdentity() {
+    if (onPlainLoopback()) throw new Error(PLAIN_LOOPBACK);
+    if (!globalThis.crypto?.subtle || !globalThis.indexedDB) return null;
+    try {
+        const pair = await crypto.subtle.generateKey(ALGORITHM, false, ['sign', 'verify']);
+        const spki = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey));
+        return {
+            privateKey: pair.privateKey,
+            publicKeySpki: spki,
+            publicKeyBase64: bytesToBase64(spki),
+        };
+    } catch (e) {
+        console.warn('[MW-BIND] Could not make a pairing key:', e.message);
+        return null;
+    }
+}
+
+/**
+ * Whether this page is served from this machine's own loopback name, exactly:
+ * "localhost", "127.0.0.1" or "[::1]" (location.hostname keeps the brackets of
+ * an IPv6 address). A loopback page is this machine's own; its direct key may
+ * renew the host identity.
+ */
+export function isLoopbackPage(loc = globalThis.location) {
+    const name = loc?.hostname;
+    return name === 'localhost' || name === '127.0.0.1' || name === '[::1]';
+}
+
+/**
+ * Keep the identity a proved pairing has just bound: the key pair made for it
+ * (makePendingIdentity) and the host's key, as one record in a single write, in
+ * place of whatever the record held.
+ *
+ * Nothing is written when any of them is missing, when the host key is not a
+ * P-256 public key, or when it differs from the one the record holds and
+ * @p hostKeyProved is false: only a proof that carries the host's key itself
+ * may replace one. Two pages pairing at the same moment: the last write is the
+ * one kept.
+ *
+ * @param {{ forHost?: string, hostKeyProved?: boolean }} [options]  forHost:
+ *   see loadOrCreateIdentity.
+ * @returns {Promise<{ stored: boolean, hostKeyChanged: boolean, reason: string }>}
+ *   reason, when nothing was written: incomplete, host_key_invalid,
+ *   host_key_changed, no_store or store_failed.
+ */
+export async function commitPairing(pending, hostPublicKeyBase64, hostId, options = {}) {
+    const { forHost, hostKeyProved = false } = options;
+    const kept = (reason, hostKeyChanged = false) => ({ stored: false, hostKeyChanged, reason });
+    if (onPlainLoopback() || !globalThis.indexedDB) return kept('no_store');
+    if (!pending?.privateKey || !pending?.publicKeySpki || !hostPublicKeyBase64 || !hostId) {
+        return kept('incomplete');
+    }
+    try {
+        await crypto.subtle.importKey('spki', base64ToBytes(hostPublicKeyBase64), ALGORITHM, true, [
+            'verify',
+        ]);
+    } catch {
+        return kept('host_key_invalid');
+    }
     try {
         const db = await openDb();
-        await dbPut(db, recordId(), undefined);
-    } catch {
-        /* nothing to clear */
+        const id = recordId(forHost);
+        const old = await dbGet(db, id);
+        const changed = !!old?.hostPublicKey && old.hostPublicKey !== hostPublicKeyBase64;
+        if (changed && !hostKeyProved) return kept('host_key_changed', true);
+        await dbPut(db, id, {
+            privateKey: pending.privateKey,
+            publicKeySpki: pending.publicKeySpki,
+            hostPublicKey: hostPublicKeyBase64,
+            hostId,
+        });
+        return { stored: true, hostKeyChanged: changed, reason: '' };
+    } catch (e) {
+        console.warn('[MW-BIND] Could not store the pairing:', e.message);
+        return kept('store_failed');
     }
 }
 
