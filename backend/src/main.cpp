@@ -181,6 +181,7 @@
 #include "network/IceMux.h"
 #include "network/IceMuxPorts.h"
 #include "network/IceMuxRouter.h"
+#include "network/SharedPortsCheck.h"
 #include "network/InternetAccessManager.h"
 #include "network/MdnsAdvertiser.h"
 #include "network/PortIdentity.h"
@@ -4114,6 +4115,27 @@ int main(int argc, char* argv[])
             qWarning().noquote() << "[IceMux] the streams share no port:" << why
                                  << "— each stream binds its own";
         }
+    }
+    // How far the shared ports reach, for the admin page (SharedPortsCheck.h):
+    // asked ten seconds after they start, once the router has had time to
+    // answer, and again when the page asks. Declared after the mux's ports,
+    // gone before them.
+    std::unique_ptr<SharedPortsCheck> sharedPortsCheck;
+    struct SharedPortsCheckForgotten
+    {
+        ~SharedPortsCheckForgotten() { SharedPortsCheck::setShared(nullptr); }
+    } sharedPortsCheckForgotten;
+    if (g_StreamMuxInUse) {
+        sharedPortsCheck = std::make_unique<SharedPortsCheck>(
+            g_IceMux,
+            SharedPortsCheck::Inputs{[]() { return mw::edition::lanOnly(); },
+                                     [&appSettings]() { return appSettings.stunServer(); },
+                                     [&muxPorts]() { return muxPorts.announced(); }});
+        SharedPortsCheck::setShared(sharedPortsCheck.get());
+        QTimer::singleShot(10'000, &app, []() {
+            if (SharedPortsCheck* check = SharedPortsCheck::shared())
+                check->ask(SharedPortsCheck::Why::Start);
+        });
     }
     GeoIpService geoIpService(&appSettings);
     UpdateChecker updateChecker(QCoreApplication::applicationVersion(),

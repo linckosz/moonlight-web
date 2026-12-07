@@ -432,6 +432,8 @@ add_executable(mw-server
     src/network/IceMuxTcpCore.cpp
     src/network/IceMuxTcp.cpp
     src/network/IceMuxPorts.cpp
+    src/network/SharedPortsReach.cpp
+    src/network/SharedPortsCheck.cpp
     src/network/Tcp443Guard.cpp
     src/network/Tcp443Demand.cpp
     src/network/AllowedPorts.cpp

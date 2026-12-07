@@ -27,6 +27,7 @@ constexpr size_t kStunHeader = 20;
 constexpr uint32_t kStunCookie = 0x2112A442;
 constexpr uint16_t kStunClassMask = 0x0110;
 constexpr uint16_t kStunBinding = 0x0001;
+constexpr uint16_t kStunBindingSuccess = 0x0101;
 constexpr uint16_t kAttrUsername = 0x0006;
 constexpr size_t kUsernameMax = 513; // RFC 8489
 
@@ -290,10 +291,48 @@ void Router::forgetVia(uint8_t via)
     }
 }
 
+bool Router::await(const TransactionId& id, const Peer& server, uint64_t nowMs)
+{
+    if (m_AwaitedCount >= kAwaitedMax) return false;
+    for (size_t i = 0; i < m_AwaitedCount; ++i)
+        if (m_Awaited[i].id == id) return false;
+    m_Awaited[m_AwaitedCount++] = Awaited{id, server, nowMs};
+    return true;
+}
+
+/// Rule 0: whether the datagram is the answer to a question the server
+/// awaits, which is then awaited no more.
+bool Router::takeAwaited(const Peer& from, const uint8_t* data, size_t size,
+                         uint64_t nowMs) noexcept
+{
+    // The questions whose time is up first: their answers are nobody's
+    for (size_t i = m_AwaitedCount; i-- > 0;)
+        if (nowMs - m_Awaited[i].sinceMs > kAwaitMs) m_Awaited[i] = m_Awaited[--m_AwaitedCount];
+    if (m_AwaitedCount == 0) return false;
+    // A Binding success response, whole (readStun() holds it to its length)
+    if (readStun(data, size).kind != Kind::StunResponse || be16(data) != kStunBindingSuccess)
+        return false;
+    for (size_t i = 0; i < m_AwaitedCount; ++i) {
+        const Awaited& q = m_Awaited[i];
+        // The ID, the address and port it went to, and the socket it left by:
+        // all three, or it is not the server's
+        if (!std::equal(q.id.begin(), q.id.end(), data + 8) || !(q.server == from)) continue;
+        m_Awaited[i] = m_Awaited[--m_AwaitedCount];
+        return true;
+    }
+    return false;
+}
+
 Route Router::route(const Peer& from, const uint8_t* data, size_t size, uint64_t nowMs)
 {
     Route out;
-    // Nobody streams: nothing is even looked at.
+    // Rule 0, before all: the answer to the server's own question. Looked
+    // for only while the server awaits one (a few seconds at a time).
+    if (m_AwaitedCount > 0 && takeAwaited(from, data, size, nowMs)) {
+        out.server = true;
+        return out;
+    }
+    // Nobody streams: nothing else is even looked at.
     if (m_Agents.empty()) return out;
 
     const StunView stun = readStun(data, size);

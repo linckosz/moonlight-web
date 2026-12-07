@@ -151,6 +151,7 @@ add_executable(run_tests
     test_ice_mux_tcp_core.cpp
     test_ice_mux_tcp.cpp
     test_ice_mux_ports.cpp
+    test_shared_ports_reach.cpp
     test_tcp443_guard.cpp
     test_tcp443_probe.cpp
     test_tcp443_demand.cpp
@@ -202,6 +203,8 @@ add_executable(run_tests
     # Which stream worker a datagram on a shared UDP port goes to.
     ${_src}/src/network/IceMuxCore.cpp
     ${_src}/src/network/IceMux.cpp
+    # How far the shared ports reach: the STUN question and the verdict.
+    ${_src}/src/network/SharedPortsReach.cpp
     # TCP on the shared ports: the connections the server takes for a stream.
     ${_src}/src/network/IceMuxTcpCore.cpp
     ${_src}/src/network/IceMuxTcp.cpp

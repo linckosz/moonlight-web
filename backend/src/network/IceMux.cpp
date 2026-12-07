@@ -17,6 +17,7 @@
 
 #include "IceMux.h"
 #include "RouterPortPools.h"
+#include "SharedPortsReach.h"
 
 #include <algorithm>
 #include <chrono>
@@ -295,6 +296,8 @@ void IceMux::stop()
     const std::lock_guard<std::mutex> lock(m_Lock);
     m_Router = Router();
     m_Feeds.clear();
+    m_StunAsked.fill(false);
+    m_StunAnswers.fill(StunAnswer{});
 }
 
 IceMux::Held IceMux::hold(uint16_t port, std::string* why)
@@ -568,6 +571,71 @@ IceMux::Share IceMux::shareWith(unsigned long pid, std::string* why)
 }
 #endif
 
+std::vector<uint16_t> IceMux::askStun(const std::array<uint8_t, 4>& server, uint16_t serverPort,
+                                      const std::function<TransactionId()>& newId)
+{
+    std::vector<uint16_t> asked;
+    if (serverPort == 0 || !newId) return asked;
+    // The server as a datagram from it reads (peerOf()): IPv4, the shared
+    // socket's number in `via`
+    sockaddr_in6 to{};
+    to.sin6_family = AF_INET6;
+    to.sin6_port = htons(serverPort);
+    to.sin6_addr.s6_addr[10] = 0xFF;
+    to.sin6_addr.s6_addr[11] = 0xFF;
+    std::copy(server.begin(), server.end(), to.sin6_addr.s6_addr + 12);
+    uint8_t request[mw::icemux::reach::kRequestSize];
+    // The sockets' lock first, as wherever both are taken: no socket that
+    // serves is closed meanwhile (the reading thread closes one under it).
+    const std::lock_guard<std::mutex> ports(m_PortsLock);
+    if (!m_Running) return asked;
+    const std::lock_guard<std::mutex> lock(m_Lock);
+    m_Router.stopAwaiting();
+    m_StunAsked.fill(false);
+    m_StunAnswers.fill(StunAnswer{});
+    const uint64_t now = nowMs();
+    for (const int id : m_Serving) {
+        if (id < 0) continue;
+        const Slot& slot = m_Slots[static_cast<size_t>(id)];
+        Peer to4;
+        to4.family = 4;
+        std::copy(server.begin(), server.end(), to4.address.begin());
+        to4.port = serverPort;
+        to4.via = static_cast<uint8_t>(id);
+        const TransactionId question = newId();
+        // Awaited before it leaves: the answer may come before sendto() returns
+        if (!m_Router.await(question, to4, now)) continue;
+        mw::icemux::reach::writeRequest(request, question);
+        m_StunAsked[static_cast<size_t>(id)] = true;
+        m_StunAnswers[static_cast<size_t>(id)].port = slot.port;
+        // A send that fails leaves the question unanswered: that port is not
+        // seen from outside, which is what is reported. The socket does not
+        // block (openShared()): a full send buffer fails this send at once,
+        // and the reader, which waits on these locks, waits for no more than
+        // these few sends.
+        sendto(static_cast<SOCKET>(slot.socket), reinterpret_cast<const char*>(request),
+               static_cast<int>(sizeof(request)), 0, reinterpret_cast<const sockaddr*>(&to),
+               sizeof(to));
+        asked.push_back(slot.port);
+    }
+    return asked;
+}
+
+std::vector<IceMux::StunAnswer> IceMux::stunAnswers() const
+{
+    std::vector<StunAnswer> out;
+    const std::lock_guard<std::mutex> lock(m_Lock);
+    for (size_t id = 0; id < kSocketsMax; ++id)
+        if (m_StunAsked[id]) out.push_back(m_StunAnswers[id]);
+    return out;
+}
+
+void IceMux::stopStun()
+{
+    const std::lock_guard<std::mutex> lock(m_Lock);
+    m_Router.stopAwaiting();
+}
+
 IceMux::Counters IceMux::counters() const
 {
     return {m_Read.load(), m_Passed.load(), m_Dropped.load(), m_Lost.load(), m_Faults.load()};
@@ -755,6 +823,12 @@ void IceMux::run()
 
 void IceMux::handle(uint8_t socket, const void* sender, uint8_t* packet, size_t size)
 {
+    // run() gives a socket's own number, below kSocketsMax; anything else
+    // indexes nothing here
+    if (socket >= kSocketsMax) {
+        ++m_Dropped;
+        return;
+    }
     const Peer from = peerOf(*static_cast<const sockaddr_in6*>(sender), socket);
     // Where each copy goes, and the number the agent there knows the socket by
     struct Copy
@@ -767,6 +841,18 @@ void IceMux::handle(uint8_t socket, const void* sender, uint8_t* packet, size_t 
     {
         const std::lock_guard<std::mutex> lock(m_Lock);
         const Route route = m_Router.route(from, packet + kFeedHeaderSize, size, nowMs());
+        if (route.server) {
+            // The answer to the server's own question (rule 0): kept here, for
+            // no agent, and answered by nobody. A malformed one counts as none.
+            StunAnswer& answer = m_StunAnswers[socket];
+            Peer mapped;
+            if (m_StunAsked[socket] &&
+                mw::icemux::reach::mappedAddress(packet + kFeedHeaderSize, size, &mapped)) {
+                answer.answered = true;
+                answer.mapped = mapped;
+            }
+            return;
+        }
         for (uint32_t feed : route.feeds) {
             const auto it = m_Feeds.find(feed);
             if (it == m_Feeds.end() || it->second.port == 0 || count >= std::size(copies)) continue;

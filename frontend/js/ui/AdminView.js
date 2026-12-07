@@ -94,6 +94,16 @@ export class AdminView {
         // the value asked for, null when nothing waits for Apply. Held by this
         // view only, so leaving or reloading the page drops it.
         this._sharedPortsAsk = null;
+        // How far the shared ports reach from outside, as the server judged it
+        // (network/SharedPortsCheck): '' while they are not in use, or for a
+        // view that is not the admin's; whether a question is under way; how
+        // many seconds until the page may ask again; and the timer that reads
+        // the server again meanwhile.
+        this._sharedPortsReach = '';
+        this._sharedPortsChecking = false;
+        this._sharedPortsNextS = 0;
+        this._sharedPortsReachTimer = null;
+        this._sharedPortsReachReads = 0;
 
         // True when the backend grants this browser admin access: it runs on the
         // host machine (loopback peer OR a host-key session over the public
@@ -356,6 +366,7 @@ export class AdminView {
             // the streams).
             this._sharedPorts = admin.ice_udp_mux !== false;
             this._sharedPortsRestartPending = admin.restart_pending === true;
+            this._takeSharedPortsReach(admin);
             // Two values, not one: what was chosen (often nothing) and what the
             // PC is called. The field shows the first and offers the second as
             // its placeholder, so an empty box reads as "this machine's own
@@ -676,6 +687,7 @@ export class AdminView {
         this._stopSessionsPolling();
         this._stopPhasePolling();
         this._stopRendezvousPolling();
+        this._stopSharedPortsReachTimer();
     }
 
     // --- Sessions Polling ---
@@ -822,7 +834,88 @@ export class AdminView {
                                 ? `<p class="settings-hint" id="shared-ports-waiting">${t('admin.sharedPortsRestartWaiting')}</p>`
                                 : ''
                         }
+                        ${this._renderSharedPortsReach()}
                     </div>`;
+    }
+
+    // How far the shared ports reach from outside, under the box, while they
+    // are in use and the box is not being changed: one line, and a button that
+    // asks the server again, once a minute at most. On the LAN only there is
+    // nothing to ask.
+    _renderSharedPortsReach() {
+        if (!this._sharedPortsReach || this._sharedPortsAsk !== null) return '';
+        const texts = {
+            unknown: 'admin.sharedPortsReachUnknown',
+            reliable: 'admin.sharedPortsReachReliable',
+            risky: 'admin.sharedPortsReachRisky',
+            unreachable: 'admin.sharedPortsReachUnreachable',
+            lan_only: 'admin.sharedPortsReachLanOnly',
+        };
+        const checking = this._sharedPortsChecking;
+        const line = checking
+            ? t('admin.sharedPortsReachChecking')
+            : t(texts[this._sharedPortsReach] || texts.unknown);
+        const lanOnly = this._sharedPortsReach === 'lan_only';
+        const waiting = checking || this._sharedPortsNextS > 0 || !this._isLocalhost();
+        return `
+                        <div class="settings-field" id="shared-ports-reach">
+                            <p class="settings-hint">${line}</p>
+                            ${
+                                lanOnly
+                                    ? ''
+                                    : `<button type="button" class="btn btn-secondary btn-small" id="btn-shared-ports-check" ${waiting ? 'disabled' : ''}>${t(checking ? 'admin.sharedPortsReachChecking' : 'admin.sharedPortsCheckAgain')}</button>`
+                            }
+                        </div>`;
+    }
+
+    // What the server says of the shared ports' reach (GET /api/admin/settings
+    // or the answer to "Check again"). While a question is under way, or none
+    // was asked yet (it is, a little after the server starts), the page reads
+    // again a few times; after one, the button wakes when a minute has passed.
+    _takeSharedPortsReach(reply) {
+        this._sharedPortsReach =
+            typeof reply?.shared_ports_reach === 'string' ? reply.shared_ports_reach : '';
+        this._sharedPortsChecking = reply?.shared_ports_reach_checking === true;
+        this._sharedPortsNextS = Number.isInteger(reply?.shared_ports_reach_next_s)
+            ? Math.max(0, reply.shared_ports_reach_next_s)
+            : 0;
+        this._followSharedPortsReach();
+    }
+
+    _followSharedPortsReach() {
+        this._stopSharedPortsReachTimer();
+        if (!this._sharedPortsReach) return;
+        const pending = this._sharedPortsChecking || this._sharedPortsReach === 'unknown';
+        if (pending && this._sharedPortsReachReads < 10) {
+            ++this._sharedPortsReachReads;
+            this._sharedPortsReachTimer = setTimeout(() => this._readSharedPortsReach(), 3000);
+        } else if (!pending && this._sharedPortsNextS > 0) {
+            this._sharedPortsReachTimer = setTimeout(
+                () => {
+                    this._sharedPortsNextS = 0;
+                    this._refreshRouterPortBoxes();
+                },
+                this._sharedPortsNextS * 1000 + 500,
+            );
+        }
+        if (!pending) this._sharedPortsReachReads = 0;
+    }
+
+    async _readSharedPortsReach() {
+        this._sharedPortsReachTimer = null;
+        try {
+            this._takeSharedPortsReach(await BackendClient.getAdminSettings());
+            this._refreshRouterPortBoxes();
+        } catch (err) {
+            console.error('[Admin] Failed to read how far the shared ports reach:', err);
+        }
+    }
+
+    _stopSharedPortsReachTimer() {
+        if (this._sharedPortsReachTimer) {
+            clearTimeout(this._sharedPortsReachTimer);
+            this._sharedPortsReachTimer = null;
+        }
     }
 
     // Draws the router port boxes again, and only them: whatever else the
@@ -840,6 +933,22 @@ export class AdminView {
     }
 
     _bindRouterPortBoxes() {
+        const checkAgain = this.container.querySelector('#btn-shared-ports-check');
+        if (checkAgain) {
+            checkAgain.addEventListener('click', async () => {
+                checkAgain.disabled = true;
+                try {
+                    this._takeSharedPortsReach(await BackendClient.checkSharedPorts());
+                } catch (err) {
+                    // Too soon, or the shared ports went: what the server says
+                    // then is read again
+                    console.error('[Admin] Failed to check the shared ports:', err);
+                    await this._readSharedPortsReach();
+                    return;
+                }
+                this._refreshRouterPortBoxes();
+            });
+        }
         const sharedChk = this.container.querySelector('#chk-shared-ports');
         if (sharedChk) {
             // Ticking only asks: nothing is written before Apply.

@@ -210,6 +210,151 @@ void tcpForItsAgents()
     CHECK(!mux.tcpReady());
 }
 
+/// What a STUN server answers to `request`: a Binding success response under
+/// its ID, with an XOR-MAPPED-ADDRESS of 203.0.113.7 at `mappedPort`.
+std::vector<uint8_t> stunAnswer(const uint8_t* request, uint16_t mappedPort)
+{
+    static const uint8_t cookie[4] = {0x21, 0x12, 0xA4, 0x42};
+    static const uint8_t seen[4] = {203, 0, 113, 7};
+    std::vector<uint8_t> b(32, 0);
+    b[0] = 0x01;
+    b[1] = 0x01;
+    b[3] = 12;
+    std::memcpy(&b[4], request + 4, 16); // the cookie and the ID
+    b[21] = 0x20;                        // XOR-MAPPED-ADDRESS
+    b[23] = 8;
+    b[25] = 0x01; // IPv4
+    b[26] = static_cast<uint8_t>((mappedPort >> 8) ^ 0x21);
+    b[27] = static_cast<uint8_t>((mappedPort & 0xFF) ^ 0x12);
+    for (int i = 0; i < 4; ++i)
+        b[28 + i] = static_cast<uint8_t>(seen[i] ^ cookie[i]);
+    return b;
+}
+
+/// The next datagram `s` receives within two seconds, and its sender's port;
+/// -1 when none comes.
+int receiveFrom(SOCKET s, uint8_t* buffer, size_t size, uint16_t* port)
+{
+    fd_set readable;
+    FD_ZERO(&readable);
+    FD_SET(s, &readable);
+    timeval wait{2, 0};
+    if (select(static_cast<int>(s) + 1, &readable, nullptr, nullptr, &wait) <= 0) return -1;
+    sockaddr_in sender{};
+    socklen_type len = sizeof(sender);
+    const int n =
+        static_cast<int>(recvfrom(s, reinterpret_cast<char*>(buffer), static_cast<int>(size), 0,
+                                  reinterpret_cast<sockaddr*>(&sender), &len));
+    if (port) *port = ntohs(sender.sin_port);
+    return n;
+}
+
+/// The server's own question to a STUN server (here, one of the loopback)
+/// through each shared port, and what becomes of the answers: the server's,
+/// each on the socket its question left by, once; no agent gets them.
+void serversOwnQuestion()
+{
+    SECTION("IceMux: the server's own STUN question through each shared port, and its answers");
+    const std::vector<uint16_t> two = freeBlockPorts(2);
+    CHECK(two.size() == 2);
+    if (two.size() < 2) return;
+    IceMux mux;
+    std::string why;
+    CHECK(mux.start(&why));
+    if (!mux.running()) return;
+    CHECK(mux.hold(two[0]) == Held::NewlyBound && mux.serve(IceMux::kStandard, two[0]));
+    CHECK(mux.hold(two[1]) == Held::NewlyBound && mux.serve(IceMux::kBlock, two[1]));
+    // An agent still negotiating: a STUN response nobody is known to wait for
+    // goes to it (rule 3)
+    uint16_t feedPort = 0, stunPort = 0, otherPort = 0;
+    const SOCKET feed = udpSocket(&feedPort, mux.hopPort());
+    const uint32_t agent = mux.addAgent("hostCCCC9012", mux.serving());
+    CHECK(agent != 0);
+    mux.setFeedPort(agent, feedPort);
+    const SOCKET stun = udpSocket(&stunPort);
+    const SOCKET other = udpSocket(&otherPort);
+
+    uint8_t next = 0;
+    const auto newId = [&next]() {
+        mw::icemux::TransactionId id;
+        id.fill(++next);
+        return id;
+    };
+    const std::vector<uint16_t> asked = mux.askStun({127, 0, 0, 1}, stunPort, newId);
+    CHECK(asked.size() == 2 && asked[0] == two[0] && asked[1] == two[1]);
+
+    // One request through each port, each under an ID of its own, and nothing
+    // in it but its header
+    uint8_t requests[2][64];
+    uint16_t from[2] = {0, 0};
+    for (int i = 0; i < 2; ++i) {
+        const int n = receiveFrom(stun, requests[i], sizeof(requests[i]), &from[i]);
+        CHECK(n == 20);
+        if (n != 20) return;
+        CHECK(requests[i][0] == 0 && requests[i][1] == 1 && requests[i][2] == 0 &&
+              requests[i][3] == 0 && requests[i][4] == 0x21 && requests[i][7] == 0x42);
+    }
+    CHECK(from[0] != from[1]);
+    CHECK((from[0] == two[0] && from[1] == two[1]) || (from[0] == two[1] && from[1] == two[0]));
+    CHECK(std::memcmp(requests[0] + 8, requests[1] + 8, 12) != 0);
+
+    uint8_t got[256];
+    // The right ID from another address is not the server's: the agent gets
+    // it, as any response nobody is known to wait for
+    const std::vector<uint8_t> forged = stunAnswer(requests[0], 1111);
+    sendTo(other, from[0], forged.data(), forged.size());
+    CHECK(readWithin(feed, got, sizeof(got), 2000) == static_cast<int>(36 + forged.size()));
+    for (const IceMux::StunAnswer& a : mux.stunAnswers())
+        CHECK(!a.answered);
+
+    // The server's answers, each to the port its question left by...
+    for (int i = 0; i < 2; ++i) {
+        const std::vector<uint8_t> answer =
+            stunAnswer(requests[i], static_cast<uint16_t>(40000 + i));
+        sendTo(stun, from[i], answer.data(), answer.size());
+    }
+    settle();
+    // ...are nobody's but the server's
+    CHECK(readWithin(feed, got, sizeof(got), 300) < 0);
+    const std::vector<IceMux::StunAnswer> answers = mux.stunAnswers();
+    CHECK(answers.size() == 2);
+    for (const IceMux::StunAnswer& a : answers) {
+        const int i = a.port == from[0] ? 0 : 1;
+        CHECK(a.answered && a.mapped.family == 4 && a.mapped.port == 40000 + i);
+        CHECK(a.mapped.address[0] == 203 && a.mapped.address[3] == 7);
+    }
+
+    // Once: the same answer again is a response nobody waits for
+    const std::vector<uint8_t> again = stunAnswer(requests[0], 2222);
+    sendTo(stun, from[0], again.data(), again.size());
+    CHECK(readWithin(feed, got, sizeof(got), 2000) > 0);
+    for (const IceMux::StunAnswer& a : mux.stunAnswers())
+        CHECK(a.mapped.port != 2222);
+
+    // A question asked anew drops what the last one found, and stopStun()
+    // ends it: an answer after that is not taken
+    CHECK(mux.askStun({127, 0, 0, 1}, stunPort, newId).size() == 2);
+    for (const IceMux::StunAnswer& a : mux.stunAnswers())
+        CHECK(!a.answered);
+    uint8_t late[64];
+    uint16_t lateFrom = 0;
+    CHECK(receiveFrom(stun, late, sizeof(late), &lateFrom) == 20);
+    CHECK(receiveFrom(stun, late + 32, 32, nullptr) == 20);
+    mux.stopStun();
+    const std::vector<uint8_t> tooLate = stunAnswer(late, 3333);
+    sendTo(stun, lateFrom, tooLate.data(), tooLate.size());
+    settle();
+    for (const IceMux::StunAnswer& a : mux.stunAnswers())
+        CHECK(!a.answered);
+
+    // A mux that does not run asks nothing
+    mux.stop();
+    CHECK(mux.askStun({127, 0, 0, 1}, stunPort, newId).empty());
+    closesocket(feed);
+    closesocket(stun);
+    closesocket(other);
+}
+
 } // namespace
 
 void run_ice_mux_socket_tests()
@@ -656,4 +801,6 @@ void run_ice_mux_socket_tests()
     }
     other.stop();
     closesocket(peer);
+
+    serversOwnQuestion();
 }

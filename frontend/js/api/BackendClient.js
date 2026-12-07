@@ -1329,6 +1329,14 @@ export class BackendClient {
     static async saveAdminSettings(settings) {
         return this.post('/api/admin/settings', settings);
     }
+    /**
+     * "Check again" under "One shared port for streams": the server asks once
+     * more how far the shared ports reach (once a minute at most; a 429
+     * until then). Answers with the same fields as getAdminSettings().
+     */
+    static async checkSharedPorts() {
+        return this.post('/api/admin/shared-ports/check');
+    }
 
     // ── Connection history (Admin → Active Sessions) ─────────────────────────
 

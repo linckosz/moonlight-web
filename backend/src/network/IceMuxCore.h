@@ -76,6 +76,9 @@ struct PeerHash
     size_t operator()(const Peer& p) const noexcept;
 };
 
+/// A STUN transaction ID: 96 bits (RFC 8489).
+using TransactionId = std::array<uint8_t, 12>;
+
 /// The header a datagram travels behind from the mux to its agent: who sent
 /// it, on which shared socket, and when the mux read it. The layout is
 /// libjuice's (juice_feed_write_header, JUICE_FEED_HEADER_SIZE), written here
@@ -90,6 +93,9 @@ void writeFeedHeader(uint8_t* out, const Peer& from, uint64_t timestamp) noexcep
 struct Route
 {
     std::vector<uint32_t> feeds;
+    /// The answer to a question the server itself asked (Router::await()):
+    /// it goes to no agent. `feeds` is then empty.
+    bool server = false;
 };
 
 /// The routing table. Not thread-safe: IceMux holds one lock around it.
@@ -102,6 +108,13 @@ struct Route
 /// what it sends then goes to all of them. The agent itself, once it has
 /// checked the peer's credentials, *confirms* it: the peer is that agent's
 /// alone from then on, and nothing unverified displaces it.
+///
+/// Before all of that, rule 0: the server itself asks the STUN server what
+/// each shared port looks like from outside (SharedPortsReach), and the
+/// answer to that question is the server's. Only a STUN success response
+/// that comes on the very socket the question left by, from the address and
+/// port it went to, under the transaction ID it carried, while it is awaited,
+/// once. Anything else goes by the other rules, as any datagram does.
 class Router
 {
 public:
@@ -125,6 +138,10 @@ public:
     /// peer sends can thin out to its consent checks, four to six seconds
     /// apart, and some are lost.
     static constexpr uint64_t kConfirmedQuietMs = 15'000;
+    /// The server's own questions awaited at once (one for each socket that
+    /// can serve), and how long each is.
+    static constexpr size_t kAwaitedMax = 8;
+    static constexpr uint64_t kAwaitMs = 3'000;
 
     /// An agent, known by its ICE user fragment. False when the fragment is
     /// already another agent's, is not kUfragMin to kUfragMax long, or holds a
@@ -146,6 +163,15 @@ public:
     /// forgotten. Its number may be another socket's later, and what was
     /// learned of the old one says nothing of the new.
     void forgetVia(uint8_t via);
+
+    /// The server asked `server` (its address and port, and in `via` the
+    /// shared socket the question left by) under `id`, and awaits the answer
+    /// for kAwaitMs (rule 0). False when kAwaitedMax are awaited already, or
+    /// that ID is.
+    bool await(const TransactionId& id, const Peer& server, uint64_t nowMs);
+    /// Nothing the server asked is awaited any more.
+    void stopAwaiting() noexcept { m_AwaitedCount = 0; }
+    size_t awaitedCount() const noexcept { return m_AwaitedCount; }
 
     Route route(const Peer& from, const uint8_t* data, size_t size, uint64_t nowMs);
 
@@ -187,6 +213,18 @@ private:
     bool leave(ProvisionalMap::iterator entry, size_t index);
     void leaveOldest(uint32_t feed);
     void addNegotiating(Route& out, uint64_t nowMs) const;
+    bool takeAwaited(const Peer& from, const uint8_t* data, size_t size, uint64_t nowMs) noexcept;
+
+    /// A question of the server's, while it is awaited
+    struct Awaited
+    {
+        TransactionId id{};
+        Peer server;
+        uint64_t sinceMs = 0;
+    };
+    /// In place: nothing is allocated for what the shared ports read
+    std::array<Awaited, kAwaitedMax> m_Awaited{};
+    size_t m_AwaitedCount = 0;
 
     std::unordered_map<uint32_t, Agent> m_Agents;
     std::unordered_map<std::string, uint32_t> m_ByUfrag;

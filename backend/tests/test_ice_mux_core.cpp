@@ -560,6 +560,93 @@ void serverAnswers()
     CHECK(r.provisionalCount() == 0 && r.confirmedCount() == 0);
 }
 
+/// The ID stun() writes: bytes 8 to 19 of the message
+TransactionId stunId()
+{
+    TransactionId id;
+    for (size_t i = 0; i < id.size(); ++i)
+        id[i] = static_cast<uint8_t>(8 + i);
+    return id;
+}
+
+bool isServers(Router& r, const Peer& from, const Bytes& b, uint64_t now)
+{
+    const Route out = r.route(from, b.data(), b.size(), now);
+    return out.server && out.feeds.empty();
+}
+
+void serverQuestions()
+{
+    SECTION("IceMuxCore: rule 0, the answer to the server's own question");
+    const Bytes answer = stun(0x0101);
+    const Peer server = peer(77, 3478, 1);
+    {
+        // Nobody streams: the answer is looked at all the same, and taken once
+        Router r;
+        CHECK(r.await(stunId(), server, 0));
+        CHECK(r.awaitedCount() == 1);
+        CHECK(isServers(r, server, answer, 10));
+        CHECK(r.awaitedCount() == 0);
+        CHECK(!isServers(r, server, answer, 20));
+        // Nothing awaited, nobody streams: nothing at all
+        CHECK(to(r, server, answer, 30).empty());
+    }
+    {
+        Router r;
+        CHECK(r.addAgent(1, "hostAAAA1234", 0));
+        CHECK(r.await(stunId(), server, 0));
+        // The same ID from another address, another port, or on another
+        // socket is not the server's: it goes by rule 3, to the agent
+        CHECK(!isServers(r, peer(78, 3478, 1), answer, 10));
+        CHECK(to(r, peer(78, 3478, 1), answer, 11) == std::vector<uint32_t>{1});
+        CHECK(!isServers(r, peer(77, 3479, 1), answer, 12));
+        CHECK(!isServers(r, peer(77, 3478, 0), answer, 13));
+        // Another ID from the server is not either
+        Bytes otherId = answer;
+        otherId[19] ^= 0xFF;
+        CHECK(!isServers(r, server, otherId, 14));
+        // Nor an error response, nor a request, under the right ID
+        CHECK(!isServers(r, server, stun(0x0111), 15));
+        CHECK(!isServers(r, server, stun(0x0001), 16));
+        // Nor a datagram the header promises more of than it holds
+        Bytes cut = stun(0x0101, {{0x0020, std::string(8, '\0')}});
+        cut.resize(cut.size() - 4);
+        CHECK(!isServers(r, server, cut, 17));
+        // Still awaited through all of that: the answer itself is taken
+        CHECK(r.awaitedCount() == 1);
+        CHECK(isServers(r, server, answer, 18));
+        // Neither the server nor anybody became a peer
+        CHECK(r.provisionalCount() == 0 && r.confirmedCount() == 0);
+    }
+    {
+        // Its time is up: the answer is nobody's question, rule 3 takes it
+        Router r;
+        CHECK(r.addAgent(1, "hostAAAA1234", 0));
+        CHECK(r.await(stunId(), server, 0));
+        CHECK(!isServers(r, server, answer, Router::kAwaitMs + 1));
+        CHECK(r.awaitedCount() == 0);
+        CHECK(to(r, server, answer, Router::kAwaitMs + 2) == std::vector<uint32_t>{1});
+    }
+    {
+        // So many at once, no more, and no ID twice; stopAwaiting() ends them
+        Router r;
+        for (size_t i = 0; i < Router::kAwaitedMax; ++i) {
+            TransactionId id{};
+            id.fill(static_cast<uint8_t>(i + 1));
+            CHECK(r.await(id, peer(77, 3478, static_cast<uint8_t>(i)), 0));
+        }
+        TransactionId more{};
+        more.fill(0xEE);
+        CHECK(!r.await(more, server, 0));
+        r.stopAwaiting();
+        CHECK(r.awaitedCount() == 0);
+        CHECK(r.await(stunId(), server, 0));
+        CHECK(!r.await(stunId(), peer(77, 3478, 0), 0));
+        r.stopAwaiting();
+        CHECK(!isServers(r, server, answer, 1));
+    }
+}
+
 void fragments()
 {
     SECTION("IceMuxCore: the fragment an agent is known by");
@@ -586,5 +673,6 @@ void run_ice_mux_core_tests()
     sharedResponses();
     unclaimed();
     serverAnswers();
+    serverQuestions();
     fragments();
 }

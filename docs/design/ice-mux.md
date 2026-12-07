@@ -37,7 +37,8 @@ them, and every worker's agent uses them.
   the feed socket of the agent it is for, behind a 36-byte header: the sender's
   address, the shared socket it came in on, and the time it was read. It never
   answers a datagram itself, and while no agent is registered it reads nothing
-  of what arrives.
+  of what arrives, except for the few seconds it awaits the answer to its own
+  STUN question (« How far the shared ports reach », below).
 - **Stream worker** (`streaming/IceMuxClient`). Gets the shared sockets (see
   « How a worker gets the sockets »). For each PeerConnection it makes a feed
   socket on 127.0.0.1,
@@ -253,10 +254,56 @@ forwards in TCP, which the config line names apart: a shared port whose TCP
 forward is a neighbour's has its UDP copy at the public address and no TCP
 one.
 
+## How far the shared ports reach
+
+The admin page says, under "One shared port for streams", how the shared ports
+are reached from the Internet. The server itself asks
+(`network/SharedPortsCheck`, `network/SharedPortsReach`):
+
+- **When.** Ten seconds after the shared ports start (the router has had time
+  to answer by then), and when the admin presses "Check again"
+  (`POST /api/admin/shared-ports/check`: the admin alone, with the admin key
+  that guards every admin write). Once a minute at most, whatever asks, and one
+  question at a time. On the LAN only nothing is asked, not even the STUN
+  server's name: the page says so.
+- **Whom.** The STUN server of server.json (`stun_server`, the one the agents
+  are given), and nothing a page or a request names. Its name is resolved by
+  the server, and only a public IPv4 address of it is asked
+  (`tcp443::publicIpv4`: no private, shared, link-local, loopback, reserved or
+  documentation range).
+- **What.** One Binding request through each shared port that serves, with no
+  attribute, each under a transaction ID of its own (96 bits of the system's
+  generator), awaited three seconds (rule 0 above). The XOR-MAPPED-ADDRESS of
+  the answer is read inside the message and the datagram, family and length
+  checked, nothing allocated. Nothing is ever answered.
+- **The verdict**, made when the page reads it (`reach::judge`), from the
+  answers and from what the router forwards right then
+  (`IceMuxPorts::announced`): *reliable* when a port's answer shows this PC's
+  own address at that port (no NAT), or shows the router's public address while
+  the router forwards that very port here (one NAT, forwarded); *risky* when an
+  answer came and none of that holds (no hole, or a second NAT in front of the
+  router); *unreachable* when no answer came through any shared port; *lan_only*
+  on the LAN only; *unknown* until the first answer. Only the word, whether a
+  question is under way, and the seconds until the page may ask again go to
+  the page (`GET /api/admin/settings`, admin alone).
+- **Logs.** One INFO line when a question starts and one with the verdict and
+  counts (ports asked, answered); when it cannot be asked, why. No address,
+  inside or outside, and no outside port.
+
+The rest of the stream does not depend on it: an agent asks the STUN server
+for itself, as above, whatever the verdict.
+
 ## Whose datagram it is
 
 `IceMuxCore::Router`, in this order:
 
+0. **The answer to the server's own STUN question** (« How far the shared
+   ports reach »): a Binding success response that comes on the very shared
+   socket the question left by, from the STUN server's address and port, under
+   the question's transaction ID, within three seconds, is the server's, once.
+   It goes to no agent. The same ID from any other address, port or socket,
+   another ID, an error response, a time that is up: the rules below, as for
+   any datagram. Looked for only while a question is awaited.
 1. **A STUN Binding request** goes to the agent its USERNAME names, always,
    whatever is known of the sender. Unknown fragment: dropped.
 2. **Anything else** goes to the agent the sender is a peer of. A sender

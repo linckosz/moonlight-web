@@ -35,6 +35,7 @@
 #include "network/InternetAccessManager.h"
 #include "network/RouterHoles.h"
 #include "network/RouterPortAllocator.h"
+#include "network/SharedPortsCheck.h"
 #include "network/Tcp443Guard.h"
 #include "backend/ComputerManager.h"
 #include "backend/GamepadDriver.h"
@@ -1177,6 +1178,46 @@ void registerSystemRoutes(HttpServer& server, AppSettings& appSettings, AuthMana
         // A restart that applies the box waits for the streams and pairings.
         obj["restart_pending"] =
             SharedPortsRestart::shared() && SharedPortsRestart::shared()->pending();
+        // How far the shared ports reach from outside (network/SharedPortsCheck.h),
+        // while they are in use: a word, whether a question is under way, and
+        // how long until the page may ask again. For the admin alone; no
+        // address and no outside port.
+        if (req.isLocal) {
+            if (const SharedPortsCheck* check = SharedPortsCheck::shared()) {
+                obj["shared_ports_reach"] =
+                    QLatin1String(mw::icemux::reach::name(check->verdict()));
+                obj["shared_ports_reach_checking"] = check->checking();
+                obj["shared_ports_reach_next_s"] = check->secondsBeforeNext();
+            }
+        }
+        return HttpResponse::json(obj);
+    });
+
+    // "Check again", under "One shared port for streams": the server asks the
+    // STUN server of server.json once more through each shared port. The admin
+    // alone (a POST: the admin key, the guard against a cross-site request),
+    // once a minute at most for the whole server, nothing when it runs on the
+    // LAN only. The request names nothing: what is asked, and whom, is the
+    // server's own (network/SharedPortsCheck.h).
+    server.router()->post("/api/admin/shared-ports/check", [](const HttpRequest& req) {
+        if (!req.isLocal)
+            return HttpResponse::error(403, "Only the administrator can check the shared ports");
+        SharedPortsCheck* check = SharedPortsCheck::shared();
+        if (!check) return HttpResponse::error(409, "shared_ports_off");
+        QJsonObject obj;
+        switch (check->ask(SharedPortsCheck::Why::AdminPage)) {
+        case SharedPortsCheck::Asked::Started:
+        case SharedPortsCheck::Asked::Busy: obj["status"] = QStringLiteral("checking"); break;
+        case SharedPortsCheck::Asked::TooSoon:
+            obj["status"] = QStringLiteral("too_soon");
+            obj["retry_after_s"] = check->secondsBeforeNext();
+            return HttpResponse::json(obj, 429);
+        case SharedPortsCheck::Asked::LanOnly: obj["status"] = QStringLiteral("lan_only"); break;
+        case SharedPortsCheck::Asked::NoServer: return HttpResponse::error(409, "no_stun_server");
+        }
+        obj["shared_ports_reach"] = QLatin1String(mw::icemux::reach::name(check->verdict()));
+        obj["shared_ports_reach_checking"] = check->checking();
+        obj["shared_ports_reach_next_s"] = check->secondsBeforeNext();
         return HttpResponse::json(obj);
     });
 

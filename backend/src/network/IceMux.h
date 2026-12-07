@@ -37,7 +37,9 @@
 /// loopback, behind a header saying where it came from (IceMuxCore).
 ///
 /// It never answers anything itself, and it reads nothing of a datagram while
-/// no agent is registered. docs/design/ice-mux.md
+/// no agent is registered and the server awaits no answer of its own (it asks
+/// the STUN server how far the shared ports reach: askStun()).
+/// docs/design/ice-mux.md
 ///
 /// Two ports serve at a time, one in each role, and an agent is given both in
 /// the order it prefers them. Which numbers they are is not decided here
@@ -197,6 +199,29 @@ public:
     /// back already, or of before a stop()). From any thread.
     void release(uint32_t lease);
 
+    /// What the server's own question to the STUN server got through one
+    /// shared port (SharedPortsCheck).
+    struct StunAnswer
+    {
+        uint16_t port = 0; ///< the shared port the question left by
+        bool answered = false;
+        /// Where the STUN server saw that port, when it answered
+        mw::icemux::Peer mapped;
+    };
+    /// One Binding request through each port that serves, to `server` (an
+    /// IPv4 address the caller checked to be public, and its port), each
+    /// under an ID of its own from `newId`. The answers are awaited
+    /// Router::kAwaitMs and taken by the reading thread (rule 0): never
+    /// handed to an agent, never answered. The last question asked, if it
+    /// is still awaited, is dropped first. Returns the ports asked through:
+    /// none when the mux does not run or nothing serves. From any thread.
+    std::vector<uint16_t> askStun(const std::array<uint8_t, 4>& server, uint16_t serverPort,
+                                  const std::function<mw::icemux::TransactionId()>& newId);
+    /// What came back for each port asked last.
+    std::vector<StunAnswer> stunAnswers() const;
+    /// The time is up: nothing more is taken for that question.
+    void stopStun();
+
     struct Counters
     {
         uint64_t read = 0;    ///< datagrams read off the shared ports
@@ -263,10 +288,13 @@ private:
     std::atomic<bool> m_Running{false};
     std::atomic<bool> m_Stop{false};
 
-    mutable std::mutex m_Lock; // the router, the feeds, the next number
+    mutable std::mutex m_Lock; // the router, the feeds, the next number, the answers
     mw::icemux::Router m_Router;
     std::unordered_map<uint32_t, Feed> m_Feeds;
     uint32_t m_NextFeed = 1;
+    /// The server's question, by socket: which were asked, and what came back
+    std::array<bool, kSocketsMax> m_StunAsked{};
+    std::array<StunAnswer, kSocketsMax> m_StunAnswers{};
 
     /// Its own lock and its own thread; never called with one of the locks
     /// above held

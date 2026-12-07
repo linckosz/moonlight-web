@@ -8,21 +8,27 @@
  * whoever sends them, nothing is read outside the datagram, and the table
  * stays within its bounds. And what it reads of a TCP connection to one of
  * those ports (network/IceMuxTcpCore): its first frame, and the table of the
- * connections that wait or were handed to a worker.
+ * connections that wait or were handed to a worker. And what it reads of the
+ * answer to its own STUN question (network/SharedPortsReach, rule 0 of the
+ * routing table), and of the STUN server named in server.json.
  *
  * libFuzzer, built by no CMake file of the repository. With clang:
  *   clang++ -std=c++17 -g -O1 -fsanitize=fuzzer,address,undefined \
  *           -I<backend>/src fuzz_ice_mux.cpp <backend>/src/network/IceMuxCore.cpp \
- *           <backend>/src/network/IceMuxTcpCore.cpp -o fuzz_ice_mux
+ *           <backend>/src/network/IceMuxTcpCore.cpp \
+ *           <backend>/src/network/SharedPortsReach.cpp -o fuzz_ice_mux
  *   ./fuzz_ice_mux -max_len=256 -max_total_time=60
  */
 #include "network/IceMuxCore.h"
 #include "network/IceMuxTcpCore.h"
+#include "network/SharedPortsReach.h"
 
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <set>
+#include <string>
+#include <string_view>
 
 using namespace mw::icemux;
 
@@ -153,6 +159,21 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
         const auto* begin = reinterpret_cast<const uint8_t*>(view.localUfrag.data());
         if (begin < data || begin + view.localUfrag.size() > data + size) std::abort();
     }
+    // What the server reads of an answer to its own question, and of the
+    // STUN server it is told to ask: within the bytes, and nothing half-read
+    {
+        Peer mapped;
+        if (reach::mappedAddress(data, size, &mapped) && mapped.family != 4 && mapped.family != 6)
+            std::abort();
+        reach::TransactionId id{};
+        if (reach::successId(data, size, &id) && size < 20) std::abort();
+        std::string host;
+        uint16_t port = 0;
+        if (reach::stunServerOf(std::string_view(reinterpret_cast<const char*>(data), size), &host,
+                                &port) &&
+            (host.empty() || host.size() > size || port == 0))
+            std::abort();
+    }
     if (size < 4) return 0;
     tcpTable(data, size);
 
@@ -177,7 +198,16 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
         from.port = static_cast<uint16_t>(1000 + who);
         from.via = static_cast<uint8_t>((who >> 1) & 1);
         now += who;
+        // Now and then the server asks this very sender, under the ID the
+        // piece carries: rule 0 then takes its answer, once, for no agent
+        if ((who & 0x3C) == 0x3C && len >= 20) {
+            TransactionId question;
+            std::memcpy(question.data(), data + pos + 8, question.size());
+            router->await(question, from, now);
+        }
         const Route route = router->route(from, data + pos, len, now);
+        if (route.server && !route.feeds.empty()) std::abort();
+        if (router->awaitedCount() > Router::kAwaitedMax) std::abort();
         if (route.feeds.size() > 2) std::abort();
         if (route.feeds.size() == 2 && route.feeds[0] == route.feeds[1]) std::abort();
         for (uint32_t feed : route.feeds) {
