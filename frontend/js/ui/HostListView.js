@@ -68,6 +68,15 @@ import { hostUpdate, canSelfUpdate } from './HostUpdate.js';
 const SUNSHINE_DOWNLOAD_URL = 'https://github.com/LizardByte/Sunshine/releases/latest';
 
 /**
+ * How long the list stays empty before it invites to download Sunshine. A
+ * machine's own Sunshine is often not in the first answer: the server finds it
+ * by looking on the network for a few seconds (8 s, ComputerManager.cpp), and
+ * the list that comes back meanwhile is empty. Inviting at once flashed the
+ * invitation in front of a host that was about to appear.
+ */
+export const EMPTY_CTA_GRACE_MS = 10000;
+
+/**
  * How long the host list waits before asking again, after @p failures refreshes
  * in a row failed. Every few seconds while the machine answers; further and
  * further apart while it does not, so a line that is down is not asked a
@@ -177,6 +186,10 @@ export class HostListView {
         this._updateWarmupTries = 0;
         this._updateInfo = null;
         this._hostsLoaded = false;
+        // When the list was last seen empty after an answer, 0 while it is not;
+        // and the repaint that shows the invitation once the wait is over.
+        this._emptySince = 0;
+        this._emptyCtaTimer = null;
         this.renderShell();
         // An update under way (started here or from Settings) owns the banner.
         // After the shell: the banner it paints into is part of it.
@@ -779,6 +792,8 @@ export class HostListView {
         this._progressFill = null;
         this._launchFailTimers.forEach((id) => clearTimeout(id));
         this._launchFailTimers.clear();
+        clearTimeout(this._emptyCtaTimer);
+        this._emptyCtaTimer = null;
         if (this._clickHandler) {
             this.container.removeEventListener('click', this._clickHandler);
             this._clickHandler = null;
@@ -1006,6 +1021,26 @@ export class HostListView {
         this.bindEvents();
     }
 
+    /**
+     * Whether the empty list invites to download Sunshine now: once an answer
+     * has come back and the list has stayed empty for EMPTY_CTA_GRACE_MS since.
+     * Before that, a repaint is set for when the wait ends.
+     */
+    _emptyCtaDue() {
+        if (!this._hostsLoaded) return false;
+        const now = Date.now();
+        if (!this._emptySince) this._emptySince = now;
+        const left = EMPTY_CTA_GRACE_MS - (now - this._emptySince);
+        if (left <= 0) return true;
+        if (!this._emptyCtaTimer) {
+            this._emptyCtaTimer = setTimeout(() => {
+                this._emptyCtaTimer = null;
+                if (!this._destroyed) this.renderList();
+            }, left);
+        }
+        return false;
+    }
+
     // Patch only the host cards — never touches the header
     renderList() {
         const list = this.container.querySelector('#hosts-list');
@@ -1027,7 +1062,8 @@ export class HostListView {
         // Waits for the first list: the placeholder is what the view shows
         // before any answer has come back, and inviting someone to install a
         // second program before we have even looked would be a poor greeting on
-        // a machine that has three hosts.
+        // a machine that has three hosts. Nor at the first empty answer: the
+        // list has to stay empty for a while first (EMPTY_CTA_GRACE_MS).
         if (this.hosts.length === 0) {
             list.innerHTML = `
                 <div class="hosts-empty">
@@ -1035,7 +1071,7 @@ export class HostListView {
                     <p>${t('hosts.empty')}</p>
                     <p class="hint">${t('hosts.emptyHint')}</p>
                     ${
-                        this._hostsLoaded
+                        this._emptyCtaDue()
                             ? `<div class="hosts-empty-cta">
                     <p class="hint">${t('hosts.emptyNeedsHost')}</p>
                     <a class="btn btn-secondary" href="${SUNSHINE_DOWNLOAD_URL}"
@@ -1046,6 +1082,11 @@ export class HostListView {
                 </div>`;
             return;
         }
+
+        // A host is there: the wait for an empty list starts over next time.
+        this._emptySince = 0;
+        clearTimeout(this._emptyCtaTimer);
+        this._emptyCtaTimer = null;
 
         // Remove empty placeholder if present
         const empty = list.querySelector('.hosts-empty');
