@@ -322,8 +322,10 @@ public:
     //                                   DEFAULT "full". Anything else reads as
     //                                   "viewer", the least;
     //   "session_idle_timeout_minutes"  0..1440, DEFAULT 30 — a stream nobody
-    //                                   used that long ends, under --noadmin
-    //                                   only; 0 never. Anything else reads as 30.
+    //                                   used that long ends: under --noadmin
+    //                                   any; otherwise, with multi_session_enabled,
+    //                                   one its owner left to its guests only;
+    //                                   0 never. Anything else reads as 30.
     //
     // The keys of 0.5.0 (booth_stream_pin, booth_join_level,
     // booth_takeover_idle_minutes) leave the file at startup, with a log line.

@@ -116,6 +116,32 @@ inline QStringList expiredGroups(const QList<Stream>& live, qint64 nowMs, int mi
     return out;
 }
 
+/// The minutes a sweep goes by: under --noadmin, effectiveMinutes; otherwise,
+/// with several devices on one stream (@p keyOn), the file's, for the streams
+/// their owner left to their guests only (sweptGroups); else 0, never.
+inline int sweptMinutes(bool adminLocked, bool keyOn, int fileMinutes)
+{
+    if (adminLocked) return effectiveMinutes(true, fileMinutes);
+    return keyOn && fileMinutes > 0 ? fileMinutes : 0;
+}
+
+/// The groups a sweep ends (expiredGroups, at sweptMinutes): under --noadmin,
+/// every group nobody used; otherwise only those of @p heldGroups, a host's
+/// streams with no owner's stream left on it, held by guests alone. An
+/// owner's own stream outside a kiosk is never swept.
+inline QStringList sweptGroups(bool adminLocked, bool keyOn, int fileMinutes,
+                               const QList<Stream>& live, const QSet<QString>& heldGroups,
+                               qint64 nowMs, const QSet<QString>& pending)
+{
+    const int minutes = sweptMinutes(adminLocked, keyOn, fileMinutes);
+    const QStringList expired = expiredGroups(live, nowMs, minutes, pending);
+    if (adminLocked) return expired;
+    QStringList out;
+    for (const QString& key : expired)
+        if (heldGroups.contains(key)) out.append(key);
+    return out;
+}
+
 /// How long a seat of a device that joined may stay with no stream before it
 /// is freed: the same two minutes as a start under way (kJoinStartingSecs).
 inline constexpr qint64 kEmptySeatMs = 120 * 1000;

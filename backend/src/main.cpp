@@ -7972,9 +7972,11 @@ int main(int argc, char* argv[])
 
     // ── The idle timeout (session_idle_timeout_minutes, issue #68) ─────────────────
     //
-    // Under --noadmin only, a stream nobody used for that long ends, and the
-    // app it runs closes: every stream of the host where everyone on it shares
-    // the app, the device's own seat where each device runs its own. "Used"
+    // Under --noadmin, a stream nobody used for that long ends, and the app it
+    // runs closes: every stream of the host where everyone on it shares the
+    // app, the device's own seat where each device runs its own. Outside a
+    // kiosk, with several devices on one stream, only the streams their owner
+    // left to their guests, an owner's own never (IdleSweep::sweptGroups). "Used"
     // is a key, the mouse, a finger or a pad the stream's input policy let
     // through (InputActivity), on any stream of the group: a view-only guest,
     // or a page talking on its own, keeps nothing up. A start under way keeps
@@ -8043,8 +8045,11 @@ int main(int argc, char* argv[])
                 pruneHeldStreams();
             }
 
-            const int minutes =
-                IdleSweep::effectiveMinutes(adminLocked, appSettings.sessionIdleTimeoutMinutes());
+            // Under --noadmin every stream; otherwise, with several devices on one
+            // stream, those their owner left to their guests (IdleSweep::sweptGroups).
+            const bool keyOn = server.multiSession();
+            const int fileMinutes = appSettings.sessionIdleTimeoutMinutes();
+            const int minutes = IdleSweep::sweptMinutes(adminLocked, keyOn, fileMinutes);
             if (minutes <= 0) return;
 
             // What ends together: the host, a device's own seat on it, or the
@@ -8054,6 +8059,7 @@ int main(int argc, char* argv[])
             QHash<QString, QString> uidOf;
             QSet<QString> guestGroups;
             QSet<QString> pendingGroups;
+            QSet<QString> hostsWithOwner;
             for (int i = 0; i < g_Pool.size(); ++i) {
                 const auto* worker = g_Pool.workerAs<StreamWorkerHost>(i);
                 if (!worker) continue;
@@ -8065,6 +8071,7 @@ int main(int argc, char* argv[])
                     IdleSweep::groupOf(hostUuid, quitsPerDevice(hostUuid),
                                        i < kOwnerSlots || i >= kTotalSlots, sl.clientUniqueId);
                 live.append({group, worker->lastInputMs(), worker->createdMs()});
+                if (i < kOwnerSlots || i >= kTotalSlots) hostsWithOwner.insert(hostUuid);
                 slotsOf[group.key].append(i);
                 uidOf.insert(group.key, sl.clientUniqueId);
                 if (group.guests) guestGroups.insert(group.key);
@@ -8072,8 +8079,13 @@ int main(int argc, char* argv[])
                 if (pendingHosts.contains(hostUuid)) pendingGroups.insert(group.key);
             }
 
-            for (const QString& group :
-                 IdleSweep::expiredGroups(live, nowMs, minutes, pendingGroups)) {
+            // The groups held by guests alone: no owner's stream left on their host.
+            QSet<QString> heldGroups;
+            for (const IdleSweep::Stream& st : live)
+                if (!hostsWithOwner.contains(IdleSweep::hostOf(st.group.key)))
+                    heldGroups.insert(st.group.key);
+            for (const QString& group : IdleSweep::sweptGroups(
+                     adminLocked, keyOn, fileMinutes, live, heldGroups, nowMs, pendingGroups)) {
                 const QString hostUuid = IdleSweep::hostOf(group);
                 const QJsonObject why = TakeoverNotice::idleEnd(minutes);
                 for (int i : slotsOf.value(group))

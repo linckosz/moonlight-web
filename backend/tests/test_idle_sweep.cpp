@@ -190,6 +190,55 @@ void testEmptySeats()
                             t0 + kEmptySeatMs) == QList<int>({2}));
 }
 
+/// T24: outside a kiosk, with several devices on one stream, a stream its owner
+/// left to its guests (held) ends after the idle time; the owner's own never;
+/// nor one used since, nor a host with a start under way.
+void testHeldStreamsOutsideAKiosk()
+{
+    const qint64 now = 1000 * kMin;
+    const QSet<QString> none;
+    // host-A: the owner streams still, nobody used it for 40 minutes.
+    // host-B: held by guests, unused for 31 minutes. host-C: held, used 10 minutes ago.
+    const QList<IdleSweep::Stream> live = {shared("host-A", now - 40 * kMin, now - 50 * kMin),
+                                           shared("host-B", now - 31 * kMin, now - 60 * kMin),
+                                           shared("host-C", now - 10 * kMin, now - 60 * kMin)};
+    const QSet<QString> held = {QStringLiteral("host-B"), QStringLiteral("host-C")};
+    CHECK(IdleSweep::sweptMinutes(false, true, 30) == 30);
+    CHECK(IdleSweep::sweptGroups(false, true, 30, live, held, now, none) ==
+          QStringList({QStringLiteral("host-B")}));
+    // A start under way on host-B keeps it.
+    CHECK(IdleSweep::sweptGroups(false, true, 30, live, held, now, {QStringLiteral("host-B")})
+              .isEmpty());
+}
+
+/// T24b: never with 0 minutes, nor with the key off outside a kiosk.
+void testHeldStreamsNever()
+{
+    const qint64 now = 1000 * kMin;
+    const QList<IdleSweep::Stream> live = {shared("host-B", now - 90 * kMin, now - 90 * kMin)};
+    const QSet<QString> held = {QStringLiteral("host-B")};
+    CHECK(IdleSweep::sweptMinutes(false, true, 0) == 0);
+    CHECK(IdleSweep::sweptGroups(false, true, 0, live, held, now, {}).isEmpty());
+    CHECK(IdleSweep::sweptMinutes(false, false, 30) == 0);
+    CHECK(IdleSweep::sweptGroups(false, false, 30, live, held, now, {}).isEmpty());
+}
+
+/// T24c: under --noadmin, as before: every group nobody used, held or not,
+/// the key on or off.
+void testAKioskAsBefore()
+{
+    const qint64 now = 1000 * kMin;
+    const QList<IdleSweep::Stream> live = {shared("host-A", now - 40 * kMin, now - 50 * kMin),
+                                           shared("host-B", now - 31 * kMin, now - 60 * kMin)};
+    const QStringList before = IdleSweep::expiredGroups(live, now, 30, {});
+    CHECK(before == QStringList({QStringLiteral("host-A"), QStringLiteral("host-B")}));
+    for (const bool keyOn : {true, false}) {
+        CHECK(IdleSweep::sweptMinutes(true, keyOn, 30) == 30);
+        CHECK(IdleSweep::sweptGroups(true, keyOn, 30, live, {}, now, {}) == before);
+    }
+    CHECK(IdleSweep::sweptMinutes(true, true, 0) == 0);
+}
+
 } // namespace
 
 void run_idle_sweep_tests()
@@ -198,4 +247,7 @@ void run_idle_sweep_tests()
     testGroups();
     testSeats();
     testEmptySeats();
+    testHeldStreamsOutsideAKiosk();
+    testHeldStreamsNever();
+    testAKioskAsBefore();
 }
