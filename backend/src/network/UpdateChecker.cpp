@@ -247,9 +247,9 @@ void UpdateChecker::fetchFrom(const QString& url, bool viaRelay)
         // hand it out at once. A failed check keeps the previous result and the
         // next periodic check asks the relay again.
         if (reply->error() != QNetworkReply::NoError) {
-            Logger::warning(QStringLiteral("[Update] check failed%1: %2")
-                                .arg(viaRelay ? QStringLiteral(" (relay)") : QString(),
-                                     reply->errorString()));
+            Logger::warning(
+                QStringLiteral("[Update] check failed%1: %2")
+                    .arg(viaRelay ? QStringLiteral(" (relay)") : QString(), reply->errorString()));
             // Keep any previous good result; on the very first failure, record
             // the error so the UI can stay silent but debuggable.
             if (m_result.isEmpty()) {
