@@ -849,6 +849,10 @@ export class BackendClient {
      * @param {{host_uuid?: string, app_id?: number, ttl_secs?: number}} [target]
      */
     static async shareActivate(slot, target) {
+        console.log(
+            "[Share] Whatever opens on this PC's main screen shows on a stream of it, " +
+                'to everyone watching',
+        );
         return this._sharePostProven('activate', slot, target);
     }
     /**
