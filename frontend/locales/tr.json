@@ -1371,6 +1371,8 @@
         "openFailed": "Bu davet açılamadı."
     },
     "multiSession": {
+        "otherDeviceWatching": "Bu bilgisayarı 1 başka cihaz izliyor",
+        "otherDevicesWatching": "Bu bilgisayarı {{count}} başka cihaz izliyor",
         "inUseTitle": "{{host}} kullanımda",
         "inUsePlaying": "{{owner}} şu an {{app}} oynuyor. Birlikte oynamak için yayınına katılın.",
         "inUsePin": "{{owner}} şu an {{app}} oynuyor. Katılmak için bu MoonlightWeb'i yöneten kişinin verdiği PIN'i girin.",

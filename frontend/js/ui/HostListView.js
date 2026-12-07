@@ -948,6 +948,10 @@ export class HostListView {
                 h.currentGameId,
                 h.resumableApps,
                 h.restartSupported,
+                // Other devices on a stream of the host, and whether this one may
+                // end them (issue #68): the card's line and its Stop session.
+                h.othersStreaming,
+                h.stopOffered,
                 // The native host's display state: without it here a virtual
                 // display going off never reaches the card, nor the app list
                 // the card then asks for again.
@@ -970,6 +974,8 @@ export class HostListView {
             host.restartSupported,
             host.currentGameId,
             host.resumableApps,
+            host.othersStreaming,
+            host.stopOffered,
             // The native host's display state: a screen appearing or leaving
             // must repaint the card from empty state to grid and back.
             JSON.stringify(host.nativeDisplay),
@@ -1153,6 +1159,15 @@ export class HostListView {
         return host.returnsFromRemoteDesktop || (host.opensSignInScreen && !this._booth());
     }
 
+    /**
+     * Whether the card offers Stop session: an app is running there, or other
+     * devices still stream the host and this one may end them (stop_offered,
+     * issue #68).
+     */
+    _offersStopSession(host) {
+        return host.currentGameId > 0 || (host.othersStreaming > 0 && host.stopOffered);
+    }
+
     renderCard(host) {
         const cls = host.statusClass;
         // Booth mode leaves the menu one entry, Stop session, and hides it
@@ -1171,10 +1186,23 @@ export class HostListView {
                                 ? `<div class="host-gpu">${this.esc(host.displayGpu)}</div>`
                                 : ''
                         }
+                        ${
+                            // Other devices still on a stream of this host
+                            // (issue #68), though this one left it.
+                            host.othersStreaming > 0
+                                ? `<div class="host-others-streaming">${this.esc(
+                                      host.othersStreaming === 1
+                                          ? t('multiSession.otherDeviceWatching')
+                                          : t('multiSession.otherDevicesWatching', {
+                                                count: host.othersStreaming,
+                                            }),
+                                  )}</div>`
+                                : ''
+                        }
                     </div>
                     <span class="status-badge ${cls}">${host.statusLabel}</span>
                     <div class="host-card-menu"${
-                        this.plainHttp || (booth && !(host.currentGameId > 0))
+                        this.plainHttp || (booth && !this._offersStopSession(host))
                             ? ' style="display: none"'
                             : ''
                     }>
@@ -1225,7 +1253,7 @@ export class HostListView {
                                 // host but this browser has no stream view to
                                 // stop it from (tab closed, another device, or
                                 // players holding the session open).
-                                host.currentGameId > 0
+                                this._offersStopSession(host)
                                     ? `<button class="host-menu-item btn-stop-session" data-uuid="${host.uuid}">${t('hosts.stopSession')}</button>`
                                     : ''
                             }

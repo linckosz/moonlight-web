@@ -1371,6 +1371,8 @@
         "openFailed": "无法开启此邀请。"
     },
     "multiSession": {
+        "otherDeviceWatching": "还有 1 台其他设备正在观看此电脑",
+        "otherDevicesWatching": "还有 {{count}} 台其他设备正在观看此电脑",
         "inUseTitle": "{{host}} 正在使用中",
         "inUsePlaying": "{{owner}} 正在玩 {{app}}。加入其串流即可一起玩。",
         "inUsePin": "{{owner}} 正在玩 {{app}}。要加入，请输入此 MoonlightWeb 管理者提供给您的 PIN。",

@@ -8,6 +8,7 @@
  * stream are refused, the administrator's Stop alone excepted.
  */
 #include "test_framework.h"
+#include "server/MultiSessionEnd.h"
 #include "server/MultiSessionGate.h"
 
 namespace {
@@ -430,6 +431,87 @@ void testTheGatesLines()
     CHECK(!line.contains(QStringLiteral("session-sam")));
 }
 
+// ── The host list's word on a host (others_streaming, stop_offered) ──────────
+
+using MultiSessionGate::Reach;
+using MultiSessionGate::Stream;
+
+/// T21: only with the key on, never to a TV on plain HTTP nor to a device on
+/// the sign-in screen.
+void testWhoIsToldOthersStream()
+{
+    CHECK(MultiSessionGate::othersStreamingShown(true, false, false));
+    CHECK(!MultiSessionGate::othersStreamingShown(false, false, false));
+    CHECK(!MultiSessionGate::othersStreamingShown(true, true, false));
+    CHECK(!MultiSessionGate::othersStreamingShown(true, false, true));
+}
+
+/// T21b: the administrator, an owner with a stream there, an owner whose
+/// stream its guests hold now (F1b); never another owner, never Unknown.
+void testWhomItConcerns()
+{
+    const QList<Stream> samHere = {{kSam, 7, 0, Reach::OwnerSlot}, {kSam, 7, 3, Reach::GuestSlot}};
+    // Sam left: Sam's stream, held by a device that joined.
+    const QList<Stream> samLeft = {{kSam, 7, 3, Reach::GuestSlot}};
+    CHECK(MultiSessionGate::concernedBy(kSam, false, samHere));
+    CHECK(MultiSessionGate::concernedBy(kSam, false, samLeft));
+    CHECK(!MultiSessionGate::concernedBy(kAlex, false, samHere));
+    CHECK(!MultiSessionGate::concernedBy(kAlex, false, samLeft));
+    CHECK(MultiSessionGate::concernedBy(kAlex, true, samLeft));
+    CHECK(!MultiSessionGate::concernedBy(kAlex, false, {}));
+    // A start of Alex's under way is no stream of Alex's yet.
+    CHECK(!MultiSessionGate::concernedBy(kAlex, false, {{kAlex, 7, -1, Reach::Pending}}));
+    // Unknown is nobody's.
+    const QList<Stream> nobodys = {{kNobody, 7, 3, Reach::GuestSlot}};
+    CHECK(!MultiSessionGate::concernedBy(kNobody, false, nobodys));
+    CHECK(MultiSessionGate::concernedBy(kNobody, true, nobodys));
+}
+
+/// T22: the requester's own owner stream and in-process stream are not
+/// counted; a guest's seat always is, its own stream's included; a start under
+/// way is not; somebody else's owner stream is.
+void testHowManyOthers()
+{
+    const QList<Stream> streams = {
+        {kSam, 7, 0, Reach::OwnerSlot},  {kSam, 7, 1, Reach::OwnerSlot},
+        {kSam, 7, 3, Reach::GuestSlot},  {kSam, 7, 4, Reach::GuestSlot},
+        {kAlex, 9, -1, Reach::Pending},  {kAlex, 9, 2, Reach::OwnerSlot},
+        {kSam, 0, -1, Reach::InProcess},
+    };
+    CHECK(MultiSessionGate::othersStreaming(kSam, streams) == 3);  // 2 seats + Alex
+    CHECK(MultiSessionGate::othersStreaming(kAlex, streams) == 5); // Sam x2, 2 seats, in-process
+    CHECK(MultiSessionGate::othersStreaming(kSam, {{kSam, 7, 3, Reach::GuestSlot}}) == 1);
+    CHECK(MultiSessionGate::othersStreaming(kSam, {}) == 0);
+    // Unknown is nobody's own: an Unknown requester counts every stream.
+    CHECK(MultiSessionGate::othersStreaming(kNobody, {{kNobody, 7, 0, Reach::OwnerSlot}}) == 1);
+}
+
+/// T23: stop_offered is the stop-session's own verdict, the gate (every
+/// stream of the host in reach) and then a device that joined, for the
+/// administrator, the owner whose stream its invitation's guests hold, the
+/// same owner with a device that joined, and another owner.
+void testWhoMayStopTheHeldStream()
+{
+    const auto offered = [](const StreamOwner& who, bool admin, const QList<Stream>& inReach,
+                            const QList<MultiSessionEnd::JoinedSeat>& joined) {
+        MultiSessionGate::Input in;
+        in.keyOn = true;
+        in.requester = who;
+        in.action = Action::StopSession;
+        in.administrator = admin;
+        in.inReach = inReach;
+        if (!MultiSessionGate::decide(in).allowed()) return false;
+        return !MultiSessionEnd::stopSessionRefused(true, admin, joined, 1000);
+    };
+    const QList<Stream> heldByGuests = {{kSam, 7, 3, Reach::GuestSlot}};
+    const QList<MultiSessionEnd::JoinedSeat> invitationOnly;
+    const QList<MultiSessionEnd::JoinedSeat> aDeviceJoined = {{true, 900}};
+    CHECK(offered(kAlex, true, heldByGuests, aDeviceJoined));
+    CHECK(offered(kSam, false, heldByGuests, invitationOnly));
+    CHECK(!offered(kSam, false, heldByGuests, aDeviceJoined));
+    CHECK(!offered(kAlex, false, heldByGuests, invitationOnly));
+}
+
 } // namespace
 
 void run_multi_session_gate_tests()
@@ -450,4 +532,8 @@ void run_multi_session_gate_tests()
     testHeldStreamsByScreen();
     testTheKeyOff();
     testTheGatesLines();
+    testWhoIsToldOthersStream();
+    testWhomItConcerns();
+    testHowManyOthers();
+    testWhoMayStopTheHeldStream();
 }

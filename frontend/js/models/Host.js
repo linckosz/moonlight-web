@@ -48,6 +48,14 @@ export class Host {
         // device's seat runs (HostListView._refreshDeviceRunning).
         this.runningAppPerDevice = data.runningAppPerDevice === true;
         this.currentGameId = this.runningAppPerDevice ? 0 : data.currentGameId || 0;
+        // Several devices on one stream (issue #68): how many other devices
+        // stream this host, and whether this one may end them (stop-session).
+        // Said only to the administrator and to the owner of a stream there.
+        this.othersStreaming =
+            Number.isInteger(data.others_streaming) && data.others_streaming > 0
+                ? data.others_streaming
+                : 0;
+        this.stopOffered = data.stop_offered === true;
         this.displayModes = data.displayModes || [];
         this.serverCodecModeSupport = data.serverCodecModeSupport || 1;
         // The backend never sends host addresses or the MAC: the browser talks

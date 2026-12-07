@@ -19,6 +19,8 @@
 
 #include "common/Types.h"
 
+#include <QJsonObject>
+
 #include <functional>
 #include <optional>
 
@@ -31,6 +33,12 @@ class ComputerManager;
 using AppsSeatRefusal = std::function<std::optional<HttpResponse>(
     const HttpRequest& req, const QString& hostUuid, const QString& rawUid)>;
 
+/// What the host list says of the streams on a host for this request, beside
+/// the host's own fields: how many other devices stream it and whether this
+/// request may end them (others_streaming, stop_offered), or nothing
+/// (main.cpp, hostStreamsSeen). Read only: it decides and writes nothing.
+using HostStreamsSeen = std::function<QJsonObject(const HttpRequest& req, const QString& hostUuid)>;
+
 /// Register host discovery / pairing / app-list / box-art routes.
 void registerHostRoutes(HttpServer& server, ComputerManager& computerManager,
-                        AppsSeatRefusal appsSeatRefusal = {});
+                        AppsSeatRefusal appsSeatRefusal = {}, HostStreamsSeen hostStreamsSeen = {});

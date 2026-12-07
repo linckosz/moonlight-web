@@ -346,6 +346,15 @@
     overflow: hidden;
     text-overflow: ellipsis;
 }
+/* Other devices still on a stream of this host (issue #68). */
+.host-others-streaming {
+    font-size: var(--fs-xs);
+    color: var(--text-2);
+    margin-top: 1px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 /* State sits hard right, just left of the kebab. */
 .host-card-head > .status-badge {
     flex: 0 0 auto;

@@ -34,17 +34,26 @@
 #include <QJsonObject>
 
 void registerHostRoutes(HttpServer& server, ComputerManager& computerManager,
-                        AppsSeatRefusal appsSeatRefusal)
+                        AppsSeatRefusal appsSeatRefusal, HostStreamsSeen hostStreamsSeen)
 {
-    server.router()->get("/api/hosts", [&computerManager](const HttpRequest& req) {
+    server.router()->get("/api/hosts", [&computerManager, hostStreamsSeen](const HttpRequest& req) {
         QJsonArray hosts = computerManager.getHostsJson();
         // A TV on plain HTTP reads this machine's own host and no other, not
         // even another's name (issue #42; LanHttp::hostsFor).
         if (req.lanHttp)
             hosts = LanHttp::hostsFor(hosts, NativeHostBackend::hostUuid(),
                                       NativeHostBackend::typeName(), LanHttp::kStreamsThisPc);
-        for (qsizetype i = 0; i < hosts.size(); ++i)
-            hosts[i] = hostForReader(hosts[i].toObject(), req.isLocal);
+        for (qsizetype i = 0; i < hosts.size(); ++i) {
+            QJsonObject host = hostForReader(hosts[i].toObject(), req.isLocal);
+            // Several devices on one stream (issue #68): who else streams it,
+            // said only to whom it concerns (hostStreamsSeen).
+            if (hostStreamsSeen) {
+                const QJsonObject seen = hostStreamsSeen(req, host.value("uuid").toString());
+                for (auto it = seen.begin(); it != seen.end(); ++it)
+                    host.insert(it.key(), it.value());
+            }
+            hosts[i] = host;
+        }
         QJsonObject obj;
         obj["hosts"] = hosts;
         return HttpResponse::json(obj);

@@ -175,6 +175,24 @@ private:
     QHash<QString, StreamOwner> m_Owners;
 };
 
+/// Whether a host list may say how many other devices stream a host
+/// (`others_streaming`): only with the key on, never to a TV on plain HTTP
+/// (@p lanHttp), and never to a device whose own stream there is the PC's
+/// sign-in screen (@p signInOnly).
+bool othersStreamingShown(bool keyOn, bool lanHttp, bool signInOnly);
+
+/// Whether @p requester has a stream among @p inReach, or asks as the
+/// administrator: its own owner's stream, or a guest's seat whose stream is
+/// its own (streamOwnerOf), the stream it left to its guests. Unknown is
+/// nobody's.
+bool concernedBy(const StreamOwner& requester, bool administrator, const QList<Stream>& inReach);
+
+/// How many streams of @p inReach are not @p requester's own: a guest's seat
+/// always counts, even on the requester's stream; an owner's stream or the one
+/// this process runs counts when it is somebody else's; a start under way
+/// does not.
+int othersStreaming(const StreamOwner& requester, const QList<Stream>& inReach);
+
 /// The seats a stream PIN made (a device that joined), which end once the key
 /// is off: they exist by it alone. A guest of an invitation goes by its own
 /// rules. @p seats: each seat's slot and whether a stream PIN made it.

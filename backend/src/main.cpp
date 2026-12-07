@@ -4523,10 +4523,15 @@ int main(int argc, char* argv[])
         return HttpResponse::json(obj);
     });
 
+    // Set below, once the gate it reads is (stopSessionCheck).
+    HostStreamsSeen hostStreamsSeen;
     registerHostRoutes(
         server, computerManager,
         [&seatRefusal](const HttpRequest& req, const QString& hostUuid, const QString& rawUid) {
             return seatRefusal(req, hostUuid, rawUid, SeatClaims::Use::Apps);
+        },
+        [&hostStreamsSeen](const HttpRequest& req, const QString& hostUuid) {
+            return hostStreamsSeen ? hostStreamsSeen(req, hostUuid) : QJsonObject();
         });
     registerHostAppRoutes(server, appSettings);
 
@@ -4596,6 +4601,8 @@ int main(int argc, char* argv[])
         MultiSessionGate::Decision decision;
         StreamOwner requester;
         QString ownerName;
+        /// The streams the decision weighed (MultiSessionGate::collectInReach).
+        QList<MultiSessionGate::Stream> inReach;
     };
     // The backend a host runs, for captureKeyFor: empty for a host not listed.
     const auto backendTypeOf = [&computerManager](const QString& hostUuid) -> QString {
@@ -4648,14 +4655,17 @@ int main(int argc, char* argv[])
     // (MultiSessionGate::guestsCount); a start under way, an owner's the gate
     // let through or a guest's, its worker not in its slot yet; and the stream
     // this process runs itself when streams do not run in workers. @p reaches
-    // leaves out one the request cannot touch.
+    // leaves out one the request cannot touch. @p log: the decision's line
+    // (GateLogThrottle), but for a reading that decides nothing, as the host
+    // list's (hostStreamsSeen), which would write one on every poll.
     const auto streamGate =
         [&g_Pool, &gatePendingStarts, &startsInFlight, &shareManager, &gateLog, &g_ActiveRelay,
          &g_ActiveMediaTrackRelay, &g_ActiveStreamRelay, &g_ActiveHostUuid, &g_ActiveSessionToken,
          &g_ActiveClientUniqueId, isOwnerSlot, streamOwnerName, backendTypeOf, guestStreamOwner,
          pruneHeldStreams](const HttpRequest& req, const QString& hostUuid,
                            MultiSessionGate::Action action,
-                           const std::function<bool(const MultiSessionGate::Candidate&)>& reaches) {
+                           const std::function<bool(const MultiSessionGate::Candidate&)>& reaches,
+                           bool log = true) {
             using MultiSessionGate::Reach;
             GateCall call;
             call.requester =
@@ -4715,11 +4725,12 @@ int main(int argc, char* argv[])
             in.inReach = MultiSessionGate::collectInReach(in.keyOn, action, candidates, reaches);
 
             call.decision = MultiSessionGate::decide(in);
+            call.inReach = in.inReach;
             if (call.decision.firstOther >= 0)
                 call.ownerName = streamOwnerName(in.inReach.at(call.decision.firstOther).owner);
             int unwritten = 0;
-            if (gateLog.admit(hostUuid, action, call.decision.verdict, call.decision.why,
-                              InputActivity::monotonicMs(), &unwritten))
+            if (log && gateLog.admit(hostUuid, action, call.decision.verdict, call.decision.why,
+                                     InputActivity::monotonicMs(), &unwritten))
                 qInfo().noquote() << MultiSessionGate::logLine(hostUuid, action, call.decision,
                                                                in.inReach, unwritten);
             return call;
@@ -7782,6 +7793,75 @@ int main(int argc, char* argv[])
             (*sendNext)();
         };
 
+    // Whether stop-session ends the streams of a host where everyone on it
+    // shares its app (not quitsPerDevice), and the refusal when it does not:
+    // the gate first (MultiSessionGate, every stream of the host in reach),
+    // then a device that joined, which is somebody else's stream too though it
+    // plays in a guest's slot, and so is one whose start is under way: only
+    // the administrator ends them (issue #68). A guest of the owner's
+    // invitation goes with the owner's stream, as ever. The route asks it with
+    // @p log; the host list asks it without (hostStreamsSeen), and the gate's
+    // reading comes back with it.
+    struct StopSessionCheck
+    {
+        GateCall call;
+        std::optional<HttpResponse> refusal;
+    };
+    const auto stopSessionCheck = [&streamGate, &gateRefusal, &shareManager, &g_Pool](
+                                      const HttpRequest& req, const QString& hostUuid, bool log) {
+        StopSessionCheck out;
+        out.call = streamGate(req, hostUuid, MultiSessionGate::Action::StopSession, nullptr, log);
+        out.refusal = gateRefusal(out.call);
+        if (out.refusal) return out;
+        QList<MultiSessionEnd::JoinedSeat> joined;
+        for (int i = kOwnerSlots; i < kTotalSlots; ++i) {
+            if (!shareManager.isBooth(i) || shareManager.hostForSlot(i) != hostUuid) continue;
+            joined.append({!g_Pool.at(i).worker.isNull(), shareManager.joinedAt(i)});
+        }
+        if (MultiSessionEnd::stopSessionRefused(true, SeatClaims::adminEscape(req), joined,
+                                                QDateTime::currentSecsSinceEpoch())) {
+            if (log) qInfo() << "[stop-session] Refused: a device that joined streams this host";
+            out.refusal = HttpResponse::json(
+                QJsonObject{{QStringLiteral("error"), QStringLiteral("not_your_stream")}}, 403);
+        }
+        return out;
+    };
+
+    // The host list's word on the streams of a host where everyone on it
+    // shares its app, several devices on one stream (issue #68): how many are
+    // not the asking device's own (others_streaming), and whether its
+    // stop-session would end them (stop_offered). Said only to the
+    // administrator and to an owner with a stream there, or whose stream its
+    // guests hold now (MultiSessionGate::concernedBy); never to a TV on plain
+    // HTTP, nor to a device whose stream there is the sign-in screen. No
+    // client_uniqueid is read: the asking device is its session. Decides
+    // nothing, writes no gate line.
+    hostStreamsSeen = [&quitsPerDevice, &stopSessionCheck, &g_Pool,
+                       isOwnerSlot](const HttpRequest& req, const QString& hostUuid) {
+        QJsonObject out;
+        if (!req.multiSession || hostUuid.isEmpty() || quitsPerDevice(hostUuid)) return out;
+        const StopSessionCheck check = stopSessionCheck(req, hostUuid, false);
+        bool own = false;
+        bool signInOnly = true;
+        for (int i = 0; i < g_Pool.size(); ++i) {
+            const SessionPool::Slot& sl = g_Pool.at(i);
+            if (!isOwnerSlot(i) || !g_Pool.live(i) || sl.hostUuid != hostUuid ||
+                !check.call.requester.sameAs(sl.owner))
+                continue;
+            own = true;
+            if (sl.appId != NativeHostBackend::signInScreenAppId()) signInOnly = false;
+        }
+        if (!MultiSessionGate::othersStreamingShown(req.multiSession, req.lanHttp,
+                                                    own && signInOnly) ||
+            !MultiSessionGate::concernedBy(check.call.requester, SeatClaims::adminEscape(req),
+                                           check.call.inReach))
+            return out;
+        out[QStringLiteral("others_streaming")] =
+            MultiSessionGate::othersStreaming(check.call.requester, check.call.inReach);
+        out[QStringLiteral("stop_offered")] = !check.refusal.has_value();
+        return out;
+    };
+
     // POST /api/hosts/:id/stop-session — the escape hatch.
     //
     // The normal Stop is scoped to a browser's own session: it needs a live view
@@ -7796,7 +7876,7 @@ int main(int argc, char* argv[])
         "/api/hosts/:id/stop-session",
         launchGate.guardStop([&computerManager, &g_Pool, &g_LiveSunshineUids, &detachWorkerSlot,
                               &forceHostDown, &quitsPerDevice, &quitDeviceApp, &releaseSeatIfIdle,
-                              &streamGate, &gateRefusal, &seatRefusal, &shareManager](
+                              &streamGate, &gateRefusal, &seatRefusal, &stopSessionCheck](
                                  const HttpRequest& req, const ResponseCallback& respond) {
             NvComputer* host = computerManager.getHost(req.pathParams.value("id"));
             if (!host) {
@@ -7807,19 +7887,21 @@ int main(int argc, char* argv[])
             // Several devices on one stream: someone else's streams on this host
             // are never ended by this, unless the administrator asks
             // (MultiSessionGate). Where each device has a seat of its own, the
-            // asking device's seat only.
-            if (req.multiSession) {
+            // asking device's seat only; elsewhere, stopSessionCheck.
+            if (req.multiSession && quitsPerDevice(host->uuid)) {
                 const QJsonObject body = QJsonDocument::fromJson(req.body).object();
-                const QString seat =
-                    quitsPerDevice(host->uuid)
-                        ? sanitizeClientUniqueId(body["client_uniqueid"].toString())
-                        : QString();
+                const QString seat = sanitizeClientUniqueId(body["client_uniqueid"].toString());
                 const GateCall call =
                     streamGate(req, host->uuid, MultiSessionGate::Action::StopSession,
                                [&seat](const MultiSessionGate::Candidate& c) {
                                    return seat.isEmpty() || c.device == seat;
                                });
                 if (auto refused = gateRefusal(call)) {
+                    respond(*refused);
+                    return;
+                }
+            } else if (req.multiSession) {
+                if (auto refused = stopSessionCheck(req, host->uuid, true).refusal) {
                     respond(*refused);
                     return;
                 }
@@ -7870,28 +7952,6 @@ int main(int argc, char* argv[])
                             uid);
                     });
                 return;
-            }
-
-            // A device that joined this host's stream is someone else's stream
-            // too, though it plays in a guest's slot, and so is one whose start
-            // is under way: only the administrator ends them (issue #68). A
-            // guest of the owner's invitation goes with the owner's stream, as
-            // ever.
-            if (req.multiSession) {
-                QList<MultiSessionEnd::JoinedSeat> joined;
-                for (int i = kOwnerSlots; i < kTotalSlots; ++i) {
-                    if (!shareManager.isBooth(i) || shareManager.hostForSlot(i) != host->uuid)
-                        continue;
-                    joined.append({!g_Pool.at(i).worker.isNull(), shareManager.joinedAt(i)});
-                }
-                if (MultiSessionEnd::stopSessionRefused(true, SeatClaims::adminEscape(req), joined,
-                                                        QDateTime::currentSecsSinceEpoch())) {
-                    qInfo() << "[stop-session] Refused: a device that joined streams this host";
-                    respond(HttpResponse::json(
-                        QJsonObject{{QStringLiteral("error"), QStringLiteral("not_your_stream")}},
-                        403));
-                    return;
-                }
             }
 
             qInfo() << "[stop-session] Forcing the host session down";

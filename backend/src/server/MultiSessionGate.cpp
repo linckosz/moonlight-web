@@ -120,6 +120,37 @@ void HeldStreams::keepOnly(const QSet<QString>& watched)
     }
 }
 
+bool othersStreamingShown(bool keyOn, bool lanHttp, bool signInOnly)
+{
+    return keyOn && !lanHttp && !signInOnly;
+}
+
+bool concernedBy(const StreamOwner& requester, bool administrator, const QList<Stream>& inReach)
+{
+    if (administrator) return true;
+    for (const Stream& s : inReach) {
+        if (s.reach == Reach::Pending) continue;
+        if (requester.sameAs(s.owner)) return true;
+    }
+    return false;
+}
+
+int othersStreaming(const StreamOwner& requester, const QList<Stream>& inReach)
+{
+    int n = 0;
+    for (const Stream& s : inReach) {
+        switch (s.reach) {
+        case Reach::GuestSlot: ++n; break;
+        case Reach::OwnerSlot:
+        case Reach::InProcess:
+            if (!requester.sameAs(s.owner)) ++n;
+            break;
+        case Reach::Pending: break;
+        }
+    }
+    return n;
+}
+
 QList<int> seatsEndingWithoutKey(bool keyOn, const QList<std::pair<int, bool>>& seats)
 {
     QList<int> out;

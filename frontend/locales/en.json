@@ -1371,6 +1371,8 @@
         "openFailed": "Could not open this invitation."
     },
     "multiSession": {
+        "otherDeviceWatching": "1 other device is watching this PC",
+        "otherDevicesWatching": "{{count}} other devices are watching this PC",
         "inUseTitle": "{{host}} is in use",
         "inUsePlaying": "{{owner}} is playing {{app}}. Join their stream to play along.",
         "inUsePin": "{{owner}} is playing {{app}}. To join, enter the PIN the person who runs this MoonlightWeb gave you.",
