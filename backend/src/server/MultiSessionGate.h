@@ -19,8 +19,14 @@
 
 #include "server/StreamOwner.h"
 
+#include <QHash>
 #include <QList>
+#include <QSet>
 #include <QString>
+#include <QtGlobal>
+
+#include <functional>
+#include <utility>
 
 /**
  * Whether a request may go on where somebody else is already streaming the
@@ -79,15 +85,100 @@ enum class Why
     ReconnectRefused,
 };
 
+/// Where a stream in reach stands, for the logs' counts.
+enum class Reach
+{
+    OwnerSlot, ///< one of the owner's slots
+    GuestSlot, ///< a guest's seat: a device that joined, or a guest of an invitation
+    Pending,   ///< a start on its way, an owner's or a guest's
+    InProcess, ///< the stream this process runs itself
+};
+
 /// A stream the request would reach: whose it is, what it streams, and the
-/// slot it streams in.
+/// slot it streams in. A guest's stream is the owner's whose stream it shows
+/// (streamOwnerOf), so a guest's seat keeps the owner's stream in reach once
+/// the owner has left it.
 struct Stream
 {
     StreamOwner owner;
     int appId = 0;
     /// -1 for one in no slot: a start not up yet, the stream this process runs itself.
     int slot = -1;
+    Reach reach = Reach::OwnerSlot;
 };
+
+/// A stream that may be in reach of a request, as the caller found it on the
+/// host: the stream, its device, and the screen it captures.
+struct Candidate
+{
+    Stream stream;
+    /// Its device (client_uniqueid), empty when it names none.
+    QString device;
+    /// The screen it captures (the caller's capture key), empty where the
+    /// host runs one app at a time.
+    QString screen;
+};
+
+/// A screen not worked out: it stands for every screen, so a stream on it is
+/// in reach of a start on any of them.
+inline constexpr char kAnyScreen[] = "*";
+
+/// Whether the guests' streams count for @p action: for every request but a
+/// Quit, which takes only the asking device off the stream (MultiSessionEnd).
+bool guestsCount(Action action);
+
+/// The streams a request reaches among @p candidates: none with the key off,
+/// never a guest's for a Quit, and of the others those @p reaches keeps.
+QList<Stream> collectInReach(bool keyOn, Action action, const QList<Candidate>& candidates,
+                             const std::function<bool(const Candidate&)>& reaches);
+
+/// Whether two streams of a host that runs apps side by side capture the same
+/// screen: the same app, or the same screen by its key, kAnyScreen being every
+/// screen. Two different apps with no key are two screens.
+bool sameScreen(int appA, const QString& screenA, int appB, const QString& screenB);
+
+/// The stream a device that joins a host is put on, among @p streams (that
+/// host's, owners' and guests' seats): an owner's stream of the screen that
+/// @p appId shows (@p screen, as the gate compares them: sameScreen; any
+/// stream when @p appId is 0 or less), else a guest's seat on it, whose
+/// stream stays its owner's once the owner has left it. Its index, -1 when
+/// there is none.
+int joinableStream(const QList<Candidate>& streams, int appId, const QString& screen = QString());
+
+/// The owner of the stream a guest's seat shows, the first known of: the
+/// owner streaming that screen now, the owner who left it to its guests
+/// (HeldStreams), the seat's own (the creator of an invitation, the owner of
+/// the stream a device joined). Unknown when none is known: then the stream is
+/// nobody's own, and every start there is told to join. A guest let in by one
+/// device on a screen another's guests hold sees that other's stream, and is
+/// counted as on it.
+StreamOwner streamOwnerOf(const StreamOwner& ownerStreaming, const StreamOwner& held,
+                          const StreamOwner& seat);
+
+/// The streams owners left to their guests, by host and screen: whose they
+/// were, for a guest whose seat starts after the owner left. In memory only.
+class HeldStreams
+{
+public:
+    static QString keyOf(const QString& host, const QString& screen);
+    void note(const QString& host, const QString& screen, const StreamOwner& owner);
+    /// Unknown when no note is kept for that screen.
+    StreamOwner ownerOf(const QString& host, const QString& screen) const;
+    void forget(const QString& host, const QString& screen);
+    /// Keeps the notes of @p watched only (keyOf: a guest on that screen, or
+    /// on its way there).
+    void keepOnly(const QSet<QString>& watched);
+    void clear() { m_Owners.clear(); }
+    int size() const { return static_cast<int>(m_Owners.size()); }
+
+private:
+    QHash<QString, StreamOwner> m_Owners;
+};
+
+/// The seats a stream PIN made (a device that joined), which end once the key
+/// is off: they exist by it alone. A guest of an invitation goes by its own
+/// rules. @p seats: each seat's slot and whether a stream PIN made it.
+QList<int> seatsEndingWithoutKey(bool keyOn, const QList<std::pair<int, bool>>& seats);
 
 struct Input
 {
@@ -133,5 +224,37 @@ Decision decide(const Input& in);
 
 /// The verdict's name, for logs.
 const char* whyName(Why why);
+/// The action's name and the verdict's, for logs.
+const char* actionName(Action action);
+const char* verdictName(Verdict verdict);
+
+/// The gate's line for one decision, for the log: the host, the action, the
+/// verdict and its reason, and how many streams of each kind were in reach.
+/// Never a token, a name or an address. @p unwritten: the same decisions left
+/// unwritten since its last line (GateLogThrottle).
+QString logLine(const QString& host, Action action, const Decision& decision,
+                const QList<Stream>& inReach, int unwritten);
+
+/// One line per decision, but at most one a second for the same decision on a
+/// host (the same action, verdict and reason): a loop of the same request
+/// writes a line a second, and another decision is written at once.
+class GateLogThrottle
+{
+public:
+    /// Whether this decision's line is written now, at @p nowMs (a steady
+    /// clock). When it is, @p unwritten is how many of the same went
+    /// unwritten since its last line.
+    bool admit(const QString& host, Action action, Verdict verdict, Why why, qint64 nowMs,
+               int* unwritten);
+
+private:
+    struct Last
+    {
+        qint64 atMs = 0;
+        bool written = false;
+        int unwritten = 0;
+    };
+    QHash<QString, Last> m_Last;
+};
 
 } // namespace MultiSessionGate

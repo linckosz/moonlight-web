@@ -304,8 +304,10 @@ public:
     void setBoothShare(bool allowed) { m_BoothShare = allowed; }
     /// multi_session_enabled: a device already signed in joins the stream
     /// someone else is watching instead of ending it (issue #68), in admin
-    /// mode and under --noadmin alike.
+    /// mode and under --noadmin alike. Set once, at the start; turned off, the
+    /// seats a stream PIN made end with it (the idle sweep in main.cpp).
     void setMultiSession(bool on) { m_MultiSession = on; }
+    bool multiSession() const { return m_MultiSession; }
     AuthManager* authManager() const { return m_AuthManager; }
 
     /// Check whether the request carries a valid session cookie.

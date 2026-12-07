@@ -427,6 +427,10 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
                      ShareManager::SlotStatus st;
                      if (!share.activate(slot, hostUuid, appId, ttl, token, pin, st))
                          return HttpResponse::error(500, "Could not share this slot");
+                     // Whose stream the invitation's guest will be on, for the
+                     // multi-session gate: the device that opened the row.
+                     const QString openerToken = HttpServer::streamTokenFromRequest(req);
+                     share.setSeatOwner(slot, StreamOwner::of(req.isThisMachine, openerToken));
 
                      QJsonObject obj = slotJson(st);
                      fillLink(obj, token, hostUuid, req);

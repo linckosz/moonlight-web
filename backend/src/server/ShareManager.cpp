@@ -369,6 +369,19 @@ void ShareManager::markHolder(int slot, const QString& holder)
         s->activation.holder = holder;
 }
 
+void ShareManager::setSeatOwner(int slot, const StreamOwner& owner)
+{
+    Slot* s = slotFor(slot);
+    if (s && s->activation.live()) s->activation.seatOwner = owner;
+}
+
+StreamOwner ShareManager::seatOwner(int slot)
+{
+    pruneExpired();
+    const Slot* s = slotFor(slot);
+    return s && s->activation.live() ? s->activation.seatOwner : StreamOwner{};
+}
+
 int ShareManager::boothSeatOf(const QString& hostUuid, const QString& holder)
 {
     if (hostUuid.isEmpty() || holder.isEmpty()) return -1;

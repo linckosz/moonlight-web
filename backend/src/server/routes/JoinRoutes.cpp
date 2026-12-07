@@ -180,6 +180,8 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
                              .arg(slot)
                              .arg(hostUuid, level));
         }
+        // Whose stream the seat is on, for the multi-session gate.
+        share.setSeatOwner(slot, stream.owner);
 
         QJsonObject obj;
         obj[QStringLiteral("status")] = QStringLiteral("ok");

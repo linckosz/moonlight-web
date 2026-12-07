@@ -29,7 +29,105 @@ Decision make(Verdict verdict, Why why)
     return d;
 }
 
+bool known(const StreamOwner& owner)
+{
+    return owner.kind != StreamOwner::Kind::Unknown;
+}
+
+// A second between two lines of the same decision on a host.
+constexpr qint64 kSameLineMs = 1000;
+
 } // namespace
+
+bool guestsCount(Action action)
+{
+    return action != Action::Quit;
+}
+
+QList<Stream> collectInReach(bool keyOn, Action action, const QList<Candidate>& candidates,
+                             const std::function<bool(const Candidate&)>& reaches)
+{
+    QList<Stream> out;
+    if (!keyOn) return out;
+    for (const Candidate& c : candidates) {
+        const bool guest = c.stream.reach == Reach::GuestSlot ||
+                           (c.stream.reach == Reach::Pending && c.stream.slot >= 0);
+        if (guest && !guestsCount(action)) continue;
+        if (reaches && !reaches(c)) continue;
+        out.append(c.stream);
+    }
+    return out;
+}
+
+bool sameScreen(int appA, const QString& screenA, int appB, const QString& screenB)
+{
+    if (appA > 0 && appA == appB) return true;
+    const QString any = QString::fromLatin1(kAnyScreen);
+    if (screenA == any || screenB == any) return true;
+    return !screenA.isEmpty() && screenA == screenB;
+}
+
+int joinableStream(const QList<Candidate>& streams, int appId, const QString& screen)
+{
+    for (const Reach wanted : {Reach::OwnerSlot, Reach::GuestSlot}) {
+        for (int i = 0; i < streams.size(); ++i) {
+            const Candidate& c = streams.at(i);
+            if (c.stream.reach != wanted) continue;
+            if (appId > 0 && !sameScreen(c.stream.appId, c.screen, appId, screen)) continue;
+            return i;
+        }
+    }
+    return -1;
+}
+
+StreamOwner streamOwnerOf(const StreamOwner& ownerStreaming, const StreamOwner& held,
+                          const StreamOwner& seat)
+{
+    if (known(ownerStreaming)) return ownerStreaming;
+    if (known(held)) return held;
+    if (known(seat)) return seat;
+    return StreamOwner{};
+}
+
+QString HeldStreams::keyOf(const QString& host, const QString& screen)
+{
+    return host + QLatin1Char('\n') + screen;
+}
+
+void HeldStreams::note(const QString& host, const QString& screen, const StreamOwner& owner)
+{
+    if (host.isEmpty() || !known(owner)) return;
+    m_Owners.insert(keyOf(host, screen), owner);
+}
+
+StreamOwner HeldStreams::ownerOf(const QString& host, const QString& screen) const
+{
+    return m_Owners.value(keyOf(host, screen));
+}
+
+void HeldStreams::forget(const QString& host, const QString& screen)
+{
+    m_Owners.remove(keyOf(host, screen));
+}
+
+void HeldStreams::keepOnly(const QSet<QString>& watched)
+{
+    for (auto it = m_Owners.begin(); it != m_Owners.end();) {
+        if (watched.contains(it.key()))
+            ++it;
+        else
+            it = m_Owners.erase(it);
+    }
+}
+
+QList<int> seatsEndingWithoutKey(bool keyOn, const QList<std::pair<int, bool>>& seats)
+{
+    QList<int> out;
+    if (keyOn) return out;
+    for (const auto& [slot, joined] : seats)
+        if (joined) out.append(slot);
+    return out;
+}
 
 bool quitReaches(bool endsTheApp, const QString& quitUniqueId, const QString& slotUniqueId)
 {
@@ -111,6 +209,74 @@ const char* whyName(Why why)
     case Why::ReconnectRefused: return "reconnect-refused";
     }
     return "unknown";
+}
+
+const char* actionName(Action action)
+{
+    switch (action) {
+    case Action::Fresh: return "fresh";
+    case Action::Fallback: return "fallback";
+    case Action::Standby: return "standby";
+    case Action::Reconnect: return "reconnect";
+    case Action::StopSession: return "stop-session";
+    case Action::Quit: return "quit";
+    }
+    return "unknown";
+}
+
+const char* verdictName(Verdict verdict)
+{
+    switch (verdict) {
+    case Verdict::Allow: return "allow";
+    case Verdict::Join: return "join";
+    case Verdict::Refuse: return "refuse";
+    }
+    return "unknown";
+}
+
+QString logLine(const QString& host, Action action, const Decision& decision,
+                const QList<Stream>& inReach, int unwritten)
+{
+    int owners = 0;
+    int guests = 0;
+    int pending = 0;
+    for (const Stream& s : inReach) {
+        switch (s.reach) {
+        case Reach::OwnerSlot:
+        case Reach::InProcess: ++owners; break;
+        case Reach::GuestSlot: ++guests; break;
+        case Reach::Pending: ++pending; break;
+        }
+    }
+    QString line = QStringLiteral("[Join] Gate on host %1: %2 -> %3 (%4), in reach: owner %5 "
+                                  "guest %6 pending %7")
+                       .arg(host, QString::fromLatin1(actionName(action)),
+                            QString::fromLatin1(verdictName(decision.verdict)),
+                            QString::fromLatin1(whyName(decision.why)))
+                       .arg(owners)
+                       .arg(guests)
+                       .arg(pending);
+    if (unwritten > 0) line += QStringLiteral(", +%1 more since the last line").arg(unwritten);
+    return line;
+}
+
+bool GateLogThrottle::admit(const QString& host, Action action, Verdict verdict, Why why,
+                            qint64 nowMs, int* unwritten)
+{
+    const QString key = host + QLatin1Char('\n') + QString::fromLatin1(actionName(action)) +
+                        QLatin1Char('|') + QString::fromLatin1(verdictName(verdict)) +
+                        QLatin1Char('|') + QString::fromLatin1(whyName(why));
+    Last& last = m_Last[key];
+    // A clock that went back writes, rather than keeping a line back for long.
+    if (last.written && nowMs >= last.atMs && nowMs - last.atMs < kSameLineMs) {
+        ++last.unwritten;
+        return false;
+    }
+    if (unwritten) *unwritten = last.unwritten;
+    last.unwritten = 0;
+    last.atMs = nowMs;
+    last.written = true;
+    return true;
 }
 
 } // namespace MultiSessionGate

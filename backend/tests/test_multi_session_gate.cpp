@@ -170,6 +170,266 @@ void testNames()
           QStringLiteral("administrator"));
 }
 
+// ── A stream its owner left to the guests ────────────────────────────────────
+
+using MultiSessionGate::Candidate;
+using MultiSessionGate::Reach;
+
+const QString kHost = QStringLiteral("host-1");
+
+Candidate ownerSlot(const StreamOwner& owner, int app, int slot, const QString& screen = QString())
+{
+    return Candidate{{owner, app, slot, Reach::OwnerSlot}, QStringLiteral("owner-device"), screen};
+}
+
+Candidate guestSeat(const StreamOwner& streamOwner, int app, int slot,
+                    const QString& screen = QString())
+{
+    return Candidate{{streamOwner, app, slot, Reach::GuestSlot}, QString(), screen};
+}
+
+Candidate guestOnItsWay(const StreamOwner& streamOwner, int app, int slot,
+                        const QString& screen = QString())
+{
+    return Candidate{{streamOwner, app, slot, Reach::Pending}, QString(), screen};
+}
+
+/// What the gate says to @p who doing @p action on a host where @p here
+/// streams, every stream in reach but those @p reaches leaves out.
+MultiSessionGate::Decision gateOn(const QList<Candidate>& here, Action action,
+                                  const StreamOwner& who, bool administrator = false,
+                                  const std::function<bool(const Candidate&)>& reaches = {})
+{
+    MultiSessionGate::Input in;
+    in.keyOn = true;
+    in.requester = who;
+    in.action = action;
+    in.administrator = administrator;
+    const std::function<bool(const Candidate&)> every = [](const Candidate&) { return true; };
+    in.inReach = MultiSessionGate::collectInReach(true, action, here, reaches ? reaches : every);
+    return MultiSessionGate::decide(in);
+}
+
+/// A start of @p app on @p screen, on a host whose apps run side by side.
+std::function<bool(const Candidate&)> startOn(int app, const QString& screen)
+{
+    return [app, screen](const Candidate& c) {
+        return c.stream.appId == 0 ||
+               MultiSessionGate::sameScreen(c.stream.appId, c.screen, app, screen);
+    };
+}
+
+void testAHeldStreamIsStillSomebodys()
+{
+    SECTION("multi-session gate: a stream its owner left to the guests stays the owner's");
+    // Sam left; a guest still watches Sam's stream of app 7 in seat 4.
+    const QList<Candidate> held = {guestSeat(kSam, 7, 4)};
+    for (const Action a : {Action::Fresh, Action::Fallback}) {
+        const auto d = gateOn(held, a, kAlex);
+        CHECK(d.verdict == Verdict::Join);
+        CHECK(d.why == Why::InUse);
+        CHECK_EQ(d.appId, 7);
+        CHECK_EQ(d.status(), 409);
+    }
+    CHECK(gateOn(held, Action::Reconnect, kAlex).why == Why::ReconnectRefused);
+    CHECK(gateOn(held, Action::Standby, kAlex).why == Why::OwnerOnly);
+    // Sam, back: the owner's own stream.
+    const auto back = gateOn(held, Action::Fresh, kSam);
+    CHECK(back.allowed());
+    CHECK(back.why == Why::SameOwner);
+    // The administrator's start joins like anyone's; stop-session is the way out.
+    CHECK(gateOn(held, Action::Fresh, kAlex, true).verdict == Verdict::Join);
+    const auto escape = gateOn(held, Action::StopSession, kAlex, true);
+    CHECK(escape.allowed());
+    CHECK(escape.why == Why::Administrator);
+    // Anyone else's stop-session is refused.
+    const auto stop = gateOn(held, Action::StopSession, kAlex);
+    CHECK(stop.verdict == Verdict::Refuse);
+    CHECK(stop.why == Why::OwnerOnly);
+    CHECK_EQ(stop.status(), 403);
+}
+
+void testWhoseAGuestsStreamIs()
+{
+    SECTION("multi-session gate: whose stream a guest's seat shows");
+    const StreamOwner unknown;
+    // The owner streaming it now, then the one who left it, then the seat's.
+    CHECK(MultiSessionGate::streamOwnerOf(kSam, kAlex, kHere).sameAs(kSam));
+    CHECK(MultiSessionGate::streamOwnerOf(unknown, kAlex, kHere).sameAs(kAlex));
+    CHECK(MultiSessionGate::streamOwnerOf(unknown, unknown, kHere).sameAs(kHere));
+    // None known: nobody's, and every start there joins, its inviter's too.
+    const StreamOwner none = MultiSessionGate::streamOwnerOf(unknown, unknown, unknown);
+    CHECK(none.kind == StreamOwner::Kind::Unknown);
+    CHECK(gateOn({guestSeat(none, 7, 4)}, Action::Fresh, kSam).verdict == Verdict::Join);
+    // An invitation opened cold: its guest's stream is its creator's, who
+    // starts on it as on their own.
+    // An invitation Alex opened on a screen Sam's guests hold: its guest sees
+    // Sam's stream, and is counted as on it.
+    CHECK(MultiSessionGate::streamOwnerOf(unknown, kSam, kAlex).sameAs(kSam));
+    const StreamOwner cold = MultiSessionGate::streamOwnerOf(unknown, unknown, kSam);
+    const auto creator = gateOn({guestSeat(cold, 7, 4)}, Action::Fresh, kSam);
+    CHECK(creator.allowed());
+    CHECK(creator.why == Why::SameOwner);
+}
+
+void testAGuestOnItsWay()
+{
+    SECTION("multi-session gate: a guest's start under way is in reach");
+    const auto d = gateOn({guestOnItsWay(kSam, 7, 5)}, Action::Fresh, kAlex);
+    CHECK(d.verdict == Verdict::Join);
+    CHECK_EQ(d.appId, 7);
+}
+
+void testOneScreenTwoApps()
+{
+    SECTION("multi-session gate: the screen a stream captures, whatever app shows it");
+    const QString display1 = QStringLiteral("\\\\?\\DISPLAY#ONE");
+    const QString display2 = QStringLiteral("\\\\?\\DISPLAY#TWO");
+    const QString virtualScreen = QStringLiteral("virtual");
+    // Two screens: a start on the other one goes on beside it.
+    const auto beside = gateOn({guestSeat(kSam, 3, 4, display1)}, Action::Fresh, kAlex, false,
+                               startOn(4, display2));
+    CHECK(beside.allowed());
+    CHECK(beside.why == Why::NothingInReach);
+    // A display's card and an app opened on that display: one screen.
+    CHECK(gateOn({guestSeat(kSam, 3, 4, display1)}, Action::Fresh, kAlex, false,
+                 startOn(2001, display1))
+              .verdict == Verdict::Join);
+    // The virtual display, and an app opened on it while it is the primary.
+    CHECK(gateOn({guestSeat(kSam, 1000, 4, virtualScreen)}, Action::Fresh, kAlex, false,
+                 startOn(2001, virtualScreen))
+              .verdict == Verdict::Join);
+    // A screen not worked out is every screen.
+    const QString any = QString::fromLatin1(MultiSessionGate::kAnyScreen);
+    CHECK(MultiSessionGate::sameScreen(3, any, 4, display2));
+    CHECK(MultiSessionGate::sameScreen(3, display1, 4, any));
+    CHECK(MultiSessionGate::sameScreen(7, QString(), 7, QString()));
+    CHECK(!MultiSessionGate::sameScreen(3, QString(), 4, QString()));
+    CHECK(!MultiSessionGate::sameScreen(3, display1, 4, display2));
+}
+
+void testAQuitNeverReachesAGuest()
+{
+    SECTION("multi-session gate: a Stop never reaches a guest's seat");
+    // Alex stops a stream of another app while guests watch Sam's: the guests
+    // are not Alex's to reach, and not in the way of Alex leaving.
+    const QList<Candidate> here = {guestSeat(kSam, 7, 4), guestOnItsWay(kSam, 7, 5)};
+    const auto d = gateOn(here, Action::Quit, kAlex);
+    CHECK(d.allowed());
+    CHECK(d.why == Why::NothingInReach);
+    CHECK(!MultiSessionGate::guestsCount(Action::Quit));
+    for (const Action a :
+         {Action::Fresh, Action::Fallback, Action::Standby, Action::Reconnect, Action::StopSession})
+        CHECK(MultiSessionGate::guestsCount(a));
+}
+
+void testTheStreamADeviceJoins()
+{
+    SECTION("multi-session gate: the stream a device that joins is put on");
+    // The owner's stream first; with the owner gone, a guest's seat on it.
+    const QList<Candidate> both = {guestSeat(kAlex, 7, 4), ownerSlot(kSam, 7, 0)};
+    CHECK_EQ(MultiSessionGate::joinableStream(both, 7), 1);
+    const QList<Candidate> held = {guestSeat(kSam, 7, 4)};
+    const int pick = MultiSessionGate::joinableStream(held, 7);
+    CHECK_EQ(pick, 0);
+    CHECK(held.at(pick).stream.owner.sameAs(kSam));
+    CHECK_EQ(MultiSessionGate::joinableStream(held, 0), 0);
+    CHECK_EQ(MultiSessionGate::joinableStream(held, 9), -1);
+    CHECK_EQ(MultiSessionGate::joinableStream({}, 7), -1);
+    // Another app on the same screen joins the stream the gate pointed it to;
+    // one on another screen finds none.
+    const QString display1 = QStringLiteral("display-one");
+    const QList<Candidate> onScreen = {guestSeat(kSam, 3, 4, display1)};
+    CHECK_EQ(MultiSessionGate::joinableStream(onScreen, 2001, display1), 0);
+    CHECK_EQ(MultiSessionGate::joinableStream(onScreen, 2001, QStringLiteral("display-two")), -1);
+    CHECK_EQ(MultiSessionGate::joinableStream(onScreen, 3, display1), 0);
+}
+
+void testHeldStreamsByScreen()
+{
+    SECTION("multi-session gate: the notes of streams left to guests, screen by screen");
+    MultiSessionGate::HeldStreams held;
+    const QString x = QStringLiteral("screen-x");
+    const QString y = QStringLiteral("screen-y");
+    held.note(kHost, x, kSam);
+    held.note(kHost, y, kSam);
+    CHECK_EQ(held.size(), 2);
+    // An Unknown owner is no note.
+    held.note(kHost, QStringLiteral("screen-z"), StreamOwner{});
+    CHECK_EQ(held.size(), 2);
+    // The last guest of X leaves: X's note goes, Y's stays.
+    held.keepOnly({MultiSessionGate::HeldStreams::keyOf(kHost, y)});
+    CHECK(held.ownerOf(kHost, x).kind == StreamOwner::Kind::Unknown);
+    CHECK(held.ownerOf(kHost, y).sameAs(kSam));
+    // An owner's stream on Y again: Y's note only.
+    held.note(kHost, x, kAlex);
+    held.forget(kHost, y);
+    CHECK(held.ownerOf(kHost, y).kind == StreamOwner::Kind::Unknown);
+    CHECK(held.ownerOf(kHost, x).sameAs(kAlex));
+    // Another host's screen of the same name is another note.
+    CHECK(held.ownerOf(QStringLiteral("host-2"), x).kind == StreamOwner::Kind::Unknown);
+    held.clear();
+    CHECK_EQ(held.size(), 0);
+}
+
+void testTheKeyOff()
+{
+    SECTION("multi-session gate: with the key off, nothing in reach and joined seats end");
+    const QList<Candidate> here = {ownerSlot(kSam, 7, 0), guestSeat(kSam, 7, 4)};
+    for (const Action a : kAll)
+        CHECK(MultiSessionGate::collectInReach(false, a, here, [](const Candidate&) {
+                  return true;
+              }).isEmpty());
+    // The seats a stream PIN made end; an invitation's stay.
+    const QList<std::pair<int, bool>> seats = {{2, false}, {5, true}, {8, true}};
+    CHECK(MultiSessionGate::seatsEndingWithoutKey(false, seats) == QList<int>({5, 8}));
+    CHECK(MultiSessionGate::seatsEndingWithoutKey(true, seats).isEmpty());
+}
+
+void testTheGatesLines()
+{
+    SECTION("multi-session gate: one line per decision, one a second for the same");
+    MultiSessionGate::GateLogThrottle log;
+    int unwritten = -1;
+    // Fifty times the same refusal within a second: one line.
+    CHECK(
+        log.admit(kHost, Action::Reconnect, Verdict::Refuse, Why::ReconnectRefused, 0, &unwritten));
+    CHECK_EQ(unwritten, 0);
+    int written = 1;
+    for (int i = 1; i < 50; ++i)
+        if (log.admit(kHost, Action::Reconnect, Verdict::Refuse, Why::ReconnectRefused, i * 10,
+                      &unwritten))
+            ++written;
+    CHECK_EQ(written, 1);
+    // The next one a second later says how many went unwritten.
+    CHECK(log.admit(kHost, Action::Reconnect, Verdict::Refuse, Why::ReconnectRefused, 1000,
+                    &unwritten));
+    CHECK_EQ(unwritten, 49);
+
+    // Another decision within the same second is written at once.
+    MultiSessionGate::GateLogThrottle fresh;
+    CHECK(fresh.admit(kHost, Action::Fresh, Verdict::Allow, Why::NothingInReach, 5000, &unwritten));
+    CHECK(
+        fresh.admit(kHost, Action::StopSession, Verdict::Refuse, Why::OwnerOnly, 5001, &unwritten));
+    CHECK(fresh.admit(kHost, Action::Fresh, Verdict::Join, Why::InUse, 5002, &unwritten));
+    // And another host's same decision too.
+    CHECK(fresh.admit(QStringLiteral("host-2"), Action::Fresh, Verdict::Allow, Why::NothingInReach,
+                      5003, &unwritten));
+
+    // The line: the host, the decision, the counts; never a token.
+    MultiSessionGate::Decision d;
+    d.verdict = Verdict::Join;
+    d.why = Why::InUse;
+    const QList<MultiSessionGate::Stream> inReach = {{kSam, 7, 0, Reach::OwnerSlot},
+                                                     {kSam, 7, 4, Reach::GuestSlot},
+                                                     {kSam, 7, 5, Reach::GuestSlot},
+                                                     {kSam, 7, -1, Reach::Pending}};
+    const QString line = MultiSessionGate::logLine(kHost, Action::Fresh, d, inReach, 3);
+    CHECK(line == QStringLiteral("[Join] Gate on host host-1: fresh -> join (in-use), in reach: "
+                                 "owner 1 guest 2 pending 1, +3 more since the last line"));
+    CHECK(!line.contains(QStringLiteral("session-sam")));
+}
+
 } // namespace
 
 void run_multi_session_gate_tests()
@@ -181,4 +441,13 @@ void run_multi_session_gate_tests()
     testTheAdministratorsWayOut();
     testWhatAQuitReaches();
     testNames();
+    testAHeldStreamIsStillSomebodys();
+    testWhoseAGuestsStreamIs();
+    testAGuestOnItsWay();
+    testOneScreenTwoApps();
+    testAQuitNeverReachesAGuest();
+    testTheStreamADeviceJoins();
+    testHeldStreamsByScreen();
+    testTheKeyOff();
+    testTheGatesLines();
 }

@@ -17,6 +17,8 @@
 
 #pragma once
 
+#include "server/StreamOwner.h"
+
 #include <QHash>
 #include <QJsonObject>
 #include <QList>
@@ -256,6 +258,12 @@ public:
     /// same seat back instead of filling the room.
     void markHolder(int slot, const QString& holder);
     int boothSeatOf(const QString& hostUuid, const QString& holder);
+    /// The owner of the stream a live seat is for, for the multi-session gate
+    /// (MultiSessionGate::streamOwnerOf): the creator of an invitation, or the
+    /// owner of the stream a device joined. Kept in memory with the activation
+    /// and gone with it; Unknown when none was kept (a restart).
+    void setSeatOwner(int slot, const StreamOwner& owner);
+    StreamOwner seatOwner(int slot);
     /// The same seat handed back to its holder: its link token, and a fresh
     /// cookie in place of the one it had (the browser that joined again keeps
     /// one device's seat, never two). False when @p slot holds no joined seat or
@@ -479,6 +487,9 @@ private:
         bool booth = false;
         QString label;
         QString holder; ///< booth only: who joined (markHolder), a digest
+        /// The owner of the stream this seat is for (setSeatOwner). Runtime
+        /// only, never saved.
+        StreamOwner seatOwner;
         /// Booth only: when its device last joined (activateBound,
         /// reissueBound), unix seconds. Runtime only, like the seat.
         qint64 joinedAtSecs = 0;

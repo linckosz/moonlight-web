@@ -261,6 +261,31 @@ static QString screenKeyForApp(int appId)
     }
     return QString();
 }
+// The screen a stream of @p appId captures on a host whose apps run side by
+// side (the native host), for the multi-session gate: two streams with one key
+// show the same picture. "virtual" for our virtual display, by whichever card
+// or app it is reached; "sign-in" for the console's sign-in screen; a display's
+// key otherwise; MultiSessionGate::kAnyScreen when it cannot be worked out,
+// which stands for every screen. Empty on any other host. Read as the stream
+// starts: the primary display moves when the virtual display comes on.
+static QString captureKeyFor(const QString& backendType, int appId)
+{
+    if (backendType != NativeHostBackend::typeName()) return QString();
+    const QString virtualScreen = QStringLiteral("virtual");
+    if (NativeHostBackend::usesVirtualDisplay(appId)) return virtualScreen;
+    if (appId == NativeHostBackend::signInScreenAppId()) return QStringLiteral("sign-in");
+    QString why;
+    const int shown = appId == NativeHostBackend::remoteDesktopReturnAppId()
+                          ? NativeHostBackend::primaryDisplayAppId(&why)
+                          : appId;
+    const QString key = shown > 0 ? NativeHostBackend::displayKeyForApp(shown, &why) : QString();
+    if (key.isEmpty()) return QString::fromLatin1(MultiSessionGate::kAnyScreen);
+    const QString virtualKey =
+        NativeHostBackend::displayKeyForApp(NativeHostBackend::virtualDisplayAppId(), &why);
+    if (!virtualKey.isEmpty() && key.compare(virtualKey, Qt::CaseInsensitive) == 0)
+        return virtualScreen;
+    return key;
+}
 // The quit commands of the native host's apps opened on "MoonlightWeb Virtual
 // Display" since it came on: run when it goes off (setBeforeRelease), or the
 // program would land on a physical screen — Big Picture full screen on the
@@ -3168,9 +3193,17 @@ int main(int argc, char* argv[])
         QString clientUniqueId;
         StreamOwner owner;
         qint64 sinceMs = 0;
+        QString screenKey; // captureKeyFor
     };
     QHash<quint64, GatePendingStart> gatePendingStarts;
     quint64 gatePendingSeq = 0;
+    // The streams an owner left to their guests, by host and screen, for a
+    // guest whose seat starts after the owner left (MultiSessionGate). Noted
+    // as a guest's stream starts, gone with the screen's last guest, and with
+    // an owner's stream starting there again.
+    MultiSessionGate::HeldStreams heldStreams;
+    // The gate's lines: one per decision, at most one a second for the same.
+    MultiSessionGate::GateLogThrottle gateLog;
     // Every start under way, an owner's or a guest's, whatever the key: the
     // idle sweep ends nothing a start is on its way to, and frees no seat a
     // start is on its way to fill. Until the start answers, or for
@@ -3581,6 +3614,8 @@ int main(int argc, char* argv[])
         sl.hostUuid.clear();
         sl.sessionToken.clear();
         sl.owner = StreamOwner{};
+        sl.streamOwner = StreamOwner{};
+        sl.screenKey.clear();
         sl.appId = 0;
         if (onVirtualDisplay) VirtualDisplayJob::instance().releaseSoon();
         if (g_RestoreKeptSoon && !VirtualDisplayJob::keptDisplay().isEmpty())
@@ -4562,66 +4597,133 @@ int main(int argc, char* argv[])
         StreamOwner requester;
         QString ownerName;
     };
-    // The streams of @p hostUuid a request reaches are every owner stream up
-    // there, a start let through a moment ago that is not up yet, and the
-    // stream this process runs itself when streams do not run in workers;
-    // @p reaches leaves out one the request cannot touch (a slot as a start
-    // would leave it, an index of -1 for the two not in a slot).
-    const auto streamGate = [&g_Pool, &gatePendingStarts, &g_ActiveRelay, &g_ActiveMediaTrackRelay,
-                             &g_ActiveStreamRelay, &g_ActiveHostUuid, &g_ActiveSessionToken,
-                             &g_ActiveClientUniqueId, isOwnerSlot, streamOwnerName](
-                                const HttpRequest& req, const QString& hostUuid,
-                                MultiSessionGate::Action action,
-                                const std::function<bool(const SessionPool::Slot&, int)>& reaches) {
-        GateCall call;
-        call.requester =
-            StreamOwner::of(req.isThisMachine, HttpServer::streamTokenFromRequest(req));
-        MultiSessionGate::Input in;
-        in.keyOn = req.multiSession;
-        in.requester = call.requester;
-        in.action = action;
-        // The administrator's way out ends a stream, never starts one
-        // (MultiSessionGate): the same rule as a device's own seat.
-        in.administrator = SeatClaims::adminEscape(req);
-        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-        const auto add = [&in](const SessionPool::Slot& sl, int slot) {
-            in.inReach.append({sl.owner, sl.appId, slot});
-        };
-        for (int i = 0; in.keyOn && i < g_Pool.size(); ++i) {
-            const SessionPool::Slot& sl = g_Pool.at(i);
-            if (isOwnerSlot(i) && g_Pool.live(i) && sl.hostUuid == hostUuid && reaches(sl, i))
-                add(sl, i);
-        }
-        for (const GatePendingStart& p : gatePendingStarts) {
-            if (!in.keyOn || p.hostUuid != hostUuid || nowMs - p.sinceMs > kGatePendingMs) continue;
-            SessionPool::Slot pending;
-            pending.hostUuid = p.hostUuid;
-            pending.appId = p.appId;
-            pending.clientUniqueId = p.clientUniqueId;
-            pending.owner = p.owner;
-            if (reaches(pending, -1)) add(pending, -1);
-        }
-        if (in.keyOn && g_ActiveHostUuid == hostUuid &&
-            (g_ActiveRelay || g_ActiveMediaTrackRelay || g_ActiveStreamRelay)) {
-            // Who started it was never kept: its session, or nobody known.
-            SessionPool::Slot inProcess;
-            inProcess.hostUuid = hostUuid;
-            inProcess.clientUniqueId = g_ActiveClientUniqueId;
-            inProcess.sessionToken = g_ActiveSessionToken;
-            inProcess.owner = StreamOwner::of(false, g_ActiveSessionToken);
-            if (reaches(inProcess, -1)) add(inProcess, -1);
-        }
-
-        call.decision = MultiSessionGate::decide(in);
-        if (call.decision.firstOther >= 0)
-            call.ownerName = streamOwnerName(in.inReach.at(call.decision.firstOther).owner);
-        if (call.decision.why != MultiSessionGate::Why::KeyOff &&
-            call.decision.why != MultiSessionGate::Why::NothingInReach &&
-            call.decision.why != MultiSessionGate::Why::SameOwner)
-            qInfo() << "[Join] A request on host" << hostUuid
-                    << "reaching another's stream:" << MultiSessionGate::whyName(call.decision.why);
-        return call;
+    // The backend a host runs, for captureKeyFor: empty for a host not listed.
+    const auto backendTypeOf = [&computerManager](const QString& hostUuid) -> QString {
+        const NvComputer* host = computerManager.getHost(hostUuid);
+        return host ? host->backendType : QString();
     };
+    // The owner of the stream a guest's seat on @p hostUuid shows, on the
+    // screen @p screen that @p appId captures (MultiSessionGate::streamOwnerOf):
+    // the owner streaming that screen now, else the owner who left it to its
+    // guests, else the seat's own.
+    const auto guestStreamOwner = [&g_Pool, &heldStreams, &shareManager,
+                                   isOwnerSlot](const QString& hostUuid, const QString& screen,
+                                                int appId, int seat) {
+        StreamOwner streaming;
+        for (int i = 0; i < g_Pool.size(); ++i) {
+            const SessionPool::Slot& sl = g_Pool.at(i);
+            if (!isOwnerSlot(i) || !g_Pool.live(i) || sl.hostUuid != hostUuid) continue;
+            // A host that runs one app at a time (no screen key): the owner's
+            // stream is the host's.
+            if (!screen.isEmpty() &&
+                !MultiSessionGate::sameScreen(sl.appId, sl.screenKey, appId, screen))
+                continue;
+            streaming = sl.owner;
+            break;
+        }
+        return MultiSessionGate::streamOwnerOf(streaming, heldStreams.ownerOf(hostUuid, screen),
+                                               shareManager.seatOwner(seat));
+    };
+    // The notes of streams left to guests that no guest is on any more, nor on
+    // its way to.
+    const auto pruneHeldStreams = [&g_Pool, &heldStreams, &startsInFlight, &shareManager,
+                                   backendTypeOf, isOwnerSlot]() {
+        QSet<QString> watched;
+        for (int i = 0; i < g_Pool.size(); ++i) {
+            const SessionPool::Slot& sl = g_Pool.at(i);
+            if (isOwnerSlot(i) || !g_Pool.live(i) || sl.hostUuid.isEmpty()) continue;
+            watched.insert(MultiSessionGate::HeldStreams::keyOf(sl.hostUuid, sl.screenKey));
+        }
+        for (const StartInFlight& s : startsInFlight) {
+            if (s.slot < 0) continue;
+            watched.insert(MultiSessionGate::HeldStreams::keyOf(
+                s.hostUuid,
+                captureKeyFor(backendTypeOf(s.hostUuid), shareManager.appForSlot(s.slot))));
+        }
+        heldStreams.keepOnly(watched);
+    };
+    // The streams of @p hostUuid a request reaches: every owner stream up
+    // there; every guest's seat there, whose stream stays its owner's once the
+    // owner has left it to the guests, for every request but a Quit
+    // (MultiSessionGate::guestsCount); a start under way, an owner's the gate
+    // let through or a guest's, its worker not in its slot yet; and the stream
+    // this process runs itself when streams do not run in workers. @p reaches
+    // leaves out one the request cannot touch.
+    const auto streamGate =
+        [&g_Pool, &gatePendingStarts, &startsInFlight, &shareManager, &gateLog, &g_ActiveRelay,
+         &g_ActiveMediaTrackRelay, &g_ActiveStreamRelay, &g_ActiveHostUuid, &g_ActiveSessionToken,
+         &g_ActiveClientUniqueId, isOwnerSlot, streamOwnerName, backendTypeOf, guestStreamOwner,
+         pruneHeldStreams](const HttpRequest& req, const QString& hostUuid,
+                           MultiSessionGate::Action action,
+                           const std::function<bool(const MultiSessionGate::Candidate&)>& reaches) {
+            using MultiSessionGate::Reach;
+            GateCall call;
+            call.requester =
+                StreamOwner::of(req.isThisMachine, HttpServer::streamTokenFromRequest(req));
+            MultiSessionGate::Input in;
+            in.keyOn = req.multiSession;
+            in.requester = call.requester;
+            in.action = action;
+            // The administrator's way out ends a stream, never starts one
+            // (MultiSessionGate): the same rule as a device's own seat.
+            in.administrator = SeatClaims::adminEscape(req);
+            QList<MultiSessionGate::Candidate> candidates;
+            if (in.keyOn) {
+                pruneHeldStreams();
+                for (int i = 0; i < g_Pool.size(); ++i) {
+                    const SessionPool::Slot& sl = g_Pool.at(i);
+                    if (!g_Pool.live(i) || sl.hostUuid != hostUuid) continue;
+                    if (isOwnerSlot(i))
+                        candidates.append(
+                            MultiSessionGate::Candidate{{sl.owner, sl.appId, i, Reach::OwnerSlot},
+                                                        sl.clientUniqueId,
+                                                        sl.screenKey});
+                    else
+                        candidates.append(MultiSessionGate::Candidate{
+                            {sl.streamOwner, sl.appId, i, Reach::GuestSlot},
+                            sl.clientUniqueId,
+                            sl.screenKey});
+                }
+                const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+                for (const GatePendingStart& p : gatePendingStarts) {
+                    if (p.hostUuid != hostUuid || nowMs - p.sinceMs > kGatePendingMs) continue;
+                    candidates.append(MultiSessionGate::Candidate{
+                        {p.owner, p.appId, -1, Reach::Pending}, p.clientUniqueId, p.screenKey});
+                }
+                const qint64 nowMonoMs = InputActivity::monotonicMs();
+                for (const StartInFlight& s : startsInFlight) {
+                    if (s.slot < 0 || s.hostUuid != hostUuid || g_Pool.live(s.slot) ||
+                        nowMonoMs - s.sinceMs > kGatePendingMs)
+                        continue;
+                    const int appId = shareManager.appForSlot(s.slot);
+                    const QString screen = captureKeyFor(backendTypeOf(hostUuid), appId);
+                    candidates.append(MultiSessionGate::Candidate{
+                        {guestStreamOwner(hostUuid, screen, appId, s.slot), appId, s.slot,
+                         Reach::Pending},
+                        QString(),
+                        screen});
+                }
+                if (g_ActiveHostUuid == hostUuid &&
+                    (g_ActiveRelay || g_ActiveMediaTrackRelay || g_ActiveStreamRelay)) {
+                    // Who started it was never kept: its session, or nobody known.
+                    candidates.append(MultiSessionGate::Candidate{
+                        {StreamOwner::of(false, g_ActiveSessionToken), 0, -1, Reach::InProcess},
+                        g_ActiveClientUniqueId,
+                        QString()});
+                }
+            }
+            in.inReach = MultiSessionGate::collectInReach(in.keyOn, action, candidates, reaches);
+
+            call.decision = MultiSessionGate::decide(in);
+            if (call.decision.firstOther >= 0)
+                call.ownerName = streamOwnerName(in.inReach.at(call.decision.firstOther).owner);
+            int unwritten = 0;
+            if (gateLog.admit(hostUuid, action, call.decision.verdict, call.decision.why,
+                              InputActivity::monotonicMs(), &unwritten))
+                qInfo().noquote() << MultiSessionGate::logLine(hostUuid, action, call.decision,
+                                                               in.inReach, unwritten);
+            return call;
+        };
     // The answer to give when the gate does not let a request through: a
     // start is told whose stream is there and what it streams, so the page
     // offers to join it. nullopt when it goes on.
@@ -4646,7 +4748,7 @@ int main(int argc, char* argv[])
                             &slotWsPath, &anyOtherSlotLive, &reapCoopSession, &server, &appSettings,
                             &authManager, &sessionMetrics, &routerPorts, stunServer, &historyBegin,
                             &historyEnd, &streamGate, &gateRefusal, &gatePendingStarts,
-                            &gatePendingSeq, &startsInFlight, &startsInFlightSeq,
+                            &gatePendingSeq, &startsInFlight, &startsInFlightSeq, &heldStreams,
                             &seatRefusal](const HttpRequest& req, ResponseCallback respond) {
         QString uuid = req.pathParams.value("id");
         if (uuid.isEmpty()) {
@@ -4888,16 +4990,19 @@ int main(int argc, char* argv[])
                 : !body.value("reconnect_of").toString().isEmpty() ? GateAction::Reconnect
                 : body.value("transport_index").toInt(0) > 0       ? GateAction::Fallback
                                                                    : GateAction::Fresh;
-            // Every owner stream of this host, but one this start leaves beside
-            // it: another device's own session upstream, or another app where
-            // apps run side by side.
+            // Every stream of this host, but one this start leaves beside it:
+            // another device's own session upstream, or another screen where
+            // apps run side by side (the screen it captures, whatever app
+            // shows it).
             const QString device = sanitizeClientUniqueId(reqDevice);
+            const QString reqScreen = captureKeyFor(backendType, reqAppId);
             const GateCall call =
-                streamGate(req, uuid, action, [&](const SessionPool::Slot& sl, int) {
-                    if (backendIsMultiUser && !sl.clientUniqueId.isEmpty() &&
-                        sl.clientUniqueId != device)
+                streamGate(req, uuid, action, [&](const MultiSessionGate::Candidate& c) {
+                    if (backendIsMultiUser && !c.device.isEmpty() && c.device != device)
                         return false;
-                    return !(backendConcurrentApps && sl.appId != 0 && sl.appId != reqAppId);
+                    return !(backendConcurrentApps && c.stream.appId != 0 &&
+                             !MultiSessionGate::sameScreen(c.stream.appId, c.screen, reqAppId,
+                                                           reqScreen));
                 });
             if (auto refused = gateRefusal(call)) {
                 respond(*refused);
@@ -4906,7 +5011,7 @@ int main(int argc, char* argv[])
             // In reach of the next start from here until this one answers.
             const quint64 pendingId = ++gatePendingSeq;
             gatePendingStarts.insert(pendingId, {uuid, reqAppId, device, call.requester,
-                                                 QDateTime::currentMSecsSinceEpoch()});
+                                                 QDateTime::currentMSecsSinceEpoch(), reqScreen});
             respond = [respond, pendingId, &gatePendingStarts](HttpResponse r) {
                 gatePendingStarts.remove(pendingId);
                 respond(std::move(r));
@@ -6327,6 +6432,8 @@ int main(int argc, char* argv[])
                             sl.hostUuid.clear();
                             sl.sessionToken.clear();
                             sl.owner = StreamOwner{};
+                            sl.streamOwner = StreamOwner{};
+                            sl.screenKey.clear();
                         }
                         respond(HttpResponse::json(r, 200));
                         return;
@@ -6510,6 +6617,8 @@ int main(int argc, char* argv[])
                         sl.hostUuid.clear();
                         sl.sessionToken.clear();
                         sl.owner = StreamOwner{};
+                        sl.streamOwner = StreamOwner{};
+                        sl.screenKey.clear();
                         sl.coopSessionId.clear();
                         sl.appId = 0;
                     }
@@ -6533,7 +6642,8 @@ int main(int argc, char* argv[])
                                        NativeHostBackend::usesVirtualDisplay(appId);
             auto startWorker = [worker, respond, standby, reqSlot, appId, &g_Pool,
                                 &g_LastStandbyStartMs, hostUuidCopy, uid, sessionToken, streamOwner,
-                                virtualStream, signInReservationId](QJsonObject cfg) {
+                                virtualStream, signInReservationId, &heldStreams,
+                                ownerBackend = host->backendType](QJsonObject cfg) {
                 // Quitting: no new worker (common/QuitSignals.h).
                 if (mw::quitting()) return;
                 // On our virtual display: the display it took the primary role
@@ -6584,6 +6694,10 @@ int main(int argc, char* argv[])
                 sl.sessionToken = sessionToken;
                 sl.owner = streamOwner;
                 sl.appId = appId;
+                sl.screenKey = captureKeyFor(ownerBackend, appId);
+                // An owner's stream on that screen again: the note of a stream
+                // left to its guests there goes (MultiSessionGate::HeldStreams).
+                heldStreams.forget(hostUuidCopy, sl.screenKey);
                 // Outlives the slot — see the declaration.
                 g_LastOwnerHostUuid = hostUuidCopy;
                 g_LastOwnerAppId = appId;
@@ -7278,9 +7392,9 @@ int main(int argc, char* argv[])
                 const auto ask = [&](bool endsTheApp) {
                     return streamGate(
                         req, host->uuid, MultiSessionGate::Action::Quit,
-                        [endsTheApp, &quitUniqueId](const SessionPool::Slot& sl, int) {
+                        [endsTheApp, &quitUniqueId](const MultiSessionGate::Candidate& c) {
                             return MultiSessionGate::quitReaches(endsTheApp, quitUniqueId,
-                                                                 sl.clientUniqueId);
+                                                                 c.device);
                         });
                 };
                 const bool endsTheApp =
@@ -7696,8 +7810,8 @@ int main(int argc, char* argv[])
                         : QString();
                 const GateCall call =
                     streamGate(req, host->uuid, MultiSessionGate::Action::StopSession,
-                               [&seat](const SessionPool::Slot& sl, int) {
-                                   return seat.isEmpty() || sl.clientUniqueId == seat;
+                               [&seat](const MultiSessionGate::Candidate& c) {
+                                   return seat.isEmpty() || c.device == seat;
                                });
                 if (auto refused = gateRefusal(call)) {
                     respond(*refused);
@@ -7814,7 +7928,8 @@ int main(int argc, char* argv[])
         idleSweep, &QTimer::timeout, &app,
         [&computerManager, &g_Pool, &g_LiveSunshineUids, &shareManager, &appSettings,
          &startsInFlight, &emptyJoinedSeats, &detachWorkerSlot, &noteEndedBy, &forceHostDown,
-         &quitsPerDevice, &quitDeviceApp, &releaseSeatIfIdle, adminLocked]() {
+         &quitsPerDevice, &quitDeviceApp, &releaseSeatIfIdle, adminLocked, &server, &heldStreams,
+         &pruneHeldStreams]() {
             const qint64 nowMs = InputActivity::monotonicMs();
 
             // Starts under way; one older than the gate's window answers no more.
@@ -7841,6 +7956,25 @@ int main(int argc, char* argv[])
                                             "leaving — seat freed")
                                  .arg(slot));
                 shareManager.deactivate(slot, ShareManager::EndReason::GuestLeft);
+            }
+
+            // The seats a stream PIN made exist by multi_session_enabled alone:
+            // with it off they end, and so do the notes of streams left to
+            // guests. Then the notes of screens no guest is on any more.
+            {
+                QList<std::pair<int, bool>> joined;
+                for (int i = kOwnerSlots; i < kTotalSlots; ++i)
+                    joined.append({i, shareManager.isBooth(i)});
+                for (int slot :
+                     MultiSessionGate::seatsEndingWithoutKey(server.multiSession(), joined)) {
+                    Logger::info(QStringLiteral("[Join] Slot %1: several devices on one stream is "
+                                                "off — seat ended")
+                                     .arg(slot));
+                    if (g_Pool.at(slot).worker) detachWorkerSlot(slot, false, true);
+                    shareManager.deactivate(slot, ShareManager::EndReason::StreamEnded);
+                }
+                if (!server.multiSession()) heldStreams.clear();
+                pruneHeldStreams();
             }
 
             const int minutes =
@@ -8233,11 +8367,12 @@ int main(int argc, char* argv[])
                                    &g_PlayerUids, &g_PlayerJoiners, &cancelGuestHostSessionSoon,
                                    &dropPendingHostCancel, &releaseGuestHoleSoon, &keepGuestHole,
                                    &g_PlayerRetiring, &g_StreamEnds, &sharedFeed, &historyBegin,
-                                   &historyEnd, &startsInFlight, &startsInFlightSeq](
-                                      int slot, int height, QString aspect,
-                                      ShareManager::Permissions perms, QString serverHost,
-                                      int transportIndex, const HttpRequest& req,
-                                      ResponseCallback respond) {
+                                   &historyEnd, &startsInFlight, &startsInFlightSeq,
+                                   &guestStreamOwner,
+                                   &heldStreams](int slot, int height, QString aspect,
+                                                 ShareManager::Permissions perms,
+                                                 QString serverHost, int transportIndex,
+                                                 const HttpRequest& req, ResponseCallback respond) {
         // The share is bound to ONE host at activation (ShareManager::activate).
         // A player is routed there and nowhere else — never to "whichever owner
         // slot is up", which is what let a link minted on one host reach a
@@ -8807,6 +8942,8 @@ int main(int argc, char* argv[])
                     sl.hostUuid.clear();
                     sl.sessionToken.clear();
                     sl.owner = StreamOwner{};
+                    sl.streamOwner = StreamOwner{};
+                    sl.screenKey.clear();
                     sl.coopSessionId.clear();
                     sl.appId = 0;
                     // Off the shared feed — this slot's, not a newer join's
@@ -8834,7 +8971,8 @@ int main(int argc, char* argv[])
         const bool virtualStream = host->backendType == NativeHostBackend::typeName() &&
                                    NativeHostBackend::usesVirtualDisplay(appId);
         auto startWorker = [worker, respond, slot, appId, &g_Pool, hostUuidCopy, uid, onFeed,
-                            feedTicket, &sharedFeed, virtualStream](QJsonObject withHole) {
+                            feedTicket, &sharedFeed, virtualStream, &guestStreamOwner, &heldStreams,
+                            guestBackend = host->backendType](QJsonObject withHole) {
             // Quitting: no new worker (common/QuitSignals.h).
             if (mw::quitting()) return;
             // On our virtual display: the display it took the primary role
@@ -8873,6 +9011,12 @@ int main(int argc, char* argv[])
             sl.clientUniqueId = uid;
             sl.hostUuid = hostUuidCopy;
             sl.appId = appId;
+            // Whose stream this seat shows, for the multi-session gate: it stays
+            // that owner's once the owner has left it to the guests, and so does
+            // the screen's, for a guest whose seat starts after.
+            sl.screenKey = captureKeyFor(guestBackend, appId);
+            sl.streamOwner = guestStreamOwner(hostUuidCopy, sl.screenKey, appId, slot);
+            heldStreams.note(hostUuidCopy, sl.screenKey, sl.streamOwner);
         };
 
         // The slot's router hole, claimed before the child exists so it can be
@@ -8981,23 +9125,40 @@ int main(int argc, char* argv[])
 
     // ── Several devices on one stream (multi_session_enabled, issue #68) ─────
     // The owner stream of a host, as the join route needs it: on a named app
-    // when one is (two people may stream two apps of a native host side by side).
+    // when one is (two people may stream two apps of a native host side by
+    // side). With no owner's stream up there, a stream its owner left to its
+    // guests, which stays its owner's (the gate tells a start to join it).
     const auto joinStreamOf = [&g_Pool, &computerManager, isOwnerSlot](const QString& hostUuid,
                                                                        int appId) {
         JoinRoutesDeps::Stream s;
+        QString backend;
         if (NvComputer* host = computerManager.getHost(hostUuid)) {
-            const QString backend = host->backendType;
+            backend = host->backendType;
             // Each device has its own session there: there is nobody's to join.
             s.supported = backend != QLatin1String("wolf") && backend != QLatin1String("multiseat");
         }
+        // The screen asked for, compared as the gate compares it.
+        const QString screen = appId > 0 ? captureKeyFor(backend, appId) : QString();
+        QList<MultiSessionGate::Candidate> streams;
         for (int i = 0; i < g_Pool.size(); ++i) {
             const SessionPool::Slot& sl = g_Pool.at(i);
-            if (!isOwnerSlot(i) || !sl.worker || sl.hostUuid != hostUuid) continue;
-            if (appId > 0 && sl.appId != appId) continue;
+            if (!sl.worker || sl.hostUuid != hostUuid) continue;
+            if (isOwnerSlot(i))
+                streams.append(MultiSessionGate::Candidate{
+                    {sl.owner, sl.appId, i, MultiSessionGate::Reach::OwnerSlot},
+                    sl.clientUniqueId,
+                    sl.screenKey});
+            else
+                streams.append(MultiSessionGate::Candidate{
+                    {sl.streamOwner, sl.appId, i, MultiSessionGate::Reach::GuestSlot},
+                    sl.clientUniqueId,
+                    sl.screenKey});
+        }
+        const int pick = MultiSessionGate::joinableStream(streams, appId, screen);
+        if (pick >= 0) {
             s.live = true;
-            s.appId = sl.appId;
-            s.owner = sl.owner;
-            break;
+            s.appId = streams.at(pick).stream.appId;
+            s.owner = streams.at(pick).stream.owner;
         }
         return s;
     };
