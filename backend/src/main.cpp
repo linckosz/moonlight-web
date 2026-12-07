@@ -6156,6 +6156,12 @@ int main(int argc, char* argv[])
                 cfg["inputPolicy"] =
                     QJsonObject{{"gamepad", true}, {"keyboardMouse", true}, {"hid", false}};
                 cfg["plainHttp"] = true;
+            } else {
+                // The owner's own stream: everything, named. A worker sends
+                // nothing to the host that its config does not grant
+                // (InputMsg::policyFromConfig).
+                cfg["inputPolicy"] =
+                    QJsonObject{{"gamepad", true}, {"keyboardMouse", true}, {"hid", true}};
             }
             // The consent the desktop portal already gave this installation.
             // Empty on every machine that reads its own scanout — which is all
@@ -8724,6 +8730,7 @@ int main(int argc, char* argv[])
         // What this player may send. Enforced in the worker, where a forged
         // datachannel message cannot get around it.
         cfg["inputPolicy"] = perms.toJson();
+        cfg["guest"] = true;
         // An invited player is not this machine's administrator, whatever the
         // owner ticked on the board: the host's administrator windows stay
         // closed to them — unless the owner opened them to every guest in the

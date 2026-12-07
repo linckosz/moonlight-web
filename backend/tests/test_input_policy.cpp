@@ -9,9 +9,12 @@
 #include "test_framework.h"
 #include "../src/streaming/InputActivity.h"
 #include "../src/streaming/InputPolicy.h"
+#include "../src/streaming/InputPolicyConfig.h"
 #include "../src/streaming/MicUplink.h"
 #include "platform/SignInScreen.h"
 
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QStringList>
 
 void run_input_policy_tests()
@@ -133,4 +136,52 @@ void run_input_policy_tests()
     CHECK(!isUserDesktop("Defaul"));
     CHECK(!isUserDesktop("Default "));
     CHECK(!isUserDesktop("Defaultx"));
+
+    SECTION("InputPolicy — a worker's config grants input field by field, nothing unnamed");
+
+    const auto none = [](const Policy& p) { return !p.gamepad && !p.keyboardMouse && !p.hid; };
+    // No policy at all: the stream shows the host and sends nothing to it.
+    CHECK(none(policyFromConfig(QJsonObject{})));
+    CHECK(!policyGiven(QJsonObject{}));
+    // The owner's own stream: everything, named.
+    {
+        const QJsonObject owner{
+            {"inputPolicy",
+             QJsonObject{{"gamepad", true}, {"keyboardMouse", true}, {"hid", true}}}};
+        const Policy p = policyFromConfig(owner);
+        CHECK(p.gamepad && p.keyboardMouse && p.hid);
+        CHECK(p.unrestricted());
+        CHECK(policyGiven(owner));
+    }
+    // A TV on plain HTTP: what it says, and plainHttp is never read here.
+    {
+        const Policy p = policyFromConfig(
+            QJsonObject{{"inputPolicy",
+                         QJsonObject{{"gamepad", true}, {"keyboardMouse", true}, {"hid", false}}},
+                        {"plainHttp", true}});
+        CHECK(p.gamepad && p.keyboardMouse && !p.hid);
+        CHECK(!p.plainHttp);
+    }
+    // Not an object: nothing.
+    for (const QJsonValue& notAnObject :
+         {QJsonValue(QJsonArray{true, true, true}), QJsonValue(QStringLiteral("all")),
+          QJsonValue(true), QJsonValue(1), QJsonValue(QJsonValue::Null)}) {
+        const QJsonObject cfg{{"inputPolicy", notAnObject}};
+        CHECK(none(policyFromConfig(cfg)));
+        CHECK(!policyGiven(cfg));
+    }
+    // Part of one: what it names, and nothing else.
+    {
+        const Policy p =
+            policyFromConfig(QJsonObject{{"inputPolicy", QJsonObject{{"gamepad", true}}}});
+        CHECK(p.gamepad && !p.keyboardMouse && !p.hid);
+    }
+    // A field that is not a JSON true grants nothing: a string, a number, null.
+    {
+        const Policy p = policyFromConfig(
+            QJsonObject{{"inputPolicy", QJsonObject{{"gamepad", QStringLiteral("true")},
+                                                    {"keyboardMouse", 1},
+                                                    {"hid", QJsonValue(QJsonValue::Null)}}}});
+        CHECK(none(p));
+    }
 }

@@ -23,6 +23,7 @@
 #include "../MuxRefuse.h"
 #include "../InputActivity.h"
 #include "../InputMessageCodec.h"
+#include "../InputPolicyConfig.h"
 #include "../TakeoverNotice.h"
 #include "../../server/AppSettings.h"
 #include "mw/native/FeedArbiter.h"
@@ -904,23 +905,24 @@ int runStreamWorker(QCoreApplication& app)
         QByteArray::fromBase64(cfg["mwBindBrowserKey"].toString().toUtf8()));
     session->setAutoMode(cfg["autoMode"].toBool(true));
     session->setWsPath(cfg["wsPath"].toString(QStringLiteral("/ws")));
-    // A shared session (invited player) arrives with the permissions the owner
-    // ticked. Absent = the owner's own session: unrestricted. This is only the
-    // starting value: the owner can move it from the sharing board at any time,
-    // and it arrives here as a "setPolicy" command on stdin.
-    if (cfg.contains(QStringLiteral("inputPolicy"))) {
-        const QJsonObject pol = cfg["inputPolicy"].toObject();
-        InputMsg::Policy policy;
-        policy.gamepad = pol["gamepad"].toBool(false);
-        policy.keyboardMouse = pol["keyboardMouse"].toBool(false);
-        policy.hid = pol["hid"].toBool(false);
+    // What this stream may send to the host, as the server's config grants it
+    // field by field (InputMsg::policyFromConfig): the owner's own stream with
+    // everything, an invited player with what the owner ticked, and a config
+    // that names no policy with nothing. This is only the starting value: the
+    // owner can move a guest's from the sharing board at any time, and it
+    // arrives here as a "setPolicy" command on stdin.
+    {
+        const InputMsg::Policy policy = InputMsg::policyFromConfig(cfg);
         session->setInputPolicy(policy);
-        qInfo() << "[StreamWorker] Input policy: gamepad=" << policy.gamepad
-                << "keyboardMouse=" << policy.keyboardMouse << "hid=" << policy.hid;
+        if (InputMsg::policyGiven(cfg))
+            qInfo() << "[StreamWorker] Input policy: gamepad=" << policy.gamepad
+                    << "keyboardMouse=" << policy.keyboardMouse << "hid=" << policy.hid;
+        else
+            qInfo() << "[StreamWorker] Input policy: none given — view only";
         // A guest let into the host's administrator windows by the owner's
         // settings file, said once: read afterwards, the log shows why this
         // invited player could drive one.
-        if (cfg["viewerAdmin"].toBool(false))
+        if (cfg["guest"].toBool(false) && cfg["viewerAdmin"].toBool(false))
             qInfo() << "[StreamWorker] administrator windows open to this invited player"
                        " (share_guests_admin_windows)";
     }
@@ -931,9 +933,7 @@ int runStreamWorker(QCoreApplication& app)
         InputMsg::Policy policy;
         policy.gamepad = false;
         policy.hid = false;
-        policy.keyboardMouse =
-            !cfg.contains(QStringLiteral("inputPolicy")) ||
-            cfg["inputPolicy"].toObject()[QStringLiteral("keyboardMouse")].toBool(false);
+        policy.keyboardMouse = InputMsg::policyFromConfig(cfg).keyboardMouse;
         session->setInputPolicy(policy);
         session->setMicRequested(false);
         qInfo() << "[StreamWorker] sign-in screen: keyboardMouse=" << policy.keyboardMouse
