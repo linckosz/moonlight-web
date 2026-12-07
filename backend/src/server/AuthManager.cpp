@@ -1345,18 +1345,16 @@ bool AuthManager::bindKey(const QString& token, const QByteArray& spkiDer, const
         // browser cannot do this — its key is non-extractable and stable — so
         // this is either a stolen cookie trying to pair itself, or a bug. Refuse
         // and say so: silently overwriting would hand the session away.
-        Logger::warning(
-            QStringLiteral(
-                "[AuthManager] Refused to replace the pairing key of session %1 — a session keeps "
-                "the key it was bound to; revoke it if the device really changed")
-                .arg(it->token.left(8)));
+        Logger::warning(QStringLiteral(
+            "[AuthManager] Refused to replace the pairing key of a session — a session keeps "
+            "the key it was bound to; revoke it if the device really changed"));
         return false;
     }
 
     it->pairingKey = spkiDer;
     if (!it->ephemeral) saveSessions();
-    Logger::info(QStringLiteral("[AuthManager] Bound pairing key %1 to session %2%3")
-                     .arg(PairingCrypto::keyId(spkiDer).left(12), it->token.left(8), note));
+    Logger::info(QStringLiteral("[AuthManager] Bound pairing key %1 to a session%2")
+                     .arg(PairingCrypto::keyId(spkiDer).left(12), note));
     return true;
 }
 
@@ -1376,10 +1374,9 @@ AuthManager::adoptLineKey(const QString& token, const QByteArray& lineKey,
         // Once per session and per run: every request of that page comes here.
         if (!m_lineKeyDeferredSaid.contains(it->token)) {
             m_lineKeyDeferredSaid.insert(it->token);
-            Logger::info(QStringLiteral("[AuthManager] Session %1 of before the update keeps no "
+            Logger::info(QStringLiteral("[AuthManager] A session of before the update keeps no "
                                         "pairing key: its request does not come from an address "
-                                        "that can be this machine")
-                             .arg(it->token.left(8)));
+                                        "that can be this machine"));
         }
         return LineKeyAdoption::Deferred;
     }

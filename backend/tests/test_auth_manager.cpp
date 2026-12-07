@@ -1537,6 +1537,34 @@ void shortTvTests()
 
 } // namespace
 
+/// A key bound to a session, and one refused on it: the lines say what
+/// happened, and nothing of the session's token.
+void keyBindingLogTests()
+{
+    SECTION("AuthManager — key binding lines carry no part of a session token");
+    QTemporaryDir tmp;
+    AppSettings settings;
+    settings.m_FilePath = tmp.path() + "/settings.json";
+    AuthManager auth(&settings);
+    const QString path = tmp.path() + QStringLiteral("/binding.log");
+    const QString before = Logger::instance()->logFilePath();
+    Logger::instance()->setLogFile(path, /*rotating=*/false);
+    const QString token = auth.createSession(SessionOrigin::Pin, "192.168.1.30", "Laptop");
+    CHECK(auth.bindSessionKey(token, newKey()));
+    CHECK(!auth.bindSessionKey(token, newKey()));
+    Logger::instance()->setLogFile(before);
+
+    QFile file(path);
+    CHECK(file.open(QIODevice::ReadOnly));
+    const QByteArray written = file.readAll();
+    CHECK(written.contains("Bound pairing key"));
+    CHECK(written.contains("Refused to replace the pairing key of a session"));
+    CHECK(token.size() >= 16);
+    CHECK(!written.contains(token.toUtf8()));
+    CHECK(!written.contains(token.left(8).toUtf8()));
+    auth.destroyAllSessions();
+}
+
 void run_auth_manager_tests()
 {
     SECTION("AuthManager");
@@ -2232,4 +2260,5 @@ void run_auth_manager_tests()
     lanHttpSessionTests();
     purgeTests();
     shortTvTests();
+    keyBindingLogTests();
 }
