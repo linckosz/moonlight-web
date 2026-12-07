@@ -200,10 +200,13 @@ import {
 import { micRequested, micSupported } from './audio/MicUplink.js';
 import {
     HOST_KEY_MISSING,
+    IDENTITY_CHANGED,
     KEY_REFUSED,
+    askPinRebind,
     isBindRefusal,
     noteLocalPrivilege,
     onPlainLoopback,
+    pinRebindAsked,
 } from './util/pairingCrypto.js';
 import {
     startTunnel,
@@ -2346,6 +2349,21 @@ export const MoonlightApp = {
 
     _reloadPage() {
         reloadPage();
+    },
+
+    /**
+     * An offer named another host identity than the paired one (IDENTITY_CHANGED):
+     * straight to the PIN screen, where the PIN is proved or not sent at all
+     * (BackendClient.validatePin). Nothing of the pairing is let go here, on an
+     * offer's word: a proved PIN replaces it. Once per tab: false when this tab
+     * went there already, on the host machine (no PIN screen) and in a booth (no
+     * PIN taken), and the caller then says so with a toast.
+     */
+    _askPinForIdentity() {
+        if (this._isHostMachine() || BackendClient.adminLocked || pinRebindAsked()) return false;
+        if (!askPinRebind()) return false;
+        this._askPinAgain();
+        return true;
     },
 
     /**
@@ -5188,6 +5206,16 @@ export const MoonlightApp = {
             if (noHostKey && !this._hostKeyAsked) {
                 this._hostKeyAsked = true;
                 this._askHostKeyThenRelaunch(cur);
+                return;
+            }
+            // The offer names another host identity: the PIN screen, once per tab.
+            if (reason === IDENTITY_CHANGED) {
+                console.error(
+                    `[MW] ${chain[cur] || '?'}: the host presents another identity` +
+                        ' — ending the launch, no fallback transport',
+                );
+                this._endAfterFailedLaunch();
+                if (!this._askPinForIdentity()) this._showKeyRefused('login.identityChanged');
                 return;
             }
             console.error(

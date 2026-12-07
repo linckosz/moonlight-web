@@ -14,10 +14,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { webcrypto } from 'node:crypto';
 import { fakeIndexedDb } from './fixtures/fakeIndexedDb.js';
 import { BackendClient } from '../js/api/BackendClient.js';
+import { t } from '../js/i18n/i18n.js';
 import {
+    askPinRebind,
     base64ToBytes,
     bytesToBase64,
+    clearPinRebind,
+    commitPairing,
     loadOrCreateIdentity,
+    makePendingIdentity,
+    pinRebindAsked,
     rememberHostIdentity,
 } from '../js/util/pairingCrypto.js';
 import {
@@ -138,6 +144,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    clearPinRebind();
     delete globalThis.indexedDB;
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -278,5 +285,196 @@ describe('a host with no MW-PIN-v1', () => {
         expect(called('/api/auth/validate')).toBe(true);
         expect(resp.mwBind.stored).toBe(true);
         expect(idb.record(RECORD).hostPublicKey).toBe(key);
+    });
+});
+
+/** The paths this page posted to, in order. */
+const paths = () => post.mock.calls.map((c) => c[0]);
+
+/** No body this page sent holds @p pin. */
+function pinSentNowhere(pin = '424242') {
+    for (const [, body] of post.mock.calls) {
+        expect(JSON.stringify(body ?? {})).not.toContain(pin);
+    }
+}
+
+/** A host with no MW-PIN-v1 here (404), that would bind whatever it is given. */
+function hostWithoutProof(key) {
+    post.mockImplementation(async (path) => {
+        if (path === '/api/auth/pin/start') {
+            throw Object.assign(new Error('Not found'), { statusCode: 404 });
+        }
+        if (path === '/api/auth/logout') return { status: 'ok' };
+        return { status: 'ok', pairing_key: 'bound', host_public_key: key, host_id: 'HOST-ID' };
+    });
+}
+
+/** This browser paired with the host of @p key through a PIN it proved. */
+async function provedWith(key) {
+    const pending = await makePendingIdentity();
+    const out = await commitPairing(pending, key, 'HOST-ID', { hostKeyProof: 'pin-v1' });
+    expect(out.stored).toBe(true);
+    return { ...idb.record(RECORD) };
+}
+
+describe('after a refused identity sent this tab to the PIN screen', () => {
+    it('a host that cannot prove is given no PIN, and nothing is let go', async () => {
+        const before = await pairedWith(await hostKey());
+        askPinRebind();
+        hostWithoutProof(await hostKey());
+        const err = await BackendClient.validatePin('424242', 'pc').then(
+            () => null,
+            (e) => e,
+        );
+        expect(err.responseBody.error).toBe('pin_proof_unavailable');
+        expect(err.message).toBe(t('login.proofUnavailable'));
+        expect(paths()).toEqual(['/api/auth/pin/start']);
+        pinSentNowhere();
+        expect(idb.record(RECORD).privateKey).toBe(before.privateKey);
+        expect(idb.record(RECORD).hostPublicKey).toBe(before.hostPublicKey);
+        expect(pinRebindAsked()).toBe(true);
+    });
+
+    it('a proved PIN ends the old session before the new one, and replaces the pairing', async () => {
+        await pairedWith(await hostKey());
+        askPinRebind();
+        const renewed = await hostKey();
+        provingHost({ pin: '424242', key: renewed });
+        const resp = await BackendClient.validatePin('424242', 'pc');
+        expect(resp.mwBind).toEqual({ stored: true, hostKeyChanged: true, reason: '' });
+        expect(paths()).toEqual([
+            '/api/auth/pin/start',
+            '/api/auth/logout',
+            '/api/auth/pin/finish',
+        ]);
+        expect(idb.record(RECORD).hostPublicKey).toBe(renewed);
+        expect(idb.record(RECORD).hostKeyProof).toBe('pin-v1');
+        expect(pinRebindAsked()).toBe(false);
+        pinSentNowhere();
+    });
+
+    it('a wrong PIN: start, the old session ended, finish, nothing else, nothing kept', async () => {
+        const before = await pairedWith(await hostKey());
+        askPinRebind();
+        provingHost({ pin: '999999', key: await hostKey() });
+        await expect(BackendClient.validatePin('424242', 'pc')).rejects.toMatchObject({
+            statusCode: 401,
+        });
+        expect(paths()).toEqual([
+            '/api/auth/pin/start',
+            '/api/auth/logout',
+            '/api/auth/pin/finish',
+        ]);
+        pinSentNowhere();
+        expect(idb.record(RECORD).privateKey).toBe(before.privateKey);
+        expect(idb.record(RECORD).hostPublicKey).toBe(before.hostPublicKey);
+        expect(pinRebindAsked()).toBe(true);
+    });
+
+    it('lets nothing else go: no other host, no setting', async () => {
+        await pairedWith(await hostKey());
+        const other = await makePendingIdentity();
+        await commitPairing(other, await hostKey(), 'OTHER-ID', { forHost: 'other' });
+        const otherBefore = { ...idb.record('mw-bind-v1:other') };
+        localStorage.setItem('mw-streaming-settings', '{"codec":"h264"}');
+        localStorage.setItem('mw_client_uniqueid', 'DEVICE');
+        askPinRebind();
+        provingHost({ pin: '424242', key: await hostKey() });
+        await BackendClient.validatePin('424242', 'pc');
+        expect(idb.record('mw-bind-v1:other')).toEqual(otherBefore);
+        expect(localStorage.getItem('mw-streaming-settings')).toBe('{"codec":"h264"}');
+        expect(localStorage.getItem('mw_client_uniqueid')).toBe('DEVICE');
+        localStorage.removeItem('mw-streaming-settings');
+        localStorage.removeItem('mw_client_uniqueid');
+    });
+
+    it('a logout that fails does not stop the exchange', async () => {
+        await pairedWith(await hostKey());
+        askPinRebind();
+        const host = provingHost({ pin: '424242', key: await hostKey() });
+        const proving = post.getMockImplementation();
+        post.mockImplementation(async (path, body) => {
+            if (path === '/api/auth/logout') throw new TypeError('Failed to fetch');
+            return proving(path, body);
+        });
+        const resp = await BackendClient.validatePin('424242', 'pc');
+        expect(resp.mwBind.stored).toBe(true);
+        expect(bytesToBase64(idb.record(RECORD).publicKeySpki)).toBe(host.clientKey);
+    });
+
+    it.each([
+        [
+            'a share that is no point of the curve',
+            () => ({ pb: bytesToBase64(new Uint8Array(65)) }),
+        ],
+        ['a TLS key that is no base64url', () => ({ tlsKey: '!!not base64!!' })],
+    ])('%s: no logout, no second round, nothing sent elsewhere', async (_case, wrong) => {
+        const before = await pairedWith(await hostKey());
+        askPinRebind();
+        provingHost({ pin: '424242', key: await hostKey(), ...wrong() });
+        await expect(BackendClient.validatePin('424242', 'pc')).rejects.toBeTruthy();
+        expect(paths()).toEqual(['/api/auth/pin/start']);
+        expect(idb.record(RECORD).privateKey).toBe(before.privateKey);
+    });
+});
+
+describe('a host that proved its key to this browser', () => {
+    it('answering it can prove no more: no PIN sent, nothing let go', async () => {
+        const key = await hostKey();
+        const before = await provedWith(key);
+        hostWithoutProof(key);
+        const err = await BackendClient.validatePin('424242', 'pc').then(
+            () => null,
+            (e) => e,
+        );
+        expect(err.responseBody.error).toBe('pin_proof_unavailable');
+        expect(paths()).toEqual(['/api/auth/pin/start']);
+        pinSentNowhere();
+        expect(idb.record(RECORD).privateKey).toBe(before.privateKey);
+    });
+
+    it('proving again: the old session stays until the new one is set', async () => {
+        const key = await hostKey();
+        await provedWith(key);
+        provingHost({ pin: '424242', key });
+        const resp = await BackendClient.validatePin('424242', 'pc');
+        expect(resp.mwBind.stored).toBe(true);
+        expect(paths()).toEqual(['/api/auth/pin/start', '/api/auth/pin/finish']);
+    });
+});
+
+describe('a host key never proved here keeps the PIN through a host without MW-PIN-v1', () => {
+    it('taken on first use', async () => {
+        const key = await hostKey();
+        await pairedWith(key);
+        expect(idb.record(RECORD).hostKeyProof).toBe('tofu');
+        hostWithoutProof(key);
+        const resp = await BackendClient.validatePin('424242', 'pc');
+        expect(called('/api/auth/validate')).toBe(true);
+        expect(resp.mwBind.stored).toBe(true);
+        expect(idb.record(RECORD).hostKeyProof).toBe('tofu');
+    });
+
+    it('kept by an earlier version, with no proof written: as taken on first use', async () => {
+        const key = await hostKey();
+        await pairedWith(key);
+        delete idb.record(RECORD).hostKeyProof;
+        hostWithoutProof(key);
+        await BackendClient.validatePin('424242', 'pc');
+        expect(called('/api/auth/validate')).toBe(true);
+    });
+
+    it("another host's proved pairing changes nothing for this one", async () => {
+        const key = await hostKey();
+        await pairedWith(key);
+        const pending = await makePendingIdentity();
+        await commitPairing(pending, await hostKey(), 'OTHER-ID', {
+            forHost: 'other',
+            hostKeyProof: 'pin-v1',
+        });
+        expect(idb.record('mw-bind-v1:other').hostKeyProof).toBe('pin-v1');
+        hostWithoutProof(key);
+        await BackendClient.validatePin('424242', 'pc');
+        expect(called('/api/auth/validate')).toBe(true);
     });
 });

@@ -78,7 +78,7 @@ describe('redeemHostKey on a page the host serves itself', () => {
         const resp = await BackendClient.redeemHostKey('LINK-KEY', { direct: true });
         expect(commitPairing).toHaveBeenCalledTimes(1);
         expect(commitPairing).toHaveBeenCalledWith(pending, 'HOST-KEY', 'HOST-ID', {
-            hostKeyProved: false,
+            hostKeyProof: 'tofu',
         });
         expect(resp.mwBind.stored).toBe(true);
     });
@@ -89,7 +89,7 @@ describe('redeemHostKey on a page the host serves itself', () => {
         mockFetch(jsonResponse(bound));
         await BackendClient.redeemHostKey('LINK-KEY', { direct: true });
         expect(commitPairing).toHaveBeenCalledWith(pending, 'HOST-KEY', 'HOST-ID', {
-            hostKeyProved: true,
+            hostKeyProof: 'loopback',
         });
     });
 

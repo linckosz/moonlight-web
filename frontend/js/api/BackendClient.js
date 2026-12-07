@@ -81,10 +81,13 @@ import {
     QUIT_TICKET_LABEL,
     base64ToBytes,
     bytesToBase64,
+    clearPinRebind,
     commitPairing,
+    hostKeyProven,
     isLoopbackPage,
     loadOrCreateIdentity,
     makePendingIdentity,
+    pinRebindAsked,
     quitProofFields,
     quitTicketFields,
     rememberHostIdentity,
@@ -143,10 +146,10 @@ const LAUNCH_PROOF_TIMEOUT_MS = 10000;
 
 /**
  * A PIN proof (MW-PIN-v1) that did not prove: shaped like the server's
- * refusals, and said to the visitor as a connection that failed.
+ * refusals, and said to the visitor as a connection that failed, or as @p words.
  */
-function pinProofError(code) {
-    return Object.assign(new Error(t('login.connectionError')), {
+function pinProofError(code, words = 'login.connectionError') {
+    return Object.assign(new Error(t(words)), {
         statusCode: 0,
         responseBody: { error: code },
     });
@@ -1019,16 +1022,19 @@ export class BackendClient {
      * Keep what a proved pairing bound (pairingCrypto.commitPairing): the key
      * pair made for it, and the host's key, once the host says it bound that
      * key. A host key other than the one this browser holds is kept only when
-     * @p hostKeyProved. What became of the record rides on the answer as
-     * `mwBind` ({ stored, hostKeyChanged, reason }) for the page to say; the
+     * @p hostKeyProof proves it. What became of the record rides on the answer
+     * as `mwBind` ({ stored, hostKeyChanged, reason }) for the page to say; the
      * log says it with a reason, never a key or an id.
+     *
+     * @param {{ hostKeyProof?: 'pin-v1' | 'loopback' | 'tofu' }} [options]
      */
-    static async _keepPairing(pending, resp, { hostKeyProved = false } = {}) {
+    static async _keepPairing(pending, resp, options = {}) {
+        const { hostKeyProof = 'tofu' } = options;
         if (!pending || !resp || typeof resp !== 'object') return;
         const outcome =
             resp.pairing_key === 'bound' && resp.host_public_key && resp.host_id
                 ? await commitPairing(pending, resp.host_public_key, resp.host_id, {
-                      hostKeyProved,
+                      hostKeyProof,
                   })
                 : { stored: false, hostKeyChanged: false, reason: 'not_bound' };
         if (outcome.stored) {
@@ -1048,9 +1054,12 @@ export class BackendClient {
      * answers the first round 404 (no such route there); from then on any
      * failure ends the pairing, with nothing kept and no other route tried.
      * The host key kept is the one this transcript holds, never another the
-     * answer names.
+     * answer names. @p leaveOldSession: the PIN screen a refused identity
+     * opened (pairingCrypto.askPinRebind); the session this browser held is
+     * ended once the host has answered the first round as it should, and not
+     * before: an offer's word ends nothing, nor does a host that cannot prove.
      */
-    static async _pinProof(pending, pin, machineName, remember) {
+    static async _pinProof(pending, pin, machineName, remember, { leaveOldSession = false } = {}) {
         const w = await pinScalar(pin);
         const a = shareA(w);
         if (!a) throw pinProofError('pin_proof_failed');
@@ -1087,6 +1096,9 @@ export class BackendClient {
             associatedData(channel),
         );
         if (!keys) throw pinProofError('pin_proof_failed');
+        // The second round sets a session of its own; the old one goes first,
+        // its cookie being the one this request still carries.
+        if (leaveOldSession) await this.post('/api/auth/logout').catch(() => {});
         const resp = await this.post('/api/auth/pin/finish', {
             exchange: start.exchange,
             confirm: bytesToBase64(keys.confirmA),
@@ -1103,8 +1115,9 @@ export class BackendClient {
             throw pinProofError('pin_proof_failed');
         }
         const proved = { ...resp, host_public_key: hostKey, host_id: hostId };
-        await this._keepPairing(pending, proved, { hostKeyProved: true });
+        await this._keepPairing(pending, proved, { hostKeyProof: 'pin-v1' });
         resp.mwBind = proved.mwBind;
+        if (proved.mwBind?.stored) clearPinRebind();
         return resp;
     }
 
@@ -1113,15 +1126,28 @@ export class BackendClient {
      *  server-side lifetime — for a machine the visitor does not own. */
     static async validatePin(pin, machineName, remember = true) {
         const pending = await makePendingIdentity();
+        // A host that proved its key here, or a refused identity that opened
+        // this screen: the PIN is proved, or sent nowhere. A host that proved
+        // PINs to this browser and answers it can no more is not given one
+        // (a proxy that ends TLS never proved one here, and keeps the PIN). Not
+        // on this machine's own loopback page, whose host has no PIN to prove.
+        const rebind = pinRebindAsked();
+        const provedOnly = !isLoopbackPage() && (rebind || (await hostKeyProven()));
         // The PIN proved rather than sent (MW-PIN-v1), wherever the host offers
         // it: the host's key comes back authenticated by the exchange itself.
         // Only a host that has no such route (404) is given the PIN.
         if (pending && globalThis.crypto?.subtle) {
-            const proved = await this._pinProof(pending, pin, machineName, remember);
+            const proved = await this._pinProof(pending, pin, machineName, remember, {
+                leaveOldSession: rebind,
+            });
             if (proved) {
                 this._hadSession = true;
                 return proved;
             }
+        }
+        if (provedOnly) {
+            console.warn('[MW-BIND] This host cannot prove the PIN here — the PIN was not sent');
+            throw pinProofError('pin_proof_unavailable', 'login.proofUnavailable');
         }
         const resp = await this.post('/api/auth/validate', {
             pin,
@@ -1237,7 +1263,11 @@ export class BackendClient {
         this._hadSession = true;
         // A loopback page is this machine's own; its direct key may renew the
         // host identity.
-        if (direct) await this._keepPairing(pending, resp, { hostKeyProved: isLoopbackPage() });
+        if (direct) {
+            await this._keepPairing(pending, resp, {
+                hostKeyProof: isLoopbackPage() ? 'loopback' : 'tofu',
+            });
+        }
         return resp;
     }
     /**

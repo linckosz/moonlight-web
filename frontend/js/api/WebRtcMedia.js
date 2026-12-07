@@ -28,6 +28,8 @@ import {
     verifyHostSignature,
     extractFingerprint,
     IDENTITY_REFUSED,
+    IDENTITY_CHANGED,
+    offerNamesAnotherHost,
     KEY_REFUSED,
     HOST_KEY_MISSING,
     mayTakeUncheckedOffer,
@@ -812,6 +814,14 @@ export class WebRtcMedia {
         if (this._mwBind?.hostPublicKey) {
             const ok = await verifyHostSignature(this._mwBind, msg);
             if (!ok) {
+                if (offerNamesAnotherHost(this._mwBind, msg)) {
+                    // Final as well, and the page asks for a PIN (IDENTITY_CHANGED).
+                    console.error(
+                        '[MW-BIND] The host now presents another identity — asking for a PIN',
+                    );
+                    this._onError(IDENTITY_CHANGED);
+                    return;
+                }
                 // Final: see IDENTITY_REFUSED — the launch ends here, whatever
                 // transports are left in the chain.
                 console.error(

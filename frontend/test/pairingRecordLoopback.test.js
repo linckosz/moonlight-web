@@ -87,9 +87,22 @@ describe("this machine's loopback page", () => {
         const after = idb.record(RECORD);
         expect(after.hostPublicKey).toBe(renewed);
         expect(bytesToBase64(after.publicKeySpki)).toBe(sent('/api/auth/host-key').public_key);
+        expect(after.hostKeyProof).toBe('loopback');
         expect(console.log).toHaveBeenCalledWith(
             '[MW-BIND] pairing record replaced (host key changed: yes)',
         );
+    });
+
+    it('gives the PIN to a host without MW-PIN-v1 here, though its key was proved', async () => {
+        await pairedWith(await hostKey());
+        const renewed = await hostKey();
+        hostAnswers(bound(renewed));
+        await BackendClient.redeemHostKey('LINK-KEY', { direct: true });
+        expect(idb.record(RECORD).hostKeyProof).toBe('loopback');
+        hostAnswers(bound(renewed));
+        const resp = await BackendClient.validatePin('123456', 'pc');
+        expect(sent('/api/auth/validate')).toBeTruthy();
+        expect(resp.mwBind.stored).toBe(true);
     });
 
     it('still refuses another host key from a PIN', async () => {

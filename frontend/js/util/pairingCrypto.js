@@ -71,6 +71,49 @@ const PROTOCOL = 'MW-BIND-v1';
 export const IDENTITY_REFUSED = 'identity_refused';
 
 /**
+ * The same refusal, by an offer that names another host identity than the one
+ * this browser paired with (offerNamesAnotherHost). The page knows only that
+ * the offer claims it, not that the host really changed: it asks for a PIN
+ * (see askPinRebind), and nothing is kept or let go on the offer's word.
+ */
+export const IDENTITY_CHANGED = 'identity_changed';
+
+/**
+ * Where the PIN screen a refused identity opened is noted, for this tab: the
+ * page goes there once, and the PIN is then proved or not sent at all
+ * (BackendClient.validatePin). Cleared by a proved pairing.
+ */
+const PIN_REBIND_KEY = 'mw_pin_rebind';
+
+/** Notes that the PIN screen is asked for a refused identity. False when it cannot be. */
+export function askPinRebind() {
+    try {
+        sessionStorage.setItem(PIN_REBIND_KEY, '1');
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/** Whether this tab was sent to the PIN screen by a refused identity. */
+export function pinRebindAsked() {
+    try {
+        return sessionStorage.getItem(PIN_REBIND_KEY) === '1';
+    } catch {
+        return false;
+    }
+}
+
+/** Forgets it: a pairing was proved. */
+export function clearPinRebind() {
+    try {
+        sessionStorage.removeItem(PIN_REBIND_KEY);
+    } catch {
+        // Nothing to forget where nothing could be kept.
+    }
+}
+
+/**
  * The same refusal seen from the other side: the HOST refused our key. It ends
  * the launch for the same reason, and says something else to the person: the
  * host proved nothing wrong about itself, this browser is the one that is not
@@ -150,7 +193,12 @@ export function mayTakeUncheckedOffer(hostname = globalThis.location?.hostname) 
 
 /** Whichever way round, the launch ends here: see IDENTITY_REFUSED. */
 export function isBindRefusal(reason) {
-    return reason === IDENTITY_REFUSED || reason === KEY_REFUSED || reason === HOST_KEY_MISSING;
+    return (
+        reason === IDENTITY_REFUSED ||
+        reason === IDENTITY_CHANGED ||
+        reason === KEY_REFUSED ||
+        reason === HOST_KEY_MISSING
+    );
 }
 
 /**
@@ -350,6 +398,9 @@ export async function rememberHostIdentity(hostPublicKeyBase64, hostId, { forHos
             return false;
         }
 
+        // Taken on first use, it proves nothing; the same key again keeps
+        // whatever proof it had (hostKeyProof).
+        if (!record.hostPublicKey) record.hostKeyProof = 'tofu';
         record.hostPublicKey = hostPublicKeyBase64;
         record.hostId = hostId || record.hostId || null;
         await dbPut(db, recordId(forHost), record);
@@ -399,24 +450,59 @@ export function isLoopbackPage(loc = globalThis.location) {
 }
 
 /**
+ * How the host key a record holds was taken (its `hostKeyProof`): proved by a
+ * PIN (MW-PIN-v1), by this machine's own loopback page (K8-A), or on first use,
+ * proving nothing. Written by this page only, with the key, never from an
+ * answer of the host's. A record without it was kept by an earlier version, on
+ * first use: 'tofu'.
+ */
+const PROVED_HOST_KEY = new Set(['pin-v1', 'loopback']);
+
+/** The stronger of two proofs: a proof of the same host key is never lowered. */
+function strongerProof(kept, given) {
+    return PROVED_HOST_KEY.has(kept) && !PROVED_HOST_KEY.has(given) ? kept : given;
+}
+
+/**
+ * Whether this browser holds, for this host, a host key that was proved (see
+ * PROVED_HOST_KEY). Such a host has proved PINs here: one that answers it
+ * cannot any more is not given a PIN (BackendClient.validatePin). Reads only.
+ *
+ * @param {{ forHost?: string }} [options]  see loadOrCreateIdentity.
+ */
+export async function hostKeyProven({ forHost } = {}) {
+    if (onPlainLoopback() || !globalThis.indexedDB) return false;
+    try {
+        const db = await openDb();
+        const record = await dbGet(db, recordId(forHost));
+        return !!record?.hostPublicKey && PROVED_HOST_KEY.has(record.hostKeyProof);
+    } catch {
+        return false;
+    }
+}
+
+/**
  * Keep the identity a proved pairing has just bound: the key pair made for it
  * (makePendingIdentity) and the host's key, as one record in a single write, in
  * place of whatever the record held.
  *
  * Nothing is written when any of them is missing, when the host key is not a
  * P-256 public key, or when it differs from the one the record holds and
- * @p hostKeyProved is false: only a proof that carries the host's key itself
- * may replace one. Two pages pairing at the same moment: the last write is the
- * one kept.
+ * @p hostKeyProof proves nothing: only a proof that carries the host's key
+ * itself may replace one. The proof kept for the same host key is the stronger
+ * of the two. Two pages pairing at the same moment: the last write is the one
+ * kept.
  *
- * @param {{ forHost?: string, hostKeyProved?: boolean }} [options]  forHost:
- *   see loadOrCreateIdentity.
+ * @param {{ forHost?: string, hostKeyProof?: 'pin-v1' | 'loopback' | 'tofu' }} [options]
+ *   forHost: see loadOrCreateIdentity. hostKeyProof: how the host key was
+ *   taken (PROVED_HOST_KEY), 'tofu' when not said.
  * @returns {Promise<{ stored: boolean, hostKeyChanged: boolean, reason: string }>}
  *   reason, when nothing was written: incomplete, host_key_invalid,
  *   host_key_changed, no_store or store_failed.
  */
 export async function commitPairing(pending, hostPublicKeyBase64, hostId, options = {}) {
-    const { forHost, hostKeyProved = false } = options;
+    const { forHost, hostKeyProof = 'tofu' } = options;
+    const proof = PROVED_HOST_KEY.has(hostKeyProof) ? hostKeyProof : 'tofu';
     const kept = (reason, hostKeyChanged = false) => ({ stored: false, hostKeyChanged, reason });
     if (onPlainLoopback() || !globalThis.indexedDB) return kept('no_store');
     if (!pending?.privateKey || !pending?.publicKeySpki || !hostPublicKeyBase64 || !hostId) {
@@ -434,12 +520,16 @@ export async function commitPairing(pending, hostPublicKeyBase64, hostId, option
         const id = recordId(forHost);
         const old = await dbGet(db, id);
         const changed = !!old?.hostPublicKey && old.hostPublicKey !== hostPublicKeyBase64;
-        if (changed && !hostKeyProved) return kept('host_key_changed', true);
+        if (changed && !PROVED_HOST_KEY.has(proof)) return kept('host_key_changed', true);
         await dbPut(db, id, {
             privateKey: pending.privateKey,
             publicKeySpki: pending.publicKeySpki,
             hostPublicKey: hostPublicKeyBase64,
             hostId,
+            hostKeyProof:
+                old?.hostPublicKey === hostPublicKeyBase64
+                    ? strongerProof(old.hostKeyProof, proof)
+                    : proof,
         });
         return { stored: true, hostKeyChanged: changed, reason: '' };
     } catch (e) {
@@ -532,6 +622,24 @@ export async function verifyHostSignature(identity, message) {
         console.error('[MW-BIND] Host signature verification failed:', e.message);
         return false;
     }
+}
+
+/**
+ * Whether an offer that did not verify (verifyHostSignature) is a whole signed
+ * offer naming another host identity than the paired one: a signature, a nonce,
+ * one sha-256 fingerprint and a host id, other than the one this browser keeps.
+ * What the page then knows is that claim, nothing more: see IDENTITY_CHANGED.
+ */
+export function offerNamesAnotherHost(identity, message) {
+    const named = typeof message?.host_id === 'string' ? message.host_id : '';
+    return (
+        !!identity?.hostId &&
+        named !== '' &&
+        named !== identity.hostId &&
+        !!message.sig &&
+        !!message.nonce &&
+        !!extractFingerprint(message.sdp)
+    );
 }
 
 /**

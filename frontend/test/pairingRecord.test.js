@@ -199,11 +199,56 @@ describe('commitPairing writes a whole record, or nothing', () => {
         await pairedWith(await hostKey());
         const pending = await makePendingIdentity();
         const renewed = await hostKey();
-        const out = await commitPairing(pending, renewed, 'HOST-ID', { hostKeyProved: true });
+        const out = await commitPairing(pending, renewed, 'HOST-ID', { hostKeyProof: 'pin-v1' });
         expect(out).toEqual({ stored: true, hostKeyChanged: true, reason: '' });
         const after = idb.record(RECORD);
         expect(after.hostPublicKey).toBe(renewed);
         expect(after.privateKey).toBe(pending.privateKey);
+    });
+});
+
+describe('the proof a kept host key carries', () => {
+    it('a proof is never lowered under the same host key', async () => {
+        const key = await hostKey();
+        const first = await makePendingIdentity();
+        await commitPairing(first, key, 'HOST-ID', { hostKeyProof: 'pin-v1' });
+        expect(idb.record(RECORD).hostKeyProof).toBe('pin-v1');
+        const again = await makePendingIdentity();
+        expect((await commitPairing(again, key, 'HOST-ID')).stored).toBe(true);
+        expect(idb.record(RECORD).hostKeyProof).toBe('pin-v1');
+        expect(await rememberHostIdentity(key, 'HOST-ID')).toBe(true);
+        expect(idb.record(RECORD).hostKeyProof).toBe('pin-v1');
+    });
+
+    it('a proof under a new host key is the new one', async () => {
+        const first = await makePendingIdentity();
+        await commitPairing(first, await hostKey(), 'HOST-ID', { hostKeyProof: 'pin-v1' });
+        const renewed = await makePendingIdentity();
+        await commitPairing(renewed, await hostKey(), 'HOST-ID', { hostKeyProof: 'loopback' });
+        expect(idb.record(RECORD).hostKeyProof).toBe('loopback');
+    });
+
+    it('a first pairing that proves nothing is taken on first use', async () => {
+        const pending = await makePendingIdentity();
+        await commitPairing(pending, await hostKey(), 'HOST-ID');
+        expect(idb.record(RECORD).hostKeyProof).toBe('tofu');
+    });
+
+    it('an option it does not know proves nothing', async () => {
+        await pairedWith(await hostKey());
+        const pending = await makePendingIdentity();
+        const out = await commitPairing(pending, await hostKey(), 'HOST-ID', {
+            hostKeyProof: 'server-said',
+            hostKeyProved: true,
+        });
+        expect(out.reason).toBe('host_key_changed');
+    });
+
+    it('is never taken from an answer of the host', async () => {
+        const key = await hostKey();
+        hostAnswers({ ...bound(key), host_key_proof: 'pin-v1', hostKeyProof: 'pin-v1' });
+        await BackendClient.validatePin('123456', 'pc');
+        expect(idb.record(RECORD).hostKeyProof).toBe('tofu');
     });
 });
 

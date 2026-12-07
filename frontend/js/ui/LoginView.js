@@ -32,6 +32,7 @@ import { escapeHtml } from '../util/escapeHtml.js';
 import { InstanceMenu } from './InstanceMenu.js';
 import { currentInstanceRef, listInstances } from '../util/instances.js';
 import { tunnelHostId } from '../net/tunnelBridge.js';
+import { pinRebindAsked } from '../util/pairingCrypto.js';
 
 /** The session name last signed in under (see rememberedMachineName). */
 const MACHINE_NAME_KEY = 'mw-session-name';
@@ -50,6 +51,10 @@ export class LoginView {
         this.onAuthenticated = onAuthenticated || (() => {});
         this._sessionKeyRefused = sessionKeyRefused;
         this._askPin = askPin || sessionKeyRefused;
+        // Sent here by an offer that named another host identity
+        // (pairingCrypto.askPinRebind): the screen says so, and the PIN is proved
+        // or sent nowhere (BackendClient.validatePin).
+        this._identityChanged = pinRebindAsked();
 
         // Internal state
         this._loading = true;
@@ -305,6 +310,7 @@ export class LoginView {
         return `
             <div class="login-form login-form--pin">
                 ${this._sessionKeyRefused ? `<p class="login-subtitle" id="login-session-key-refused">${t('login.sessionOtherBrowser')}</p>` : ''}
+                ${this._identityChanged ? `<p class="login-subtitle" id="login-identity-changed">${t('login.identityChanged')}</p>` : ''}
                 <p class="login-subtitle">${t('login.pinSubtitle')}</p>
 
                 <!-- Machine name -->
@@ -817,6 +823,15 @@ export class LoginView {
             if (result.status === 'ok') {
                 LoginView._rememberMachineName(machineName);
                 Toast.success(t('login.authSuccess'));
+                // A PIN proved under another host key than the one kept: said once.
+                // Not after the screen a refused identity opened, which said it.
+                if (
+                    result.mwBind?.stored &&
+                    result.mwBind.hostKeyChanged &&
+                    !this._identityChanged
+                ) {
+                    Toast.warning(t('login.hostKeyReplaced'));
+                }
                 this._releaseServerField();
                 this.onAuthenticated();
                 return;
