@@ -9,6 +9,8 @@
 
 # Moonlight‑Web
 
+**English** · [日本語](README.ja.md)
+
 **Stream your PC games from any browser.**\
 Install it on the gaming PC — it captures and encodes that machine **itself**, no second streaming server to set up.\
 Nothing to install on the client either: just a URL, from your LAN or from anywhere.\
