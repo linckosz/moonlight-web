@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<!-- Generated from /privacy.html and _i18n/ja/privacy.json by scripts/website/build-site.mjs: edit those, then rebuild. -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>プライバシー — MoonlightWeb が送信するものと、その止め方</title>
+<meta name="description" content="MoonlightWeb が当方のサーバーや第三者に送信するすべてのものと、それをオフにする方法。ストリーム自体は PC からブラウザーへ直接届きます。">
+<meta name="author" content="Bruno Martin">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#05080d">
+<meta property="og:site_name" content="MoonlightWeb">
+<meta property="og:title" content="プライバシー — MoonlightWeb が送信するものと、その止め方">
+<meta property="og:description" content="MoonlightWeb が当方のサーバーや第三者に送信するすべてのものと、それをオフにする方法。ストリーム自体は PC からブラウザーへ直接届きます。">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://moonlightweb.top/ja/privacy.html">
+<meta property="og:image" content="https://moonlightweb.top/assets/desktop.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="プライバシー — MoonlightWeb が送信するものと、その止め方">
+<meta name="twitter:description" content="MoonlightWeb が当方のサーバーや第三者に送信するすべてのものと、それをオフにする方法。ストリーム自体は PC からブラウザーへ直接届きます。">
+<meta name="twitter:image" content="https://moonlightweb.top/assets/desktop.jpg">
+<link rel="canonical" href="https://moonlightweb.top/ja/privacy.html">
+<!-- i18n:alternates (written by scripts/website/build-site.mjs) -->
+<link rel="alternate" hreflang="en" href="https://moonlightweb.top/privacy.html">
+<link rel="alternate" hreflang="fr" href="https://moonlightweb.top/fr/privacy.html">
+<link rel="alternate" hreflang="de" href="https://moonlightweb.top/de/privacy.html">
+<link rel="alternate" hreflang="ja" href="https://moonlightweb.top/ja/privacy.html">
+<link rel="alternate" hreflang="zh" href="https://moonlightweb.top/zh/privacy.html">
+<link rel="alternate" hreflang="x-default" href="https://moonlightweb.top/privacy.html">
+<!-- /i18n:alternates -->
+<link rel="icon" href="/assets/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" sizes="48x48" href="/assets/icon-48.png">
+<link rel="icon" type="image/png" sizes="96x96" href="/assets/icon-96.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/icon-180.png">
+<link rel="stylesheet" href="/assets/pages.css?v={{(fileStat `/assets/pages.css`).ModTime.Unix}}">
+<!-- Shared header/footer styling -->
+<link rel="stylesheet" href="/assets/chrome.css?v={{(fileStat `/assets/chrome.css`).ModTime.Unix}}">
+<script defer src="https://stats.moonlightweb.top/script.js"
+        data-website-id="6b952a24-dc15-4be8-a595-ae9d835fbc6a"
+        data-domains="moonlightweb.top,www.moonlightweb.top"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Home", "item": "https://moonlightweb.top/ja/"},
+        {"@type": "ListItem", "position": 2, "name": "Privacy", "item": "https://moonlightweb.top/ja/privacy.html"}
+      ]
+    },
+    {
+      "@type": "WebPage",
+      "name": "Privacy",
+      "url": "https://moonlightweb.top/ja/privacy.html",
+      "description": "Everything MoonlightWeb sends to its servers or to others, and how to switch it off."
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<!-- Header written by scripts/website/build-site.mjs -->
+<header id="site-header"><div class="wrap"><a class="brand" href="/ja/"><img src="/assets/icon-192.png" alt="MoonlightWeb logo" width="28" height="28"> MOONLIGHTWEB</a><nav aria-label="Main navigation"><a href="/ja/" data-nav="home">ホーム</a><a href="/ja/guides/" data-nav="guides">ガイド</a><a href="/ja/faq.html" data-nav="faq">よくある質問</a><a href="/ja/contact.html" data-nav="contact">お問い合わせ</a><a href="/ja/server-access/" data-nav="connect">接続</a></nav><div class="hdr-actions"><span class="lang"><select id="lang-select" aria-label="Language" data-umami-event="lang"><option value="en" data-href="/privacy.html">English</option><option value="fr" data-href="/fr/privacy.html">Français</option><option value="de" data-href="/de/privacy.html">Deutsch</option><option value="ja" data-href="/ja/privacy.html" lang="ja" selected>日本語</option><option value="zh" data-href="/zh/privacy.html" lang="zh">中文</option></select></span><a class="btn btn-primary gh-btn" href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener" aria-label="GitHub" data-umami-event="github" data-umami-event-loc="nav">★ <span class="gh-label">GitHub</span></a></div></div></header>
+
+<main>
+<div class="wrap">
+  <nav class="crumbs" aria-label="Breadcrumb" data-i18n-html="crumbs"><a href="/ja/">ホーム</a> / プライバシー</nav>
+  <span class="kicker" data-i18n="kicker">プライバシー</span>
+  <h1 data-i18n="h1">MoonlightWeb が送信するもの</h1>
+  <p class="lead" data-i18n-html="lead">MoonlightWeb はあなた自身のコンピューターで動きます。ストリームの映像、音声、入力は
+    ゲーミング PC からブラウザーへ直接届き、当方のサーバーを通ることはありません。このページでは、当方に届くものを
+    すべて挙げ、その止め方を説明します。</p>
+
+  <h2 data-i18n="h2.app">アプリが送信するもの</h2>
+  <p data-i18n="p.official">以下を送信するのは公式ビルドだけです。自分でコンパイルしたビルドは、当方には何も
+    送信しません。そのアップデート確認は GitHub に送られます。</p>
+  <ul>
+    <li data-i18n-html="li.update"><strong>アップデート確認</strong>: 最大 6 時間に 1 回、バージョン、OS、
+      プロセッサーの種類（x64 または ARM）が <code>updates.moonlightweb.top</code> に送られ、
+      GitHub の最新リリースが返されます。</li>
+    <li data-i18n-html="li.sessions"><strong>セッションの集計</strong>: ストリームの開始時と終了時に、その形式:
+      解像度、フレームレート、コーデック、HDR と 4:4:4、ビットレート、伝送方法（バックエンド、転送方式、LAN かインターネットか）、
+      デバイスの種類、所有者かゲストか、セッションの長さ、または開始できなかった場合はエラーコード。あわせて
+      バージョン、OS、プロセッサーの種類も送られます。ホスト名、アカウント、アプリやゲーム、
+      アドレスは送りません。</li>
+    <li data-i18n-html="li.errors"><strong>エラーレポート</strong>: エラーが発生したストリームの後に、最大 15 分に 1 件、
+      PC と参加したブラウザーページのエラー行と警告行を、ビルドとストリームの形式とともに送ります。
+      PC 側でアドレス、マシン名・ユーザー名、キー、リンク、アプリのタイトルが事前に取り除かれ、
+      当方のサーバーでも再度フィルタリングされます。レポートは最大 90 日間保持されます。</li>
+  </ul>
+  <p data-i18n="p.noaddr">アドレスは保存されません。集計は毎日変わるハッシュの裏で当方自身の解析ツールに送られ、
+    受け取るサーバーはアクセスログを残しません。</p>
+  <p data-i18n-html="p.stop"><strong>止めるには</strong>、アプリの<strong>設定 › プライバシー</strong>を使ってください。
+    3 つすべてが一度にオフになり、即座に反映されます。変更できるのは PC 本体からだけです。その後アップデート確認は
+    GitHub に直接問い合わせます。</p>
+  <p data-i18n-html="p.keys"><code>server.json</code>（0.5.0 までは <code>settings.json</code>）で <code>"update_relay_enabled": false</code> にするとアップデート
+    確認が代わりに GitHub へ直接送られ、<code>"session_metrics_enabled": false</code> にすると集計と
+    エラーレポートが止まります。環境変数 <code>MW_NO_TELEMETRY=1</code> を設定すると、アップデート確認を
+    含めすべてが止まります。</p>
+
+  <h2 data-i18n="h2.internet">インターネットアクセス</h2>
+  <p data-i18n="p.internet.off">インターネットアクセスは、所有者がインストーラーまたは管理ページでオンにするまで
+    オフです。</p>
+  <p data-i18n-html="p.internet.how">オンにすると、PC は
+    <code>stream.moonlightweb.top</code> への接続を 1 つ開いたままにし、そこがブラウザーと PC を引き合わせます。接続の確立を中継し、
+    そこには双方のアドレスが含まれます。ストリームを保護する鍵は PC のペアリングキーによって保証され、このサーバーは
+    それを見ることがないため、間に割り込むことはできません。両者が接続されると、サーバーは離れます。</p>
+  <p data-i18n="p.internet.sees">接続中の PC とブラウザーのアドレスは接続している間だけ見えますが、
+    何も記録しません。</p>
+  <p data-i18n="p.internet.keeps">保持するのは、PC の識別子、所有者のトークンのハッシュ、作成日時と最終オンライン日時（1 時間単位）
+    だけです。メッセージは何も記録されません。</p>
+
+  <h2 data-i18n="h2.feedback">フィードバック</h2>
+  <p data-i18n-html="p.feedback">フィードバックが送信されるのは、所有者がサーバー設定でメッセージを書いて
+    <strong>送信</strong>を押したときだけです。メッセージ、入力した場合はメールアドレス、そしてチェックを
+    入れた場合だけバージョン、エディション、OS の種類が含まれます。</p>
+  <p data-i18n="p.feedback.where">モデレーターが読む Discord の非公開チャンネルに投稿されます。当方のサーバーは
+    コピーを残しません。</p>
+
+  <h2 data-i18n="h2.other">その他のサービス</h2>
+  <ul>
+    <li data-i18n-html="li.github"><strong>GitHub</strong>: <code>MW_NO_TELEMETRY=1</code> が設定されていない限り、アップデート
+      確認が <code>updates.moonlightweb.top</code> を経由しないときは、最大 6 時間に 1 回
+      <code>api.github.com</code> に直接問い合わせます。</li>
+    <li data-i18n-html="li.vigem"><strong>Windows インストーラー</strong>は、PC にまだない場合、ViGEmBus ゲームパッドドライバーを
+      そのプロジェクトの GitHub リリースからダウンロードします。MoonlightWeb をアンインストールしても、ドライバーは
+      インストールされたまま残ります。</li>
+    <li data-i18n-html="li.location"><strong>セッションの接続元</strong>: 所有者が
+      <code>"session_location_enabled": true</code> を設定すると、管理ページに都市名を表示するために、訪問者のアドレスが
+      <code>ipwho.is</code> に送られます。既定ではオフで、プライベートアドレスは決して送られません。</li>
+    <li data-i18n-html="li.site"><strong>このウェブサイト</strong>は、当方が自分でホストする Cookie を使わない解析ツールを使っています。
+      ダウンロードボタンは最新リリースをこのサイト自身のサーバーから取得し、そのサーバーがファイルのために
+      ブラウザーを GitHub に案内します。MWSR のページは、ボタンを押したときだけ計測結果を
+      送信し、アドレスは含めません。</li>
+  </ul>
+
+  <p data-i18n-html="p.contact">ご質問は<a href="/ja/contact.html">お問い合わせページ</a>へ。</p>
+</div>
+</main>
+
+<!-- Footer written by scripts/website/build-site.mjs -->
+<footer id="site-footer"><div class="wrap"><span><img src="/assets/icon-192.png" alt="" width="18" height="18" style="border-radius:4px;vertical-align:-3px;margin-right:6px"> MoonlightWeb · © 2026 Bruno Martin · GPL‑3.0</span><span><a href="/ja/">ホーム</a> · <a href="/ja/guides/">ガイド</a> · <a href="/ja/faq.html">よくある質問</a> · <a href="/ja/contact.html">お問い合わせ</a> · <a href="/ja/server-access/">接続</a> · <a href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener" data-umami-event="github" data-umami-event-loc="footer">GitHub</a> · <a href="https://buymeacoffee.com/brunoocto" target="_blank" rel="noopener" data-umami-event="buy-me-a-coffee" data-umami-event-loc="footer" class="bmc-link"><span data-bmc-logo></span><span>コーヒー</span></a> · <a href="/ja/privacy.html">プライバシー</a></span><span class="foot-play">プレイできる端末: <a href="/ja/play/chromebook.html">Chromebook</a> · <a href="/ja/play/iphone-ipad.html">iPhone・iPad</a> · <a href="/ja/play/tv.html">テレビ</a> · <a href="/ja/sunshine-web-client.html">Sunshine の Web クライアント</a> · <a href="/ja/browser-game-streaming.html">ブラウザークライアントを選ぶ理由</a></span></div></footer>
+
+<script src="/assets/chrome.js?v={{(fileStat `/assets/chrome.js`).ModTime.Unix}}"></script>
+</body>
+</html>
