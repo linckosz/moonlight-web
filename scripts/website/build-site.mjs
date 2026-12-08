@@ -42,7 +42,9 @@ const TRANSLATED = LANGS.filter((l) => l.code !== 'en');
 
 /* Every page of the site: its source file, its public path, and the nav entry
    it lights up. A page missing here is neither translated nor in the sitemap,
-   unless it is in ENGLISH_ONLY below. */
+   unless it is in ENGLISH_ONLY below. A page marked noindex is translated but
+   left out of the sitemap, and its English source must carry
+   <meta name="robots" content="noindex…">, which every copy inherits. */
 const PAGES = [
   { src: 'index.html', url: '/', nav: 'home' },
   { src: 'guides/index.html', url: '/guides/', nav: 'guides' },
@@ -52,7 +54,7 @@ const PAGES = [
   { src: 'faq.html', url: '/faq.html', nav: 'faq' },
   { src: 'contact.html', url: '/contact.html', nav: 'contact' },
   { src: 'privacy.html', url: '/privacy.html', nav: null },
-  { src: 'server-access/index.html', url: '/server-access/', nav: 'connect' },
+  { src: 'server-access/index.html', url: '/server-access/', nav: 'connect', noindex: true },
   { src: 'play/chromebook.html', url: '/play/chromebook.html', nav: null },
   { src: 'play/iphone-ipad.html', url: '/play/iphone-ipad.html', nav: null },
   { src: 'play/tv.html', url: '/play/tv.html', nav: null },
@@ -238,6 +240,8 @@ const problems = [];
 const chromeEn = {};
 for (const page of PAGES) {
   let html = fs.readFileSync(path.join(SITE, page.src), 'utf8').replace(/\r\n/g, '\n');
+  if (page.noindex && !/<meta name="robots" content="noindex\b/.test(html))
+    throw new Error(`${page.src} is marked noindex but its <meta name="robots"> does not say noindex`);
   html = fillById(html, 'header', 'site-header', header('en', chromeEn, page));
   html = fillById(html, 'footer', 'site-footer', footer('en', chromeEn));
   html = stampAlternates(html, page);
@@ -293,6 +297,7 @@ function lastChange(files) {
 }
 const urls = [];
 for (const page of PAGES) {
+  if (page.noindex) continue;
   const alts = [...LANGS.map((l) => [l.code, localUrl(l.code, page.url)]), ['x-default', page.url]]
     .map(([h, u]) => `    <xhtml:link rel="alternate" hreflang="${h}" href="${ORIGIN}${u}"/>`)
     .join('\n');
