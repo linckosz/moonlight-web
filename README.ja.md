@@ -48,11 +48,11 @@ Moonlight‑Web はゲーミング PC をストリーミングの配信元にし
 
 <div align="center">
 
-![ホーム — ホストの一覧](docs/screenshots/home.png)
+![ホーム — ホストの一覧](docs/screenshots/ja/home.png)
 
 | 🖥️ デスクトップ | 📱 モバイル |
 |:---:|:---:|
-| ![ブラウザーでのデスクトップのストリーミング](docs/screenshots/desktop.png) | ![仮想キーボードを使った iPhone でのストリーミング](docs/screenshots/mobile.png) |
+| ![ブラウザーでのデスクトップのストリーミング](docs/screenshots/ja/desktop.png) | ![仮想キーボードを使った iPhone でのストリーミング](docs/screenshots/ja/mobile.png) |
 
 </div>
 
@@ -110,7 +110,7 @@ Moonlight‑Web はゲーミング PC をストリーミングの配信元にし
 
 | 映像の設定 | 詳細オプション |
 |:---:|:---:|
-| ![ストリームの設定](docs/screenshots/settings.png) | ![詳細オプション（モバイル）](docs/screenshots/advanced.png) |
+| ![ストリームの設定](docs/screenshots/ja/settings.png) | ![詳細オプション（モバイル）](docs/screenshots/ja/advanced.png) |
 
 </div>
 
@@ -181,7 +181,7 @@ MoonlightWeb をフロントエンドとしてだけ使いたい場合は、[`se
 
 **共有ボード** で、最大 4 人をセッションに招待できます。それぞれが自分のストリーム、解像度、ビットレートを持ちます。実行中のストリームの **共有** ボタンか、まだ何もストリーミングしていないときはホストの ⋯ メニューから開きます（その場合、最初のゲストの PIN でアプリが起動します）。
 
-![共有ボード — 誰を招待して、何を許可するか](docs/screenshots/share.png)
+![共有ボード — 誰を招待して、何を許可するか](docs/screenshots/ja/share.png)
 
 プレイヤーの行ごとに **リンクと 6 桁の PIN** が発行されます。別々に送ってください: リンクだけでは何も開きません。
 
@@ -192,7 +192,7 @@ MoonlightWeb をフロントエンドとしてだけ使いたい場合は、[`se
 | **デスクトップ** | 見て、あなたの PC のキーボードとマウスを使う |
 | **フル** | すべて — ゲームパッド、キーボード、マウス |
 
-| ![視聴者のストリーム — 見て聞くだけ](docs/screenshots/share_viewer.png) | ![フルコントロール — ゲストがキーボードとマウスを操作](docs/screenshots/share_fullcontrol.png) |
+| ![視聴者のストリーム — 見て聞くだけ](docs/screenshots/ja/share_viewer.png) | ![フルコントロール — ゲストがキーボードとマウスを操作](docs/screenshots/ja/share_fullcontrol.png) |
 |---|---|
 | **視聴者** は見て聞くだけです。 | **フルコントロール** ではキーボードとマウスを渡します。 |
 
@@ -351,7 +351,7 @@ Compose ファイル: [`docker/docker-compose.yml`](docker/docker-compose.yml)�
 
 <div align="center">
 
-![映像補正 — 720p を 1440p にアップスケール](docs/screenshots/video_enhancement.gif)
+![映像補正 — 720p を 1440p にアップスケール](docs/screenshots/ja/video_enhancement.gif)
 
 </div>
 
@@ -367,7 +367,7 @@ Compose ファイル: [`docker/docker-compose.yml`](docker/docker-compose.yml)�
 
 <div align="center">
 
-![トレイアイコン → サーバー設定 から管理ページを開く](docs/screenshots/localhost.png)
+![トレイアイコン → サーバー設定 から管理ページを開く](docs/screenshots/ja/localhost.png)
 
 </div>
 
@@ -389,7 +389,7 @@ Compose ファイル: [`docker/docker-compose.yml`](docker/docker-compose.yml)�
 
 <div align="center">
 
-![管理ページ — インターネットアクセスとサーバーの設定](docs/screenshots/admin.png)
+![管理ページ — インターネットアクセスとサーバーの設定](docs/screenshots/ja/admin.png)
 
 </div>
 
