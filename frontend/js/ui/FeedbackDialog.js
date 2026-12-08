@@ -30,7 +30,7 @@
 import { t, getLanguage } from '../i18n/i18n.js';
 
 // The site's languages besides English, which lives at the root.
-const SITE_LANGS = ['fr', 'de', 'zh'];
+const SITE_LANGS = ['fr', 'de', 'ja', 'zh'];
 
 /**
  * The FAQ's answer to "What data does MoonlightWeb collect?", in the

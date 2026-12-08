@@ -154,6 +154,7 @@ describe('the feedback dialog', () => {
     it("ends its notice on a Privacy link to the FAQ's answer, in a new tab", () => {
         expect(privacyUrl('en')).toBe('https://moonlightweb.top/faq.html#q16');
         expect(privacyUrl('fr')).toBe('https://moonlightweb.top/fr/faq.html#q16');
+        expect(privacyUrl('ja')).toBe('https://moonlightweb.top/ja/faq.html#q16');
         expect(privacyUrl('zh')).toBe('https://moonlightweb.top/zh/faq.html#q16');
         // A language the site does not have reads the English page.
         expect(privacyUrl('tr')).toBe('https://moonlightweb.top/faq.html#q16');

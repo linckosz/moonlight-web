@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<!-- Generated from /guides/macos.html and _i18n/ja/guides/macos.json by scripts/website/build-site.mjs: edit those, then rebuild. -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoonlightWeb を macOS にインストール — Mac をどのブラウザーにもストリーミング</title>
+<meta name="description" content="ステップごとのガイド: Apple Silicon の Mac に MoonlightWeb サーバーをインストールし、iPhone、iPad、ノート PC、テレビなど、ブラウザーのあるあらゆるデバイスにゲームをストリーミング。Mac 自身で画面をキャプチャしてエンコードし、クライアント側へのインストールは不要です。">
+<meta name="author" content="Bruno Martin">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#05080d">
+<meta property="og:site_name" content="MoonlightWeb">
+<meta property="og:title" content="MoonlightWeb を macOS にインストール — Mac をどのブラウザーにもストリーミング">
+<meta property="og:description" content="ステップごとのガイド: Apple Silicon の Mac に MoonlightWeb サーバーをインストールし、iPhone、iPad、ノート PC、テレビなど、ブラウザーのあるあらゆるデバイスにゲームをストリーミング。Mac 自身で画面をキャプチャしてエンコードし、クライアント側へのインストールは不要です。">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://moonlightweb.top/ja/guides/macos.html">
+<meta property="og:image" content="https://moonlightweb.top/assets/desktop.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="MoonlightWeb を macOS にインストール — Mac をどのブラウザーにもストリーミング">
+<meta name="twitter:description" content="ステップごとのガイド: Apple Silicon の Mac に MoonlightWeb サーバーをインストールし、iPhone、iPad、ノート PC、テレビなど、ブラウザーのあるあらゆるデバイスにゲームをストリーミング。Mac 自身で画面をキャプチャしてエンコードし、クライアント側へのインストールは不要です。">
+<meta name="twitter:image" content="https://moonlightweb.top/assets/desktop.jpg">
+<link rel="canonical" href="https://moonlightweb.top/ja/guides/macos.html">
+<!-- i18n:alternates (written by scripts/website/build-site.mjs) -->
+<link rel="alternate" hreflang="en" href="https://moonlightweb.top/guides/macos.html">
+<link rel="alternate" hreflang="fr" href="https://moonlightweb.top/fr/guides/macos.html">
+<link rel="alternate" hreflang="de" href="https://moonlightweb.top/de/guides/macos.html">
+<link rel="alternate" hreflang="ja" href="https://moonlightweb.top/ja/guides/macos.html">
+<link rel="alternate" hreflang="zh" href="https://moonlightweb.top/zh/guides/macos.html">
+<link rel="alternate" hreflang="x-default" href="https://moonlightweb.top/guides/macos.html">
+<!-- /i18n:alternates -->
+<link rel="icon" href="/assets/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" sizes="48x48" href="/assets/icon-48.png">
+<link rel="icon" type="image/png" sizes="96x96" href="/assets/icon-96.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/icon-180.png">
+<link rel="stylesheet" href="/assets/pages.css?v={{(fileStat `/assets/pages.css`).ModTime.Unix}}">
+<!-- Shared header/footer styling -->
+<link rel="stylesheet" href="/assets/chrome.css?v={{(fileStat `/assets/chrome.css`).ModTime.Unix}}">
+<script defer src="https://stats.moonlightweb.top/script.js"
+        data-website-id="6b952a24-dc15-4be8-a595-ae9d835fbc6a"
+        data-domains="moonlightweb.top,www.moonlightweb.top"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Home", "item": "https://moonlightweb.top/ja/"},
+        {"@type": "ListItem", "position": 2, "name": "Guides", "item": "https://moonlightweb.top/ja/guides/"},
+        {"@type": "ListItem", "position": 3, "name": "Install on macOS", "item": "https://moonlightweb.top/ja/guides/macos.html"}
+      ]
+    },
+    {
+      "@type": "HowTo",
+      "name": "Install MoonlightWeb on macOS and stream your Mac to any browser",
+      "description": "Install the MoonlightWeb server on an Apple Silicon Mac — it captures and encodes that Mac itself — and play from any device with a browser.",
+      "totalTime": "PT5M",
+      "estimatedCost": {"@type": "MonetaryAmount", "currency": "USD", "value": "0"},
+      "supply": [{"@type": "HowToSupply", "name": "Apple Silicon Mac (M1 or newer)"}],
+      "tool": [{"@type": "HowToTool", "name": "A modern browser on any client device (Chrome, Edge, Safari, Firefox)"}],
+      "step": [
+        {"@type": "HowToStep", "name": "Download the installer", "text": "Download the Apple Silicon .pkg from the MoonlightWeb releases page.", "url": "https://moonlightweb.top/ja/guides/macos.html#step-download"},
+        {"@type": "HowToStep", "name": "Run the guided installer", "text": "Run the .pkg on the Mac that runs your games. The setup wizard walks you through the configuration, including one-click Internet access.", "url": "https://moonlightweb.top/ja/guides/macos.html#step-install"},
+        {"@type": "HowToStep", "name": "Grant the two macOS permissions", "text": "At its first launch MoonlightWeb asks for both macOS permissions at once: Screen Recording, so this Mac can stream its own screen, and Accessibility, so your clicks and keystrokes reach it. Tick both in System Settings, Privacy & Security, then quit and reopen MoonlightWeb.", "url": "https://moonlightweb.top/ja/guides/macos.html#permissions"},
+        {"@type": "HowToStep", "name": "Open a browser on any device", "text": "Go to https://localhost on the Mac itself, or your LAN IP from another device on your network.", "url": "https://moonlightweb.top/ja/guides/macos.html#step-open"},
+        {"@type": "HowToStep", "name": "Your Mac is already there", "text": "The Mac is listed straight away, with one card per screen — no pairing, no PIN. Other hosts on the network (Sunshine, Wolf, MultiSeat) are discovered too and pair with a PIN.", "url": "https://moonlightweb.top/ja/guides/macos.html#step-pair"},
+        {"@type": "HowToStep", "name": "Press play", "text": "Pick a game or the full desktop and play from any browser in the house — or anywhere.", "url": "https://moonlightweb.top/ja/guides/macos.html#step-play"}
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<!-- Header written by scripts/website/build-site.mjs -->
+<header id="site-header"><div class="wrap"><a class="brand" href="/ja/"><img src="/assets/icon-192.png" alt="MoonlightWeb logo" width="28" height="28"> MOONLIGHTWEB</a><nav aria-label="Main navigation"><a href="/ja/" data-nav="home">ホーム</a><a href="/ja/guides/" data-nav="guides" aria-current="page">ガイド</a><a href="/ja/faq.html" data-nav="faq">よくある質問</a><a href="/ja/contact.html" data-nav="contact">お問い合わせ</a><a href="/ja/server-access/" data-nav="connect">接続</a></nav><div class="hdr-actions"><span class="lang"><select id="lang-select" aria-label="Language" data-umami-event="lang"><option value="en" data-href="/guides/macos.html">English</option><option value="fr" data-href="/fr/guides/macos.html">Français</option><option value="de" data-href="/de/guides/macos.html">Deutsch</option><option value="ja" data-href="/ja/guides/macos.html" lang="ja" selected>日本語</option><option value="zh" data-href="/zh/guides/macos.html" lang="zh">中文</option></select></span><a class="btn btn-primary gh-btn" href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener" aria-label="GitHub" data-umami-event="github" data-umami-event-loc="nav">★ <span class="gh-label">GitHub</span></a></div></div></header>
+
+<main>
+<div class="wrap">
+  <nav class="crumbs" aria-label="Breadcrumb" data-i18n-html="crumbs"><a href="/ja/">ホーム</a> / <a href="/ja/guides/">ガイド</a> / macOS</nav>
+  <span class="kicker" data-i18n="kicker">インストールガイド · macOS</span>
+  <h1 data-i18n="h1">Mac をどのブラウザーにもストリーミング</h1>
+  <p class="lead" data-i18n-html="lead">MoonlightWeb は無料・オープンソース（GPL-3.0）のサーバーで、
+    Mac をブラウザーのあるあらゆるデバイスにストリーミングします。<strong>ダウンロードはゲームを実行する Mac だけ。
+    他のデバイスは URL を開くだけです。</strong></p>
+
+  <h2 data-i18n="need.h">必要なもの</h2>
+  <ul>
+    <li data-i18n-html="need.1"><strong>Apple Silicon の Mac</strong>（M1 以降） — ゲームを実行するマシンです。</li>
+    <li data-i18n-html="need.2"><strong>他には何もいりません。</strong> MoonlightWeb はこの Mac 自身で画面をキャプチャしてエンコードするため（ScreenCaptureKit → VideoToolbox）、別のストリーミングサーバーをインストールする必要はありません。すでに Sunshine、Wolf、MultiSeat をどこかで使っていますか？ それらのマシンも同じページからペアリングできます。</li>
+    <li data-i18n="need.3">クライアントには、最新のブラウザーがあるデバイスなら何でも使えます: Safari、Chrome、Edge、Firefox。アプリもアカウントも不要です。</li>
+  </ul>
+
+  <h2 data-i18n="steps.h">インストール手順</h2>
+  <div class="gsteps">
+    <div class="gstep cyb" id="step-download">
+      <h3 data-i18n="step1.h">インストーラーをダウンロード</h3>
+      <p data-i18n-html="step1.p"><a href="https://github.com/linckosz/moonlight-web/releases" target="_blank" rel="noopener">リリースページ</a>から
+         <code>arm64 .pkg</code> を入手します。</p>
+    </div>
+    <div class="gstep cyb" id="step-install">
+      <h3 data-i18n="step2.h">ガイド付きインストーラーを実行 — ゲームを実行する Mac で</h3>
+      <p data-i18n="step2.p">セットアップウィザードが、任意のインターネットリンク（リモートストリーミング、既定ではオフ）を含めて
+         設定を案内します。完了すると、サーバーが動いています。</p>
+      <p data-i18n-html="step2.p2">続いて macOS から、MoonlightWeb に<strong>画面収録</strong>を許可するよう求められます —
+         許可しないと、この Mac は自身の画面をストリーミングできません。これは
+         <a href="#permissions">あなたにしか許可できない 2 つの権限</a>の 1 つ目です。ウィザードが該当する設定画面を開きます。</p>
+    </div>
+    <div class="gstep cyb" id="step-open">
+      <h3 data-i18n="step3.h">任意のデバイスでブラウザーを開く</h3>
+      <p data-i18n-html="step3.p">Mac 自身では <code>https://localhost</code>。ネットワーク上の別のデバイスからは LAN の IP アドレスを開きます。
+         ネットワークの外からプレイする場合は、インターネットアクセスをオンにすると、このマシンに直接つながるリモート接続用のリンクが表示されます。独自のドメインと証明書を使うこともできます。</p>
+    </div>
+    <div class="gstep cyb" id="step-pair">
+      <h3 data-i18n="step4.h">Mac はもう表示されています</h3>
+      <p data-i18n="step4.p">この Mac はすぐに一覧に表示され、画面ごとにカードが 1 枚あります — ペアリングも PIN も不要です。
+         ネットワーク上の他のホスト（Sunshine、Wolf、MultiSeat）も mDNS で検出されて隣に並びます。これらは一度だけペアリングします — Sunshine の場合は、MoonlightWeb が表示する PIN を Sunshine の Web ページに入力します — ペアリングはずっと記憶されます。</p>
+    </div>
+    <div class="gstep cyb" id="step-play">
+      <h3 data-i18n="step5.h">プレイ開始</h3>
+      <p data-i18n="step5.p">画面、ゲーム、またはデスクトップ全体を選びます。iPhone、iPad、別のノート PC、テレビ —
+         ブラウザーがあれば何でもクライアントになります。</p>
+    </div>
+  </div>
+
+  <p style="text-align:center"><a class="btn btn-primary" data-dl-os="mac" href="https://github.com/linckosz/moonlight-web/releases" target="_blank" rel="noopener" data-umami-event="download" data-umami-event-loc="guide-macos" data-i18n="dl.btn">Mac 版をダウンロード</a></p>
+  <p class="muted" style="text-align:center; font-size:.85rem" data-i18n-html="dl.note">Apple Silicon（M1 以降） · <a href="#blocked">macOS にブロックされた場合は下を参照</a></p>
+
+  <h2 id="permissions" data-i18n="perm.h">macOS で許可が必要なもの</h2>
+  <p data-i18n-html="perm.p">Apple はインストーラーがこれらを代わりに許可することを認めていません — macOS のストリーミングサーバーはどれも
+     同じ権限を求めます。権限は <strong>2 つ</strong>で、MoonlightWeb は初回起動時（インストール直後、
+     まだ Mac の前にいるとき）に両方を求めます:</p>
+  <ul>
+    <li data-i18n-html="perm.1"><strong>画面収録</strong>（初回起動時）。<strong>システム設定 → プライバシーとセキュリティ → 画面収録</strong>
+      （macOS 15 以降では<em>画面収録とシステムオーディオ録音</em>）で <em>MoonlightWeb</em> をオンにし、<strong>MoonlightWeb を終了して
+      開き直してください</strong> — macOS はこの権限を、許可した後に起動したプログラムにしか適用しません。それまでは
+      ホストページでこの Mac は利用不可と表示され、その理由もそのまま表示されます。</li>
+    <li data-i18n-html="perm.2"><strong>アクセシビリティ</strong>（同時に求められます）。これにより、
+      クリックやキー入力が Mac に届きます。<strong>システム設定 → プライバシーと
+      セキュリティ → アクセシビリティ</strong>で <em>MoonlightWeb</em> をオンにしてください。許可しないと映像は届いても何も反応せず、しかも macOS は
+      何も警告しません。そのためセットアップページでこのことを伝え、設定画面を開けるようにしています。</li>
+  </ul>
+  <p data-i18n-html="perm.rest">途中でインストーラーは<strong>管理者パスワード</strong>も求めます
+     （アプリは <code>/Applications</code> に入ります）。また最初のページで、「このパッケージはソフトウェアをインストールできるかどうかを判断するプログラムを実行します」
+     に対して<strong>許可</strong>を求めます — そのプログラムはインストーラー自身のインターネット設定
+     ページです。それ以外はありません: インストーラーが macOS のファイアウォールで MoonlightWeb をあらかじめ許可するため、受信接続の
+     確認は表示されず、別のストリーミングサーバーもインストールされません。</p>
+  <div class="note" data-i18n-html="perm.note"><strong>一度許可すれば、その後も維持されます。</strong> リリースは安定した証明書で
+    署名されているため、MoonlightWeb をアップデートしてもこれらの権限を再度求められることはありません。</div>
+
+  <h2 id="one-line-install" data-i18n="cli.h">代わりにコマンド 1 つで — 警告も出ません</h2>
+  <p data-i18n-html="cli.p">MoonlightWeb は無料・オープンソースで、そのため有料の Apple
+     Developer ID で署名されていません。そのため macOS は<em>ダウンロードした</em> <code>.pkg</code> に対して
+     <strong>「開発元が未確認のため開けません」</strong>と表示します。このチェックはブラウザーでダウンロードしたファイルにだけ
+     適用されるため、次のどちらかの方法なら、同じパッケージを何もクリックせずにインストールできます:</p>
+  <pre><code>brew install --cask linckosz/tap/moonlightweb</code></pre>
+  <pre><code>curl -fsSL https://moonlightweb.top/install.sh | bash</code></pre>
+  <p data-i18n="cli.note">どちらも管理者パスワードを求め、/Applications にインストールしてセットアップ
+     ウィザードを開きます — 同じインストーラーで同じ結果、手順が 1 つ少なくなります。</p>
+
+  <h2 data-i18n="tr.h">トラブルシューティング</h2>
+  <h3 id="blocked" data-i18n="tr0.h">macOS がインストーラーを開けない:「開発元が未確認」</h3>
+  <p data-i18n-html="tr0.p">想定どおりで、害はありません: このダイアログを出さないようにするには有料の Apple Developer ID が必要です。上の
+     2 つのコマンドのどちらかを使えば表示されません。すでにダウンロードしたファイルを使いたい場合は、
+     <strong>macOS 15 Sequoia 以降</strong>ではまずダブルクリックして一度拒否させてから、
+     <strong>システム設定 → プライバシーとセキュリティ</strong>を開き、いちばん下までスクロールして<strong>このまま開く</strong>をクリックしてください
+     — 以前の Control キーを押しながらクリック → 開く、という方法はもう使えません。ターミナルで同じことをするには
+     <code>xattr -dr com.apple.quarantine ~/Downloads/moonlightweb-*.pkg</code> を実行します。</p>
+  <h3 data-i18n="tr4.h">映像は届くのに、マウスとキーボードが反応しない</h3>
+  <p data-i18n-html="tr4.p">それは<strong>アクセシビリティ</strong>の権限が原因です。この権限がないと、macOS は送られたクリックや
+     キー入力を何も言わずに捨ててしまいます。<strong>システム設定 → プライバシーと
+     セキュリティ → アクセシビリティ</strong>で <em>MoonlightWeb</em> をオンにし、アプリを終了して開き直してください。</p>
+  <h3 data-i18n="tr5.h">スイッチはオンになっているのに動かない</h3>
+  <p data-i18n-html="tr5.p">macOS は権限をアプリの名前ではなく<em>署名</em>に結び付けます — そのため、古いコピーや別の方法でビルドされたコピーの
+     項目がオンのまま残っていても、実行中のアプリは拒否されます。ターミナルでその項目を消して、
+     アプリにもう一度許可を求めさせてください:</p>
+  <pre><code>tccutil reset ScreenCapture com.moonlightweb.server
+tccutil reset Accessibility com.moonlightweb.server</code></pre>
+  <p data-i18n-html="tr5.p2">MoonlightWeb を開き直し、2 つの設定画面に再び表示されたらオンにしてください。
+     プレリリース版の場合、識別子は <code>com.moonlightweb.server.dev</code> です。</p>
+  <h3 data-i18n="tr1.h">ブラウザーにホストが表示されない</h3>
+  <p data-i18n="tr1.p">クライアントのデバイスが Mac と同じネットワークにあることを確認してください。インストーラーは macOS のファイアウォールで
+     MoonlightWeb を自動的に許可しますが、他社製のファイアウォールや、接続した端末同士を隔離するゲスト Wi-Fi は許可しません。
+     IP アドレスを指定してホストを手動で追加することもできます。</p>
+  <h3 data-i18n="tr2.h">iPhone や iPad でプレイする</h3>
+  <p data-i18n="tr2.p">Safari で同じ URL を開いてください — App Store からのダウンロードは不要です。マルチタッチのトラックパッドと修飾キー付きのネイティブ仮想キーボードが使えます。Mac のホストはゲームコントローラーを受け取れません（macOS は仮想ゲームパッドを認めていません）。</p>
+  <h3 data-i18n="tr3.h">弱い回線でストリームがカクつく</h3>
+  <p data-i18n-html="tr3.p">ストリーミング解像度を下げて<strong>映像補正</strong>を有効にしてください: ストリームはクライアントの GPU でアップスケールされ
+     シャープになります（WebGL2 または WebGPU で MoonlightWeb 独自のアップスケーラーを実行）。720p のストリームでも 1440p に近い見た目になります。</p>
+
+  <div class="note" data-i18n-html="note"><strong>制限の厳しいネットワーク？</strong> MoonlightWeb は UDP がブロックされると自動的に TCP に切り替えます。
+    それでも直接接続のままなので、厳しいファイアウォールや制限の多いホテルの Wi-Fi の裏でもたいてい動作します。</div>
+
+  <h2 data-i18n="read.h">あわせて読む</h2>
+  <div class="xlinks">
+    <a class="cyb" href="/ja/faq.html"><strong data-i18n="x.faq.t">よくある質問</strong><span data-i18n="x.faq.d">遅延、コーデック、セキュリティ、インターネット経由のプレイ — よくある質問をまとめています。</span></a>
+    <a class="cyb" href="/ja/guides/windows.html"><strong data-i18n="x.win.t">Windows にインストール</strong><span data-i18n="x.win.d">ガイド付きインストーラー — ウィザード 1 つで、他に設定は不要。</span></a>
+    <a class="cyb" href="/ja/guides/linux.html"><strong data-i18n="x.lin.t">Linux にインストール</strong><span data-i18n="x.lin.d">.deb、.rpm、またはポータブルな AppImage。</span></a>
+  </div>
+</div>
+</main>
+
+<!-- Footer written by scripts/website/build-site.mjs -->
+<footer id="site-footer"><div class="wrap"><span><img src="/assets/icon-192.png" alt="" width="18" height="18" style="border-radius:4px;vertical-align:-3px;margin-right:6px"> MoonlightWeb · © 2026 Bruno Martin · GPL‑3.0</span><span><a href="/ja/">ホーム</a> · <a href="/ja/guides/">ガイド</a> · <a href="/ja/faq.html">よくある質問</a> · <a href="/ja/contact.html">お問い合わせ</a> · <a href="/ja/server-access/">接続</a> · <a href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener" data-umami-event="github" data-umami-event-loc="footer">GitHub</a> · <a href="https://buymeacoffee.com/brunoocto" target="_blank" rel="noopener" data-umami-event="buy-me-a-coffee" data-umami-event-loc="footer" class="bmc-link"><span data-bmc-logo></span><span>コーヒー</span></a> · <a href="/ja/privacy.html">プライバシー</a></span><span class="foot-play">プレイできる端末: <a href="/ja/play/chromebook.html">Chromebook</a> · <a href="/ja/play/iphone-ipad.html">iPhone・iPad</a> · <a href="/ja/play/tv.html">テレビ</a> · <a href="/ja/sunshine-web-client.html">Sunshine の Web クライアント</a> · <a href="/ja/browser-game-streaming.html">ブラウザークライアントを選ぶ理由</a></span></div></footer>
+
+<script src="/assets/chrome.js?v={{(fileStat `/assets/chrome.js`).ModTime.Unix}}"></script>
+<script src="/assets/download.js?v={{(fileStat `/assets/download.js`).ModTime.Unix}}"></script>
+</body>
+</html>

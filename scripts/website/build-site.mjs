@@ -36,6 +36,7 @@ const LANGS = [
   { code: 'en', name: 'English', locale: 'en_US' },
   { code: 'fr', name: 'Français', locale: 'fr_FR' },
   { code: 'de', name: 'Deutsch', locale: 'de_DE' },
+  { code: 'ja', name: '日本語', locale: 'ja_JP' },
   { code: 'zh', name: '中文', locale: 'zh_CN' },
 ];
 const TRANSLATED = LANGS.filter((l) => l.code !== 'en');
@@ -97,8 +98,8 @@ function navLinks(lang, t, current, sep) {
 function header(lang, t, page) {
   const options = LANGS.map((l) => {
     const sel = l.code === lang ? ' selected' : '';
-    const zh = l.code === 'zh' ? ' lang="zh"' : '';
-    return `<option value="${l.code}" data-href="${localUrl(l.code, page.url)}"${zh}${sel}>${l.name}</option>`;
+    const cjk = l.code === 'ja' || l.code === 'zh' ? ` lang="${l.code}"` : '';
+    return `<option value="${l.code}" data-href="${localUrl(l.code, page.url)}"${cjk}${sel}>${l.name}</option>`;
   }).join('');
   return (
     '<div class="wrap">' +

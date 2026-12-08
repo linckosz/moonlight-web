@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<!-- Generated from /guides/index.html and _i18n/ja/guides/index.json by scripts/website/build-site.mjs: edit those, then rebuild. -->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoonlightWeb インストールガイド — PC をどのブラウザーにもストリーミング</title>
+<meta name="description" content="プラットフォームを選んで MoonlightWeb サーバーをインストール: Windows、macOS（Apple Silicon）、Linux のステップごとのガイド。ゲーミング PC にインストーラーを 1 つ、インターネットアクセスはワンクリック、他に設定は不要です。">
+<meta name="author" content="Bruno Martin">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#05080d">
+<meta property="og:site_name" content="MoonlightWeb">
+<meta property="og:title" content="MoonlightWeb インストールガイド — PC をどのブラウザーにもストリーミング">
+<meta property="og:description" content="プラットフォームを選んで MoonlightWeb サーバーをインストール: Windows、macOS（Apple Silicon）、Linux のステップごとのガイド。ゲーミング PC にインストーラーを 1 つ、インターネットアクセスはワンクリック、他に設定は不要です。">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://moonlightweb.top/ja/guides/">
+<meta property="og:image" content="https://moonlightweb.top/assets/desktop.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="MoonlightWeb インストールガイド — PC をどのブラウザーにもストリーミング">
+<meta name="twitter:description" content="プラットフォームを選んで MoonlightWeb サーバーをインストール: Windows、macOS（Apple Silicon）、Linux のステップごとのガイド。ゲーミング PC にインストーラーを 1 つ、インターネットアクセスはワンクリック、他に設定は不要です。">
+<meta name="twitter:image" content="https://moonlightweb.top/assets/desktop.jpg">
+<link rel="canonical" href="https://moonlightweb.top/ja/guides/">
+<!-- i18n:alternates (written by scripts/website/build-site.mjs) -->
+<link rel="alternate" hreflang="en" href="https://moonlightweb.top/guides/">
+<link rel="alternate" hreflang="fr" href="https://moonlightweb.top/fr/guides/">
+<link rel="alternate" hreflang="de" href="https://moonlightweb.top/de/guides/">
+<link rel="alternate" hreflang="ja" href="https://moonlightweb.top/ja/guides/">
+<link rel="alternate" hreflang="zh" href="https://moonlightweb.top/zh/guides/">
+<link rel="alternate" hreflang="x-default" href="https://moonlightweb.top/guides/">
+<!-- /i18n:alternates -->
+<link rel="icon" href="/assets/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" sizes="48x48" href="/assets/icon-48.png">
+<link rel="icon" type="image/png" sizes="96x96" href="/assets/icon-96.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/icon-180.png">
+<link rel="stylesheet" href="/assets/pages.css?v={{(fileStat `/assets/pages.css`).ModTime.Unix}}">
+<!-- Shared header/footer styling -->
+<link rel="stylesheet" href="/assets/chrome.css?v={{(fileStat `/assets/chrome.css`).ModTime.Unix}}">
+<script defer src="https://stats.moonlightweb.top/script.js"
+        data-website-id="6b952a24-dc15-4be8-a595-ae9d835fbc6a"
+        data-domains="moonlightweb.top,www.moonlightweb.top"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Home", "item": "https://moonlightweb.top/ja/"},
+        {"@type": "ListItem", "position": 2, "name": "Guides", "item": "https://moonlightweb.top/ja/guides/"}
+      ]
+    },
+    {
+      "@type": "ItemList",
+      "name": "MoonlightWeb install guides",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Install on Windows", "url": "https://moonlightweb.top/ja/guides/windows.html"},
+        {"@type": "ListItem", "position": 2, "name": "Install on macOS", "url": "https://moonlightweb.top/ja/guides/macos.html"},
+        {"@type": "ListItem", "position": 3, "name": "Install on Linux", "url": "https://moonlightweb.top/ja/guides/linux.html"}
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<!-- Header written by scripts/website/build-site.mjs -->
+<header id="site-header"><div class="wrap"><a class="brand" href="/ja/"><img src="/assets/icon-192.png" alt="MoonlightWeb logo" width="28" height="28"> MOONLIGHTWEB</a><nav aria-label="Main navigation"><a href="/ja/" data-nav="home">ホーム</a><a href="/ja/guides/" data-nav="guides" aria-current="page">ガイド</a><a href="/ja/faq.html" data-nav="faq">よくある質問</a><a href="/ja/contact.html" data-nav="contact">お問い合わせ</a><a href="/ja/server-access/" data-nav="connect">接続</a></nav><div class="hdr-actions"><span class="lang"><select id="lang-select" aria-label="Language" data-umami-event="lang"><option value="en" data-href="/guides/">English</option><option value="fr" data-href="/fr/guides/">Français</option><option value="de" data-href="/de/guides/">Deutsch</option><option value="ja" data-href="/ja/guides/" lang="ja" selected>日本語</option><option value="zh" data-href="/zh/guides/" lang="zh">中文</option></select></span><a class="btn btn-primary gh-btn" href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener" aria-label="GitHub" data-umami-event="github" data-umami-event-loc="nav">★ <span class="gh-label">GitHub</span></a></div></div></header>
+
+<main>
+<div class="wrap">
+  <nav class="crumbs" aria-label="Breadcrumb" data-i18n-html="crumbs"><a href="/ja/">ホーム</a> / ガイド</nav>
+  <span class="kicker" data-i18n="kicker">インストールガイド</span>
+  <h1 data-i18n="h1">MoonlightWeb をインストール — プラットフォームを選択</h1>
+  <p class="lead" data-i18n-html="lead">MoonlightWeb は無料・オープンソース（GPL-3.0）のサーバーで、ゲーミング PC を
+    スマートフォン、タブレット、ノート PC、テレビなど、ブラウザーのあるあらゆるデバイスにストリーミングします。<strong>ダウンロードはゲーミング PC だけ。
+    他のデバイスには何もインストールせず、URL を開くだけです。</strong></p>
+
+  <h2 data-i18n="choose.h">OS を選んでください</h2>
+  <div class="xlinks">
+    <a class="cyb" href="/ja/guides/windows.html"><strong data-i18n="x.win.t">Windows にインストール</strong><span data-i18n="x.win.d">ガイド付きインストーラー — ウィザード 1 つで、他に設定は不要。</span></a>
+    <a class="cyb" href="/ja/guides/macos.html"><strong data-i18n="x.mac.t">macOS にインストール</strong><span data-i18n="x.mac.d">.pkg インストーラーを使う Apple Silicon 向けガイド。</span></a>
+    <a class="cyb" href="/ja/guides/linux.html"><strong data-i18n="x.lin.t">Linux にインストール</strong><span data-i18n="x.lin.d">.deb、.rpm、またはポータブルな AppImage。</span></a>
+  </div>
+
+  <h2 data-i18n="need.h">必要なもの</h2>
+  <ul>
+    <li data-i18n="need.1">ハードウェアエンコードに対応した GPU を搭載したゲーミング PC — ゲームを実行するマシンです（Windows、macOS Apple Silicon、または Linux）。</li>
+    <li data-i18n-html="need.2"><strong>他には何もいりません。</strong> MoonlightWeb はその PC 自身で画面をキャプチャしてエンコードするため、別のストリーミングサーバーをインストールする必要はありません。すでに Sunshine、Wolf、MultiSeat をどこかで使っていますか？ それらのマシンも同じページからペアリングできます。</li>
+    <li data-i18n="need.3">クライアントには、最新のブラウザーがあるデバイスなら何でも使えます: Chrome、Edge、Safari、Firefox。アプリもダウンロードもアカウントも不要です。</li>
+  </ul>
+
+  <div class="note" data-i18n-html="note"><strong>どれを選べばいいかわからない？</strong> ゲームを実行する PC にインストールしてください — MoonlightWeb サーバーが必要なのは
+    そのマシンだけです。他のデバイスはブラウザーを開くだけです。</div>
+
+  <h2 data-i18n="read.h">あわせて読む</h2>
+  <div class="xlinks">
+    <a class="cyb" href="/ja/faq.html"><strong data-i18n="x.faq.t">よくある質問</strong><span data-i18n="x.faq.d">遅延、コーデック、セキュリティ、インターネット経由のプレイ — よくある質問をまとめています。</span></a>
+    <a class="cyb" href="/ja/contact.html"><strong data-i18n="x.contact.t">お問い合わせ</strong><span data-i18n="x.contact.d">質問、バグ報告、フィードバックはメンテナーへ。</span></a>
+  </div>
+</div>
+</main>
+
+<!-- Footer written by scripts/website/build-site.mjs -->
+<footer id="site-footer"><div class="wrap"><span><img src="/assets/icon-192.png" alt="" width="18" height="18" style="border-radius:4px;vertical-align:-3px;margin-right:6px"> MoonlightWeb · © 2026 Bruno Martin · GPL‑3.0</span><span><a href="/ja/">ホーム</a> · <a href="/ja/guides/">ガイド</a> · <a href="/ja/faq.html">よくある質問</a> · <a href="/ja/contact.html">お問い合わせ</a> · <a href="/ja/server-access/">接続</a> · <a href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener" data-umami-event="github" data-umami-event-loc="footer">GitHub</a> · <a href="https://buymeacoffee.com/brunoocto" target="_blank" rel="noopener" data-umami-event="buy-me-a-coffee" data-umami-event-loc="footer" class="bmc-link"><span data-bmc-logo></span><span>コーヒー</span></a> · <a href="/ja/privacy.html">プライバシー</a></span><span class="foot-play">プレイできる端末: <a href="/ja/play/chromebook.html">Chromebook</a> · <a href="/ja/play/iphone-ipad.html">iPhone・iPad</a> · <a href="/ja/play/tv.html">テレビ</a> · <a href="/ja/sunshine-web-client.html">Sunshine の Web クライアント</a> · <a href="/ja/browser-game-streaming.html">ブラウザークライアントを選ぶ理由</a></span></div></footer>
+
+<script src="/assets/chrome.js?v={{(fileStat `/assets/chrome.js`).ModTime.Unix}}"></script>
+</body>
+</html>
