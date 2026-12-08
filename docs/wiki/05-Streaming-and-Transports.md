@@ -68,6 +68,16 @@ On by default since 0.5.0 (Windows, Linux, macOS). Unticking **One shared port f
 - **On the router** the entries read `MoonlightWeb streams <tag>` and `MoonlightWeb TCP 443 <tag>` (the tag is six characters of this installation). They are taken off when the server quits, before an update or an uninstall stops it, and, on Windows, at a sign-out or a restart while the server runs in the signed-in user's session (started at logon, as the installer sets it up), and at a restart while it runs in session 0, started by a scheduled task at Windows start, with the `MoonlightWeb Worker` launcher service running (with that service stopped, such a server is not told, and its entries wait for the next start); what a killed run left is taken back at the next start (the record of what was written, `router_holes.json`, beside `server.json`).
 - **Turning it off:** untick **One shared port for streams** and click **Apply and restart** (or `"ice_udp_mux": false` in `server.json`, then restart). The server restarts once no stream runs; the shared ports and their holes go, and each stream takes its own port again. Unticking **Enable Internet Access** in the admin page takes the shared ports and 443 off the router; the shared ports stay open on this network. To keep Internet Access without 443, set `"ice_tcp_443": false` in `server.json` and restart; without the shared ports, untick **One shared port for streams**.
 
+### Why not QUIC, WebTransport or MoQ
+
+Studied in 2026 and not adopted, for now:
+
+- **MoQ (Media over QUIC) serves another use.** It is built to send one stream to a large audience through relays, as a broadcast platform does. MoonlightWeb is one host and a few clients, playing in real time at home or over the Internet.
+- **The WebRTC path already presents the freshest frame.** On the default transport the video rides a DataChannel and WebCodecs decodes it with no player-side jitter buffer: each frame is shown once decoded, always the freshest one ([§5.2](#52-video-path)). Sound is its own RTP track ([§5.4](#54-audio-path)) and input its own DataChannel.
+- **No latency gain is expected from QUIC or WebTransport over that path.** This is an expectation, not a measurement.
+- **NAT traversal.** WebRTC crosses NATs through ICE, which the Internet access relies on. WebTransport needs a server the browser can reach directly.
+- **Browser support** for WebTransport is narrower than for WebRTC DataChannels and WebCodecs.
+
 ## 5.2 Video path
 
 ```
