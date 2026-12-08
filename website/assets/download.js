@@ -89,6 +89,19 @@
       },
       mac: 'Apple Silicon (M1 oder neuer)', blocked: 'Von macOS blockiert? Siehe die Anleitung',
     },
+    ja: {
+      base: 'MoonlightWeb をダウンロード',
+      os: {win: 'Windows 版をダウンロード', mac: 'Mac 版をダウンロード', linux: 'Linux 版をダウンロード'},
+      latest: 'GitHub の最新リリース',
+      mobile: 'このデバイスでは、サーバーの URL を開くだけです — ダウンロードはゲーミング PC で行います。',
+      all: (t) => `${t} — すべてのダウンロードは GitHub で`,
+      hint: {
+        deb: 'Debian · Ubuntu · Mint · Pop!_OS — その他のディストリビューション: 下の .rpm または .AppImage',
+        rpm: 'Fedora · RHEL · openSUSE — その他のディストリビューション: 下の .deb または .AppImage',
+        appimage: 'ポータブル版 — 先に chmod +x を実行してください。Debian/Ubuntu: 下の .deb がおすすめです',
+      },
+      mac: 'Apple Silicon（M1 以降）', blocked: 'macOS にブロックされた？ ガイドを見る',
+    },
     zh: {
       base: '下载 MoonlightWeb',
       os: {win: '下载 Windows 版', mac: '下载 Mac 版', linux: '下载 Linux 版'},
