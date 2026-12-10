@@ -18,6 +18,7 @@
 #include "X11Damage.h"
 
 #include "../../core/Log.h"
+#include "../../platform/linux/X11Errors.h"
 #include "../../platform/linux/XlibLock.h"
 
 #include <cstdlib>
@@ -140,6 +141,8 @@ bool X11Damage::watch(int left, int top, int right, int bottom, std::string& why
         return false;
     }
 
+    // X errors counted, not fatal, before any connection (X11Errors.h).
+    platform::installX11ErrorHandler();
     // Every Xlib call under the process's lock (XlibLock.h), here to the
     // flush; the early returns let it go.
     std::unique_lock<std::mutex> xlib(platform::xlibMutex());

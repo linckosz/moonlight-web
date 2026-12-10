@@ -56,6 +56,12 @@ public:
                std::string& error);
     void stop();
 
+    /// The pointer of a whole X desktop (X11ShmCapture.h), before start():
+    /// in root coordinates as X gives them, never scaled to the window under
+    /// it — that scaling is gamescope's, which fills its output with one
+    /// window.
+    void readDesktop() { m_ScaleToWindow = false; }
+
 private:
     struct Api;
     void run();
@@ -69,6 +75,7 @@ private:
     int m_EventBase = 0;
     std::function<void(const CursorState&)> m_Changed;
     CursorState m_State;
+    bool m_ScaleToWindow = true;
 };
 
 } // namespace mw::native::capture

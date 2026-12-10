@@ -17,6 +17,7 @@
 
 #include "../../capture/linux/CompositorTransform.h"
 #include "../../capture/linux/KmsCapture.h"
+#include "../../capture/linux/X11ShmCapture.h"
 #if defined(MW_NATIVE_LINUX_PORTAL)
 #include "../../capture/linux/GamescopeSession.h"
 #include "../../capture/linux/KwinVirtualOutput.h"
@@ -33,6 +34,7 @@
 #include "vulkan/VulkanDevice.h"
 #endif
 #include "../../input/linux/UinputGamepad.h"
+#include "../../input/linux/X11Layout.h"
 
 #include <fcntl.h>
 #include <glob.h>
@@ -259,6 +261,54 @@ void probeEncoders(const std::string& renderNode, GpuInfo& gpu)
     ::close(fd);
 }
 
+/// The X server's outputs, for the X11 capture (X11ShmCapture.h), in RandR's
+/// order. False, with why, where that route cannot run: as root, without a
+/// local X server, in a Wayland session, or with no output connected.
+bool x11Outputs(std::vector<input::X11Output>& outputs, std::string& why)
+{
+    outputs.clear();
+    why = capture::X11ShmCapture::refusal();
+    if (!why.empty()) return false;
+    int rootWidth = 0;
+    int rootHeight = 0;
+    std::string used;
+    if (!input::X11Layout::read(outputs, rootWidth, rootHeight, used, why)) return false;
+    if (outputs.empty()) {
+        why = "the X server lists no connected output";
+        return false;
+    }
+    return true;
+}
+
+/// The X11 route's displays, one per output and in the same order: the
+/// session opens the display's place in this list (X11ShmCapture), as the
+/// Selector counts it among the displays of no GPU — all of them here.
+void offerX11Displays(Capabilities& caps, const std::vector<input::X11Output>& outputs)
+{
+    caps.displays.clear();
+    int id = 0;
+    for (const input::X11Output& out : outputs) {
+        DisplayInfo d;
+        d.id = id++;
+        d.gpuId = -1;
+        d.width = out.width;
+        d.height = out.height;
+        // RandR's mode would say more, and the capture has no vblank to keep
+        // anyway: the X server is read when it draws (X11Damage).
+        d.refreshMilliHz = 60000;
+        d.primary = d.id == 0;
+        d.label = out.name.empty() ? std::string("Screen") : out.name;
+        d.model = d.label;
+        d.kind = DisplayKind::Unknown;
+        d.key = "x11:" + d.label;
+        d.capture = CaptureApi::X11;
+        d.detail = "read from the X server by shared memory, converted on the CPU";
+        caps.displays.push_back(d);
+    }
+    caps.capture = CaptureApi::X11;
+    caps.diagnostic.clear();
+}
+
 } // namespace
 
 bool hasInteractiveSession()
@@ -288,7 +338,11 @@ bool hasInteractiveSession()
         }
     }
 #endif
-    return false;
+    // ...or, with no card KMS shows anything on, an X11 desktop the X11
+    // capture reads (X11ShmCapture.h): a virtual machine on a framebuffer.
+    std::vector<input::X11Output> outputs;
+    std::string why;
+    return x11Outputs(outputs, why);
 }
 
 bool isOsSupported()
@@ -301,7 +355,8 @@ bool isOsSupported()
     int major = 0, minor = 0;
     if (std::sscanf(name.release, "%d.%d", &major, &minor) != 2) return false;
     if (major < 5 || (major == 5 && minor < 4)) return false;
-    return ::access("/dev/dri", F_OK) == 0;
+    // No DRM at all: only the X11 capture can read this machine's desktop.
+    return ::access("/dev/dri", F_OK) == 0 || capture::X11ShmCapture::refusal().empty();
 }
 
 Unavailability enumerate(Capabilities& caps)
@@ -311,7 +366,20 @@ Unavailability enumerate(Capabilities& caps)
 
     const std::vector<std::string> cards = cardPaths();
     if (cards.empty()) {
-        caps.diagnostic = "no DRM device under /dev/dri";
+        // A framebuffer with no DRM driver (Hyper-V's hyperv_fb under Xorg's
+        // fbdev): the X server still holds the desktop.
+        std::vector<input::X11Output> outputs;
+        std::string why;
+        if (x11Outputs(outputs, why)) {
+            offerX11Displays(caps, outputs);
+            caps.hasBattery = hasSystemBattery();
+            log::info("[native] no DRM device under /dev/dri \xE2\x80\x94 the X11 capture reads "
+                      "the X server instead");
+            for (const DisplayInfo& display : caps.displays)
+                log::info("[native] " + display.label + " \xC2\xB7 " + display.detail);
+            return Unavailability::None;
+        }
+        caps.diagnostic = "no DRM device under /dev/dri, and no X11 capture (" + why + ")";
         return Unavailability::NoCaptureApi;
     }
 
@@ -492,6 +560,19 @@ Unavailability enumerate(Capabilities& caps)
     const bool gamescopeApps = false;
 #endif
     if (caps.displays.empty() && !portalVirtual && !gamescopeSteam && !gamescopeApps) {
+        // A card that drives nothing beside an X server that shows a desktop
+        // (a framebuffer driver under Xorg): the X server's picture.
+        std::vector<input::X11Output> outputs;
+        std::string why;
+        if (x11Outputs(outputs, why)) {
+            offerX11Displays(caps, outputs);
+            caps.hasBattery = hasSystemBattery();
+            log::info("[native] KMS shows nothing \xE2\x80\x94 the X11 capture reads the X "
+                      "server instead");
+            for (const DisplayInfo& display : caps.displays)
+                log::info("[native] " + display.label + " \xC2\xB7 " + display.detail);
+            return Unavailability::None;
+        }
         caps.diagnostic = "no display is connected";
         return Unavailability::NoDisplay;
     }
@@ -659,7 +740,20 @@ Unavailability enumerate(Capabilities& caps)
     }
 #endif
 
-    if (caps.capture != CaptureApi::Kms && caps.capture != CaptureApi::PipeWire)
+    // The scanout unreadable and no portal to ask, on an X11 desktop: the X
+    // server's own picture, by its outputs rather than the card's connectors.
+    if (caps.capture != CaptureApi::Kms && caps.capture != CaptureApi::PipeWire) {
+        std::vector<input::X11Output> outputs;
+        std::string why;
+        if (x11Outputs(outputs, why)) {
+            log::info("[native] the scanout cannot be read (" + caps.diagnostic +
+                      ") \xE2\x80\x94 the X11 capture reads the X server instead");
+            offerX11Displays(caps, outputs);
+        }
+    }
+
+    if (caps.capture != CaptureApi::Kms && caps.capture != CaptureApi::PipeWire &&
+        caps.capture != CaptureApi::X11)
         return Unavailability::NoCaptureApi;
 
     for (const DisplayInfo& display : caps.displays) {

@@ -51,6 +51,12 @@ void run_linux_session_tests()
                      caps.diagnostic.c_str());
         return;
     }
+    // Neither KMS nor the portal here: the X11 capture, which has no GPU pair
+    // to check below and is measured on its own bench.
+    if (caps.capture == CaptureApi::X11) {
+        std::fprintf(stderr, "  skipped: the X11 capture reads this machine (no KMS, no portal)\n");
+        return;
+    }
     // Either route is legitimate, and which one appears says something about
     // the machine: KMS when this process may read the scanout, PipeWire when it
     // may not and a portal answers instead — the AppImage's situation, and the

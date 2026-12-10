@@ -18,6 +18,7 @@
 #include "XFixesCursor.h"
 
 #include "../../core/Log.h"
+#include "../../platform/linux/X11Errors.h"
 #include "../../platform/linux/XlibLock.h"
 
 #include <dlfcn.h>
@@ -142,6 +143,8 @@ bool XFixesCursor::start(const std::string& display,
         error = "libX11 1.7 or later and libXfixes are needed";
         return false;
     }
+    // X errors counted, not fatal, before any connection (X11Errors.h).
+    platform::installX11ErrorHandler();
     // Every Xlib call under the process's lock (XlibLock.h), to the end of the
     // set-up. g_ioMutex is taken under it: onIoError takes it from inside a
     // call into Xlib.
@@ -282,8 +285,10 @@ void XFixesCursor::run()
             // The window under the pointer is the one gamescope shows. Its
             // size is read again when it changes and every quarter second: a
             // game switches resolution without a new window.
+            // A whole desktop's pointer is where X says (readDesktop).
             const auto now = std::chrono::steady_clock::now();
-            if (child != scaledWindow || now - lastGeometry > std::chrono::milliseconds(250)) {
+            if (m_ScaleToWindow &&
+                (child != scaledWindow || now - lastGeometry > std::chrono::milliseconds(250))) {
                 scaledWindow = child;
                 lastGeometry = now;
                 winW = winH = 0;

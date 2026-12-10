@@ -17,6 +17,7 @@
 
 #include "X11Layout.h"
 
+#include "../../platform/linux/X11Errors.h"
 #include "../../platform/linux/XlibLock.h"
 
 #include <atomic>
@@ -244,6 +245,9 @@ bool X11Layout::read(std::vector<X11Output>& outputs, int& rootWidth, int& rootH
     }
     displayUsed = display;
 
+    // The process's non-fatal X error handler first (X11Errors.h), outside
+    // the lock it takes: the counter set below for this read puts it back.
+    platform::installX11ErrorHandler();
     // Under the process's Xlib lock, for the whole read (XlibLock.h): the
     // error handler set below is the process's, and a session's capture loop
     // and its turn watch (TurnWatch.h) both read, from two threads.

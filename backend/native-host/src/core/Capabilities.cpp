@@ -56,6 +56,7 @@ const char* toString(CaptureApi a)
     case CaptureApi::PipeWire: return "PipeWire";
     case CaptureApi::ScreenCaptureKit: return "ScreenCaptureKit";
     case CaptureApi::Kms: return "DRM/KMS";
+    case CaptureApi::X11: return "X11 (XShm)";
     }
     return "unknown";
 }

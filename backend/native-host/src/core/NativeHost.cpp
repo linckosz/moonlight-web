@@ -284,7 +284,9 @@ std::unique_ptr<Session> NativeHost::createSession(const SessionConfig& config,
         // No association: capture where we encode and accept whatever the
         // platform gives us. Rare enough to be worth saying out loud.
         target.captureAdapterHandle = target.encodeAdapterHandle;
-        log::warning("[native] display names no GPU — capturing on the encoder's adapter");
+        // The X11 capture reads the X server, never an adapter: nothing to say.
+        if (target.capture != CaptureApi::X11)
+            log::warning("[native] display names no GPU — capturing on the encoder's adapter");
     }
 
     // DXGI wants the output's index within ITS OWN adapter.

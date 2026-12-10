@@ -66,6 +66,7 @@ enum class CaptureApi
     PipeWire,               ///< Linux, via the ScreenCast portal (fallback)
     ScreenCaptureKit,       ///< macOS 12.3+
     Kms,                    ///< Linux, DRM/KMS scanout framebuffer (primary)
+    X11,                    ///< Linux, the X server's root by MIT-SHM, where KMS cannot read
 };
 
 const char* toString(CaptureApi a);

@@ -260,6 +260,8 @@ else()
                 src/capture/linux/KmsCapture.cpp
                 src/capture/linux/KmsHelperClient.cpp
                 src/capture/linux/X11Damage.cpp
+                src/capture/linux/X11ShmCapture.cpp
+                src/capture/linux/XFixesCursor.cpp
                 src/convert/linux/GlConvert.cpp
                 src/convert/linux/CpuConvert.cpp
                 src/convert/linux/GlReadback.cpp
@@ -395,8 +397,7 @@ else()
                                                           src/capture/linux/MutterScreenCast.cpp
                                                           src/capture/linux/SharedMonitor.cpp
                                                           src/capture/linux/KwinVirtualOutput.cpp
-                                                          src/capture/linux/GamescopeSession.cpp
-                                                          src/capture/linux/XFixesCursor.cpp)
+                                                          src/capture/linux/GamescopeSession.cpp)
                     target_include_directories(mw-native-host SYSTEM PRIVATE ${MW_LINUX_PORTAL_INCLUDE_DIRS})
                     target_link_libraries(mw-native-host PRIVATE ${MW_LINUX_PORTAL_LIBRARIES})
                     # PUBLIC so the tests know whether the route is built.
@@ -586,6 +587,7 @@ if(MW_BUILD_TESTS)
         tests/test_monitor_layout.cpp
         tests/test_gamescope.cpp
         tests/test_x11_layout.cpp
+        tests/test_x11_capture.cpp
         tests/test_scanout_window.cpp
         tests/test_linux_pipeline.cpp
         tests/test_vulkan_convert.cpp

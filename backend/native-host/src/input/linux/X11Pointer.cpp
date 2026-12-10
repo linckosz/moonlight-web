@@ -18,6 +18,7 @@
 #include "X11Pointer.h"
 
 #include "../../core/Log.h"
+#include "../../platform/linux/X11Errors.h"
 #include "../../platform/linux/XlibLock.h"
 
 #include <cstdlib>
@@ -100,6 +101,8 @@ bool X11Pointer::open()
         return false;
     }
 
+    // X errors counted, not fatal, before any connection (X11Errors.h).
+    platform::installX11ErrorHandler();
     {
         std::lock_guard<std::mutex> xlib(platform::xlibMutex());
         m_Display = m_XOpenDisplay(display);

@@ -19,6 +19,7 @@
 #include "../../capture/linux/TurnWatch.h"
 #include "../../capture/linux/KmsCapture.h"
 #include "../../capture/linux/X11Damage.h"
+#include "../../capture/linux/X11ShmCapture.h"
 #if defined(MW_NATIVE_LINUX_PORTAL)
 #include "../../capture/linux/GamescopeSession.h"
 #include "../../capture/linux/MutterDisplayConfig.h"
@@ -626,8 +627,11 @@ public:
         // Only the scanout route has a connector to resolve. The portal route
         // has no monitor to name — the user picks one in its dialog — so there
         // is nothing here for it to find, and looking would fail on exactly the
-        // machine that cannot read the card in the first place.
-        if (m_Target.capture != CaptureApi::PipeWire) {
+        // machine that cannot read the card in the first place. Nor has the
+        // X11 route: its display is the X server's output (X11ShmCapture).
+        if (m_Target.capture == CaptureApi::X11) {
+            m_ConnectorName = "X11 output " + std::to_string(m_Target.outputIndex);
+        } else if (m_Target.capture != CaptureApi::PipeWire) {
             std::string listError;
             unsigned index = 0;
             bool found = false;
@@ -803,7 +807,9 @@ public:
         // picked, and the client is told what it is really getting.
         m_Info.encoder = m_UsingCpuPair ? EncoderApi::Software : m_Target.encoder;
         m_Info.capture =
-            m_Target.capture == CaptureApi::PipeWire ? CaptureApi::PipeWire : CaptureApi::Kms;
+            m_Target.capture == CaptureApi::PipeWire || m_Target.capture == CaptureApi::X11
+                ? m_Target.capture
+                : CaptureApi::Kms;
         m_Info.gpuName = m_Target.encodeGpuName;
         noteRoute();
         m_Info.hdr = false;
@@ -1053,6 +1059,7 @@ private:
         if (m_OnMutter) return "GNOME's screen cast";
         if (m_OnGamescope) return "gamescope";
 #endif
+        if (m_Target.capture == CaptureApi::X11) return "X11";
         return m_Target.capture == CaptureApi::PipeWire ? "portal" : "KMS";
     }
 
@@ -1069,6 +1076,15 @@ private:
     {
         m_TurnWatch.reset();
         m_Scanout = nullptr;
+        if (m_Target.capture == CaptureApi::X11) {
+            // The X server's own picture (X11ShmCapture.h): no card, no
+            // connector, no portal. Encoded on the CPU (buildPipeline).
+#if defined(MW_NATIVE_LINUX_PORTAL)
+            m_PortalCapture = nullptr;
+#endif
+            m_Capture = std::make_unique<capture::X11ShmCapture>(m_Target.outputIndex);
+            return m_Capture->start(error);
+        }
 #if defined(MW_NATIVE_LINUX_PORTAL)
         if (m_Target.gamescopeSteam || m_Target.gamescopeApp) return openGamescope(error);
         if (m_Target.capture == CaptureApi::PipeWire) {
@@ -1885,7 +1901,9 @@ private:
             return capture::DesktopRect{out.x, out.y, out.x + out.width, out.y + out.height};
         };
 
-        if (m_Target.capture == CaptureApi::PipeWire) {
+        // The portal's picture, and the X11 capture's (its rectangle is the
+        // output's own), are found by their place on the root.
+        if (m_Target.capture == CaptureApi::PipeWire || m_Target.capture == CaptureApi::X11) {
             InputRects x = rects;
             int index = input::findX11OutputAt(outputs, x.display.left, x.display.top,
                                                x.display.right, x.display.bottom);
@@ -1898,7 +1916,7 @@ private:
             x.desktop = root;
             rects = x;
             log::info("[native] input: pointer mapped on the X layout (\"" + displayUsed +
-                      "\"): portal display " + rectText(rects.display) +
+                      "\"): " + captureName() + " display " + rectText(rects.display) +
                       (index >= 0 ? " = " + outputs[index].name
                                   : std::string(" (no output matches it)")) +
                       ", root " + rectText(rects.desktop));
@@ -1965,6 +1983,11 @@ private:
                 facts.vulkanEncoderRefusal = proofRefusal(outputWidth, outputHeight);
 #endif
             m_Route = chooseLinuxRoute(facts);
+            // The X11 capture's frames are memory on no GPU's node: the CPU
+            // pair, whatever the machine encodes with (X11ShmCapture.h).
+            if (m_Target.capture == CaptureApi::X11 && m_Route.encoder != LinuxRoute::Encoder::Cpu)
+                m_Route = linuxroute_detail::cpuRoute(
+                    "the X11 capture is converted and encoded on the CPU", false);
             // ⚠️ A codec only Vulkan Video encodes (AV1, C13.12), and the chain
             // will not carry it. Before the stream: the client's next codec
             // the GPU encodes without it, chosen again from the top — its own
@@ -2045,6 +2068,7 @@ private:
     std::string convertingNext(bool fromHere) const
     {
         const std::string when = fromHere ? " from here" : "";
+        if (m_Target.capture == CaptureApi::X11) return "the CPU pair" + when;
         return m_Target.capture == CaptureApi::PipeWire && !m_PortalDmabuf
                    ? "the CPU pair" + when + ", as GL cannot read the portal's shared memory"
                    : "converting through EGL" + when;

@@ -243,8 +243,14 @@ void run_capabilities_tests()
         // Whatever the hardware, the association must hold: every display names
         // a GPU that exists. A display pointing at nothing would send the
         // Selector down the cross-GPU path on a machine that does not need it.
-        for (const DisplayInfo& d : caps.displays)
-            CHECK(caps.gpuFor(d) != nullptr);
+        // X11 capture reads the screen through the X server on no GPU: its
+        // displays carry gpuId -1 and take the CPU route.
+        for (const DisplayInfo& d : caps.displays) {
+            if (caps.capture == CaptureApi::X11)
+                CHECK(d.gpuId == -1);
+            else
+                CHECK(caps.gpuFor(d) != nullptr);
+        }
 
 #ifdef _WIN32
         // A virtual display driver's adapter goes by the name of the GPU that
