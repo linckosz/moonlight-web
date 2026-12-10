@@ -17,7 +17,9 @@
 
 #pragma once
 
+#include "HostCandidates.h"
 #include "InputPolicy.h"
+#include "OuterLanCopy.h"
 
 #include <QJsonObject>
 #include <QObject>
@@ -174,6 +176,22 @@ public:
     /// browser on a network that lets out nothing else. Last of all.
     void setSharedPublicPorts(const std::string& publicIP, std::vector<uint16_t> ports,
                               std::vector<uint16_t> tcpPorts = {}, uint16_t tcp443 = 0);
+    /// For a stream on the server's shared ports when the router's outside
+    /// address is a private one (it sits behind another router,
+    /// streaming/OuterLanCopy.h): `routerIp`, and the shared ports it forwards.
+    /// A host candidate on one of them is copied at `routerIp`, on that port,
+    /// and the copies are held until the browser shows, in this negotiation, a
+    /// server-reflexive candidate at `housePublicIpv4` (noteRemoteCandidate):
+    /// it sits behind the same outer router. Then each goes out once. Empty
+    /// arguments, a `routerIp` that is not RFC 1918 or link-local, or a
+    /// `housePublicIpv4` that is not public: no such copy. Called before
+    /// prepare(), on the thread that owns the relay.
+    void setOuterLanCopies(const std::string& routerIp, const std::string& housePublicIpv4,
+                           std::vector<uint16_t> udpHoles, std::vector<uint16_t> tcpHoles);
+    /// One remote candidate line from the browser ("candidate:…" or
+    /// "a=candidate:…"): opens the gate of setOuterLanCopies() when it shows
+    /// this house's public address. Any thread.
+    void noteRemoteCandidate(const std::string& line, const char* logTag);
     void setForceHostCandidatePublic(bool force) { m_ForceHostPublic = force; }
     void setSuppressIPv6Candidates(bool suppress) { m_SuppressIPv6 = suppress; }
     // When host candidates are rewritten to the public IP, also advertise the
@@ -329,4 +347,14 @@ protected:
     /// (mw::ice::publicCopyKey), on libdatachannel's thread
     std::mutex m_CopiesLock;
     std::set<uint32_t> m_CopiesSent;
+
+    /// See setOuterLanCopies(); written before prepare(), read-only after
+    std::string m_OuterLanIp;
+    std::string m_HousePublicIpv4;
+    mw::ice::OuterLanView m_OuterLanView;
+    /// The copies at that address, held until the browser shows this house's
+    /// address; under m_CopiesLock
+    mw::ice::outerlan::Gate m_OuterLanGate;
+    void offerOuterLanCopy(const rtc::Candidate& candidate, const mw::ice::LocalCandidate& local,
+                           const char* logTag);
 };

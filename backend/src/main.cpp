@@ -1840,6 +1840,11 @@ static quint16 g_Tcp443LeadsTo = 0;
 // The entry link's tunnel, for a connection that came in on a shared port and
 // names one of its agents. Set once it exists, cleared before it goes.
 static ControlTunnel* g_ControlTunnel = nullptr;
+// This house's public IPv4, from this host's own STUN query
+// (InternetAccessManager::publicIp): the address a browser behind the same
+// outer router shows (streaming/OuterLanCopy.h). Set and cleared with
+// g_ControlTunnel, on the main thread.
+static std::function<QString()> g_HousePublicIpv4;
 
 // Whether the stream this config starts goes on the server's shared ports
 // rather than on a socket of its own: the mux is in use and reads well, and
@@ -1871,6 +1876,24 @@ static QJsonObject withSharedPortsAnnounced(QJsonObject cfg)
     if (cfg["iceTcp"].toBool()) cfg["iceMuxTcp"] = true;
     if (!g_StreamMuxPorts) return cfg;
     const IceMuxPorts::Announced announced = g_StreamMuxPorts->announced();
+    // The router sits behind another one: its outside address and the ports
+    // it forwards, with this house's public IPv4, for the copies a browser
+    // behind the same outer router gets (RelayBase::setOuterLanCopies). Only
+    // while this host knows that address.
+    if (!announced.outerLanIp.isEmpty() && g_HousePublicIpv4) {
+        const QString house = g_HousePublicIpv4();
+        if (mw::tcp443::publicIpv4(house)) {
+            QJsonArray lanPorts, lanTcpPorts;
+            for (const uint16_t port : announced.outerLanPorts)
+                lanPorts.append(static_cast<int>(port));
+            for (const uint16_t port : announced.outerLanTcpPorts)
+                lanTcpPorts.append(static_cast<int>(port));
+            cfg["iceMuxOuterLan"] = QJsonObject{{"ip", announced.outerLanIp},
+                                                {"house", house},
+                                                {"ports", lanPorts},
+                                                {"tcpPorts", lanTcpPorts}};
+        }
+    }
     if (announced.ports.isEmpty()) return cfg;
     QJsonArray ports, tcpPorts;
     for (const uint16_t port : announced.ports)
@@ -10011,12 +10034,18 @@ int main(int argc, char* argv[])
     // This house's public IPv4, from this host's own STUN query: the address a
     // browser behind the same outer router shows (streaming/OuterLanCopy.h)
     controlTunnel.setHousePublicIpv4([&internetAccess]() { return internetAccess.publicIp(); });
+    // The same for the streams on the shared ports (withSharedPortsAnnounced)
+    g_HousePublicIpv4 = [&internetAccess]() { return internetAccess.publicIp(); };
     // What comes in on a shared port for one of its agents is taken by it
     // (the router's TCP 443). Declared after it, gone before it.
     g_ControlTunnel = &controlTunnel;
     struct ControlTunnelForgotten
     {
-        ~ControlTunnelForgotten() { g_ControlTunnel = nullptr; }
+        ~ControlTunnelForgotten()
+        {
+            g_ControlTunnel = nullptr;
+            g_HousePublicIpv4 = nullptr;
+        }
     } controlTunnelForgotten;
     // A device that signed in, or a player holding a live invitation, keeps its
     // tunnel when the introduction server goes away under it (TunnelPeerPolicy).

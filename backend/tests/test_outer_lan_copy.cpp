@@ -11,6 +11,7 @@
  * address and its edges, for UDP and for the passive TCP listener alike.
  */
 
+#include "../src/streaming/HostCandidates.h"
 #include "../src/streaming/OuterLanCopy.h"
 
 #include "test_framework.h"
@@ -150,6 +151,87 @@ void gate()
     CHECK(closed.sent() == 0);
 }
 
+void streamCopyPorts()
+{
+    using mw::ice::LocalCandidate;
+    using mw::ice::outerLanCopyPort;
+    using T = LocalCandidate::Transport;
+    mw::ice::OuterLanView v;
+    v.udpHoles = {48597, 3478};
+    v.tcpHoles = {48597};
+    const auto one = [](T transport, uint16_t port, bool ipv4 = true,
+                        NetClassify::Kind kind = NetClassify::Kind::Private, bool host = true) {
+        LocalCandidate c;
+        c.host = host;
+        c.ipv4 = ipv4;
+        c.kind = kind;
+        c.transport = transport;
+        c.port = port;
+        return c;
+    };
+    // An IPv4 host candidate on a forwarded shared port: copied on that port
+    CHECK(outerLanCopyPort(one(T::Udp, 48597), v) == 48597);
+    CHECK(outerLanCopyPort(one(T::Udp, 3478), v) == 3478);
+    CHECK(outerLanCopyPort(one(T::TcpPassive, 48597), v) == 48597);
+    // Not forwarded in that transport, or not at all: none
+    CHECK(outerLanCopyPort(one(T::TcpPassive, 3478), v) == 0);
+    CHECK(outerLanCopyPort(one(T::Udp, 50000), v) == 0);
+    CHECK(outerLanCopyPort(one(T::Udp, 0), v) == 0);
+    // Never more than that copy: no IPv6, no mesh VPN address, no active or
+    // other TCP, no reflexive or relayed candidate
+    CHECK(outerLanCopyPort(one(T::Udp, 48597, false), v) == 0);
+    CHECK(outerLanCopyPort(one(T::Udp, 48597, true, NetClassify::Kind::Tunnel), v) == 0);
+    CHECK(outerLanCopyPort(one(T::TcpActive, 48597), v) == 0);
+    CHECK(outerLanCopyPort(one(T::TcpOther, 48597), v) == 0);
+    CHECK(outerLanCopyPort(one(T::Udp, 48597, true, NetClassify::Kind::Private, false), v) == 0);
+    // Nothing forwarded: none
+    CHECK(outerLanCopyPort(one(T::Udp, 48597), mw::ice::OuterLanView{}) == 0);
+}
+
+// The stream's way through the rule, as RelayBase takes it: copies at the
+// router's address held, then sent once the browser shows this house's
+// address, and never otherwise. The same gate and the same test as the
+// tunnel's.
+void streamNegotiation()
+{
+    using mw::ice::outerlan::Copy;
+    using mw::ice::outerlan::Gate;
+    using mw::ice::outerlan::remoteShowsOurPublicIpv4;
+    using T = mw::ice::LocalCandidate::Transport;
+    const QString house = QStringLiteral("82.64.1.2");
+    const uint32_t udp = mw::ice::publicCopyKey(T::Udp, 48597);
+    const uint32_t tcp = mw::ice::publicCopyKey(T::TcpPassive, 48597);
+
+    // A browser whose reflexive candidate is this house's address (forged or
+    // not, it gets the copies and nothing more): each copy once
+    {
+        Gate g;
+        CHECK(g.offer(udp, Copy{"udp", "0"}).empty());
+        CHECK(g.offer(udp, Copy{"udp from another address", "0"}).empty());
+        CHECK(g.offer(tcp, Copy{"tcp", "0"}).empty());
+        CHECK(remoteShowsOurPublicIpv4(
+            "candidate:1 1 udp 1686052607 82.64.1.2 51234 typ srflx raddr 0.0.0.0 rport 0", house));
+        CHECK(g.open().size() == 2);
+        CHECK(g.offer(udp, Copy{"udp late", "0"}).empty());
+        CHECK(g.sent() == 2);
+    }
+    // Another reflexive address, or none (host candidates only): the gate
+    // stays shut, nothing goes
+    {
+        Gate g;
+        CHECK(g.offer(udp, Copy{"udp", "0"}).empty());
+        CHECK(!remoteShowsOurPublicIpv4(
+            "candidate:1 1 udp 1686052607 82.64.1.3 51234 typ srflx raddr 0.0.0.0 rport 0", house));
+        CHECK(!remoteShowsOurPublicIpv4("candidate:1 1 udp 2122260223 192.168.1.20 51234 typ host",
+                                        house));
+        CHECK(!g.isOpen() && g.sent() == 0);
+    }
+    // The router's address behind the provider's NAT, or public: no copy of
+    // this kind is ever made (the public copy goes to every peer instead)
+    CHECK(classifyRouterAddress(QStringLiteral("100.64.0.1")) == RouterAddress::None);
+    CHECK(classifyRouterAddress(QStringLiteral("82.64.1.2")) == RouterAddress::Public);
+}
+
 } // namespace
 
 void run_outer_lan_copy_tests()
@@ -158,4 +240,6 @@ void run_outer_lan_copy_tests()
     tunnelDecisions();
     peerBehindOurRouter();
     gate();
+    streamCopyPorts();
+    streamNegotiation();
 }

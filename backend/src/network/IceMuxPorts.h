@@ -132,10 +132,19 @@ public:
         QList<uint16_t> ports;
         /// Of those, the ones the router forwards in TCP too.
         QList<uint16_t> tcpPorts;
+        /// Apart from those: the router's outside address when it is a
+        /// private one (RFC 1918 or link-local: it sits behind another
+        /// router, streaming/OuterLanCopy.h), and the ports it forwards here
+        /// the same way. For a browser behind that same outer router only.
+        /// `publicIp` and `ports` are empty then.
+        QString outerLanIp;
+        QList<uint16_t> outerLanPorts;
+        QList<uint16_t> outerLanTcpPorts;
     };
     /// As of now: asked when a stream starts. No port when the router
     /// forwards none, or its outside address is not known or not public (a
-    /// second NAT in front of it).
+    /// second NAT in front of it); in that last case, the outer-LAN fields
+    /// when the address is RFC 1918 or link-local.
     Announced announced() const;
 
 private:

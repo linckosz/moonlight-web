@@ -367,7 +367,9 @@ void run_ice_mux_ports_tests()
         CHECK(r.ports.start(&why));
         r.router.answer();
         r.router.answer();
-        CHECK(r.ports.announced().ports == (QList<uint16_t>{s1, b1}));
+        const IceMuxPorts::Announced pub = r.ports.announced();
+        CHECK(pub.ports == (QList<uint16_t>{s1, b1}));
+        CHECK(pub.outerLanIp.isEmpty() && pub.outerLanPorts.isEmpty());
         // The router's outside address is a private one, an operator's shared
         // range, link-local, loopback, 0/8 or a documentation range: nothing
         // outside reaches it, nothing is announced at it
@@ -379,6 +381,32 @@ void run_ice_mux_ports_tests()
             CHECK(r.ports.announced().tcpPorts.isEmpty());
             CHECK(r.ports.announced().publicIp.isEmpty());
         }
+        // RFC 1918 or link-local: the same ports, apart, at that address, for
+        // a browser behind the same outer router only
+        for (const char* lan :
+             {"192.168.1.2", "10.0.0.2", "172.16.5.4", "172.31.255.254", "169.254.1.1"}) {
+            r.router.ip = QString::fromLatin1(lan);
+            const IceMuxPorts::Announced a = r.ports.announced();
+            CHECK(a.outerLanIp == r.router.ip);
+            CHECK(a.outerLanPorts == pub.ports);
+            CHECK(a.outerLanTcpPorts == pub.tcpPorts);
+        }
+        // Anything else: nothing at the router's address for that browser
+        for (const char* other : {"100.64.0.1", "100.127.255.254", "127.0.0.1", "0.1.2.3",
+                                  "192.0.2.10", "", "fd00::1"}) {
+            r.router.ip = QString::fromLatin1(other);
+            const IceMuxPorts::Announced a = r.ports.announced();
+            CHECK(a.outerLanIp.isEmpty() && a.outerLanPorts.isEmpty() &&
+                  a.outerLanTcpPorts.isEmpty());
+            CHECK(a.ports.isEmpty() && a.publicIp.isEmpty());
+        }
+        // Just outside 172.16/12: public addresses, announced as such
+        for (const char* edge : {"172.15.255.255", "172.32.0.1"}) {
+            r.router.ip = QString::fromLatin1(edge);
+            const IceMuxPorts::Announced a = r.ports.announced();
+            CHECK(a.outerLanIp.isEmpty() && a.outerLanPorts.isEmpty());
+            CHECK(a.publicIp == r.router.ip && a.ports == pub.ports);
+        }
         // The holes stay held and the ports serve: only the announcement went
         CHECK(r.router.holes[kStandard] == s1 && r.router.holes[kBlock] == b1);
         CHECK(r.mux.port(kStandard) == s1 && r.mux.port(kBlock) == b1);
@@ -388,6 +416,7 @@ void run_ice_mux_ports_tests()
         r.router.ip = QStringLiteral("1.2.3.4");
         CHECK(r.ports.announced().ports == (QList<uint16_t>{s1, b1}));
         CHECK(r.ports.announced().publicIp == QStringLiteral("1.2.3.4"));
+        CHECK(r.ports.announced().outerLanIp.isEmpty());
     }
 
     SECTION("IceMuxPorts: a neighbour on the block port, and the mux moves up the block");

@@ -158,6 +158,29 @@ inline CandidateVerdict hostCandidateVerdict(const LocalCandidate& c, const Cand
     return out;
 }
 
+/// The shared ports a router forwards here when its outside address is a
+/// private one: it sits behind another router (OuterLanCopy.h). Each is
+/// forwarded to the same number.
+struct OuterLanView
+{
+    std::vector<uint16_t> udpHoles;
+    std::vector<uint16_t> tcpHoles;
+};
+
+/// The port of a copy at that router's outside address, 0 for none: an IPv4
+/// host candidate, never a mesh VPN one, in UDP or passive TCP, on a shared
+/// port the router forwards in that transport. Nothing else of the host is
+/// copied there. Whether the copy goes out at all is the gate's
+/// (OuterLanCopy.h): to a browser behind the same outer router only.
+inline uint16_t outerLanCopyPort(const LocalCandidate& c, const OuterLanView& v)
+{
+    using Transport = LocalCandidate::Transport;
+    if (!c.host || !c.ipv4 || c.kind == NetClassify::Kind::Tunnel) return 0;
+    if (c.transport == Transport::Udp) return publicPortFor(c.port, true, 0, v.udpHoles);
+    if (c.transport == Transport::TcpPassive) return publicPortFor(c.port, true, 0, v.tcpHoles);
+    return 0;
+}
+
 /// What a copy at the public address is known by: one per transport and port,
 /// however many of the host's addresses copy to it. The copy on TCP 443 has
 /// its own (a passive TCP one, on 443).

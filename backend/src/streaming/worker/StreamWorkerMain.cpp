@@ -609,6 +609,9 @@ int runStreamWorker(QCoreApplication& app)
         // And which of them the router forwards, for what the stream announces.
         if (shared) {
             mw::icemuxclient::setPublic(cfg["iceMuxPublic"].toObject());
+            // Or, the router sitting behind another one, which it forwards at
+            // its private outside address (for a browser behind that one only)
+            mw::icemuxclient::setOuterLan(cfg["iceMuxOuterLan"].toObject());
         } else {
             emitEvent({{QStringLiteral("event"), QStringLiteral("iceMux")},
                        {QStringLiteral("op"), QStringLiteral("refused")}});

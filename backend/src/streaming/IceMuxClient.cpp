@@ -18,6 +18,7 @@
 #include "IceMuxClient.h"
 #include "IceCredentials.h"
 #include "IceMuxHandles.h"
+#include "OuterLanCopy.h"
 
 #include <QByteArray>
 #include <QCoreApplication>
@@ -53,7 +54,8 @@ struct State
     std::vector<uint16_t> ports;   // the port of each
     quint16 hopPort = 0;
     bool agentOpen = false;
-    Public announced; // what the router forwards of them, see setPublic()
+    Public announced;  // what the router forwards of them, see setPublic()
+    OuterLan outerLan; // see setOuterLan()
 
     // TCP on the shared ports: the server takes the connections, and this
     // worker is handed them
@@ -434,6 +436,36 @@ bool tcpAvailable()
     return !s.shared.empty() && s.tcp;
 }
 
+namespace {
+
+/// Of the ports in `list`, the ones this worker sends from, once each: only
+/// those can be one of its candidates
+std::vector<uint16_t> portsOfMine(const State& s, const QJsonValue& list)
+{
+    std::vector<uint16_t> kept;
+    for (const QJsonValue& v : list.toArray()) {
+        const int port = v.toInt();
+        if (port <= 0 || port > 65535) continue;
+        const auto one = static_cast<uint16_t>(port);
+        const bool has = std::find(s.ports.cbegin(), s.ports.cend(), one) != s.ports.cend();
+        const bool twice = std::find(kept.cbegin(), kept.cend(), one) != kept.cend();
+        if (has && !twice) kept.push_back(one);
+    }
+    return kept;
+}
+
+/// Of the ports in `tcp`, the ones in `udp` too: in TCP, a port the router
+/// forwards in UDP too and no other
+std::vector<uint16_t> alsoInUdp(const std::vector<uint16_t>& tcp, const std::vector<uint16_t>& udp)
+{
+    std::vector<uint16_t> out;
+    for (const uint16_t port : tcp)
+        if (std::find(udp.cbegin(), udp.cend(), port) != udp.cend()) out.push_back(port);
+    return out;
+}
+
+} // namespace
+
 void setPublic(const QJsonObject& announced)
 {
     State& s = state();
@@ -445,25 +477,10 @@ void setPublic(const QJsonObject& announced)
     QHostAddress address;
     if (!address.setAddress(ip) || address.protocol() != QAbstractSocket::IPv4Protocol) return;
     Public out;
-    // Only a port this worker sends from can be one of its candidates
-    const auto mine = [&s](const QJsonValue& list) {
-        std::vector<uint16_t> kept;
-        for (const QJsonValue& v : list.toArray()) {
-            const int port = v.toInt();
-            if (port <= 0 || port > 65535) continue;
-            const auto one = static_cast<uint16_t>(port);
-            const bool has = std::find(s.ports.cbegin(), s.ports.cend(), one) != s.ports.cend();
-            const bool twice = std::find(kept.cbegin(), kept.cend(), one) != kept.cend();
-            if (has && !twice) kept.push_back(one);
-        }
-        return kept;
-    };
-    out.ports = mine(announced.value(QStringLiteral("ports")));
+    out.ports = portsOfMine(s, announced.value(QStringLiteral("ports")));
     if (out.ports.empty()) return;
-    // In TCP, a port the router forwards in UDP too and no other
-    for (const uint16_t port : mine(announced.value(QStringLiteral("tcpPorts"))))
-        if (std::find(out.ports.cbegin(), out.ports.cend(), port) != out.ports.cend())
-            out.tcpPorts.push_back(port);
+    out.tcpPorts =
+        alsoInUdp(portsOfMine(s, announced.value(QStringLiteral("tcpPorts"))), out.ports);
     // TCP 443 leads to one of those, or to nothing this worker listens for
     const int by443 = announced.value(QStringLiteral("tcp443")).toInt();
     if (by443 > 0 && by443 <= 65535 &&
@@ -479,6 +496,37 @@ Public publicPorts()
     State& s = state();
     const std::lock_guard<std::mutex> lock(s.lock);
     return s.announced;
+}
+
+void setOuterLan(const QJsonObject& told)
+{
+    State& s = state();
+    const std::lock_guard<std::mutex> lock(s.lock);
+    s.outerLan = OuterLan{};
+    if (s.shared.empty()) return;
+    // Both go into what a candidate is judged by, or into a candidate: the
+    // router's an RFC 1918 or link-local IPv4 in figures, the house's a public
+    // IPv4, and nothing else (streaming/OuterLanCopy.h)
+    const QString ip = told.value(QStringLiteral("ip")).toString();
+    const QString house = told.value(QStringLiteral("house")).toString();
+    if (mw::ice::outerlan::classifyRouterAddress(ip) !=
+            mw::ice::outerlan::RouterAddress::OuterLan ||
+        !mw::tcp443::publicIpv4(house))
+        return;
+    OuterLan out;
+    out.ports = portsOfMine(s, told.value(QStringLiteral("ports")));
+    if (out.ports.empty()) return;
+    out.tcpPorts = alsoInUdp(portsOfMine(s, told.value(QStringLiteral("tcpPorts"))), out.ports);
+    out.ip = ip.toStdString();
+    out.house = house.toStdString();
+    s.outerLan = std::move(out);
+}
+
+OuterLan outerLan()
+{
+    State& s = state();
+    const std::lock_guard<std::mutex> lock(s.lock);
+    return s.outerLan;
 }
 
 std::optional<rtc::IceSharedSockets> openAgent(bool tcp)

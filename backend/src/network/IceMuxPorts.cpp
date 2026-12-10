@@ -234,23 +234,30 @@ IceMuxPorts::Announced IceMuxPorts::announced() const
 {
     Announced out;
     if (!m_InUse) return out;
-    out.publicIp = m_Router.publicIp();
+    const QString routerIp = m_Router.publicIp();
     // Behind a second NAT the router's outside address is a private one that
-    // nothing outside reaches: nothing is announced at it. The holes stay
-    // held; each shared port's own STUN answer gives the browser its address.
-    // The same rule as the tunnel's (streaming/OuterLanCopy.h).
-    if (mw::ice::outerlan::classifyRouterAddress(out.publicIp) !=
-        mw::ice::outerlan::RouterAddress::Public) {
-        out.publicIp.clear();
-        return out;
-    }
+    // nothing on the Internet reaches: nothing is announced at it for every
+    // browser. The holes stay held; each shared port's own STUN answer gives
+    // the browser its address. An RFC 1918 or link-local one is reached from
+    // the outer router's network: given apart, for a browser there only. The
+    // same rule as the tunnel's (streaming/OuterLanCopy.h).
+    const mw::ice::outerlan::RouterAddress kind =
+        mw::ice::outerlan::classifyRouterAddress(routerIp);
+    if (kind == mw::ice::outerlan::RouterAddress::None) return out;
+    const bool outerLan = kind == mw::ice::outerlan::RouterAddress::OuterLan;
+    QList<uint16_t>& ports = outerLan ? out.outerLanPorts : out.ports;
+    QList<uint16_t>& tcpPorts = outerLan ? out.outerLanTcpPorts : out.tcpPorts;
     for (int which = 0; which < IceMux::kRoles; ++which) {
         // The hole and the port that serves are one number, or the hole is
         // not this port's: nothing is announced on a guess.
         const uint16_t port = m_Router.hole(which);
         if (port == 0 || port != m_Mux.port(which)) continue;
-        out.ports.append(port);
-        if (m_Router.holeTcp(which)) out.tcpPorts.append(port);
+        ports.append(port);
+        if (m_Router.holeTcp(which)) tcpPorts.append(port);
     }
+    if (!outerLan)
+        out.publicIp = routerIp;
+    else if (!ports.isEmpty())
+        out.outerLanIp = routerIp;
     return out;
 }

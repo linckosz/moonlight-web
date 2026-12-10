@@ -262,6 +262,7 @@ void RelayBase::emitLocalCandidate(const rtc::Candidate& candidate, const char* 
 
     const std::string mid = candidate.mid();
     if (verdict.asIs) emit signalingIceCandidate(std::string(candidate.candidate()), mid);
+    if (!m_OuterLanIp.empty()) offerOuterLanCopy(candidate, local, logTag);
     if (verdict.publicPort == 0) return;
 
     // One copy per transport and port: the host's other addresses copy to the
@@ -305,10 +306,77 @@ void RelayBase::emitLocalCandidate(const rtc::Candidate& candidate, const char* 
     }
 }
 
+void RelayBase::setOuterLanCopies(const std::string& routerIp, const std::string& housePublicIpv4,
+                                  std::vector<uint16_t> udpHoles, std::vector<uint16_t> tcpHoles)
+{
+    m_OuterLanIp.clear();
+    m_HousePublicIpv4.clear();
+    m_OuterLanView = {};
+    const QString router = QString::fromStdString(routerIp);
+    const QString house = QString::fromStdString(housePublicIpv4);
+    if (mw::ice::outerlan::classifyRouterAddress(router) !=
+            mw::ice::outerlan::RouterAddress::OuterLan ||
+        !mw::tcp443::publicIpv4(house) || udpHoles.empty())
+        return;
+    m_OuterLanIp = routerIp;
+    m_HousePublicIpv4 = housePublicIpv4;
+    m_OuterLanView.udpHoles = std::move(udpHoles);
+    m_OuterLanView.tcpHoles = std::move(tcpHoles);
+    qInfo() << "[Relay] The router sits behind another one: its shared ports are copied at its"
+            << "address for a browser behind the same outer router only";
+}
+
+void RelayBase::offerOuterLanCopy(const rtc::Candidate& candidate,
+                                  const mw::ice::LocalCandidate& local, const char* logTag)
+{
+    const uint16_t port = mw::ice::outerLanCopyPort(local, m_OuterLanView);
+    if (port == 0) return;
+    mw::ice::outerlan::Copy copy;
+    try {
+        rtc::Candidate moved = candidate;
+        moved.changeAddress(m_OuterLanIp, port);
+        // A reflexive address's priority, as the copy at a public address: a
+        // browser on the inner network keeps its direct pair first
+        copy.candidate =
+            mw::ice::withPriority(moved.candidate(), mw::ice::srflxPriority(candidate.priority()));
+        copy.mid = candidate.mid();
+    } catch (const std::exception& e) {
+        qWarning() << logTag << "Failed to copy a candidate at the router's address:" << e.what();
+        return;
+    }
+    std::vector<mw::ice::outerlan::Copy> out;
+    {
+        std::lock_guard lock(m_CopiesLock);
+        out = m_OuterLanGate.offer(mw::ice::publicCopyKey(local.transport, port), std::move(copy));
+    }
+    for (const mw::ice::outerlan::Copy& c : out)
+        emit signalingIceCandidate(c.candidate, c.mid);
+}
+
+void RelayBase::noteRemoteCandidate(const std::string& line, const char* logTag)
+{
+    if (m_OuterLanIp.empty()) return;
+    if (!mw::ice::outerlan::remoteShowsOurPublicIpv4(line,
+                                                     QString::fromStdString(m_HousePublicIpv4)))
+        return;
+    std::vector<mw::ice::outerlan::Copy> out;
+    {
+        std::lock_guard lock(m_CopiesLock);
+        if (m_OuterLanGate.isOpen()) return;
+        out = m_OuterLanGate.open();
+    }
+    for (const mw::ice::outerlan::Copy& c : out)
+        emit signalingIceCandidate(c.candidate, c.mid);
+    // A count, no address
+    qInfo() << logTag << "A browser behind the same outer router:" << out.size()
+            << "candidate(s) copied at the router's address";
+}
+
 void RelayBase::forgetPublicCopies()
 {
     std::lock_guard lock(m_CopiesLock);
     m_CopiesSent.clear();
+    m_OuterLanGate = {};
 }
 
 bool RelayBase::firstPublicCopy(uint32_t key)

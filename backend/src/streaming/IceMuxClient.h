@@ -100,6 +100,26 @@ struct Public
 };
 Public publicPorts();
 
+/// The config line's "iceMuxOuterLan", {"ip": "…", "house": "…", "ports":
+/// […], "tcpPorts": […]}: the router sits behind another one, at the private
+/// address "ip"; the shared ports it forwards there, each to itself; and this
+/// house's public IPv4, which a browser behind the same outer router shows
+/// (RelayBase::setOuterLanCopies). After configure(); kept only for the ports
+/// this worker has, an "ip" that is RFC 1918 or link-local and a public
+/// "house".
+void setOuterLan(const QJsonObject& told);
+
+struct OuterLan
+{
+    std::string ip;
+    std::string house;
+    std::vector<uint16_t> ports;
+    /// Of those, the ones it forwards in TCP too.
+    std::vector<uint16_t> tcpPorts;
+};
+/// Nothing (an empty ip) when the server said nothing usable.
+OuterLan outerLan();
+
 /// A new ICE agent on the shared sockets: its feed and its credentials, and
 /// the server told about them. Nothing when the feed cannot be made. With
 /// `tcp` (and tcpAvailable()) the agent expects a TCP connection from now on:
