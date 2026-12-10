@@ -77,6 +77,29 @@ void testGarbageIsNot()
                                           ownAddresses()));
 }
 
+// The word the admin page gets for the router's own outside address
+// (InternetAccessManager::statusJson, "router_address_kind").
+void testRouterAddressKind()
+{
+    auto kind = [](const char* ip) {
+        return QString::fromLatin1(NetClassify::routerAddressKind(QString::fromLatin1(ip)));
+    };
+    CHECK(kind("203.0.113.7") == QLatin1String("public"));
+    CHECK(kind("10.0.0.2") == QLatin1String("private"));
+    CHECK(kind("172.20.1.1") == QLatin1String("private"));
+    CHECK(kind("192.168.1.1") == QLatin1String("private"));
+    CHECK(kind("169.254.3.4") == QLatin1String("private"));
+    CHECK(kind("100.64.0.1") == QLatin1String("operator"));
+    CHECK(kind("100.127.255.254") == QLatin1String("operator"));
+    // Just outside 100.64/10 and 172.16/12: public.
+    CHECK(kind("100.128.0.1") == QLatin1String("public"));
+    CHECK(kind("172.32.0.1") == QLatin1String("public"));
+    // Nothing, or what does not parse, is never called public.
+    CHECK(kind("") == QLatin1String("unknown"));
+    CHECK(kind("router") == QLatin1String("unknown"));
+    CHECK(kind("300.1.1.1") == QLatin1String("unknown"));
+}
+
 } // namespace
 
 void run_net_classify_tests()
@@ -86,4 +109,5 @@ void run_net_classify_tests()
     testSameIpv6PrefixIsOurNetwork();
     testNonGlobalAddressesNeverMatch();
     testGarbageIsNot();
+    testRouterAddressKind();
 }

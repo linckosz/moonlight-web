@@ -22,6 +22,7 @@
 #include "UPNPClient.h"
 #include "common/Edition.h"
 #include "server/AppSettings.h"
+#include "server/NetClassify.h"
 
 #include <QHostAddress>
 #include <QJsonArray>
@@ -366,6 +367,17 @@ QJsonObject InternetAccessManager::statusJson() const
     // in front): a notice for the admin page, never an error. A yes or a no,
     // with no address in it, so the remote view can keep it too.
     obj[QStringLiteral("behind_another_nat")] = m_BehindAnotherNat;
+    // What kind of outside address the router reports for itself, once it
+    // answers over UPnP: "public", "private" (a second router in front of it),
+    // "operator" (the provider's NAT) or "unknown". The admin page puts it
+    // together with how far the shared ports reach, to say when the link may
+    // not work from outside or from this home network (frontend LinkReach.js).
+    // A word, like the notice above: the address itself is never given here.
+    const bool routerAnswers =
+        m_Settings->upnpEnabled() && m_RouterPorts &&
+        m_RouterPorts->gatewayState() == RouterPortAllocator::GatewayState::Ready;
+    obj[QStringLiteral("router_address_kind")] = QLatin1String(
+        routerAnswers ? NetClassify::routerAddressKind(m_RouterPorts->publicIp()) : "unknown");
     if (!m_LastError.isEmpty()) obj[QStringLiteral("last_error")] = m_LastError;
 
     return obj;

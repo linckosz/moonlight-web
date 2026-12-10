@@ -50,6 +50,7 @@ function internetInfoLine(root, test) {
     return box ? [...box.querySelectorAll(':scope > p')].find(test) || null : null;
 }
 import { titleVersionHtml } from './titleVersion.js';
+import { linkReach, linkReachWarns, LINK_REACH_TEXT } from '../util/LinkReach.js';
 
 export class AdminView {
     // Backend statusJson "phase" values that mean activation is still running.
@@ -158,6 +159,7 @@ export class AdminView {
         this._availableTransports = [];
         this._upnpAvailable = false;
         this._behindAnotherNat = false; // the router's own address is not the public one
+        this._routerAddressKind = 'unknown'; // a word for it (LinkReach.js), never the address
         // Off in server.json: the router is never asked, which is not the
         // same thing as a router that did not answer.
         this._upnpEnabled = true;
@@ -437,6 +439,10 @@ export class AdminView {
             // CGNAT or another router in front: shown as a notice, and never a
             // reason to untick the box below (last_error is).
             this._behindAnotherNat = status.behind_another_nat === true;
+            this._routerAddressKind =
+                typeof status.router_address_kind === 'string'
+                    ? status.router_address_kind
+                    : 'unknown';
             this._upnpEnabled = status.upnp_enabled !== false;
             this._customDomain = status.custom_domain === true;
             this._mediaPortFirst = status.media_port_first || this._mediaPortFirst;
@@ -929,7 +935,36 @@ export class AdminView {
         }
         zone.outerHTML = this._renderRouterPortBoxes();
         this._bindRouterPortBoxes();
+        // A new verdict on the shared ports can change what is said under the link.
+        const note = this.container.querySelector('#rendezvous-note');
+        if (note) note.outerHTML = this._renderRendezvousNote();
         this._applyViewMode();
+    }
+
+    // The line under the link (LINKALERT): whether the line to the rendezvous
+    // is up, and, when what the page knows says the link may not work from
+    // outside or from this home network, one more line saying so. The "from
+    // anywhere" sentence is not said then (LinkReach.js). The line needs the
+    // shared ports' verdict, which only the admin on this machine gets.
+    _renderRendezvousNote() {
+        const state = linkReach(this._sharedPortsReach, this._routerAddressKind);
+        const warns = linkReachWarns(state);
+        const status = this._rendezvousError
+            ? `<span class="text-danger">${t('admin.rendezvousHalted', {
+                  reason: this.esc(this._rendezvousError),
+              })}</span>`
+            : !this._rendezvousOnline
+              ? t('admin.rendezvousOffline')
+              : t(warns ? 'admin.rendezvousLeads' : 'admin.rendezvousReady');
+        return `
+                                <div id="rendezvous-note">
+                                    <p class="admin-url-note">${status}</p>
+                                    ${
+                                        warns
+                                            ? `<p class="admin-url-note" id="link-reach" data-state="${state}">${t(LINK_REACH_TEXT[state])}</p>`
+                                            : ''
+                                    }
+                                </div>`;
     }
 
     _bindRouterPortBoxes() {
@@ -1319,15 +1354,7 @@ export class AdminView {
                                     <button class="btn btn-secondary" id="btn-copy-rdv"
                                             type="button">${t('common.copy')}</button>
                                 </div>
-                                <p class="admin-url-note">${
-                                    this._rendezvousError
-                                        ? `<span class="text-danger">${t('admin.rendezvousHalted', {
-                                              reason: this.esc(this._rendezvousError),
-                                          })}</span>`
-                                        : !this._rendezvousOnline
-                                          ? t('admin.rendezvousOffline')
-                                          : t('admin.rendezvousReady')
-                                }</p>
+                                ${this._renderRendezvousNote()}
                                 ${this._renderHostCode()}
                     `
                             : ''

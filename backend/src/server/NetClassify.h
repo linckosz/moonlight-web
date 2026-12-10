@@ -164,4 +164,21 @@ inline const char* toString(Kind k)
     return "unknown";
 }
 
+/// What kind of outside address the router reports for itself (UPnP), as the
+/// admin page reads it next to the link: "public"; "private" (10/8, 172.16/12,
+/// 192.168/16, link-local: this router sits behind another one); "operator"
+/// (100.64/10: the provider's own NAT); "unknown" when there is no address or
+/// it does not parse. A word only: the address itself is never handed on.
+inline const char* routerAddressKind(const QString& routerIp)
+{
+    if (routerIp.isEmpty() || QHostAddress(routerIp).isNull()) return "unknown";
+    switch (classify(routerIp)) {
+    case Kind::Loopback:
+    case Kind::Private: return "private";
+    case Kind::Tunnel: return "operator";
+    case Kind::Public: return "public";
+    }
+    return "unknown";
+}
+
 } // namespace NetClassify
