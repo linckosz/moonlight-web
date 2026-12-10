@@ -227,6 +227,9 @@ private slots:
 
     // mDNS
     void onMdnsServiceAdded(const QMdnsEngine::Service& service);
+    // The window's timer: closes it, or gives pending name resolutions one
+    // more window's time first (once).
+    void onMdnsWindowEnd();
     void onMdnsResolved(MdnsPendingComputer* computer, const QVector<QHostAddress>& addresses);
 
 private:
@@ -307,6 +310,11 @@ private:
     // Services seen since the current mDNS window opened — reported when it
     // closes, so a scan that found nothing says so.
     int m_MdnsSeenThisWindow = 0;
+    // Services left for the next window because kPendingMax resolutions were
+    // already under way (MdnsSelf.h); said once per window.
+    int m_MdnsDroppedThisWindow = 0;
+    // The window was already given more time for pending resolutions.
+    bool m_MdnsWindowExtended = false;
 
     // Backup polling timer — forces full refresh every 30s regardless of tracking state
     QTimer* m_BackupPollTimer = nullptr;

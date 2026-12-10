@@ -64,6 +64,8 @@ void run_send_pacer_tests();
 void run_mwsr_zone_block_tests();
 void run_link_loss_tests();
 void run_annexb_filler_tests();
+void run_annexb_nal_tests();
+void run_mdns_self_tests();
 void run_link_freeze_log_tests();
 void run_host_uplink_tests();
 void run_host_upload_cap_tests();
@@ -275,6 +277,8 @@ int main(int argc, char** argv)
     run_mwsr_zone_block_tests();
     run_link_loss_tests();
     run_annexb_filler_tests();
+    run_annexb_nal_tests();
+    run_mdns_self_tests();
     run_link_freeze_log_tests();
     run_host_uplink_tests();
     run_host_upload_cap_tests();

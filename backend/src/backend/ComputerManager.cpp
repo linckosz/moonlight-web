@@ -37,6 +37,7 @@
 #include "IdentityManager.h"
 #include "SunshineInstaller.h"
 #include "common/Logger.h"
+#include "MdnsSelf.h"
 #include "server/AppSettings.h"
 #include "server/HostAppImage.h"
 
@@ -50,6 +51,7 @@ extern "C" {
 #include <qmdnsengine/resolver.h>
 
 #include <QHostInfo>
+#include <QMetaEnum>
 #include <QStringList>
 #include <QJsonObject>
 #include <QJsonDocument>
@@ -178,7 +180,11 @@ private:
     QMdnsEngine::Server* m_Server;
     QMdnsEngine::Resolver* m_Resolver = nullptr;
     QVector<QHostAddress> m_Addresses;
-    int m_Retries = 3;
+    int m_Retries = kTries - 1;
+
+public:
+    /// Lookups of the name, 2 s each, before the host is given up for this window.
+    static constexpr int kTries = 4;
 };
 
 // ============================================================================
@@ -306,7 +312,7 @@ void ComputerManager::init()
     // Single-shot timer that closes each mDNS discovery window and frees 5353.
     m_MdnsWindowTimer = new QTimer(this);
     m_MdnsWindowTimer->setSingleShot(true);
-    connect(m_MdnsWindowTimer, &QTimer::timeout, this, &ComputerManager::stopMdnsDiscovery);
+    connect(m_MdnsWindowTimer, &QTimer::timeout, this, &ComputerManager::onMdnsWindowEnd);
 
     // NOTE: mDNS is NOT started at boot. Binding UDP 5353 at idle steals mDNS
     // traffic from any other client on the same machine (Moonlight Qt, or
@@ -918,9 +924,24 @@ void ComputerManager::startMdnsDiscovery()
             &ComputerManager::onMdnsServiceAdded);
 
     m_MdnsSeenThisWindow = 0;
+    m_MdnsDroppedThisWindow = 0;
+    m_MdnsWindowExtended = false;
     m_MdnsActive = true;
     m_MdnsWindowTimer->start(MDNS_DISCOVERY_WINDOW_MS);
     Logger::info("[NETWORK] mDNS discovery window opened — UDP 5353 bound (_nvstream._tcp.local.)");
+}
+
+void ComputerManager::onMdnsWindowEnd()
+{
+    // A name still being resolved when the window ends gets one more window's
+    // time (its own tries last no longer than that), once; then the window
+    // closes whatever is left.
+    if (!m_PendingResolutions.isEmpty() && !m_MdnsWindowExtended) {
+        m_MdnsWindowExtended = true;
+        m_MdnsWindowTimer->start(MdnsPendingComputer::kTries * 2000);
+        return;
+    }
+    stopMdnsDiscovery();
 }
 
 void ComputerManager::stopMdnsDiscovery()
@@ -929,6 +950,10 @@ void ComputerManager::stopMdnsDiscovery()
 
     // Cancel pending hostname resolutions first — they hold a pointer to the
     // mDNS server and must not outlive it.
+    if (!m_PendingResolutions.isEmpty())
+        Logger::info(QString("[NETWORK] mDNS: discovery window closed with %1 resolution(s) "
+                             "still pending")
+                         .arg(m_PendingResolutions.size()));
     qDeleteAll(m_PendingResolutions);
     m_PendingResolutions.clear();
 
@@ -947,6 +972,25 @@ void ComputerManager::onMdnsServiceAdded(const QMdnsEngine::Service& service)
 {
     m_MdnsSeenThisWindow++;
     Logger::info(QString("mDNS host discovered: %1").arg(QString::fromUtf8(service.hostname())));
+
+    // This machine's own Sunshine: asked on the loopback address, at
+    // Sunshine's HTTP port, without resolving its name (MdnsSelf.h).
+    if (MdnsSelf::askedOnLoopback(service.hostname(), service.port(), QHostInfo::localHostName())) {
+        tryAddHostFromAddress(
+            NvAddress(QHostAddress(QHostAddress::LocalHost), MdnsSelf::kSunshineHttpPort), true,
+            QString::fromUtf8(service.hostname()));
+        return;
+    }
+
+    // Resolutions run at the same time are capped; one beyond the cap waits
+    // for the next window.
+    if (m_PendingResolutions.size() >= MdnsSelf::kPendingMax) {
+        if (m_MdnsDroppedThisWindow++ == 0)
+            Logger::info(QString("[NETWORK] mDNS: %1 name resolutions already under way — "
+                                 "further hosts wait for the next window")
+                             .arg(MdnsSelf::kPendingMax));
+        return;
+    }
 
     MdnsPendingComputer* pending = new MdnsPendingComputer(m_MdnsServer, service);
     connect(pending, &MdnsPendingComputer::resolvedHost, this, &ComputerManager::onMdnsResolved);
@@ -997,6 +1041,10 @@ void ComputerManager::onMdnsResolved(MdnsPendingComputer* computer,
     if (!best.isNull()) {
         NvAddress nvAddr(best, computer->port());
         tryAddHostFromAddress(nvAddr, true, computer->hostname());
+    } else {
+        Logger::info(QString("[NETWORK] mDNS: a host was seen but no IPv4 address came back "
+                             "for its name (%1 tries)")
+                         .arg(MdnsPendingComputer::kTries));
     }
 
     computer->deleteLater();
@@ -1013,7 +1061,14 @@ void ComputerManager::tryAddHostFromAddress(const NvAddress& addr, bool fromMdns
     QNetworkReply* reply = m_Http->getServerInfoAsync(addr, clientUniqueId());
 
     connect(reply, &QNetworkReply::finished, this, [this, reply, addr]() {
-        if (reply->error() == QNetworkReply::NoError) {
+        if (reply->error() != QNetworkReply::NoError) {
+            // The kind of failure only: no name, no address.
+            Logger::info(QString("[NETWORK] mDNS: a host seen on the network did not answer "
+                                 "its serverinfo request (%1)")
+                             .arg(QString::fromLatin1(
+                                 QMetaEnum::fromType<QNetworkReply::NetworkError>().valueToKey(
+                                     reply->error()))));
+        } else {
             QString xml = QString::fromUtf8(reply->readAll());
 
             try {
