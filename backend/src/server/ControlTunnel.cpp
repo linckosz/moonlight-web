@@ -32,6 +32,7 @@
 #include "server/HttpServer.h"
 #include "server/InternetAccessOff.h"
 #include "server/TunnelPeerPolicy.h"
+#include "streaming/HostCandidates.h"
 #include "streaming/IceCredentials.h"
 #include "streaming/IcePriority.h"
 #include "streaming/IceUdpDrop.h"
@@ -572,6 +573,7 @@ void ControlTunnel::buildPeerConnection(Peer& p)
     // program held the hole's port — the service beside a --dev instance, on
     // one machine.
     const int attempt = ++p.attempt;
+    p.outerLan = mw::ice::outerlan::Gate{};
     const bool dropUdp = p.dropUdp;
 
     p.pc->onLocalDescription([this, id, attempt, dropUdp](const rtc::Description& sdp) {
@@ -618,12 +620,18 @@ void ControlTunnel::buildPeerConnection(Peer& p)
         // whose listener shares the UDP socket's port (the router maps that
         // port's TCP side too): IPv6 traverses no NAT and needs no rewrite, an
         // active TCP candidate is never dialled, and an unresolved mDNS
-        // candidate has no address to compare. Nothing new is disclosed either
-        // — the reflexive candidate already carries this exact address.
+        // candidate has no address to compare.
+        //
+        // What the router's address allows (streaming/OuterLanCopy.h): a public
+        // one, a copy for every browser; a private one (a second router in
+        // front), a copy held for a browser behind that same outer router;
+        // anything else, no copy.
         const bool tcp = candidate.transportType() == rtc::Candidate::TransportType::TcpPassive;
+        const mw::ice::outerlan::TunnelCopy use =
+            mw::ice::outerlan::tunnelCopy(QString::fromStdString(publicIP), tcp);
+        const bool held = use.held;
         std::string publicCand;
-        if (!publicIP.empty() && mappedPort != 0 &&
-            candidate.type() == rtc::Candidate::Type::Host &&
+        if (use.copy && mappedPort != 0 && candidate.type() == rtc::Candidate::Type::Host &&
             (candidate.transportType() == rtc::Candidate::TransportType::Udp || tcp)) {
             const auto addr = candidate.address();
             const bool isIpv4 =
@@ -648,7 +656,7 @@ void ControlTunnel::buildPeerConnection(Peer& p)
         // thread, which decides below. Last of this connection's candidates:
         // a browser that gets through any other way never ends on it.
         std::string by443Cand;
-        if (tcp && !publicIP.empty() && candidate.type() == rtc::Candidate::Type::Host) {
+        if (use.by443 && candidate.type() == rtc::Candidate::Type::Host) {
             const auto addr = candidate.address();
             if (addr.has_value() && QHostAddress(QString::fromStdString(*addr)).protocol() ==
                                         QAbstractSocket::IPv4Protocol) {
@@ -665,7 +673,8 @@ void ControlTunnel::buildPeerConnection(Peer& p)
 
         QMetaObject::invokeMethod(
             this,
-            [this, id, attempt, cand, mid, publicCand, by443Cand, tcp, publicIP, mappedPort]() {
+            [this, id, attempt, cand, mid, publicCand, by443Cand, tcp, held, publicIP,
+             mappedPort]() {
                 Peer* pp = peer(id);
                 if (!pp || pp->attempt != attempt) return;
                 const auto send = [this, &id, &mid](const std::string& line) {
@@ -675,6 +684,20 @@ void ControlTunnel::buildPeerConnection(Peer& p)
                                         {QStringLiteral("mid"), QString::fromStdString(mid)}});
                 };
                 send(cand);
+                // At a private router address: for a browser behind the same
+                // outer router only, once it has shown it (handleIce)
+                if (held) {
+                    if (!publicCand.empty()) {
+                        const uint32_t key = mw::ice::publicCopyKey(
+                            tcp ? mw::ice::LocalCandidate::Transport::TcpPassive
+                                : mw::ice::LocalCandidate::Transport::Udp,
+                            mappedPort);
+                        for (const mw::ice::outerlan::Copy& copy :
+                             pp->outerLan.offer(key, {publicCand, mid}))
+                            sendOuterLanCopy(*pp, copy);
+                    }
+                    return;
+                }
                 // One public candidate, however many adapters this machine has:
                 // they would all rewrite to the same address and port, and the
                 // browser would check the same path several times over.
@@ -1210,6 +1233,28 @@ void ControlTunnel::handleIce(Peer& p, const QJsonObject& msg)
     } catch (const std::exception&) {
         // A candidate we cannot parse is one path out of several, not a failure.
     }
+    // The browser leaves through this house's own public address: it sits
+    // behind the same outer router, and gets the copies held for such a
+    // browser (streaming/OuterLanCopy.h), once.
+    if (!p.outerLan.isOpen() && m_HousePublicIpv4 &&
+        mw::ice::outerlan::remoteShowsOurPublicIpv4(candidate, m_HousePublicIpv4())) {
+        const std::vector<mw::ice::outerlan::Copy> copies = p.outerLan.open();
+        for (const mw::ice::outerlan::Copy& copy : copies)
+            sendOuterLanCopy(p, copy);
+        Logger::info(QStringLiteral("[Tunnel] Session %1: a browser behind the same outer router; "
+                                    "%2 candidate(s) offered at the router's address")
+                         .arg(p.sessionId.left(8))
+                         .arg(copies.size()));
+    }
+}
+
+void ControlTunnel::sendOuterLanCopy(Peer& p, const mw::ice::outerlan::Copy& copy)
+{
+    m_Rendezvous->sendSignal(
+        p.sessionId,
+        QJsonObject{{QStringLiteral("type"), QStringLiteral("ice")},
+                    {QStringLiteral("candidate"), QString::fromStdString(copy.candidate)},
+                    {QStringLiteral("mid"), QString::fromStdString(copy.mid)}});
 }
 
 namespace {

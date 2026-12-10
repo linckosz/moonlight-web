@@ -10008,6 +10008,9 @@ int main(int argc, char* argv[])
     // It is created unconditionally: it does nothing at all until the rendezvous
     // line announces a browser, and the line only runs with consent.
     ControlTunnel controlTunnel(&server, &authManager, &appSettings, &rendezvous, &routerPorts);
+    // This house's public IPv4, from this host's own STUN query: the address a
+    // browser behind the same outer router shows (streaming/OuterLanCopy.h)
+    controlTunnel.setHousePublicIpv4([&internetAccess]() { return internetAccess.publicIp(); });
     // What comes in on a shared port for one of its agents is taken by it
     // (the router's TCP 443). Declared after it, gone before it.
     g_ControlTunnel = &controlTunnel;

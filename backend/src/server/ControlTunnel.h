@@ -19,6 +19,7 @@
 
 #include "common/Types.h"
 #include "server/TunnelDiag.h"
+#include "streaming/OuterLanCopy.h"
 
 #include <QByteArray>
 #include <QHash>
@@ -127,6 +128,16 @@ public:
         m_KnownCaller = std::move(isKnown);
     }
 
+    /// This house's public IPv4 as this host's STUN query sees it
+    /// (InternetAccessManager::publicIp), never a signalling address. A browser
+    /// whose server-reflexive candidate shows it sits behind the same outer
+    /// router, and may get the copies at a private router address
+    /// (streaming/OuterLanCopy.h). Unset: no such browser.
+    void setHousePublicIpv4(std::function<QString()> housePublicIpv4)
+    {
+        m_HousePublicIpv4 = std::move(housePublicIpv4);
+    }
+
     /// A TCP connection that came in on the streams' shared port and whose
     /// first frame names one of this tunnel's ICE agents (network/IceMuxTcp,
     /// by the router's TCP 443: server.json ice_tcp_443): it is taken out
@@ -178,6 +189,10 @@ private:
         /// eight identical candidates to check in turn.
         bool publicCandidateSent = false;
         bool publicTcpCandidateSent = false; // the passive listener's, ice_tcp_passive
+        /// The copies at a private router address of this connection, for a
+        /// browser behind the same outer router only (streaming/OuterLanCopy.h).
+        /// New with each peer connection (`attempt`).
+        mw::ice::outerlan::Gate outerLan;
         /// The copy of that one on the router's TCP 443 (ice_tcp_443), and the
         /// number this connection's agent is known under where such a
         /// connection comes in (IceMuxTcp::openHere()); 0 when none is
@@ -256,6 +271,8 @@ private:
     void handleHello(Peer& p, const QJsonObject& msg);
     void handleAnswer(Peer& p, const QJsonObject& msg);
     void handleIce(Peer& p, const QJsonObject& msg);
+    /// One copy at a private router address, to this browser.
+    void sendOuterLanCopy(Peer& p, const mw::ice::outerlan::Copy& copy);
     void handleDiag(Peer& p, const QJsonObject& msg);
     /// Say how many failure reports the past hour ignored, once that hour is over.
     void closeDiagWindow();
@@ -366,6 +383,7 @@ private:
     QHash<QString, std::shared_ptr<Peer>> m_Peers;
 
     std::function<bool(const HttpRequest&)> m_KnownCaller;
+    std::function<QString()> m_HousePublicIpv4; ///< setHousePublicIpv4()
     quint64 m_DetachSeq = 0;
 
     /// Failure reports written per hour, all sessions together (TunnelDiag).

@@ -93,6 +93,7 @@ add_executable(run_tests
     test_ice_credentials.cpp
     test_ice_udp_drop.cpp
     test_net_classify.cpp
+    test_outer_lan_copy.cpp
     test_link_addresses.cpp
     test_audio_path_log.cpp
     test_packet_marking.cpp

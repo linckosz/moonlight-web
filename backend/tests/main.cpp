@@ -57,6 +57,7 @@ void run_ice_priority_tests();
 void run_ice_credentials_tests();
 void run_ice_udp_drop_tests();
 void run_net_classify_tests();
+void run_outer_lan_copy_tests();
 void run_link_addresses_tests();
 void run_audio_path_log_tests();
 void run_packet_marking_tests();
@@ -270,6 +271,7 @@ int main(int argc, char** argv)
     run_ice_credentials_tests();
     run_ice_udp_drop_tests();
     run_net_classify_tests();
+    run_outer_lan_copy_tests();
     run_link_addresses_tests();
     run_audio_path_log_tests();
     run_packet_marking_tests();

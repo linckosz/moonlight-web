@@ -17,6 +17,7 @@
 
 #include "IceMuxPorts.h"
 #include "Tcp443Guard.h"
+#include "streaming/OuterLanCopy.h"
 
 #include <QDebug>
 
@@ -237,7 +238,9 @@ IceMuxPorts::Announced IceMuxPorts::announced() const
     // Behind a second NAT the router's outside address is a private one that
     // nothing outside reaches: nothing is announced at it. The holes stay
     // held; each shared port's own STUN answer gives the browser its address.
-    if (!mw::tcp443::publicIpv4(out.publicIp)) {
+    // The same rule as the tunnel's (streaming/OuterLanCopy.h).
+    if (mw::ice::outerlan::classifyRouterAddress(out.publicIp) !=
+        mw::ice::outerlan::RouterAddress::Public) {
         out.publicIp.clear();
         return out;
     }
