@@ -32,6 +32,7 @@
 #include "server/HttpServer.h"
 #include "server/InternetAccessOff.h"
 #include "server/TunnelPeerPolicy.h"
+#include "streaming/IceCredentials.h"
 #include "streaming/IcePriority.h"
 #include "streaming/IceUdpDrop.h"
 #include "streaming/SdpFingerprint.h"
@@ -506,6 +507,10 @@ void ControlTunnel::buildPeerConnection(Peer& p)
     // someone already holding a 128-bit identifier for this machine.
     rtc::Configuration config;
     config.iceTransportPolicy = rtc::TransportPolicy::All;
+    // The agent's credentials, drawn here for each connection
+    const mw::ice::Credentials credentials = mw::ice::newCredentials();
+    config.iceUfrag = credentials.ufrag;
+    config.icePwd = credentials.pwd;
     config.enableIceTcp = true;
     // Our ICE-TCP only dials, and so does a browser: where the network lets no
     // UDP out, this line is the first thing that fails. With the owner's

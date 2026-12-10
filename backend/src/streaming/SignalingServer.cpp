@@ -25,6 +25,7 @@ extern "C" {
 #include "Limelight.h"
 }
 #include "IMediaEngine.h"
+#include "IceCredentials.h"
 #include "IceMuxClient.h"
 #include "IceUdpDrop.h"
 #include "InputActivity.h"
@@ -465,6 +466,10 @@ void SignalingServer::beginIce(bool isInternet, bool clientIsLocal)
     if ((!m_ForceIceTcp || muxTcp) && mw::icemuxclient::available()) {
         if (auto shared = mw::icemuxclient::openAgent(muxTcp)) {
             config.iceSharedSockets = std::move(*shared);
+            // The shared ports route by the credentials openAgent() drew and
+            // told the server: those are the agent's, given once
+            config.iceUfrag.reset();
+            config.icePwd.reset();
             muxed = true;
             qInfo() << "[SignalingServer] ICE on the server's shared"
                     << (muxTcp ? "UDP and TCP" : "UDP")
@@ -1270,6 +1275,10 @@ rtc::Configuration SignalingServer::buildIceConfig(bool isInternet, bool mapped,
     const uint16_t upnpMappedPort = mapped ? mediaPort : 0;
     rtc::Configuration config;
     config.iceTransportPolicy = rtc::TransportPolicy::All;
+    // The agent's credentials, drawn here for each connection (IceCredentials.h)
+    const mw::ice::Credentials credentials = mw::ice::newCredentials();
+    config.iceUfrag = credentials.ufrag;
+    config.icePwd = credentials.pwd;
 
     // forceMediaTransport defaults to false (libdatachannel default).
     // When true, it forces DTLS-SRTP (media transport) even for

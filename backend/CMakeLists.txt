@@ -283,9 +283,18 @@ mw_apply_patch("${MW_LIBJUICE_DIR}" libjuice-ice-mux.patch)
 # gives a PeerConnection's agent such sockets, with ICE credentials of its own.
 mw_apply_patch("${CMAKE_CURRENT_SOURCE_DIR}/third_party/libdatachannel"
                libdatachannel-ice-mux.patch)
+# rtc::Configuration::iceUfrag and icePwd: every agent takes the ICE credentials the server draws
+# (mw::ice::newCredentials). A pair that is not valid refuses the connection. After the patch
+# above: it writes next to its lines.
+mw_apply_patch("${CMAKE_CURRENT_SOURCE_DIR}/third_party/libdatachannel"
+               libdatachannel-ice-credentials.patch)
 # No socket or pipe of libjuice passes to a process the program starts: created closed at exec,
-# or not inheritable on Windows. Applied last: it touches lines the passive TCP wrote.
+# or not inheritable on Windows. Applied after the passive TCP: it touches lines that one wrote.
 mw_apply_patch("${MW_LIBJUICE_DIR}" libjuice-no-inherit.patch)
+# Random bytes from the system alone (arc4random_buf, getrandom, /dev/urandom, BCryptGenRandom).
+# Without a working source no agent is made, and a running agent goes to FAILED and sends
+# nothing more. None of the patches above touches random.c.
+mw_apply_patch("${MW_LIBJUICE_DIR}" libjuice-random.patch)
 
 # libdatachannel (WebRTC DataChannel + media). Match the previous .bat flags.
 set(NO_WEBSOCKET ON  CACHE BOOL "" FORCE)

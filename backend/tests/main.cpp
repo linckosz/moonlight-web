@@ -54,6 +54,7 @@ void run_host_os_probe_tests();
 void run_send_backlog_tests();
 void run_relay_frame_log_tests();
 void run_ice_priority_tests();
+void run_ice_credentials_tests();
 void run_ice_udp_drop_tests();
 void run_net_classify_tests();
 void run_link_addresses_tests();
@@ -264,6 +265,7 @@ int main(int argc, char** argv)
     run_send_backlog_tests();
     run_relay_frame_log_tests();
     run_ice_priority_tests();
+    run_ice_credentials_tests();
     run_ice_udp_drop_tests();
     run_net_classify_tests();
     run_link_addresses_tests();

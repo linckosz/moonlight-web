@@ -16,6 +16,7 @@
  */
 
 #include "IceMuxClient.h"
+#include "IceCredentials.h"
 #include "IceMuxHandles.h"
 
 #include <QByteArray>
@@ -24,7 +25,6 @@
 #include <QHostAddress>
 #include <QJsonArray>
 #include <QList>
-#include <QRandomGenerator>
 #include <QSocketNotifier>
 #include <QStringList>
 
@@ -73,19 +73,6 @@ State& state()
 {
     static State s;
     return s;
-}
-
-/// `count` characters of the alphabet ICE allows in a fragment or a password,
-/// six random bits each, from the system's generator.
-std::string randomIceString(int count)
-{
-    static const char alphabet[] =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    out.reserve(static_cast<size_t>(count));
-    for (int i = 0; i < count; ++i)
-        out.push_back(alphabet[QRandomGenerator::system()->bounded(64)]);
-    return out;
 }
 
 // ── Bench only (MW_ICEMUX_STATS=1): what the hop through the server costs ───
@@ -510,8 +497,9 @@ std::optional<rtc::IceSharedSockets> openAgent(bool tcp)
     rtc::IceSharedSockets out;
     out.feed = feed;
     out.send = s.shared;
-    out.ufrag = randomIceString(12);
-    out.pwd = randomIceString(24);
+    const mw::ice::Credentials credentials = mw::ice::newCredentials();
+    out.ufrag = credentials.ufrag;
+    out.pwd = credentials.pwd;
     if (qEnvironmentVariableIntValue("MW_ICEMUX_STATS") > 0) out.feedTimestamp = &onFeedTimestamp;
     // An agent that listens in TCP: the server does so for it, and it offers
     // its passive candidates on the shared ports though it listens nowhere

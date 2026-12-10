@@ -1,0 +1,288 @@
+diff --git a/src/agent.c b/src/agent.c
+index ceaea7e..20c77a0 100644
+--- a/src/agent.c
++++ b/src/agent.c
+@@ -82,6 +82,13 @@ static bool entry_is_tcp(agent_stun_entry_t *entry) {
+ juice_agent_t *agent_create(const juice_config_t *config) {
+ 	JLOG_VERBOSE("Creating agent");
+ 
++	// Credentials, tiebreaker and transaction ids come from the system's random
++	// source: no agent without one
++	if (juice_random_check() < 0) {
++		JLOG_ERROR("No agent without the system random source");
++		return NULL;
++	}
++
+ #ifdef _WIN32
+ 	WSADATA wsaData;
+ 	if (WSAStartup(MAKEWORD(2, 2), &wsaData)) {
+@@ -150,6 +157,10 @@ juice_agent_t *agent_create(const juice_config_t *config) {
+ 	// it has received a 487 response, in which case it MUST change the
+ 	// number.
+ 	juice_random(&agent->ice_tiebreaker, sizeof(agent->ice_tiebreaker));
++	if (juice_random_failed()) {
++		JLOG_ERROR("No agent without the system random source");
++		goto error;
++	}
+ 
+ 	return agent;
+ 
+@@ -735,6 +746,12 @@ int agent_send(juice_agent_t *agent, const char *data, size_t size, int ds) {
+ 
+ int agent_direct_send(juice_agent_t *agent, const addr_record_t *dst, const char *data, size_t size,
+                       int ds) {
++	// Without the system random source nothing leaves the agent: what it sends
++	// may carry a transaction id or a tiebreaker drawn from it. Bookkeeping
++	// then fails the agent.
++	if (juice_random_failed())
++		return -1;
++
+ 	return conn_send(agent, dst, data, size, ds);
+ }
+ 
+@@ -1020,6 +1037,15 @@ int agent_bookkeeping(juice_agent_t *agent, timestamp_t *next_timestamp) {
+ 	timestamp_t now = current_timestamp();
+ 	*next_timestamp = now + 6000000;
+ 
++	if (juice_random_failed()) {
++		if (agent->state != JUICE_STATE_FAILED) {
++			JLOG_ERROR("System random source unavailable, the agent fails");
++			atomic_store(&agent->selected_entry, NULL); // disallow sending
++			agent_change_state(agent, JUICE_STATE_FAILED);
++		}
++		return 0;
++	}
++
+ 	if (agent->state == JUICE_STATE_DISCONNECTED || agent->state == JUICE_STATE_GATHERING)
+ 		return 0;
+ 
+diff --git a/src/random.c b/src/random.c
+index 46bd8f8..30c605f 100644
+--- a/src/random.c
++++ b/src/random.c
+@@ -8,28 +8,21 @@
+ 
+ #include "random.h"
+ #include "log.h"
+-#include "thread.h" // for mutexes
++#include "thread.h" // for atomics
+ 
+-#include <math.h>
+ #include <stdbool.h>
+-#include <time.h>
++#include <string.h>
+ 
+-// getrandom() is not available in Android NDK API < 28 and needs glibc >= 2.25
+-#if defined(__linux__) && !defined(__ANDROID__) && (!defined(__GLIBC__) || __GLIBC__ > 2 || __GLIBC_MINOR__ >= 25)
++// Every byte comes from the system's random source. Without one, the buffer is
++// zeroed and juice_random_failed() turns true for the rest of the process: an
++// agent is not created, and one that runs sends nothing more (agent.c).
+ 
+-#include <errno.h>
+-#include <sys/random.h>
++#if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
++
++#include <stdlib.h>
+ 
+ static int random_bytes(void *buf, size_t size) {
+-	ssize_t ret = getrandom(buf, size, 0);
+-	if (ret < 0) {
+-		JLOG_WARN("getrandom failed, errno=%d", errno);
+-		return -1;
+-	}
+-	if ((size_t)ret < size) {
+-		JLOG_WARN("getrandom returned too few bytes, size=%zu, returned=%zu", size, (size_t)ret);
+-		return -1;
+-	}
++	arc4random_buf(buf, size); // cannot fail
+ 	return 0;
+ }
+ 
+@@ -49,58 +42,118 @@ static int random_bytes(void *buf, size_t size) {
+ 	return !status ? 0 : -1;
+ }
+ 
++#elif defined(__linux__) || defined(__unix__)
++
++#include <errno.h>
++#include <fcntl.h>
++#include <unistd.h>
++
++// getrandom() is not available in Android NDK API < 28 and needs glibc >= 2.25
++#if defined(__linux__) && !defined(__ANDROID__) &&                                                 \
++    (!defined(__GLIBC__) || __GLIBC__ > 2 || __GLIBC_MINOR__ >= 25)
++#define JUICE_HAVE_GETRANDOM 1
++#include <sys/random.h>
++#endif
++
++static int random_bytes(void *buf, size_t size) {
++	unsigned char *bytes = buf;
++	size_t done = 0;
++#ifdef JUICE_HAVE_GETRANDOM
++	while (done < size) {
++		ssize_t ret = getrandom(bytes + done, size - done, 0);
++		if (ret < 0) {
++			if (errno == EINTR)
++				continue;
++			JLOG_WARN("getrandom failed, errno=%d", errno);
++			return -1;
++		}
++		done += (size_t)ret;
++	}
++	return 0;
++#else
++	int fd;
++	do {
++		fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
++	} while (fd < 0 && errno == EINTR);
++	if (fd < 0) {
++		JLOG_WARN("Opening /dev/urandom failed, errno=%d", errno);
++		return -1;
++	}
++	while (done < size) {
++		ssize_t ret = read(fd, bytes + done, size - done);
++		if (ret < 0 && errno == EINTR)
++			continue;
++		if (ret <= 0) { // a short read is a failure, never a partial buffer
++			JLOG_WARN("Reading /dev/urandom failed, errno=%d", ret < 0 ? errno : 0);
++			close(fd);
++			return -1;
++		}
++		done += (size_t)ret;
++	}
++	close(fd);
++	return 0;
++#endif
++}
++
+ #else
++
+ static int random_bytes(void *buf, size_t size) {
+ 	(void)buf;
+ 	(void)size;
+ 	return -1;
+ }
+-#endif
+ 
+-static unsigned int generate_seed() {
+-#ifdef _WIN32
+-	return (unsigned int)GetTickCount();
+-#else
+-	struct timespec ts;
+-	if (clock_gettime(CLOCK_REALTIME, &ts) == 0)
+-		return (unsigned int)(ts.tv_sec ^ ts.tv_nsec);
+-	else
+-		return (unsigned int)time(NULL);
+ #endif
++
++static atomic(int) random_failed = 0;
++static atomic(int) failure_logged = 0;
++
++#ifdef JUICE_TEST_RANDOM_FAIL
++// Tests only (run_juice_tests): the source fails while this is set
++static atomic(int) test_fail = 0;
++
++void juice_random_test_fail(int fail) { atomic_store(&test_fail, fail ? 1 : 0); }
++
++void juice_random_test_reset(void) {
++	atomic_store(&test_fail, 0);
++	atomic_store(&random_failed, 0);
++	atomic_store(&failure_logged, 0);
+ }
++#endif
+ 
+-void juice_random(void *buf, size_t size) {
+-	if (random_bytes(buf, size) == 0)
+-		return;
+-
+-	// rand() is not thread-safe
+-	static mutex_t rand_mutex = MUTEX_INITIALIZER;
+-	mutex_lock(&rand_mutex);
+-
+-	static bool srandom_called = false;
+-#if defined(__linux__) || defined(__unix__) || defined(__APPLE__)
+-#define random_func random
+-#define srandom_func srandom
+-	if (!srandom_called)
+-		JLOG_DEBUG("Using random() for random bytes");
+-#else
+-#define random_func rand
+-#define srandom_func srand
+-	if (!srandom_called)
+-		JLOG_WARN("Falling back on rand() for random bytes");
++static int system_bytes(void *buf, size_t size) {
++#ifdef JUICE_TEST_RANDOM_FAIL
++	if (atomic_load(&test_fail))
++		return -1;
+ #endif
+-	if (!srandom_called) {
+-		srandom_func(generate_seed());
+-		srandom_called = true;
++	return random_bytes(buf, size);
++}
++
++static void random_failure(void *buf, size_t size) {
++	memset(buf, 0, size);
++	atomic_store(&random_failed, 1);
++	if (!atomic_load(&failure_logged)) {
++		atomic_store(&failure_logged, 1);
++		JLOG_ERROR("System random source unavailable");
+ 	}
+-	// RAND_MAX is guaranteed to be at least 2^15 - 1
+-	uint8_t *bytes = buf;
+-	for (size_t i = 0; i < size; ++i)
+-		bytes[i] = (uint8_t)((random_func() & 0x7f80) >> 7);
++}
+ 
+-	mutex_unlock(&rand_mutex);
++void juice_random(void *buf, size_t size) {
++	if (system_bytes(buf, size) < 0)
++		random_failure(buf, size);
+ }
+ 
++int juice_random_check(void) {
++	unsigned char probe[16];
++	if (system_bytes(probe, sizeof(probe)) < 0) {
++		random_failure(probe, sizeof(probe));
++		return -1;
++	}
++	return atomic_load(&random_failed) ? -1 : 0;
++}
++
++bool juice_random_failed(void) { return atomic_load(&random_failed) != 0; }
++
+ void juice_random_str64(char *buf, size_t size) {
+ 	static const char chars64[] =
+ 	    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+diff --git a/src/random.h b/src/random.h
+index 2985d87..59d9bc9 100644
+--- a/src/random.h
++++ b/src/random.h
+@@ -9,13 +9,27 @@
+ #ifndef JUICE_RANDOM_H
+ #define JUICE_RANDOM_H
+ 
++#include <stdbool.h>
+ #include <stdint.h>
+ #include <stdlib.h>
+ 
++// Bytes from the system's random source. Without one, the buffer is zeroed and
++// juice_random_failed() is true from then on: check it before using them.
+ void juice_random(void *buf, size_t size);
+ void juice_random_str64(char *buf, size_t size);
+ 
+ uint32_t juice_rand32(void);
+ uint64_t juice_rand64(void);
+ 
++// Draws once from the source: 0 when it works, -1 otherwise (or after any
++// earlier failure)
++int juice_random_check(void);
++bool juice_random_failed(void);
++
++#ifdef JUICE_TEST_RANDOM_FAIL
++// Tests only: make the source fail, and start afresh
++void juice_random_test_fail(int fail);
++void juice_random_test_reset(void);
++#endif
++
+ #endif // JUICE_RANDOM_H

@@ -90,6 +90,7 @@ add_executable(run_tests
     test_send_backlog.cpp
     test_relay_frame_log.cpp
     test_ice_priority.cpp
+    test_ice_credentials.cpp
     test_ice_udp_drop.cpp
     test_net_classify.cpp
     test_link_addresses.cpp
@@ -470,7 +471,7 @@ find_package(Git REQUIRED)
 set(_juice ${_src}/third_party/libdatachannel/deps/libjuice)
 set(_juice_patches ${_src}/third_party/patches)
 foreach(_juice_patch libjuice-ice-tcp-passive.patch libjuice-udp-long-datagram.patch
-                     libjuice-ice-mux.patch libjuice-no-inherit.patch)
+                     libjuice-ice-mux.patch libjuice-no-inherit.patch libjuice-random.patch)
     set(_juice_proofs ${_juice_patch})
     if(_juice_patch STREQUAL "libjuice-ice-tcp-passive.patch")
         list(APPEND _juice_proofs libjuice-ice-mux.patch)
@@ -505,7 +506,11 @@ set(NO_SERVER ON CACHE BOOL "" FORCE)
 set(NO_TESTS ON CACHE BOOL "" FORCE)
 add_subdirectory(${_juice} ${CMAKE_BINARY_DIR}/libjuice EXCLUDE_FROM_ALL)
 
-add_executable(run_juice_tests test_ice_tcp_passive.c test_ice_mux.c)
+add_executable(run_juice_tests test_ice_tcp_passive.c test_ice_mux.c test_juice_random.c)
+# The hook that lets test_juice_random.c make the random source fail: in this build of the
+# library alone, never in the server's.
+target_compile_definitions(juice-static PRIVATE JUICE_TEST_RANDOM_FAIL)
+target_compile_definitions(run_juice_tests PRIVATE JUICE_TEST_RANDOM_FAIL)
 # Its private headers: the test writes STUN messages with the library's own code.
 target_include_directories(run_juice_tests PRIVATE ${_juice}/src ${_juice}/include/juice)
 target_link_libraries(run_juice_tests PRIVATE juice-static)

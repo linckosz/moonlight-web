@@ -36,6 +36,8 @@ static void sleep_ms(int ms) { usleep(ms * 1000); }
 
 // The shared sockets of the other patch, test_ice_mux.c: how many of its checks failed.
 int ice_mux_tests(void);
+// The random source of a third patch, test_juice_random.c: how many of its checks failed.
+int juice_random_tests(void);
 
 static int failures = 0;
 #define CHECK(cond)                                                                                \
@@ -1146,6 +1148,7 @@ int main(void) {
 	test_passive_on_every_address();
 	test_no_socket_passes_to_a_child();
 	failures += ice_mux_tests();
+	failures += juice_random_tests();
 	printf(failures ? "\n%d FAILURE(S)\n" : "\nall passed\n", failures);
 	return failures ? 1 : 0;
 }
