@@ -246,7 +246,7 @@ void testSeveralDevicesOnOneStream()
     Server s;
     s.pinSet = true;
     // Not signed in: nothing said of it.
-    HttpRequest stranger = direct(QStringLiteral("192.168.1.174"));
+    HttpRequest stranger = direct(QStringLiteral("10.0.2.174"));
     stranger.multiSession = true;
     const QJsonObject outside = s.status(stranger);
     CHECK(!outside.value("authenticated").toBool(true));

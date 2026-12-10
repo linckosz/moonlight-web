@@ -1549,7 +1549,7 @@ void keyBindingLogTests()
     const QString path = tmp.path() + QStringLiteral("/binding.log");
     const QString before = Logger::instance()->logFilePath();
     Logger::instance()->setLogFile(path, /*rotating=*/false);
-    const QString token = auth.createSession(SessionOrigin::Pin, "192.168.1.30", "Laptop");
+    const QString token = auth.createSession(SessionOrigin::Pin, "10.0.2.30", "Laptop");
     CHECK(auth.bindSessionKey(token, newKey()));
     CHECK(!auth.bindSessionKey(token, newKey()));
     Logger::instance()->setLogFile(before);

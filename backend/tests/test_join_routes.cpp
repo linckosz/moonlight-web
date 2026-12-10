@@ -98,7 +98,7 @@ struct Server
     }
 
     HttpResponse post(const QString& path, const QJsonObject& body, const QString& token,
-                      const QString& address = QStringLiteral("192.168.1.20"),
+                      const QString& address = QStringLiteral("192.0.2.20"),
                       bool multiSession = true, bool thisMachine = false)
     {
         HttpRequest req;
@@ -118,7 +118,7 @@ struct Server
     }
 
     HttpResponse join(const Browser& b, const QString& token, const QString& typed = QString(),
-                      const QString& address = QStringLiteral("192.168.1.20"))
+                      const QString& address = QStringLiteral("192.0.2.20"))
     {
         QJsonObject body{{QStringLiteral("app_id"), 7},
                          {QStringLiteral("owner_proof"), proof(b, token)}};
@@ -147,7 +147,7 @@ void testOnlyWithTheKey()
     const Browser sam = newBrowser();
     s.keys.insert(QStringLiteral("sam"), sam.spki);
     const HttpResponse off = s.post(kJoinPath, QJsonObject(), QStringLiteral("sam"),
-                                    QStringLiteral("192.168.1.20"), false);
+                                    QStringLiteral("192.0.2.20"), false);
     CHECK_EQ(off.statusCode, 404);
     CHECK(errorOf(off) == QStringLiteral("not_found"));
 
@@ -210,7 +210,7 @@ void testWhoMayJoin()
     const HttpResponse forged = s.join(alex, QStringLiteral("sam"));
     CHECK_EQ(forged.statusCode, 403);
     CHECK(errorOf(forged) == QStringLiteral("owner_proof_refused"));
-    CHECK(s.reported.contains(QStringLiteral("192.168.1.20")));
+    CHECK(s.reported.contains(QStringLiteral("192.0.2.20")));
 
     // A proof made for another action, or another host, never stands for a join.
     for (const char* action : {"launch", "stop", "booth_takeover"}) {
@@ -299,10 +299,10 @@ void testThePin()
     s.keys.insert(QStringLiteral("alex"), alex.spki);
     for (int i = 0; i < 3; ++i)
         CHECK_EQ(s.join(alex, QStringLiteral("alex"), QStringLiteral("111111"),
-                        QStringLiteral("192.168.1.30"))
+                        QStringLiteral("192.0.2.30"))
                      .statusCode,
                  401);
-    r = s.join(alex, QStringLiteral("alex"), kPin, QStringLiteral("192.168.1.30"));
+    r = s.join(alex, QStringLiteral("alex"), kPin, QStringLiteral("192.0.2.30"));
     CHECK_EQ(r.statusCode, 429);
     CHECK(errorOf(r) == QStringLiteral("rate_limited"));
     CHECK(bodyOf(r).value(QStringLiteral("lockout_seconds")).toInt() > 0);

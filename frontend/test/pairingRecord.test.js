@@ -263,7 +263,7 @@ describe("this machine's loopback page, by its exact name", () => {
         '127.0.0.2',
         '::1',
         'gaming-pc.local',
-        '192.168.1.20',
+        '192.0.2.20',
         '',
     ])('does not hold for %s', (name) => {
         expect(isLoopbackPage(at(name))).toBe(false);
