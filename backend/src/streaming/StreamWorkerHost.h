@@ -228,6 +228,14 @@ public:
     /// something outside killed it. Settled before ended() is emitted.
     bool crashed() const { return m_Crashed; }
 
+    /// The worker told, on its own output, that its stream's first picture
+    /// came in ({"event":"firstFrame"}). Read once by the supervisor when a
+    /// standby's wait runs out (server/DualSupport.h).
+    bool firstFrameSeen() const { return m_FirstFrameSeen; }
+    /// Still carrying its stream: the child runs, has not said its session is
+    /// over, and was not asked to stop.
+    bool stillStreaming() const { return isRunning() && !m_EndedEmitted && !m_StopAsked; }
+
     /// The id this stream's page knows it by (StreamEnds), set by the
     /// supervisor that starts it.
     void setStreamId(const QString& id) { m_StreamId = id; }
@@ -335,6 +343,7 @@ private:
     bool m_ResponseEmitted = false;
     bool m_EndedEmitted = false;
     bool m_ViewerConnectedEmitted = false;
+    bool m_FirstFrameSeen = false;
     /// A quit or one of the notices was sent: whatever follows is no crash.
     bool m_StopAsked = false;
     /// This process killed it, after a stop it did not finish in time.

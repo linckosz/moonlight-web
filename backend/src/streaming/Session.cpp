@@ -1255,6 +1255,15 @@ void StreamSession::onShimConnectionStarted()
     m_TtlSamplesLeft = 20;
     sampleHostIpTtl();
 
+    // The first picture may already be in, or come later on the engine's own
+    // thread: connect first, then look, so it is never missed.
+    if (m_Engine && m_FirstFrameHook) {
+        connect(m_Engine, &IMediaEngine::firstFrameArrived, qApp, m_FirstFrameHook,
+                Qt::QueuedConnection);
+        if (m_Engine->firstFrameArrivalSteadyMs() != 0)
+            QMetaObject::invokeMethod(qApp, m_FirstFrameHook, Qt::QueuedConnection);
+    }
+
     // Read the negotiated video format set by drSetup during LiStartConnection.
     // This is the codec Sunshine actually selected, NOT the user preference.
     // (VIDEO_FORMAT_* macros come from moonlight-common-c's Limelight.h)

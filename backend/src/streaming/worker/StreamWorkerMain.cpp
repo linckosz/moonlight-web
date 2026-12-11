@@ -1018,6 +1018,14 @@ int runStreamWorker(QCoreApplication& app)
     // (The parent owns the Sunshine /cancel, keyed by this session's uniqueid.)
     // The browser's end is up: told once, whichever relay carries the stream
     // (StreamWorkerHost::viewerConnected).
+    // The stream's first picture, told once and with nothing else in it: what
+    // the server waits for after a standby is answered (server/DualSupport.h).
+    session->setFirstFrameHook([]() {
+        static bool firstFrameSent = false;
+        if (firstFrameSent) return;
+        firstFrameSent = true;
+        emitEvent({{QStringLiteral("event"), QStringLiteral("firstFrame")}});
+    });
     static bool viewerUpSent = false;
     const auto viewerUp = []() {
         if (viewerUpSent) return;

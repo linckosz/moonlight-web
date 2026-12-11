@@ -476,6 +476,10 @@ signals:
     void audioSampleReady(QByteArray data);
 
     void stageChanged(int stage);
+    /// The session's first video frame came in (the time
+    /// firstFrameArrivalSteadyMs() reports). Once per session, from whichever
+    /// thread delivers frames: connect with a queued connection.
+    void firstFrameArrived();
     void connectionStarted();
     void connectionFailed(const QString& error);
     void connectionTerminated(int errorCode);

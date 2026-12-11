@@ -120,7 +120,7 @@
 #include "server/ShareManager.h"
 #include "server/SeatClaims.h"
 #include "server/SessionPool.h"
-#include "server/SingleSessionHosts.h"
+#include "server/DualSupport.h"
 #include "server/SlotPortPlan.h"
 #include "server/StreamActivity.h"
 #include "server/AppLinks.h"
@@ -3432,16 +3432,17 @@ int main(int argc, char* argv[])
     // stream: its guard has brought them back, or this does.
     VirtualDisplayJob::instance().restoreLeftLayout();
 #endif
-    // Per-host result of the dual-stream capability probe (first standby
-    // launch): missing = unknown (assume yes), false = host rejected a second
-    // concurrent session → frontend falls back to the legacy relaunch.
-    QHash<QString, bool> g_DualSupport;
-    // The hosts that answered a standby as streaming and never showed a
-    // picture on it (issue #36): kept on disk, never offered a second session
-    // again — the failed attempt can leave the app there unable to stream.
-    SingleSessionHosts g_SingleSessionHosts(
-        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
-        QStringLiteral("/dual-support.json"));
+    // Whether a host is offered a second session of its app (the standby of
+    // the seamless quality switch, issue #36): decided from what this server
+    // sees of each standby (server/DualSupport.h). A host kept to one session,
+    // or one that refused a standby lately, gets dual_supported false and the
+    // page takes the classic relaunch.
+    DualSupport g_DualSupport(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+                              QStringLiteral("/dual-support.json"));
+    if (g_DualSupport.loaded() == DualSupport::Loaded::Replaced)
+        qInfo() << "[dual] dual-support.json was not in the current format: started empty";
+    else if (g_DualSupport.size() > 0)
+        qInfo() << "[dual]" << g_DualSupport.size() << "host(s) kept to one session";
     // When a standby (slot 1) launch starts: if slot 0 dies within ~3s of it,
     // the host "took over" instead of adding a session → mark no-dual.
     qint64 g_LastStandbyStartMs = 0;
@@ -4752,11 +4753,11 @@ int main(int argc, char* argv[])
     const auto startHost = [&computerManager, signalingPort, &g_ActiveRelay, &g_ActiveStreamRelay,
                             &g_ActiveMediaTrackRelay, &g_ActiveSession, &g_ActiveRelayRoot,
                             &g_ActiveClientUniqueId, &g_ActiveSessionToken, &g_ActiveHostUuid,
-                            &g_HostAspect, &g_Pool, &g_DualSupport, &g_SingleSessionHosts,
-                            &g_LastStandbyStartMs, &g_LiveSunshineUids, &g_PendingHostCancels,
-                            &g_StreamEnds, &dropPendingHostCancel, &detachWorkerSlot,
-                            &quitsPerDevice, &quitDeviceApp, &releaseSeatIfIdle, &slotSignalingPort,
-                            &slotWsPath, &anyOtherSlotLive, &reapCoopSession, &server, &appSettings,
+                            &g_HostAspect, &g_Pool, &g_DualSupport, &g_LastStandbyStartMs,
+                            &g_LiveSunshineUids, &g_PendingHostCancels, &g_StreamEnds,
+                            &dropPendingHostCancel, &detachWorkerSlot, &quitsPerDevice,
+                            &quitDeviceApp, &releaseSeatIfIdle, &slotSignalingPort, &slotWsPath,
+                            &anyOtherSlotLive, &reapCoopSession, &server, &appSettings,
                             &authManager, &sessionMetrics, &routerPorts, stunServer, &historyBegin,
                             &historyEnd, &streamGate, &gateRefusal, &gatePendingStarts,
                             &gatePendingSeq, &startsInFlight, &startsInFlightSeq, &heldStreams,
@@ -4939,9 +4940,9 @@ int main(int argc, char* argv[])
         // sessions then run side by side, each with its own ports and /wsN.
         int reqSlot = standby ? qBound(0, body["session_slot"].toInt(1), 1) : 0;
 
-        // A host already seen failing a standby is not asked again: the page
+        // A host kept to one session is not asked for a standby: the page
         // keeps the live stream and takes the classic relaunch.
-        if (standby && g_SingleSessionHosts.contains(uuid)) {
+        if (standby && g_DualSupport.keptToOne(uuid, host->appVersion)) {
             respond(HttpResponse::json(
                 QJsonObject{{"status", QStringLiteral("dual_unavailable")},
                             {"reason", QStringLiteral("host kept to one session")}},
@@ -6257,6 +6258,8 @@ int main(int argc, char* argv[])
             QObject::connect(worker, &StreamWorkerHost::exited, worker, &QObject::deleteLater);
 
             const QString hostUuidCopy = host->uuid;
+            const QString hostAppVersion = host->appVersion;
+            const QString hostName = host->name;
             const QString uid = reqClientUniqueId;
             // Held by both handlers below rather than read back from the slot:
             // a take-over can hand this slot to somebody else before our ended()
@@ -6375,7 +6378,7 @@ int main(int argc, char* argv[])
             }
             QObject::connect(
                 worker, &StreamWorkerHost::responseReady, qApp,
-                [respond, worker, &g_Pool, &g_DualSupport, &g_SingleSessionHosts,
+                [respond, worker, &g_Pool, &g_DualSupport, hostAppVersion, hostName,
                  &g_LiveSunshineUids, &g_StreamEnds, &authManager, &sessionMetrics, sessionFacts,
                  sessionStartedAt, reqSlot, standby, hostUuidCopy, uid, sessionToken, streamId,
                  hostAppCommand, hostAppOnVirtual, hostAppCloseCommand, hostAppStillOpen,
@@ -6398,8 +6401,9 @@ int main(int argc, char* argv[])
                     }
                     if (ok) {
                         bodyObj["slot"] = reqSlot;
-                        bodyObj["dual_supported"] = g_DualSupport.value(hostUuidCopy, true) &&
-                                                    !g_SingleSessionHosts.contains(hostUuidCopy);
+                        if (standby) g_DualSupport.accepted(hostUuidCopy);
+                        bodyObj["dual_supported"] =
+                            g_DualSupport.offered(hostUuidCopy, hostAppVersion);
                         bodyObj["stream_id"] = streamId;
                         g_StreamEnds.begin(streamId, hostUuidCopy, reqSlot, uid, sessionToken,
                                            QDateTime::currentMSecsSinceEpoch(), signInStream);
@@ -6412,8 +6416,37 @@ int main(int argc, char* argv[])
                             Logger::info(QString("[LanHttp] Stream started for %1 over plain HTTP")
                                              .arg(tv.boundIp));
                         g_LiveSunshineUids.insert(uid);
-                        // A successful standby launch IS the capability probe.
-                        if (standby) g_DualSupport[hostUuidCopy] = true;
+                        // A standby answered as streaming has its first picture
+                        // to show within the wait, while the live stream beside
+                        // it still runs; if not, its host is kept to one
+                        // session. Only this server's own view of the two
+                        // workers counts (server/DualSupport.h).
+                        if (standby) {
+                            const SessionPool::Slot& other = g_Pool.at(1 - reqSlot);
+                            const QPointer<StreamWorkerHost> standbyLeg = worker;
+                            const QPointer<StreamWorkerHost> liveLeg =
+                                other.hostUuid == hostUuidCopy
+                                    ? qobject_cast<StreamWorkerHost*>(other.worker.data())
+                                    : nullptr;
+                            QTimer::singleShot(
+                                DualSupport::kFirstFrameWaitMs, qApp,
+                                [standbyLeg, liveLeg, &g_DualSupport, hostUuidCopy, hostAppVersion,
+                                 hostName]() {
+                                    DualSupport::Watch seen;
+                                    seen.firstFrame = standbyLeg && standbyLeg->firstFrameSeen();
+                                    seen.standbyStreaming =
+                                        standbyLeg && standbyLeg->stillStreaming();
+                                    seen.liveStreaming = liveLeg && liveLeg->stillStreaming();
+                                    seen.quitting = mw::quitting();
+                                    if (!DualSupport::keepsToOne(seen)) return;
+                                    if (g_DualSupport.keep(hostUuidCopy, hostAppVersion))
+                                        qWarning().noquote()
+                                            << "[dual] A standby on" << hostName
+                                            << "showed no picture in"
+                                            << DualSupport::kFirstFrameWaitMs / 1000
+                                            << "s: this host is kept to one session for a day";
+                                });
+                        }
                         if (!standby && !hostAppStillOpen && !hostAppCommand.isEmpty()) {
                             QString why;
                             const bool opened =
@@ -6436,7 +6469,7 @@ int main(int argc, char* argv[])
                         // NOT an HTTP error — so the frontend can fall back to
                         // the legacy relaunch without treating it as a failed
                         // launch, and remember the answer for this host.
-                        g_DualSupport[hostUuidCopy] = false;
+                        g_DualSupport.refused(hostUuidCopy);
                         QJsonObject r;
                         r["status"] = QStringLiteral("dual_unavailable");
                         r["reason"] = bodyObj.contains("error")
@@ -6503,7 +6536,7 @@ int main(int argc, char* argv[])
                         QDateTime::currentMSecsSinceEpoch() - g_LastStandbyStartMs < 3000) {
                         qWarning() << "[main] Live stream died right after a standby launch — "
                                       "marking host no-dual";
-                        g_DualSupport[hostUuidCopy] = false;
+                        g_DualSupport.refused(hostUuidCopy);
                     }
                     authManager.setSessionStreaming(sessionToken, false);
                     // Best-effort Sunshine /cancel (mirrors the legacy
@@ -7256,12 +7289,12 @@ int main(int argc, char* argv[])
         launchGate.guardQuit([&computerManager, &g_ActiveRelay, &g_ActiveStreamRelay,
                               &g_ActiveMediaTrackRelay, &g_ActiveSession, &g_ActiveClientUniqueId,
                               &g_ActiveSessionToken, &g_ActiveHostUuid, &g_Pool,
-                              &g_LiveSunshineUids, &g_DualSupport, &g_SingleSessionHosts,
-                              &dropPendingHostCancel, &detachWorkerSlot, &appOutlivesStream,
-                              &anyOtherSlotLive, &endPlayerSessions, &quitsPerDevice,
-                              &quitDeviceApp, &releaseSeatIfIdle, &reapCoopSession, &streamGate,
-                              &gateRefusal, &seatRefusal](const HttpRequest& req,
-                                                          const ResponseCallback& respond) {
+                              &g_LiveSunshineUids, &g_DualSupport, &dropPendingHostCancel,
+                              &detachWorkerSlot, &appOutlivesStream, &anyOtherSlotLive,
+                              &endPlayerSessions, &quitsPerDevice, &quitDeviceApp,
+                              &releaseSeatIfIdle, &reapCoopSession, &streamGate, &gateRefusal,
+                              &seatRefusal](const HttpRequest& req,
+                                            const ResponseCallback& respond) {
             QString uuid = req.pathParams.value("id");
             qInfo() << "[quit] ENTER — uuid=" << uuid << "relay=" << g_ActiveRelay.data()
                     << "relay valid=" << (!g_ActiveRelay.isNull());
@@ -7440,15 +7473,12 @@ int main(int argc, char* argv[])
                 }
             }
 
-            // The page retiring a standby that was answered as streaming and
-            // never showed a picture (issue #36): this host is kept to one
-            // session from now on, across restarts.
-            if (qbody["dual_failed"].toBool(false)) {
-                g_DualSupport[host->uuid] = false;
-                if (g_SingleSessionHosts.add(host->uuid))
-                    qWarning() << "[quit] Standby never showed a picture — host" << host->name
-                               << "kept to one session from now on";
-            }
+            // The page retiring a standby it saw no picture on: counted only.
+            // Whether the host is kept to one session is this server's own
+            // call, made from what it saw of that standby (server/DualSupport.h).
+            if (qbody["dual_failed"].toBool(false))
+                qInfo() << "[quit] the page reported a standby without a picture —"
+                        << g_DualSupport.notePageReport() << "this run";
 
             // Anything that is not a retire ends with a Sunshine /cancel, which
             // kills the app for everyone — so the players invited to this host

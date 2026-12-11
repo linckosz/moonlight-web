@@ -108,7 +108,7 @@ add_executable(run_tests
     test_rxbuf_section.cpp
     test_capture_key.cpp
     test_signaling_wait.cpp
-    test_single_session_hosts.cpp
+    test_dual_support.cpp
     test_stream_ends.cpp
     test_relay_graph_watch.cpp
     test_display_away_answer.cpp

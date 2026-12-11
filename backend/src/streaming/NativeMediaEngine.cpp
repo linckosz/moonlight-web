@@ -814,8 +814,10 @@ void NativeMediaEngine::onEncodedFrame(const mw::native::EncodedFrame& encoded)
     // not an arrival at the relay — so what the client receives IS the present
     // time on our steady clock, to the millisecond.
     int64_t epochUs = 0; // on failure, receives the stamp already stored
-    if (m_FirstPresentUs.compare_exchange_strong(epochUs, presentUs, std::memory_order_acq_rel))
+    if (m_FirstPresentUs.compare_exchange_strong(epochUs, presentUs, std::memory_order_acq_rel)) {
         epochUs = presentUs;
+        emit firstFrameArrived();
+    }
     const int64_t relativePresentUs = presentUs > epochUs ? presentUs - epochUs : 0;
 
     m_FramePresentationTimeUs.store(relativePresentUs, std::memory_order_release);

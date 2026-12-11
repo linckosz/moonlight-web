@@ -781,6 +781,10 @@ void StreamWorkerHost::onStdoutData(const QByteArray& data)
             }
             // Up after a connection by the shared TCP port: a browser on 443
             count443IfUp();
+        } else if (type == QLatin1String("firstFrame")) {
+            // Only what this worker's own output says, once; anything the
+            // event carries is ignored.
+            m_FirstFrameSeen = true;
         } else if (type == QLatin1String("hidAdopted")) {
             // The worker holds its copies of the kept devices: ours go.
             if (m_HidBatch) HidParkingTransfer::settle(m_HidBatch, true);

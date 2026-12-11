@@ -494,6 +494,7 @@ int MoonlightShim::drSubmitDecodeUnit(PDECODE_UNIT decodeUnit)
         qInfo() << "[MoonlightShim] First frame arrival at steadyUs=" << nowUs
                 << "presentationTimeUs=" << decodeUnit->presentationTimeUs
                 << "hostProcessingLatency=" << decodeUnit->frameHostProcessingLatency;
+        emit instance->firstFrameArrived();
     }
 
     // If a keyframe arrives and we had an outstanding IDR request, measure RTT.
