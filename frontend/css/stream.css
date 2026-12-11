@@ -1961,7 +1961,9 @@ body.streaming-active::after {
    handle below, for a few seconds (StreamViewFullscreen._showFsBar). Native
    fullscreen on a phone or a tablet has it too (.stream-touch-fs). */
 .stream-css-fs.stream-fs-bar .stream-header,
-.stream-touch-fs.stream-fs-bar .stream-header {
+.stream-touch-fs.stream-fs-bar .stream-header,
+.stream-css-fs.stream-fs-bar-out .stream-header,
+.stream-touch-fs.stream-fs-bar-out .stream-header {
     display: flex !important;
     position: fixed;
     top: 0;
@@ -1970,14 +1972,54 @@ body.streaming-active::after {
     z-index: 10000;
     background: rgba(17, 17, 17, 0.92);
 }
-/* Its handle: a small see-through tab at the top centre of the picture. */
+/* It slides down from above the picture, and back up when it goes
+   (StreamViewFullscreen._slideFsBarOut, FS_BAR_OUT_MS), taking no tap on the
+   way up: what is under it is reached at once. */
+.stream-css-fs.stream-fs-bar .stream-header,
+.stream-touch-fs.stream-fs-bar .stream-header {
+    animation: stream-fs-bar-in 240ms ease-out;
+}
+.stream-css-fs.stream-fs-bar-out .stream-header,
+.stream-touch-fs.stream-fs-bar-out .stream-header {
+    animation: stream-fs-bar-out 200ms ease-in forwards;
+}
+.stream-fs-bar-out .stream-header,
+.stream-fs-bar-out .stream-header * {
+    pointer-events: none !important;
+}
+@keyframes stream-fs-bar-in {
+    from {
+        transform: translateY(-100%);
+    }
+    to {
+        transform: translateY(0);
+    }
+}
+@keyframes stream-fs-bar-out {
+    from {
+        transform: translateY(0);
+    }
+    to {
+        transform: translateY(-100%);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .stream-css-fs.stream-fs-bar .stream-header,
+    .stream-touch-fs.stream-fs-bar .stream-header {
+        animation: none;
+    }
+}
+/* Its handle: a small see-through tab at the top centre of the picture. Above
+   every control over the picture (the controller at 200, the header's buttons
+   at 300), so a tap on it never lands on one of them; under the layout editor
+   and the full-screen panels. */
 .stream-fs-handle {
     display: none;
     position: absolute;
     top: max(2px, env(safe-area-inset-top));
     left: 50%;
     transform: translateX(-50%);
-    z-index: 202;
+    z-index: 320;
     width: 44px;
     height: 20px;
     padding: 0;
@@ -1987,6 +2029,20 @@ body.streaming-active::after {
     cursor: pointer;
     user-select: none;
     -webkit-tap-highlight-color: transparent;
+}
+/* On a phone held sideways, taps in a band along the top edge never arrive:
+   the tab sits lower, and an unseen area around it, 64 x 44, takes the tap
+   too, all of it below that band (StreamViewFullscreen FS_HANDLE_HIT_*). */
+.stream-fs-handle.is-phone {
+    top: max(20px, env(safe-area-inset-top));
+}
+.stream-fs-handle.is-phone::before {
+    content: '';
+    position: absolute;
+    left: -10px;
+    right: -10px;
+    top: 0;
+    height: 44px;
 }
 /* Its chevron points down: the header comes from there. */
 .stream-fs-handle::after {

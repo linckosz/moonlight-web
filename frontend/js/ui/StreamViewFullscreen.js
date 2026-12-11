@@ -16,7 +16,13 @@
  */
 
 import { t } from '../i18n/i18n.js';
-import { IS_MOBILE_OR_TABLET, IS_TABLET, IS_IOS, IS_STANDALONE } from '../util/BrowserDetect.js';
+import {
+    IS_MOBILE,
+    IS_MOBILE_OR_TABLET,
+    IS_TABLET,
+    IS_IOS,
+    IS_STANDALONE,
+} from '../util/BrowserDetect.js';
 
 /** @typedef {import('./StreamView.js').StreamView} StreamViewInstance */
 
@@ -32,6 +38,25 @@ const ORIENTATION_SYNC_DELAYS = [60, 160, 320, 600];
  * Each press in it starts the count again.
  */
 const FS_BAR_MS = 4000;
+
+/**
+ * How long the header takes to slide back up, in ms (stream.css
+ * `stream-fs-bar-out`). It takes no tap on the way, and is gone by then plus
+ * a margin even if the end of its slide is never reported.
+ */
+const FS_BAR_OUT_MS = 200;
+const FS_BAR_OUT_MARGIN_MS = 100;
+
+/**
+ * How far a finger slides up on the header, in CSS px, more up than sideways,
+ * to put it away.
+ */
+const FS_BAR_SWIPE_PX = 30;
+
+/** Whether the user asks for as little motion as possible. */
+function reducedMotion() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
 
 /**
  * A native fullscreen that ends sooner than this after it began, without the
@@ -57,6 +82,18 @@ const FS_HANDLE_IPAD_TOP = 29;
 const FS_HANDLE_GAP = 6;
 const FS_HANDLE_WIDTH = 44;
 const FS_HANDLE_HEIGHT = 20;
+/**
+ * On a phone (CSS `.is-phone`) the tab sits 20 px from the top (stream.css):
+ * held sideways, an iPhone drops taps above y = 20. It also takes taps in an
+ * unseen area around it (`.is-phone::before`): FS_HANDLE_HIT_X on each side,
+ * from FS_HANDLE_HIT_TOP above it (none: from its own top, never above 20),
+ * FS_HANDLE_HIT_HEIGHT tall. That area, not the drawn tab, is what must
+ * stay clear of the controller: where it would cover one of its controls, the
+ * tab goes down below them, still in the middle, where nothing else is.
+ */
+const FS_HANDLE_HIT_X = 10;
+const FS_HANDLE_HIT_TOP = 0;
+const FS_HANDLE_HIT_HEIGHT = 44;
 
 /**
  * Whether this device can be held in landscape by the page itself.
@@ -580,6 +617,32 @@ export class StreamViewFullscreen {
                 header.addEventListener('pointerdown', () => {
                     if (this._fsBarShown()) this._armFsBarTimer();
                 });
+                // A finger sliding up on it puts it away, unless one of its
+                // menus or the keyboard holds it.
+                /** @type {{ x: number, y: number } | null} */
+                let from = null;
+                header.addEventListener(
+                    'touchstart',
+                    (e) => {
+                        const p = e.touches.length === 1 ? e.touches[0] : null;
+                        from = p ? { x: p.clientX, y: p.clientY } : null;
+                    },
+                    { passive: true },
+                );
+                header.addEventListener(
+                    'touchend',
+                    (e) => {
+                        const p = e.changedTouches[0];
+                        const start = from;
+                        from = null;
+                        if (!start || !p || !this._fsBarShown() || this._fsBarHeld()) return;
+                        const up = start.y - p.clientY;
+                        if (up >= FS_BAR_SWIPE_PX && up > Math.abs(p.clientX - start.x)) {
+                            this._hideFsBar();
+                        }
+                    },
+                    { passive: true },
+                );
             }
         }
         if (this._hideFsHandle) return;
@@ -587,6 +650,7 @@ export class StreamViewFullscreen {
             const handle = document.createElement('button');
             handle.type = 'button';
             handle.className = 'stream-fs-handle';
+            if (IS_MOBILE) handle.classList.add('is-phone');
             handle.title = t('stream.fsHandle');
             handle.setAttribute('aria-label', t('stream.fsHandle'));
             handle.addEventListener('click', (e) => {
@@ -625,18 +689,63 @@ export class StreamViewFullscreen {
         const box = handle.getBoundingClientRect();
         const w = box.width || FS_HANDLE_WIDTH;
         const h = box.height || FS_HANDLE_HEIGHT;
-        const top = box.top - area.top;
+        const tabTop = box.top - area.top;
         const left = box.left - area.left;
+        if (handle.classList.contains('is-phone')) {
+            this._lowerPhoneFsHandle(handle, pad, button, left, tabTop, w);
+            return;
+        }
         const over =
             left < button.x + button.w &&
             left + w > button.x &&
-            top < button.y + button.h &&
-            top + h > button.y;
+            tabTop < button.y + button.h &&
+            tabTop + h > button.y;
         if (!over) return;
         // The CSS centres the handle on its `left` (translateX(-50%)).
         let centre = button.x - FS_HANDLE_GAP - w / 2;
         if (centre - w / 2 < 0) centre = button.x + button.w + FS_HANDLE_GAP + w / 2;
         handle.style.left = Math.round(centre) + 'px';
+    }
+
+    /**
+     * A phone's handle, where its tap area would cover the controller's round
+     * button or one of its controls: down below them, FS_HANDLE_GAP under the
+     * lowest one it meets, and again until it meets none. Beside them is no
+     * place on a phone: held sideways, View and Menu flank the round button.
+     * @this {StreamViewInstance}
+     * @param {HTMLElement} handle
+     * @param {{lastLayout?: () => any}} pad
+     * @param {{x: number, y: number, w: number, h: number}} button
+     * @param {number} left the tab's left edge in the picture's box
+     * @param {number} tabTop the tab's top edge in the picture's box
+     * @param {number} w the tab's width
+     */
+    _lowerPhoneFsHandle(handle, pad, button, left, tabTop, w) {
+        const layout = pad.lastLayout ? pad.lastLayout() : null;
+        const controls = layout && Array.isArray(layout.controls) ? layout.controls : [];
+        const boxes = [button];
+        for (const c of controls) {
+            const slack = c.slack || 0;
+            boxes.push({ x: c.x - slack, y: c.y - slack, w: c.w + 2 * slack, h: c.h + 2 * slack });
+        }
+        const hitLeft = left - FS_HANDLE_HIT_X;
+        const hitW = w + 2 * FS_HANDLE_HIT_X;
+        let top = tabTop;
+        for (let pass = 0; pass < boxes.length; pass++) {
+            const hitTop = top - FS_HANDLE_HIT_TOP;
+            let lowest = -Infinity;
+            for (const b of boxes) {
+                const over =
+                    hitLeft < b.x + b.w &&
+                    hitLeft + hitW > b.x &&
+                    hitTop < b.y + b.h &&
+                    hitTop + FS_HANDLE_HIT_HEIGHT > b.y;
+                if (over) lowest = Math.max(lowest, b.y + b.h);
+            }
+            if (lowest === -Infinity) break;
+            top = lowest + FS_HANDLE_GAP + FS_HANDLE_HIT_TOP;
+        }
+        if (top !== tabTop) handle.style.top = Math.round(top) + 'px';
     }
 
     /**
@@ -664,6 +773,8 @@ export class StreamViewFullscreen {
      */
     _showFsBar() {
         if (!this._fsBarAllowed() || !this._rootEl) return;
+        this._endFsBarSlideOut();
+        // It slides down from above the picture (stream.css `stream-fs-bar-in`).
         this._rootEl.classList.add('stream-fs-bar');
         this._updateGamingOverlay();
         this._armFsBarTimer();
@@ -698,11 +809,49 @@ export class StreamViewFullscreen {
     _hideFsBar() {
         if (this._fsBarTimer) clearTimeout(this._fsBarTimer);
         this._fsBarTimer = null;
+        // Out of fullscreen there is nothing to slide over: gone at once.
+        if (!this._fsBarAllowed()) this._endFsBarSlideOut();
         if (!this._fsBarShown()) return;
         this._rootEl.classList.remove('stream-fs-bar');
+        if (this._fsBarAllowed() && !reducedMotion()) this._slideFsBarOut();
         // The middle goes back to its fullscreen state: volume hidden, the
         // reminder over the picture.
         this._updateGamingOverlay();
+    }
+
+    /**
+     * The header slides back up (stream.css `stream-fs-bar-out`), taking no
+     * tap on the way, and is gone at the end of its slide, or FS_BAR_OUT_MS
+     * plus a margin later if that end is never reported.
+     * @this {StreamViewInstance}
+     */
+    _slideFsBarOut() {
+        const header = this._rootEl.querySelector('.stream-header');
+        if (!header) return;
+        this._endFsBarSlideOut();
+        /** @param {AnimationEvent} e */
+        const onEnd = (e) => {
+            if (e.target === header) this._endFsBarSlideOut();
+        };
+        header.addEventListener('animationend', onEnd);
+        this._fsBarOutStop = () => header.removeEventListener('animationend', onEnd);
+        this._fsBarOutTimer = setTimeout(
+            () => this._endFsBarSlideOut(),
+            FS_BAR_OUT_MS + FS_BAR_OUT_MARGIN_MS,
+        );
+        this._rootEl.classList.add('stream-fs-bar-out');
+    }
+
+    /**
+     * The header's slide up is over, or cut short: it is gone.
+     * @this {StreamViewInstance}
+     */
+    _endFsBarSlideOut() {
+        if (this._fsBarOutTimer) clearTimeout(this._fsBarOutTimer);
+        this._fsBarOutTimer = null;
+        if (this._fsBarOutStop) this._fsBarOutStop();
+        this._fsBarOutStop = null;
+        if (this._rootEl) this._rootEl.classList.remove('stream-fs-bar-out');
     }
 
     /**

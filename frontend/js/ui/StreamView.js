@@ -2068,6 +2068,12 @@ export class StreamView {
         this._fsHandleEl = null;
         /** @type {ReturnType<typeof setTimeout> | null} */
         this._fsBarTimer = null;
+        // Its slide back up: the timer that ends it if its end is never
+        // reported, and what stops listening for that end.
+        /** @type {ReturnType<typeof setTimeout> | null} */
+        this._fsBarOutTimer = null;
+        /** @type {(() => void) | null} */
+        this._fsBarOutStop = null;
         this._fsBarWired = false;
 
         // Keyboard Lock (Chrome/Edge): while in native fullscreen, lock the

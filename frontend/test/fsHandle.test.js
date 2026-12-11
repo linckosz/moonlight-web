@@ -160,6 +160,125 @@ describe('the CSS-fullscreen way back to the header', () => {
     });
 });
 
+describe('the header sliding down and back up', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+        document.body.innerHTML = '';
+    });
+
+    /** A CSS-fullscreen view whose header was brought down, then put away. */
+    function putAway() {
+        const v = view();
+        v._updateMobileFsButtonVisibility = () => {};
+        v._enterCssFallbackFullscreen();
+        v._showFsBar();
+        v._hideFsBar();
+        return v;
+    }
+
+    const sliding = (v) => v._rootEl.classList.contains('stream-fs-bar-out');
+
+    it('goes up at the end of its slide, not at the end of one inside it', () => {
+        const v = putAway();
+        const header = v._rootEl.querySelector('.stream-header');
+        expect(v._fsBarShown()).toBe(false);
+        expect(sliding(v)).toBe(true);
+        const inner = document.createElement('span');
+        header.appendChild(inner);
+        inner.dispatchEvent(new Event('animationend', { bubbles: true }));
+        expect(sliding(v)).toBe(true);
+        header.dispatchEvent(new Event('animationend'));
+        expect(sliding(v)).toBe(false);
+    });
+
+    it('is gone a little after its slide even if the end is never reported', () => {
+        vi.useFakeTimers();
+        const v = putAway();
+        vi.advanceTimersByTime(299);
+        expect(sliding(v)).toBe(true);
+        vi.advanceTimersByTime(1);
+        expect(sliding(v)).toBe(false);
+    });
+
+    it('comes back down at once when called back on its way up', () => {
+        vi.useFakeTimers();
+        const v = putAway();
+        v._showFsBar();
+        expect(sliding(v)).toBe(false);
+        expect(v._fsBarShown()).toBe(true);
+        vi.advanceTimersByTime(300);
+        expect(v._fsBarShown()).toBe(true);
+    });
+
+    it('is gone at once when fullscreen ends on its way up', () => {
+        const v = putAway();
+        v._exitCssFallbackFullscreen();
+        expect(sliding(v)).toBe(false);
+    });
+
+    /** A finger on the header, from (x0, y0) to (x1, y1). */
+    function swipe(v, x0, y0, x1, y1) {
+        const header = v._rootEl.querySelector('.stream-header');
+        const touch = (x, y) => ({ clientX: x, clientY: y });
+        header.dispatchEvent(
+            Object.assign(new Event('touchstart'), {
+                touches: [touch(x0, y0)],
+                changedTouches: [touch(x0, y0)],
+            }),
+        );
+        header.dispatchEvent(
+            Object.assign(new Event('touchend'), {
+                touches: [],
+                changedTouches: [touch(x1, y1)],
+            }),
+        );
+    }
+
+    /** A CSS-fullscreen view whose header is down. */
+    function down() {
+        const v = view();
+        v._enterCssFallbackFullscreen();
+        v._showFsBar();
+        return v;
+    }
+
+    it('goes away when a finger slides up on it', () => {
+        const v = down();
+        swipe(v, 200, 50, 205, 10);
+        expect(v._fsBarShown()).toBe(false);
+        expect(sliding(v)).toBe(true);
+    });
+
+    it('stays for a short slide, or one more sideways than up', () => {
+        const v = down();
+        swipe(v, 200, 50, 200, 25);
+        expect(v._fsBarShown()).toBe(true);
+        swipe(v, 200, 50, 260, 10);
+        expect(v._fsBarShown()).toBe(true);
+    });
+
+    it('stays for a slide up while one of its menus is open', () => {
+        const v = down();
+        const menu = document.createElement('button');
+        menu.setAttribute('aria-expanded', 'true');
+        v._rootEl.querySelector('.stream-header').appendChild(menu);
+        swipe(v, 200, 50, 200, 0);
+        expect(v._fsBarShown()).toBe(true);
+    });
+
+    it('does not slide when the user asks for less motion', () => {
+        vi.stubGlobal('matchMedia', (q) => ({
+            matches: q.includes('prefers-reduced-motion'),
+            addEventListener() {},
+            removeEventListener() {},
+        }));
+        const v = putAway();
+        expect(v._fsBarShown()).toBe(false);
+        expect(sliding(v)).toBe(false);
+    });
+});
+
 describe('the way back to the header in native fullscreen on a touch screen (#62)', () => {
     afterEach(() => {
         vi.useRealTimers();
@@ -295,6 +414,84 @@ describe("the handle, never on the controller's round button (#62)", () => {
         v._placeFsHandle();
         return handle;
     }
+
+    /**
+     * The same on a phone held sideways, 844×390: the tab drawn at 20 (CSS
+     * `.is-phone`), centred, its tap area 64×44 from its own top, at 20. The
+     * controller's round button at `button`, its other controls `controls`.
+     */
+    function onPhone(button, controls = []) {
+        const v = view();
+        const area = v._rootEl.querySelector('.stream-canvas-area');
+        vi.spyOn(area, 'getBoundingClientRect').mockReturnValue(
+            /** @type {DOMRect} */ ({ left: 0, top: 0, width: 844, height: 390 }),
+        );
+        if (button) {
+            v._touchPadView = {
+                isVisible: () => true,
+                toggleRect: () => button,
+                lastLayout: () => ({ controls }),
+            };
+        }
+        v._enterCssFallbackFullscreen();
+        const handle = v._rootEl.querySelector('.stream-fs-handle');
+        vi.spyOn(handle, 'getBoundingClientRect').mockReturnValue(
+            /** @type {DOMRect} */ ({ left: 400, top: 20, width: 44, height: 20 }),
+        );
+        handle.classList.add('is-phone');
+        v._placeFsHandle();
+        return handle;
+    }
+
+    it('is drawn lower only on a phone', () => {
+        expect(onScreen(null).classList.contains('is-phone')).toBe(false);
+    });
+
+    it('on a phone, keeps its place with no controller', () => {
+        const handle = onPhone(null);
+        expect(handle.style.top).toBe('');
+        expect(handle.style.left).toBe('');
+    });
+
+    it('on a phone, keeps its place when the controller is elsewhere', () => {
+        const handle = onPhone({ x: 100, y: 23, w: 47, h: 47 }, [
+            { x: 300, y: 25, w: 63, h: 34, slack: 5 },
+        ]);
+        expect(handle.style.top).toBe('');
+        expect(handle.style.left).toBe('');
+    });
+
+    it('on a phone, its tap area starts at 20: a control above that leaves it alone', () => {
+        // A box from 0 to 20, right over the tab: it ends where the tap area starts.
+        const handle = onPhone({ x: 100, y: 23, w: 47, h: 47 }, [{ x: 400, y: 0, w: 40, h: 20 }]);
+        expect(handle.style.top).toBe('');
+        expect(handle.style.left).toBe('');
+        // One that reaches 21 does cover it: the tab goes down below it.
+        const lower = onPhone({ x: 100, y: 23, w: 47, h: 47 }, [{ x: 400, y: 0, w: 40, h: 21 }]);
+        expect(lower.style.top).toBe(`${21 + 6}px`);
+    });
+
+    it('on a phone, goes down below the round button, still in the middle', () => {
+        // The round button ends at 70: the tap area starts 6 below it.
+        const handle = onPhone({ x: 398, y: 23, w: 47, h: 47 });
+        expect(handle.style.top).toBe(`${70 + 6}px`);
+        expect(handle.style.left).toBe('');
+    });
+
+    it('on a phone, counts what a control takes beyond what is drawn', () => {
+        // A pill under the tap area, reaching 5 further than drawn.
+        const handle = onPhone({ x: 100, y: 23, w: 47, h: 47 }, [
+            { x: 380, y: 60, w: 63, h: 34, slack: 5 },
+        ]);
+        expect(handle.style.top).toBe(`${60 + 34 + 5 + 6}px`);
+    });
+
+    it('on a phone, goes on down past a control met on the way', () => {
+        // Below the round button it meets a box from 80 to 110: below that too.
+        const handle = onPhone({ x: 398, y: 23, w: 47, h: 47 }, [{ x: 400, y: 80, w: 40, h: 30 }]);
+        expect(handle.style.top).toBe(`${110 + 6}px`);
+        expect(handle.style.left).toBe('');
+    });
 
     it('keeps its place with no controller', () => {
         const handle = onScreen(null);
