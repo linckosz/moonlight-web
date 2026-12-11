@@ -40,6 +40,9 @@ struct AmfRequest
     /// The wave instead of keyframes, only for a receiver that decodes
     /// through the damage (SessionConfig).
     bool intraRefresh = false;
+    /// The viewer cuts each frame to the size announced
+    /// (SessionConfig::clientCropsToFrame): AV1 may then be padded past it.
+    bool clientCrops = false;
     EncoderTuning tuning;
 };
 

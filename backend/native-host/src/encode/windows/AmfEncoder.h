@@ -60,6 +60,10 @@ class AmfEncoder final : public IVideoEncoder
 {
 public:
     AmfEncoder() = default;
+
+    /// Before init(): the viewer cuts each frame to the size announced
+    /// (SessionConfig::clientCropsToFrame), so AV1 may pad past it.
+    void setClientCrops(bool crops) { m_ClientCrops = crops; }
     ~AmfEncoder() override;
 
     bool init(ID3D11Device* device, Codec codec, int width, int height, int fps, int bitrateKbps,
@@ -97,6 +101,7 @@ private:
     /// The per-picture half: the long-term slots and the repairs (AmfConfig).
     AmfFrames m_Frames;
     uint32_t m_Fingerprint = 0;
+    bool m_ClientCrops = false;
 };
 
 } // namespace mw::native::encode

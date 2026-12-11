@@ -96,6 +96,9 @@ public:
         bool yuv444 = false;
         bool hdr = false;
         bool intraRefresh = false;
+        /// SessionConfig::clientCropsToFrame, which AMF's AV1 alone reads
+        /// (AmfEncoder::setClientCrops).
+        bool clientCrops = false;
         EncoderTuning tuning;
         /// Media Foundation only: the hardware transform or a failed build,
         /// never the software transform of the same codec (MfEncoder::

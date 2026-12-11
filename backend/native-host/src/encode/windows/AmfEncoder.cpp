@@ -45,6 +45,7 @@ bool AmfEncoder::init(ID3D11Device* device, Codec codec, int width, int height, 
     request.fps = fps;
     request.bitrateKbps = bitrateKbps;
     request.intraRefresh = intraRefresh;
+    request.clientCrops = m_ClientCrops;
     request.tuning = tuning;
 
     AMF_RESULT result = m_Api->factory()->CreateContext(&m_Context);

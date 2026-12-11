@@ -116,7 +116,12 @@ bool D3d11VideoPipeline::buildEncoder(const capture::IWindowsCapture& capture,
     // The encoder the Selector chose, not one guessed from the display.
     switch (build.encoder) {
     case EncoderApi::Nvenc: m_Encoder = std::make_unique<encode::NvencEncoder>(); break;
-    case EncoderApi::Amf: m_Encoder = std::make_unique<encode::AmfEncoder>(); break;
+    case EncoderApi::Amf: {
+        auto amf = std::make_unique<encode::AmfEncoder>();
+        amf->setClientCrops(build.clientCrops);
+        m_Encoder = std::move(amf);
+        break;
+    }
     case EncoderApi::Vpl: m_Encoder = std::make_unique<encode::VplEncoder>(); break;
     case EncoderApi::MediaFoundation: {
         auto mf = std::make_unique<encode::MfEncoder>();

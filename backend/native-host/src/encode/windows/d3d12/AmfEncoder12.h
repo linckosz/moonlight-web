@@ -47,6 +47,10 @@ class AmfEncoder12 final : public IVideoEncoder12
 {
 public:
     AmfEncoder12() = default;
+
+    /// Before init(): the viewer cuts each frame to the size announced
+    /// (SessionConfig::clientCropsToFrame), so AV1 may pad past it.
+    void setClientCrops(bool crops) { m_ClientCrops = crops; }
     ~AmfEncoder12() override;
 
     bool init(const std::shared_ptr<d3d12::D3d12Device>& device, Codec codec, int width, int height,
@@ -104,6 +108,7 @@ private:
     AmfSetup m_Setup;
     AmfFrames m_Frames;
     uint32_t m_Fingerprint = 0;
+    bool m_ClientCrops = false;
 
     /// The bridge: waits for the conversion's fence, signals ours.
     d3d12::Queue m_Bridge;

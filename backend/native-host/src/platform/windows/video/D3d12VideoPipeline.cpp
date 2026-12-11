@@ -391,9 +391,12 @@ bool D3d12VideoPipeline::buildEncoder(const capture::IWindowsCapture& capture,
         case EncoderTuning::Encoder12::Nvenc:
             encoder = std::make_unique<encode::NvencEncoder12>();
             break;
-        case EncoderTuning::Encoder12::Amf:
-            encoder = std::make_unique<encode::AmfEncoder12>();
+        case EncoderTuning::Encoder12::Amf: {
+            auto amf = std::make_unique<encode::AmfEncoder12>();
+            amf->setClientCrops(build.clientCrops);
+            encoder = std::move(amf);
             break;
+        }
         case EncoderTuning::Encoder12::Pyrowave:
             encoder = std::make_unique<encode::UltraEncoder12>();
             break;

@@ -52,6 +52,7 @@ bool AmfEncoder12::init(const std::shared_ptr<d3d12::D3d12Device>& device, Codec
     request.fps = fps;
     request.bitrateKbps = bitrateKbps;
     request.intraRefresh = intraRefresh;
+    request.clientCrops = m_ClientCrops;
     request.tuning = tuning;
 
     // The bridge, the handoff fence and its event before AMF: a device that

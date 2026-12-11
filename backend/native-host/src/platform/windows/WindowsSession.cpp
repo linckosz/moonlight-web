@@ -1809,6 +1809,7 @@ private:
         encoder.yuv444 = m_Target.yuv444;
         encoder.hdr = hdr;
         encoder.intraRefresh = m_Config.intraRefresh;
+        encoder.clientCrops = m_Config.clientCropsToFrame;
         encoder.tuning = m_Config.tuning;
         encoder.encoder12 = encoder12;
         encoder.hardwareOnly = hardwareCodecFirst();

@@ -462,9 +462,18 @@ void configureAmf(amf::AMFComponent* encoder, const AmfRequest& request, AmfSetu
     }
 
     // AV1 has an explicit latency mode, and the fastest one is the point here.
-    if (codec == Codec::Av1)
+    // Its default alignment mode takes only sizes whose height is a multiple
+    // of 16, so Init() refuses 1920x1080. With no restriction the 780M takes
+    // it, codes 1920x1082 and says so: no render size, two padding rows at
+    // the bottom. Only for a viewer that cuts the frame to the size announced;
+    // anywhere else the rows would show, and the refusal stands.
+    if (codec == Codec::Av1) {
         encoder->SetProperty(AMF_VIDEO_ENCODER_AV1_ENCODING_LATENCY_MODE,
                              amf_int64(AMF_VIDEO_ENCODER_AV1_ENCODING_LATENCY_MODE_LOWEST_LATENCY));
+        if (request.clientCrops)
+            encoder->SetProperty(AMF_VIDEO_ENCODER_AV1_ALIGNMENT_MODE,
+                                 amf_int64(AMF_VIDEO_ENCODER_AV1_ALIGNMENT_MODE_NO_RESTRICTIONS));
+    }
 
     // ── Long-term reference slots, for reference invalidation ───────────────
     // Asked before Init(), read back after it: "default = 0" and the driver
@@ -519,7 +528,8 @@ uint32_t amfFingerprint(amf::AMFComponent* encoder, Codec codec)
     case Codec::Av1:
         names.insert(names.end(), {AMF_VIDEO_ENCODER_AV1_INTRA_REFRESH_MODE,
                                    AMF_VIDEO_ENCODER_AV1_INTRAREFRESH_STRIPES,
-                                   AMF_VIDEO_ENCODER_AV1_ENCODING_LATENCY_MODE});
+                                   AMF_VIDEO_ENCODER_AV1_ENCODING_LATENCY_MODE,
+                                   AMF_VIDEO_ENCODER_AV1_ALIGNMENT_MODE});
         break;
     }
     ConfigFingerprint fingerprint;
