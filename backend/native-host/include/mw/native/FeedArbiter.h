@@ -45,7 +45,7 @@ namespace mw::native {
 ///  - **Links**: the reports that came in over kLinkPeriodMs fold into one —
 ///    the worst rise of delay, the most gaps, the most evictions, the fewest
 ///    frames received — handed to the feed's governor, which then follows the
-///    slowest guest down to its floor (60 % of the setting for the feed).
+///    slowest guest down to its floor (kFloorPercent of the setting).
 ///    Below it, that guest drops frames on its own, repaired by the wave or,
 ///    without one, by the rationed keyframe.
 ///    A report that says its page was hidden (`resumed`) is kept only when
@@ -59,6 +59,9 @@ public:
     static constexpr int64_t kGatherMs = 250;
     static constexpr int64_t kMinGapMs = 1000;
     static constexpr int64_t kLinkPeriodMs = 500;
+    /// The feed's governor floor, as a share of its setting
+    /// (SessionConfig::governorFloorPercent).
+    static constexpr int kFloorPercent = 60;
 
     /// A guest asks for a keyframe.
     void requestKeyframe(int subscriber, int64_t nowMs)

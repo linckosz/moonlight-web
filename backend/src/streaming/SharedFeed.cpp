@@ -212,7 +212,6 @@ bool SharedFeed::launch(bool relaunch)
     cfg[QStringLiteral("fps")] = 60;
     cfg[QStringLiteral("bitrateKbps")] = m_Spec.bitrateKbps;
     cfg[QStringLiteral("h264")] = m_Spec.h264;
-    cfg[QStringLiteral("governorFloorPercent")] = 60;
     cfg[QStringLiteral("feedPipe")] = m_Pipe;
     cfg[QStringLiteral("feedToken")] = QString::fromLatin1(m_Token);
     cfg[QStringLiteral("nativeVideoPipeline")] = m_Spec.videoPipeline;

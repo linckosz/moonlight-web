@@ -499,7 +499,7 @@ int runFeedWorker(const QJsonObject& cfg)
     // decodes nothing else (VIDEO_FORMAT_* masks, as the owner's /start).
     p.clientVideoFormats = cfg["h264"].toBool() ? 0x000F : (0x0F00 | 0x000F);
     p.intraRefresh = true;
-    p.governorFloorPercent = cfg["governorFloorPercent"].toInt(60);
+    p.governorFloorPercent = mw::native::FeedArbiter::kFloorPercent;
     p.followDisplayShape = true;
     p.viewerAdmin = false;
     // The host's sound, once for every guest of the feed (FeedPublisher::

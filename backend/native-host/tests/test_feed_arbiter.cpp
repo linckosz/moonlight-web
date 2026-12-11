@@ -18,10 +18,14 @@
 // What the guests of the shared feed ask of the one encoder they share: their
 // keyframes rationed, their link reports folded into the slowest one's.
 
+#include "encode/RateGovernor.h"
 #include "mw/native/FeedArbiter.h"
 #include "native_test_framework.h"
 
+#include <algorithm>
+
 using namespace mw::native;
+using mw::native::encode::RateGovernor;
 
 void run_feed_arbiter_tests()
 {
@@ -126,5 +130,52 @@ void run_feed_arbiter_tests()
         a.leave(4);
         LinkFeedback out;
         CHECK(!a.linkDue(500, out));
+    }
+
+    SECTION("FeedArbiter — the slowest guest pulls the feed down to its floor, not below");
+    {
+        // The slowest viewer pulls everyone down to the feed's floor
+        // (FeedArbiter::kFloorPercent of its setting), not below, and once it
+        // leaves the rate climbs back.
+        constexpr int kCeiling = 10000;
+        FeedArbiter a;
+        RateGovernor g;
+        g.start(kCeiling, 0, false, FeedArbiter::kFloorPercent);
+        const int kFloor = kCeiling * FeedArbiter::kFloorPercent / 100;
+        CHECK_EQ(g.floorKbps(), kFloor);
+        LinkFeedback calm;
+        calm.owdRiseMs = 2;
+        calm.receivedFps = 60;
+        LinkFeedback slow;
+        slow.owdRiseMs = 200;
+        slow.receivedFps = 30;
+        int64_t t = 0;
+        int lowest = kCeiling;
+        int highest = 0;
+        auto run = [&](int64_t untilMs, bool withSlow) {
+            for (; t < untilMs; t += FeedArbiter::kLinkPeriodMs) {
+                a.report(1, calm, t);
+                a.report(2, calm, t);
+                if (withSlow) a.report(3, slow, t);
+                LinkFeedback out;
+                if (a.linkDue(t + FeedArbiter::kLinkPeriodMs - 1, out))
+                    g.report(out, t + FeedArbiter::kLinkPeriodMs - 1);
+                lowest = std::min(lowest, g.targetKbps());
+                highest = std::max(highest, g.targetKbps());
+            }
+        };
+        // Every viewer fast: the ceiling, never above.
+        run(30000, false);
+        CHECK_EQ(g.targetKbps(), kCeiling);
+        CHECK_EQ(lowest, kCeiling);
+        // A slow one joins: down to the floor, never under it.
+        run(60000, true);
+        CHECK_EQ(g.targetKbps(), kFloor);
+        CHECK_EQ(lowest, kFloor);
+        // It leaves: back to the ceiling.
+        a.leave(3);
+        run(360000, false);
+        CHECK_EQ(g.targetKbps(), kCeiling);
+        CHECK(highest <= kCeiling);
     }
 }
