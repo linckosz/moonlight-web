@@ -8948,6 +8948,16 @@ int main(int argc, char* argv[])
             feedSpec.portalToken = appSettings.portalRestoreToken(portalVirtual);
             // The guests' sound, as each guest's own session takes it.
             feedSpec.audioSource = streamableAudioSource(appSettings.audioSource());
+            // Several devices on one stream (multi_session_enabled, issue #68):
+            // the feed is the app's one stream, at server.json's video (checked
+            // against its bounds) under the shared stream's ceilings. This
+            // device's network is the authentication's own rule, read on this
+            // request: never anything its browser says.
+            if (req.multiSession) {
+                feedSpec.shared = true;
+                feedSpec.base = MultiSessionVideo::fixed(appSettings.readAll());
+                feedSpec.lan = AuthManager::fromThisLan(req);
+            }
         }
         auto feedTicket = std::make_shared<SharedFeed::Ticket>();
         auto onFeed = std::make_shared<bool>(false);

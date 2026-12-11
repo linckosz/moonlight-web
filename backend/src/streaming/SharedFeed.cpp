@@ -41,6 +41,9 @@ SharedFeed::SharedFeed(QString edition, QObject* parent)
     });
     m_AutoTimer.setSingleShot(true);
     connect(&m_AutoTimer, &QTimer::timeout, this, [this]() { reconsider(); });
+    m_NetTimer.setSingleShot(true);
+    connect(&m_NetTimer, &QTimer::timeout, this, [this]() { applyShared(); });
+    m_Clock.start();
 }
 
 SharedFeed::~SharedFeed()
@@ -60,12 +63,20 @@ bool SharedFeed::enabled(bool setting)
 #endif
 }
 
-bool SharedFeed::acquire(const Spec& spec, int slot, Ticket& out)
+bool SharedFeed::acquire(const Spec& asked, int slot, Ticket& out)
 {
     if (m_Failed) return false;
+    // The shared stream's codec is the server's, fixed for the feed's life: a
+    // guest that decodes no HEVC still takes it to H.264 (below).
+    Spec spec = asked;
+    if (spec.shared)
+        spec.h264 = spec.h264 || SharedStream::feedPicture(spec.base, false, spec.aspectRatio).h264;
     // Its wish, not yet weighed: only once its browser has the stream (G1).
+    // On the shared stream its network is read once, by the request that
+    // opened its stream: a later rung of the same slot does not change it.
     const auto noteWant = [this, &spec, slot]() {
-        m_Wants.insert(slot, Want{spec.wantHeight, spec.lan, false});
+        const bool lan = spec.shared && m_Wants.contains(slot) ? m_Wants.value(slot).lan : spec.lan;
+        m_Wants.insert(slot, Want{spec.wantHeight, lan, false});
     };
     // A relaunch is due under the same pipe, and the guests on the feed wait
     // for it there. One arriving meanwhile waits with them when it wants that
@@ -80,6 +91,8 @@ bool SharedFeed::acquire(const Spec& spec, int slot, Ticket& out)
         }
         m_Guests.insert(slot);
         noteWant();
+        // The relaunch on its way takes the picture as it now stands.
+        applyShared();
         out.pipe = m_Pipe;
         out.token = m_Token;
         out.launch = m_Launch;
@@ -124,10 +137,20 @@ bool SharedFeed::acquire(const Spec& spec, int slot, Ticket& out)
         // rebuild free of the minute's wait.
         m_LastAutoRebuild.invalidate();
         m_AutoTimer.stop();
+        if (m_Spec.shared) {
+            // A new shared stream starts from its first device's network.
+            m_Net = SharedStream::FeedNetwork();
+            m_NetTimer.stop();
+            m_Guests.insert(slot);
+            noteWant();
+            applyShared();
+        }
         if (!launch(false)) return false;
     }
     m_Guests.insert(slot);
     noteWant();
+    // A device on the Internet takes the shared stream down at once.
+    applyShared();
     out.pipe = m_Pipe;
     out.token = m_Token;
     out.launch = m_Launch;
@@ -142,6 +165,9 @@ void SharedFeed::release(int slot)
     // its height until the last one goes, and then stops.
     if (m_Guests.isEmpty()) m_AutoTimer.stop();
     if (m_Guests.isEmpty() && m_Worker) m_IdleTimer.start(kIdleStopMs);
+    // The last device on the Internet gone: back to this network's picture
+    // after the delay, if none comes back.
+    applyShared();
 }
 
 void SharedFeed::guestConnected(int slot)
@@ -161,6 +187,8 @@ void SharedFeed::reset()
     m_RestartTimer.stop();
     m_AutoTimer.stop();
     m_LastAutoRebuild.invalidate();
+    m_NetTimer.stop();
+    m_Net = SharedStream::FeedNetwork();
     m_Failed = false;
     m_Failures = 0;
     stopWorker();
@@ -216,6 +244,8 @@ bool SharedFeed::launch(bool relaunch)
     m_Worker = worker;
     m_Launch = worker->launch();
     m_RunningFor.start();
+    // The network this feed runs for, which a rebuild is weighed against.
+    m_LiveInternet = m_Spec.shared && !m_Spec.lan;
     qInfo() << "[SharedFeed]" << (relaunch ? "relaunched" : "launched") << "the feed of app"
             << m_Spec.appId << "at" << m_Spec.width << "x" << m_Spec.height
             << (m_Spec.h264 ? "H.264" : "HEVC") << m_Spec.bitrateKbps << "kbps on" << m_Pipe;
@@ -225,6 +255,8 @@ bool SharedFeed::launch(bool relaunch)
 void SharedFeed::resize(int height)
 {
     if (height < 0) return;
+    // The shared stream's size is the server's (applyShared), nobody's pick.
+    if (m_Spec.shared) return;
     if (height == 0) {
         // Auto: the feed goes where its connected guests' screens want it.
         if (m_Spec.autoHeight) return;
@@ -252,9 +284,55 @@ void SharedFeed::resize(int height)
     rebuild("the owner's pick");
 }
 
+void SharedFeed::applyShared()
+{
+    m_NetTimer.stop();
+    if (!m_Spec.shared || m_Failed) return;
+    // Internet as soon as one device of the feed is there; this network's
+    // again kBackToLanMs after the last one left, none back meanwhile.
+    bool internetNow = false;
+    for (const int slot : m_Guests)
+        if (!m_Wants.value(slot).lan) internetNow = true;
+    const qint64 now = m_Clock.elapsed();
+    const bool internet = m_Net.observe(internetNow, now);
+
+    const SharedStream::FeedPicture p =
+        SharedStream::feedPicture(m_Spec.base, internet, m_Spec.aspectRatio);
+    const int kbps = SharedStream::bitrateKbps(
+        mw::guestprofile::autoBitrateKbps(p.height, m_Spec.aspectRatio, !internet),
+        SharedStream::fixedKbps(m_Spec.base));
+    if (p.height != m_Spec.height || p.width != m_Spec.width || kbps != m_Spec.bitrateKbps ||
+        internet == m_Spec.lan) {
+        m_Spec.height = p.height;
+        m_Spec.width = p.width;
+        m_Spec.bitrateKbps = kbps;
+        m_Spec.lan = !internet;
+        // The app's state only: never which device, nor where it is.
+        qInfo() << "[SharedFeed] shared stream:" << p.width << "x" << p.height << kbps << "kbps,"
+                << (internet ? "a device on the Internet" : "every device on this network");
+    }
+
+    // A running feed follows, at most once per window: a rebuild cuts every
+    // device on it. Not running yet, or a relaunch already due: that one
+    // takes m_Spec. With nobody on it, the idle stop comes first.
+    qint64 next = m_Net.lanAt();
+    if (m_Worker && !relaunchDue() && !m_Guests.isEmpty()) {
+        if (m_Net.rebuildNow(internet, m_LiveInternet, now)) {
+            rebuild("the shared stream's network");
+        } else if (m_Net.retryAt() >= 0) {
+            qInfo() << "[SharedFeed] shared stream: rebuilt at most once per"
+                    << SharedStream::kRestartWindowMs / 1000 << "s — in"
+                    << (m_Net.retryAt() - now) / 1000 << "s";
+            next = next < 0 ? m_Net.retryAt() : qMin(next, m_Net.retryAt());
+        }
+    }
+    if (next >= 0) m_NetTimer.start(static_cast<int>(qMax<qint64>(0, next - now)));
+}
+
 void SharedFeed::reconsider(bool ownerPick)
 {
     m_AutoTimer.stop();
+    if (m_Spec.shared) return;
     if (!m_Spec.autoHeight || m_Failed) return;
     QList<mw::guestprofile::FeedGuest> guests;
     for (const int slot : m_Guests) {

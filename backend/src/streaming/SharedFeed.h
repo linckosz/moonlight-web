@@ -18,6 +18,8 @@
 #pragma once
 
 #include "StreamWorkerHost.h"
+#include "../server/MultiSessionVideo.h"
+#include "../server/SharedStream.h"
 
 #include <QByteArray>
 #include <QElapsedTimer>
@@ -84,16 +86,25 @@ public:
         bool lan = true;
         /// The host's own screen, which Auto never goes above; 0 unknown.
         int hostScreenHeight = 0;
+        /// Several devices on one stream (multi_session_enabled, issue #68): the
+        /// feed is the app's one stream at the shared stream's rules
+        /// (SharedStream.h), @p base under its ceilings, whatever the guests'
+        /// heights or the owner's rung. @p lan is then this device's network as
+        /// AuthManager::fromThisLan read it on the request that opened its stream.
+        bool shared = false;
+        /// server.json's video, validated (MultiSessionVideo::fixed).
+        MultiSessionVideo::Video base;
 
         /// In Auto, every guest of the display shares the feed whatever its
         /// own height; on a rung, those at that height do. And only those who
-        /// hear the same sound.
+        /// hear the same sound. The shared stream is the app's one, at its own
+        /// size.
         bool sameFeed(const Spec& o) const
         {
             if (hostUuid != o.hostUuid || appId != o.appId || autoHeight != o.autoHeight ||
-                audioSource != o.audioSource)
+                audioSource != o.audioSource || shared != o.shared)
                 return false;
-            return autoHeight || height == o.height;
+            return shared || autoHeight || height == o.height;
         }
     };
 
@@ -177,6 +188,10 @@ private:
     /// one waiting on m_AutoTimer. @p ownerPick: the owner has just picked
     /// Auto, which may lower it and does not wait.
     void reconsider(bool ownerPick = false);
+    /// Several devices on one stream: the feed's picture from its devices'
+    /// networks (an Internet one at once, back to this network's after
+    /// SharedStream::kBackToLanMs with none back), rebuilt when it changes.
+    void applyShared();
 
     /// What a guest on the feed would like, as Auto weighs it.
     struct Want
@@ -209,4 +224,11 @@ private:
     /// Given up on for this share: its guests encode on their own until the
     /// owner stops (reset()).
     bool m_Failed = false;
+    /// Several devices on one stream: whether one is on the Internet, the
+    /// rebuilds that follows (one per window), and the network the running
+    /// feed was started for. m_NetTimer asks again when either is due.
+    SharedStream::FeedNetwork m_Net;
+    bool m_LiveInternet = false;
+    QTimer m_NetTimer;
+    QElapsedTimer m_Clock;
 };

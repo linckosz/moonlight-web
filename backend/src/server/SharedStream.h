@@ -221,4 +221,83 @@ inline MultiSessionVideo::Video capped(MultiSessionVideo::Video base, bool inter
     return base;
 }
 
+/// The bitrate server.json fixes for the shared stream, none when it leaves it
+/// to Auto.
+inline std::optional<int> fixedKbps(const MultiSessionVideo::Video& base)
+{
+    if (base.bitrateAuto || base.bitrateKbps <= 0) return std::nullopt;
+    return base.bitrateKbps;
+}
+
+/// The picture of the native host's shared feed (one encode for every device
+/// on the app): @p base under the ceilings, its width from the host's shape
+/// (@p aspectRatio) when it names none. The feed carries H.264 or HEVC only:
+/// HEVC when that is the codec, H.264 for anything else.
+struct FeedPicture
+{
+    int width = 0;
+    int height = 0;
+    bool h264 = true;
+};
+
+inline FeedPicture feedPicture(const MultiSessionVideo::Video& base, bool internet,
+                               double aspectRatio)
+{
+    const MultiSessionVideo::Video v = capped(base, internet);
+    // A shape out of reason is the usual one.
+    if (!(aspectRatio >= 0.25 && aspectRatio <= 4.0)) aspectRatio = 16.0 / 9.0;
+    FeedPicture p;
+    p.height = v.height;
+    p.width = v.width > 0 ? v.width : static_cast<int>(v.height * aspectRatio + 0.5) & ~1;
+    p.width = std::max(p.width, 2);
+    p.h264 = codec(v.codec, true, false) != VideoCodec::HEVC;
+    return p;
+}
+
+/**
+ * The network of the native host's shared feed, and when it is rebuilt for it.
+ * Internet as soon as one of its devices is there, this network's again
+ * kBackToLanMs after the last one left with none back. A rebuild cuts every
+ * device on the feed: at most one per kRestartWindowMs; one asked within the
+ * window waits for its end (retryAt) and then takes the state of the moment,
+ * none at all when that is the feed's again.
+ */
+class FeedNetwork
+{
+public:
+    /// Whether one of the feed's devices is on the Internet at @p nowMs; the
+    /// picture's network in return (true: the Internet's).
+    bool observe(bool anyInternet, qint64 nowMs)
+    {
+        m_Internet.observe(anyInternet, nowMs);
+        m_Internet.settle(nowMs);
+        return m_Internet.on(nowMs);
+    }
+
+    /// When the picture goes back to this network's, -1 when it does not.
+    qint64 lanAt() const { return m_Internet.offAt(); }
+
+    /// The feed runs at @p live, the picture wants @p wanted: whether to
+    /// rebuild it now. When not yet, retryAt() says when to ask again.
+    bool rebuildNow(bool wanted, bool live, qint64 nowMs)
+    {
+        m_RetryAt = -1;
+        if (wanted == live) return false;
+        if (!m_Rebuilds.mayRestart(nowMs)) {
+            m_RetryAt = m_Rebuilds.nextAt(nowMs);
+            return false;
+        }
+        m_Rebuilds.restarted(nowMs);
+        return true;
+    }
+
+    /// When a rebuild held back by the window may happen, -1 when none is.
+    qint64 retryAt() const { return m_RetryAt; }
+
+private:
+    DelayedOff m_Internet{kBackToLanMs};
+    RestartBudget m_Rebuilds;
+    qint64 m_RetryAt = -1;
+};
+
 } // namespace SharedStream

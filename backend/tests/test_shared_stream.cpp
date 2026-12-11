@@ -9,6 +9,8 @@
 #include "test_framework.h"
 #include "server/SharedStream.h"
 
+#include <cmath>
+
 namespace {
 
 using SharedStream::DelayedOff;
@@ -218,6 +220,80 @@ void testCeilings()
     CHECK_EQ(capped(v, false).height, 720);
 }
 
+void testFeedPicture()
+{
+    SECTION("shared stream: the native host's feed at the ceilings, the host's shape, H.264 or "
+            "HEVC; server.json's fixed bitrate only when it fixes one");
+    using SharedStream::feedPicture;
+    using SharedStream::fixedKbps;
+    MultiSessionVideo::Video v;
+    v.height = 1080;
+    const double wide = 16.0 / 9.0;
+    CHECK_EQ(feedPicture(v, false, wide).height, 1080);
+    CHECK_EQ(feedPicture(v, false, wide).width, 1920);
+    CHECK(feedPicture(v, false, wide).h264);
+    CHECK_EQ(feedPicture(v, true, wide).height, 768);
+    CHECK_EQ(feedPicture(v, true, wide).width, 1364);
+    // A shape out of reason: the usual one.
+    CHECK_EQ(feedPicture(v, true, 0.0).width, 1364);
+    CHECK_EQ(feedPicture(v, true, 100.0).width, 1364);
+    CHECK_EQ(feedPicture(v, true, std::nan("")).width, 1364);
+    // A custom size keeps its own shape.
+    v.width = 2560;
+    v.height = 1440;
+    CHECK_EQ(feedPicture(v, true, wide).width, 1364);
+    CHECK_EQ(feedPicture(v, true, wide).height, 768);
+    // HEVC when named; anything else the feed carries as H.264.
+    v.codec = VideoCodec::HEVC;
+    CHECK(!feedPicture(v, false, wide).h264);
+    v.codec = VideoCodec::AV1;
+    CHECK(feedPicture(v, false, wide).h264);
+    // The fixed bitrate.
+    v.bitrateAuto = true;
+    v.bitrateKbps = 15000;
+    CHECK(!fixedKbps(v).has_value());
+    v.bitrateAuto = false;
+    CHECK_EQ(fixedKbps(v).value_or(-1), 15000);
+    v.bitrateKbps = 0;
+    CHECK(!fixedKbps(v).has_value());
+}
+
+void testFeedRebuildsBounded()
+{
+    SECTION("shared stream: the native feed is rebuilt at most once per 2 minutes for a device "
+            "on the Internet in and out every 31 s for 10 minutes, and not at all when the "
+            "state comes back to the feed's");
+    SharedStream::FeedNetwork net;
+    bool live = false;
+    QList<qint64> rebuilds;
+    for (qint64 s = 0; s <= 600; ++s) {
+        const qint64 now = s * 1000;
+        const bool present = (s % 62) < 31;
+        const bool wanted = net.observe(present, now);
+        if (net.rebuildNow(wanted, live, now)) {
+            live = wanted;
+            rebuilds.append(now);
+        }
+    }
+    CHECK(rebuilds.size() >= 1);
+    CHECK(rebuilds.size() <= 6);
+    for (int i = 1; i < rebuilds.size(); ++i)
+        CHECK(rebuilds.at(i) - rebuilds.at(i - 1) >= SharedStream::kRestartWindowMs);
+    // The first one at once: the Internet's arrival.
+    CHECK_EQ(rebuilds.value(0, -1), qint64(0));
+
+    // Held back by the window, then back to the feed's own state: no rebuild.
+    SharedStream::FeedNetwork back;
+    CHECK(back.observe(true, 0));
+    CHECK(back.rebuildNow(true, false, 0));
+    CHECK(back.observe(false, 1000));
+    CHECK(!back.observe(false, 31000));
+    CHECK(!back.rebuildNow(false, true, 31000));
+    CHECK_EQ(back.retryAt(), SharedStream::kRestartWindowMs);
+    CHECK(back.observe(true, 60000));
+    CHECK(!back.rebuildNow(true, true, 60000));
+    CHECK_EQ(back.retryAt(), qint64(-1));
+}
 } // namespace
 
 void run_shared_stream_tests()
@@ -233,4 +309,6 @@ void run_shared_stream_tests()
     testCodec();
     testBitrate();
     testCeilings();
+    testFeedPicture();
+    testFeedRebuildsBounded();
 }
