@@ -6,8 +6,11 @@
   "push": {
     "files": [
       { "path": "locales/en.json", "language": "en" },
+      { "path": "locales/de.json", "language": "de" },
       { "path": "locales/fr.json", "language": "fr" },
       { "path": "locales/ja.json", "language": "ja" },
+      { "path": "locales/pt.json", "language": "pt-BR" },
+      { "path": "locales/ru.json", "language": "ru" },
       { "path": "locales/tr.json", "language": "tr" }
     ],
     "forceMode": "OVERRIDE"

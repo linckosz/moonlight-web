@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<!-- Generated from /guides/linux.html and _i18n/ru/guides/linux.json by scripts/website/build-site.mjs: edit those, then rebuild. -->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Установка MoonlightWeb на Linux — транслируйте свой ПК в любой браузер</title>
+<meta name="description" content="Пошаговое руководство: установите сервер MoonlightWeb на игровой ПК с Linux (.deb, .rpm или переносимый AppImage) и транслируйте игры на любое устройство с браузером. Он сам захватывает и кодирует изображение этого ПК; на клиенте ничего не нужно устанавливать.">
+<meta name="author" content="Bruno Martin">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#05080d">
+<meta property="og:site_name" content="MoonlightWeb">
+<meta property="og:title" content="Установка MoonlightWeb на Linux — транслируйте свой ПК в любой браузер">
+<meta property="og:description" content="Пошаговое руководство: установите сервер MoonlightWeb на игровой ПК с Linux (.deb, .rpm или переносимый AppImage) и транслируйте игры на любое устройство с браузером. Он сам захватывает и кодирует изображение этого ПК; на клиенте ничего не нужно устанавливать.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://moonlightweb.top/ru/guides/linux.html">
+<meta property="og:image" content="https://moonlightweb.top/assets/desktop.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Установка MoonlightWeb на Linux — транслируйте свой ПК в любой браузер">
+<meta name="twitter:description" content="Пошаговое руководство: установите сервер MoonlightWeb на игровой ПК с Linux (.deb, .rpm или переносимый AppImage) и транслируйте игры на любое устройство с браузером. Он сам захватывает и кодирует изображение этого ПК; на клиенте ничего не нужно устанавливать.">
+<meta name="twitter:image" content="https://moonlightweb.top/assets/desktop.jpg">
+<link rel="canonical" href="https://moonlightweb.top/ru/guides/linux.html">
+<!-- i18n:alternates (written by scripts/website/build-site.mjs) -->
+<link rel="alternate" hreflang="en" href="https://moonlightweb.top/guides/linux.html">
+<link rel="alternate" hreflang="fr" href="https://moonlightweb.top/fr/guides/linux.html">
+<link rel="alternate" hreflang="de" href="https://moonlightweb.top/de/guides/linux.html">
+<link rel="alternate" hreflang="ja" href="https://moonlightweb.top/ja/guides/linux.html">
+<link rel="alternate" hreflang="pt-BR" href="https://moonlightweb.top/pt/guides/linux.html">
+<link rel="alternate" hreflang="ru" href="https://moonlightweb.top/ru/guides/linux.html">
+<link rel="alternate" hreflang="zh" href="https://moonlightweb.top/zh/guides/linux.html">
+<link rel="alternate" hreflang="x-default" href="https://moonlightweb.top/guides/linux.html">
+<!-- /i18n:alternates -->
+<link rel="icon" href="/assets/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" sizes="48x48" href="/assets/icon-48.png">
+<link rel="icon" type="image/png" sizes="96x96" href="/assets/icon-96.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/icon-180.png">
+<link rel="stylesheet" href="/assets/pages.css?v={{(fileStat `/assets/pages.css`).ModTime.Unix}}">
+<!-- Shared header/footer styling -->
+<link rel="stylesheet" href="/assets/chrome.css?v={{(fileStat `/assets/chrome.css`).ModTime.Unix}}">
+<script defer src="https://stats.moonlightweb.top/script.js"
+        data-website-id="6b952a24-dc15-4be8-a595-ae9d835fbc6a"
+        data-domains="moonlightweb.top,www.moonlightweb.top"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Home", "item": "https://moonlightweb.top/ru/"},
+        {"@type": "ListItem", "position": 2, "name": "Guides", "item": "https://moonlightweb.top/ru/guides/"},
+        {"@type": "ListItem", "position": 3, "name": "Install on Linux", "item": "https://moonlightweb.top/ru/guides/linux.html"}
+      ]
+    },
+    {
+      "@type": "HowTo",
+      "name": "Install MoonlightWeb on Linux and stream your PC to any browser",
+      "description": "Install the MoonlightWeb server on a Linux gaming PC — it captures and encodes that machine itself — and play from any device with a browser.",
+      "totalTime": "PT5M",
+      "estimatedCost": {"@type": "MonetaryAmount", "currency": "USD", "value": "0"},
+      "supply": [{"@type": "HowToSupply", "name": "Linux gaming PC (x64) with a GPU capable of hardware encoding"}],
+      "tool": [{"@type": "HowToTool", "name": "A modern browser on any client device (Chrome, Edge, Safari, Firefox)"}],
+      "step": [
+        {"@type": "HowToStep", "name": "Download a package", "text": "Download the .deb (Debian, Ubuntu, Mint, Pop!_OS), the .rpm (Fedora, RHEL, Rocky, Alma, openSUSE) or the portable AppImage (SteamOS and the rest; Arch uses the AUR package) from the MoonlightWeb releases page.", "url": "https://moonlightweb.top/ru/guides/linux.html#step-download"},
+        {"@type": "HowToStep", "name": "Install and launch the server", "text": "Install the package with your package manager, or make the AppImage executable and run it, on the gaming PC.", "url": "https://moonlightweb.top/ru/guides/linux.html#step-install"},
+        {"@type": "HowToStep", "name": "Answer the setup wizard", "text": "On first launch the setup wizard at https://localhost/setup asks about the optional Internet link. Nothing else is installed: the app captures and encodes this desktop itself.", "url": "https://moonlightweb.top/ru/guides/linux.html#step-setup"},
+        {"@type": "HowToStep", "name": "Open a browser on any device", "text": "Go to https://localhost on the PC itself, or your LAN IP from another device on your network.", "url": "https://moonlightweb.top/ru/guides/linux.html#step-open"},
+        {"@type": "HowToStep", "name": "Your PC is already there", "text": "The gaming PC is listed straight away, with one card per screen — no pairing, no PIN. Other hosts on the network (Sunshine, Wolf, MultiSeat) are discovered too and pair with a PIN.", "url": "https://moonlightweb.top/ru/guides/linux.html#step-pair"},
+        {"@type": "HowToStep", "name": "Press play", "text": "Pick a game or the full desktop and play from any browser in the house — or anywhere.", "url": "https://moonlightweb.top/ru/guides/linux.html#step-play"}
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<!-- Header written by scripts/website/build-site.mjs -->
+<header id="site-header"><div class="wrap"><a class="brand" href="/ru/"><img src="/assets/icon-192.png" alt="MoonlightWeb logo" width="28" height="28"> MOONLIGHTWEB</a><nav aria-label="Main navigation"><a href="/ru/" data-nav="home">Главная</a><a href="/ru/guides/" data-nav="guides" aria-current="page">Руководства</a><a href="/ru/faq.html" data-nav="faq">FAQ</a><a href="/ru/contact.html" data-nav="contact">Контакты</a><a href="/ru/server-access/" data-nav="connect">Подключиться</a></nav><div class="hdr-actions"><span class="lang"><select id="lang-select" aria-label="Language" data-umami-event="lang"><option value="en" data-href="/guides/linux.html">English</option><option value="fr" data-href="/fr/guides/linux.html">Français</option><option value="de" data-href="/de/guides/linux.html">Deutsch</option><option value="ja" data-href="/ja/guides/linux.html" lang="ja">日本語</option><option value="pt" data-href="/pt/guides/linux.html">Português (Brasil)</option><option value="ru" data-href="/ru/guides/linux.html" selected>Русский</option><option value="zh" data-href="/zh/guides/linux.html" lang="zh">中文</option></select></span><a class="btn btn-primary gh-btn" href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener" aria-label="GitHub" data-umami-event="github" data-umami-event-loc="nav">★ <span class="gh-label">GitHub</span></a></div></div></header>
+
+<main>
+<div class="wrap">
+  <nav class="crumbs" aria-label="Breadcrumb" data-i18n-html="crumbs"><a href="/ru/">Главная</a> / <a href="/ru/guides/">Руководства</a> / Linux</nav>
+  <span class="kicker" data-i18n="kicker">Руководство по установке · Linux</span>
+  <h1 data-i18n="h1">Транслируйте игровой ПК с Linux в любой браузер</h1>
+  <p class="lead" data-i18n-html="lead">MoonlightWeb — бесплатный сервер с открытым исходным кодом (GPL-3.0), который транслирует ваш игровой компьютер на любое устройство с браузером. <strong>Один пакет на игровом ПК. Все остальные устройства просто открывают URL.</strong></p>
+
+  <h2 data-i18n="need.h">Что вам понадобится</h2>
+  <ul>
+    <li data-i18n="need.1">Игровой ПК с Linux (x64) и GPU, поддерживающим аппаратное кодирование, — машина, на которой работают ваши игры.</li>
+    <li data-i18n-html="need.2"><strong>Больше ничего устанавливать не нужно</strong> — MoonlightWeb сам захватывает рабочий стол (KMS или трансляция экрана композитора в Wayland) и кодирует его через VA-API или Vulkan Video. Для звука ему нужен <strong>PipeWire</strong>: на машине, где всё ещё работает чистый PulseAudio, трансляция идёт без звука, о чём сообщается в журнале. У вас уже где-то работают Sunshine, Wolf или MultiSeat? С этими машинами сопряжение выполняется на той же странице.</li>
+    <li data-i18n="need.3">Любое устройство с современным браузером в качестве клиента: Chrome, Edge, Safari или Firefox. Ни приложения, ни учётной записи.</li>
+    <li data-i18n-html="need.4">Дистрибутив не старше <strong>Ubuntu 22.04</strong>, <strong>Debian 12</strong> или <strong>Fedora 36</strong> (glibc 2.34+). Qt и OpenSSL входят в комплект, но системную среду выполнения C в комплект включить невозможно — на более старом дистрибутиве пакет устанавливается, а затем приложение отказывается запускаться.</li>
+  </ul>
+
+  <h2 id="one-line-install" data-i18n="repo.h">Короткий путь: одна команда и бесплатные обновления</h2>
+  <p data-i18n-html="repo.p">MoonlightWeb публикует подписанные репозитории <strong>APT</strong> и <strong>DNF</strong>. Если установить из одного из них, системное средство обновления само будет поддерживать MoonlightWeb в актуальном состоянии, а приложение появится в <strong>GNOME Software</strong>, <strong>KDE Discover</strong> и <strong>App Center</strong> Ubuntu, как любое другое приложение. Эта команда сама определяет ваш дистрибутив и делает всё как надо:</p>
+  <pre><code>curl -fsSL https://moonlightweb.top/install.sh | bash</code></pre>
+  <p data-i18n="repo.manual">Хотите сделать это вручную? Вот ровно те же шаги:</p>
+  <pre><code># Debian / Ubuntu / Mint / Pop!_OS
+sudo install -d /etc/apt/keyrings
+sudo curl -fsSL -o /etc/apt/keyrings/moonlightweb.gpg https://packages.moonlightweb.top/moonlightweb.gpg
+sudo curl -fsSL -o /etc/apt/sources.list.d/moonlightweb.sources https://packages.moonlightweb.top/moonlightweb.sources
+sudo apt update &amp;&amp; sudo apt install moonlightweb
+
+# Fedora / RHEL / Rocky / Alma / Nobara
+sudo curl -fsSL -o /etc/yum.repos.d/moonlightweb.repo https://packages.moonlightweb.top/moonlightweb.repo
+sudo dnf install moonlightweb
+
+# openSUSE
+sudo curl -fsSL -o /etc/zypp/repos.d/moonlightweb.repo https://packages.moonlightweb.top/moonlightweb.repo
+sudo zypper install moonlightweb
+
+# Arch / Manjaro / EndeavourOS
+paru -S moonlightweb-bin</code></pre>
+  <p data-i18n-html="repo.rest">В SteamOS, Bazzite и других неизменяемых системах нет менеджера пакетов, в который можно добавить репозиторий, — для них остаётся переносимый AppImage, который та же команда скачает за вас. Ручной способ ниже по-прежнему работает везде.</p>
+
+  <h2 id="docker" data-i18n="docker.h">Предпочитаете Docker? Серверы без монитора, NAS и мини-ПК</h2>
+  <p data-i18n-html="docker.p">Официальные мультиархитектурные образы (<code>amd64</code> + <code>arm64</code>) публикуются в GitHub Container Registry. Одна команда на любом Linux-хосте с Docker — <code>--network host</code> помещает контейнер прямо в вашу локальную сеть, чтобы он обнаруживал находящиеся в ней хосты. У контейнера нет рабочего стола для захвата, поэтому он транслирует машины, с которыми вы выполняете сопряжение, а не себя:</p>
+  <pre><code>docker run -d --name moonlightweb --network host \
+  -v mw-data:/data --restart unless-stopped \
+  ghcr.io/linckosz/moonlight-web:latest</code></pre>
+  <p data-i18n-html="docker.p2">У контейнера нет доверенного локального браузера, поэтому один раз задайте PIN доступа, затем откройте <code>https://&lt;server-ip&gt;</code> и введите его:</p>
+  <pre><code>docker exec moonlightweb moonlightweb --new-pin</code></pre>
+  <p data-i18n-html="docker.rest">Для обновления выполните <code>docker pull</code> и пересоздайте контейнер — том сохраняет ваши сопряжения и сертификат. Файл Compose, таблица портов, macvlan и доступ из интернета одним щелчком — всё это в <a href="https://github.com/linckosz/moonlight-web/blob/main/docker/README.md" target="_blank" rel="noopener">руководстве по Docker</a>.</p>
+
+  <h2 data-i18n="steps.h">Установка шаг за шагом</h2>
+  <div class="gsteps">
+    <div class="gstep cyb" id="step-download">
+      <h3 data-i18n="step1.h">Скачайте пакет</h3>
+      <p data-i18n-html="step1.p">Со <a href="https://github.com/linckosz/moonlight-web/releases" target="_blank" rel="noopener">страницы выпусков</a> выберите пакет для своего семейства дистрибутивов: <code>.deb</code> для <strong>Debian, Ubuntu, Mint, Pop!_OS, elementary, Zorin</strong>; <code>.rpm</code> для <strong>Fedora, RHEL, CentOS Stream, Rocky, Alma, Nobara, openSUSE</strong>; переносимый <code>.AppImage</code> для <strong>SteamOS, Bazzite</strong> и всего остального (в <strong>Arch и Manjaro</strong> — пакет AUR <code>moonlightweb-bin</code>). Каждый пакет самодостаточен (Qt и OpenSSL в комплекте — никаких зависимостей устанавливать не нужно).</p>
+    </div>
+    <div class="gstep cyb" id="step-install">
+      <h3 data-i18n="step2.h">Установите и запустите — на игровом ПК</h3>
+      <pre><code># Debian / Ubuntu / Mint / Pop!_OS — double-clicking the .deb works too
+sudo apt install ./moonlightweb-*-linux-x64.deb
+
+# Fedora / RHEL / Rocky / Alma / Nobara
+sudo dnf install ./moonlightweb-*-linux-x64.rpm
+
+# openSUSE
+sudo zypper install --allow-unsigned-rpm ./moonlightweb-*-linux-x64.rpm
+
+# Arch / SteamOS / other — portable AppImage (needs FUSE 2, see below)
+chmod +x moonlightweb-*.AppImage
+./moonlightweb-*.AppImage</code></pre>
+      <p data-i18n-html="step2.p">Пакет устанавливается в <code>/opt/moonlightweb</code>, добавляет пункт меню и команду <code>moonlightweb</code>, открывает нужные ему порты в брандмауэре и сразу запускает сервер.</p>
+      <p data-i18n-html="step2.p3"><strong>Чтобы эта машина была хостом, используйте .deb, .rpm или пакет AUR.</strong> Для захвата экрана нужна файловая capability, которая не может сохраниться внутри AppImage, — переносимый AppImage по-прежнему транслирует хосты Sunshine, Wolf и MultiSeat в вашей сети, но никогда — собственный экран.</p>
+    </div>
+    <div class="gstep cyb" id="step-setup">
+      <h3 data-i18n="stepS.h">Ответьте на вопрос мастера настройки</h3>
+      <p data-i18n-html="stepS.p">При первом запуске MoonlightWeb открывает <code>https://localhost/setup</code>, где задаётся единственный оставшийся вопрос: разрешить ли ссылку через интернет (удалённые сеансы трансляции, по умолчанию выключены). Больше ничего не устанавливается — этот рабочий стол захватывает само приложение. В сеансе Wayland, отличном от GNOME, первая трансляция может один раз вызвать диалог композитора о демонстрации экрана; разрешение затем запоминается.</p>
+    </div>
+    <div class="gstep cyb" id="step-open">
+      <h3 data-i18n="step3.h">Откройте браузер на любом устройстве</h3>
+      <p data-i18n-html="step3.p">На самом ПК: <code>https://localhost</code>. С другого устройства в вашей сети: ваш IP в локальной сети. Если играете вне своей сети: включите доступ из интернета, и приложение даст вам ссылку для удалённого входа прямо на эту машину. Вы также можете использовать собственный домен и сертификат.</p>
+    </div>
+    <div class="gstep cyb" id="step-pair">
+      <h3 data-i18n="step4.h">Ваш ПК уже там</h3>
+      <p data-i18n="step4.p">Эта машина сразу появляется в списке, с отдельной карточкой для каждого экрана — сопряжение не нужно, PIN не нужен. Другие хосты в вашей сети (Sunshine, Wolf, MultiSeat) обнаруживаются рядом с ней через mDNS: с ними сопряжение выполняется один раз — для Sunshine нужно ввести PIN, который показывает MoonlightWeb, на веб-странице Sunshine, — и запоминается навсегда.</p>
+    </div>
+    <div class="gstep cyb" id="step-play">
+      <h3 data-i18n="step5.h">Нажмите play</h3>
+      <p data-i18n="step5.p">Выберите экран, игру или весь рабочий стол. Полноэкранный режим, геймпад в руках — до 4K при 240 FPS, с задержкой менее 20 мс по Wi-Fi. (HDR с хоста на Linux пока не реализован.)</p>
+    </div>
+  </div>
+
+  <p style="text-align:center"><a class="btn btn-primary" data-dl-os="linux" href="https://github.com/linckosz/moonlight-web/releases" target="_blank" rel="noopener" data-umami-event="download" data-umami-event-loc="guide-linux" data-i18n="dl.btn">Скачать для Linux</a></p>
+
+  <h2 data-i18n="tr.h">Устранение неполадок</h2>
+  <h3 data-i18n="trOld.h">Устанавливается нормально, но щелчок по приложению вообще ничего не делает</h3>
+  <p data-i18n-html="trOld.p">Почти всегда это дистрибутив старше указанного выше требования. Пункт меню запускается без терминала, поэтому ошибке загрузчика некуда выводиться, и кажется, что щелчок ничего не сделал. Запустите <code>/opt/moonlightweb/bin/MoonlightWeb</code> из терминала: строка с <code>GLIBC_</code> или <code>GLIBCXX_</code> <em>not found</em> это подтверждает. Единственное решение — обновить дистрибутив: программа не может принести собственную среду выполнения C.</p>
+  <h3 data-i18n="tr0.h">Двойной щелчок по AppImage только открывает окно «поиск программ»</h3>
+  <p data-i18n-html="tr0.p">AppImage — обычный файл: ваш рабочий стол отказывается его запускать, пока он не помечен как исполняемый (<code>chmod +x moonlightweb-*.AppImage</code> или <em>Свойства → Права → Разрешить выполнение</em>). Ему также нужен <strong>FUSE 2</strong>, который Ubuntu 22.04 и новее больше не поставляют, — установите его командой <code>sudo apt install libfuse2t64</code> (<code>libfuse2</code> до Ubuntu 24.04) или запустите файл один раз с <code>./moonlightweb-*.AppImage --appimage-extract-and-run</code>. <strong>В Debian, Ubuntu и производных просто используйте вместо этого <code>.deb</code></strong> — он устанавливается двойным щелчком, лишён всех этих оговорок и добавляет полноценный пункт меню.</p>
+  <h3 data-i18n="tr1.h">Хост не появляется в браузере</h3>
+  <p data-i18n="tr1.p">Убедитесь, что клиентское устройство находится в той же сети, что и игровой ПК, и что ваш брандмауэр разрешает порты MoonlightWeb. Также можно добавить хост вручную по IP.</p>
+  <h3 data-i18n="tr2.h">HEVC или AV1 неактивны</h3>
+  <p data-i18n="tr2.p">Кодеки, которые ваш браузер не может декодировать аппаратно, автоматически отключаются — так и должно быть. H264 работает везде; доступность HEVC и AV1 зависит от браузера и GPU клиентского устройства.</p>
+  <h3 data-i18n="tr3.h">Трансляция дёргается при слабом соединении</h3>
+  <p data-i18n-html="tr3.p">Уменьшите разрешение трансляции и включите <strong>«Улучшение видео»</strong>: трансляция масштабируется и становится резче на GPU клиента (WebGL2 или WebGPU с собственным апскейлером MoonlightWeb), так что трансляция 720p выглядит почти как 1440p.</p>
+
+  <div class="note" data-i18n-html="note"><strong>Сеть с ограничениями?</strong> Когда сеть блокирует UDP, MoonlightWeb сам переходит на TCP, по-прежнему напрямую, — если только на ПК не включён брандмауэр (firewalld или ufw, если он включён): пока что пакет открывает для трансляции только UDP.</div>
+
+  <h2 data-i18n="read.h">Читать дальше</h2>
+  <div class="xlinks">
+    <a class="cyb" href="/ru/faq.html"><strong data-i18n="x.faq.t">FAQ</strong><span data-i18n="x.faq.d">Задержка, кодеки, безопасность, игра через интернет — все частые вопросы.</span></a>
+    <a class="cyb" href="/ru/guides/windows.html"><strong data-i18n="x.win.t">Установка на Windows</strong><span data-i18n="x.win.d">Установщик с мастером — один мастер, больше ничего настраивать не нужно.</span></a>
+    <a class="cyb" href="/ru/guides/macos.html"><strong data-i18n="x.mac.t">Установка на macOS</strong><span data-i18n="x.mac.d">Руководство для Apple Silicon с установщиком .pkg.</span></a>
+  </div>
+</div>
+</main>
+
+<!-- Footer written by scripts/website/build-site.mjs -->
+<footer id="site-footer"><div class="wrap"><span><img src="/assets/icon-192.png" alt="" width="18" height="18" style="border-radius:4px;vertical-align:-3px;margin-right:6px"> MoonlightWeb · © 2026 Bruno Martin · GPL‑3.0</span><span><a href="/ru/">Главная</a> · <a href="/ru/guides/">Руководства</a> · <a href="/ru/faq.html">FAQ</a> · <a href="/ru/contact.html">Контакты</a> · <a href="/ru/server-access/">Подключиться</a> · <a href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener" data-umami-event="github" data-umami-event-loc="footer">GitHub</a> · <a href="https://buymeacoffee.com/brunoocto" target="_blank" rel="noopener" data-umami-event="buy-me-a-coffee" data-umami-event-loc="footer" class="bmc-link"><span data-bmc-logo></span><span>Кофе</span></a> · <a href="/ru/privacy.html">Конфиденциальность</a></span><span class="foot-play">Где играть: <a href="/ru/play/chromebook.html">Chromebook</a> · <a href="/ru/play/iphone-ipad.html">iPhone и iPad</a> · <a href="/ru/play/tv.html">Телевизор</a> · <a href="/ru/sunshine-web-client.html">Веб-клиент для Sunshine</a> · <a href="/ru/browser-game-streaming.html">Почему клиент в браузере</a></span></div></footer>
+
+<script src="/assets/chrome.js?v={{(fileStat `/assets/chrome.js`).ModTime.Unix}}"></script>
+<script src="/assets/download.js?v={{(fileStat `/assets/download.js`).ModTime.Unix}}"></script>
+</body>
+</html>

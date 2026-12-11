@@ -37,6 +37,9 @@ const LANGS = [
   { code: 'fr', name: 'Français', locale: 'fr_FR' },
   { code: 'de', name: 'Deutsch', locale: 'de_DE' },
   { code: 'ja', name: '日本語', locale: 'ja_JP' },
+  // Served at /pt/, written for Brazil: hreflang and <html lang> say so.
+  { code: 'pt', name: 'Português (Brasil)', locale: 'pt_BR', hreflang: 'pt-BR' },
+  { code: 'ru', name: 'Русский', locale: 'ru_RU' },
   { code: 'zh', name: '中文', locale: 'zh_CN' },
 ];
 const TRANSLATED = LANGS.filter((l) => l.code !== 'en');
@@ -216,7 +219,7 @@ function setMeta(html, sel, value) {
 
 function alternates(page) {
   const links = LANGS.map(
-    (l) => `<link rel="alternate" hreflang="${l.code}" href="${ORIGIN}${localUrl(l.code, page.url)}">`,
+    (l) => `<link rel="alternate" hreflang="${l.hreflang || l.code}" href="${ORIGIN}${localUrl(l.code, page.url)}">`,
   );
   links.push(`<link rel="alternate" hreflang="x-default" href="${ORIGIN}${page.url}">`);
   return `<!-- i18n:alternates (written by scripts/website/build-site.mjs) -->\n${links.join('\n')}\n<!-- /i18n:alternates -->`;
@@ -248,7 +251,7 @@ for (const page of PAGES) {
   html = stampAlternates(html, page);
   outputs.set(path.join(SITE, page.src), html);
 
-  for (const { code, locale } of TRANSLATED) {
+  for (const { code, locale, hreflang } of TRANSLATED) {
     const chrome = readDict(code, '_chrome');
     const dict = readDict(code, pageId(page));
     const missing = new Set();
@@ -256,7 +259,7 @@ for (const page of PAGES) {
     out = stampAlternates(localiseUrls(out, code, page), page);
     out = fillById(out, 'header', 'site-header', header(code, chrome, page));
     out = fillById(out, 'footer', 'site-footer', footer(code, chrome));
-    out = out.replace(/<html lang="en">/, `<html lang="${code}">`);
+    out = out.replace(/<html lang="en">/, `<html lang="${hreflang || code}">`);
     out = out.replace(
       /<link rel="canonical" href="[^"]*">/,
       `<link rel="canonical" href="${ORIGIN}${localUrl(code, page.url)}">`,
@@ -299,7 +302,7 @@ function lastChange(files) {
 const urls = [];
 for (const page of PAGES) {
   if (page.noindex) continue;
-  const alts = [...LANGS.map((l) => [l.code, localUrl(l.code, page.url)]), ['x-default', page.url]]
+  const alts = [...LANGS.map((l) => [l.hreflang || l.code, localUrl(l.code, page.url)]), ['x-default', page.url]]
     .map(([h, u]) => `    <xhtml:link rel="alternate" hreflang="${h}" href="${ORIGIN}${u}"/>`)
     .join('\n');
   for (const { code } of LANGS) {

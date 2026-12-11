@@ -1,0 +1,22 @@
+{
+  "meta.title": "Conecte-se ao seu host — MoonlightWeb",
+  "meta.description": "Abra seu host MoonlightWeb em qualquer navegador digitando o código dele — para dispositivos sem barra de endereço, onde o link do host não pode ser digitado.",
+  "crumbs": "<a href=\"/\">Início</a> / Conectar",
+  "kicker": "Conectar",
+  "h1": "Abra seu host",
+  "lead": "Digite o código do seu host para abri-lo neste navegador. Feito para dispositivos <strong>sem barra de endereço</strong>, onde o link do host não pode ser digitado.",
+  "label": "Código do host",
+  "open": "Abrir",
+  "err": "Isso não é um código de host: ele tem 26 letras e números, o final do link do host.",
+  "hint": "Colar o link inteiro também funciona.",
+  "last.label": "Último aberto daqui:",
+  "last.forget": "Esquecer",
+  "h2.where": "Onde está o código?",
+  "p.where": "No PC host, o MoonlightWeb mostra o link dele assim que o <strong>acesso pela internet</strong> estiver configurado, por exemplo <code>stream.moonlightweb.top/a1b2c3d4e5f6g7h8j9k0m1n2</code>. O código é a parte depois da última <code>/</code>: 26 letras e números.",
+  "h2.once": "Só uma vez por dispositivo",
+  "p.once": "Depois que um host é desbloqueado com o PIN dele, este navegador se lembra dele. Se você desbloquear dois hosts ou mais, alterna entre eles por um menu no app, sem digitar nada de novo. Esta página também se lembra do último código aberto daqui.",
+  "x.faq.t": "Leia a FAQ",
+  "x.faq.d": "A maioria das perguntas já tem resposta aqui.",
+  "x.guides.t": "Configure um host",
+  "x.guides.d": "Instale o MoonlightWeb no PC que você quer transmitir."
+}

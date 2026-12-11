@@ -155,6 +155,8 @@ describe('the feedback dialog', () => {
         expect(privacyUrl('en')).toBe('https://moonlightweb.top/faq.html#q16');
         expect(privacyUrl('fr')).toBe('https://moonlightweb.top/fr/faq.html#q16');
         expect(privacyUrl('ja')).toBe('https://moonlightweb.top/ja/faq.html#q16');
+        expect(privacyUrl('pt')).toBe('https://moonlightweb.top/pt/faq.html#q16');
+        expect(privacyUrl('ru')).toBe('https://moonlightweb.top/ru/faq.html#q16');
         expect(privacyUrl('zh')).toBe('https://moonlightweb.top/zh/faq.html#q16');
         // A language the site does not have reads the English page.
         expect(privacyUrl('tr')).toBe('https://moonlightweb.top/faq.html#q16');

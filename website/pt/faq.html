@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<!-- Generated from /faq.html and _i18n/pt/faq.json by scripts/website/build-site.mjs: edit those, then rebuild. -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAQ do MoonlightWeb — transmissão de jogos no navegador, explicada</title>
+<meta name="description" content="Perguntas frequentes sobre o MoonlightWeb: como funciona a transmissão de jogos no navegador, latência, 4K HDR e codecs, jogar no iPhone/iPad/TV, acesso pela internet, segurança e privacidade, controles e mais.">
+<meta name="author" content="Bruno Martin">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#05080d">
+<meta property="og:site_name" content="MoonlightWeb">
+<meta property="og:title" content="FAQ do MoonlightWeb — transmissão de jogos no navegador, explicada">
+<meta property="og:description" content="Perguntas frequentes sobre o MoonlightWeb: como funciona a transmissão de jogos no navegador, latência, 4K HDR e codecs, jogar no iPhone/iPad/TV, acesso pela internet, segurança e privacidade, controles e mais.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://moonlightweb.top/pt/faq.html">
+<meta property="og:image" content="https://moonlightweb.top/assets/desktop.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="FAQ do MoonlightWeb — transmissão de jogos no navegador, explicada">
+<meta name="twitter:description" content="Perguntas frequentes sobre o MoonlightWeb: como funciona a transmissão de jogos no navegador, latência, 4K HDR e codecs, jogar no iPhone/iPad/TV, acesso pela internet, segurança e privacidade, controles e mais.">
+<meta name="twitter:image" content="https://moonlightweb.top/assets/desktop.jpg">
+<link rel="canonical" href="https://moonlightweb.top/pt/faq.html">
+<!-- i18n:alternates (written by scripts/website/build-site.mjs) -->
+<link rel="alternate" hreflang="en" href="https://moonlightweb.top/faq.html">
+<link rel="alternate" hreflang="fr" href="https://moonlightweb.top/fr/faq.html">
+<link rel="alternate" hreflang="de" href="https://moonlightweb.top/de/faq.html">
+<link rel="alternate" hreflang="ja" href="https://moonlightweb.top/ja/faq.html">
+<link rel="alternate" hreflang="pt-BR" href="https://moonlightweb.top/pt/faq.html">
+<link rel="alternate" hreflang="ru" href="https://moonlightweb.top/ru/faq.html">
+<link rel="alternate" hreflang="zh" href="https://moonlightweb.top/zh/faq.html">
+<link rel="alternate" hreflang="x-default" href="https://moonlightweb.top/faq.html">
+<!-- /i18n:alternates -->
+<link rel="icon" href="/assets/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" sizes="48x48" href="/assets/icon-48.png">
+<link rel="icon" type="image/png" sizes="96x96" href="/assets/icon-96.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/icon-180.png">
+<link rel="stylesheet" href="/assets/pages.css?v={{(fileStat `/assets/pages.css`).ModTime.Unix}}">
+<!-- Shared header/footer styling -->
+<link rel="stylesheet" href="/assets/chrome.css?v={{(fileStat `/assets/chrome.css`).ModTime.Unix}}">
+<script defer src="https://stats.moonlightweb.top/script.js"
+        data-website-id="6b952a24-dc15-4be8-a595-ae9d835fbc6a"
+        data-domains="moonlightweb.top,www.moonlightweb.top"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Home", "item": "https://moonlightweb.top/pt/"},
+        {"@type": "ListItem", "position": 2, "name": "FAQ", "item": "https://moonlightweb.top/pt/faq.html"}
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is MoonlightWeb?",
+          "acceptedAnswer": {"@type": "Answer", "text": "MoonlightWeb is a free, open-source (GPL-3.0), self-hosted server that streams your gaming PC to any device with a browser — phone, tablet, laptop, TV. You install one small server on the gaming PC, which captures and encodes that machine itself; every other device just opens a URL. Nothing to install on the client."}
+        },
+        {
+          "@type": "Question",
+          "name": "Is MoonlightWeb really free?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Yes. MoonlightWeb is licensed under GPL-3.0, with no accounts, no subscriptions and no paid tiers. It is self-hosted: your games stream directly from your own PC and never touch a third-party cloud."}
+        },
+        {
+          "@type": "Question",
+          "name": "What do I need to use it?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Two things: the gaming PC (Windows, macOS Apple Silicon or Linux) with a GPU that can encode, and any client device with a modern browser — Chrome, Edge, Safari or Firefox. No second streaming server is needed: MoonlightWeb captures and encodes the machine it is installed on. Sunshine, Wolf and MultiSeat hosts elsewhere on the network can be paired from the same page."}
+        },
+        {
+          "@type": "Question",
+          "name": "Do I need to install an app on my phone, tablet or TV?",
+          "acceptedAnswer": {"@type": "Answer", "text": "No. The client is 100% web: you just open a URL in the browser. The only install is the server, on the gaming PC itself."}
+        },
+        {
+          "@type": "Question",
+          "name": "Is MoonlightWeb the same project as moonlight-web-stream?",
+          "acceptedAnswer": {"@type": "Answer", "text": "No. They are two separate open-source projects with close names. moonlight-web-stream (github.com/MrCreativ3001/moonlight-web-stream) is a web client for a Sunshine host. MoonlightWeb (moonlightweb.top, github.com/linckosz/moonlight-web) has its own capture and encode engine: installed on the gaming PC, it streams that PC by itself, with no Sunshine needed. It can also pair with Sunshine, Apollo, Wolf and MultiSeat hosts."}
+        },
+        {
+          "@type": "Question",
+          "name": "Can I play PC games on an iPhone or iPad?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Yes — open the URL in Safari, nothing from the App Store. Your phone becomes a full client: multi-touch trackpad (1 finger aims, 2 scroll and pinch), a native virtual keyboard with modifier keys, and game controllers, at up to 120 fps with under 20 ms Wi-Fi latency."}
+        },
+        {
+          "@type": "Question",
+          "name": "Can I play on a smart TV?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Any device with a modern browser can be a client. On TVs, the experience depends on the built-in browser; a recent browser with hardware video decoding gives the best results, and a plugged-in or Bluetooth gamepad completes the couch setup. An Android TV box works too: it is tested with the TV Bro browser, and the remote gets around the pages and drives the stream."}
+        },
+        {
+          "@type": "Question",
+          "name": "What latency can I expect?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Under 20 ms over Wi-Fi. MoonlightWeb uses a WebRTC UDP transport with adaptive congestion control, designed for fast-paced games rather than remote-desktop use."}
+        },
+        {
+          "@type": "Question",
+          "name": "What resolutions, frame rates and codecs are supported?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Up to 4K HDR at up to 240 fps, with H264, HEVC and AV1 — hardware-decoded in the browser via WebCodecs. Codec options your browser can't decode are automatically greyed out. HDR displays get real HDR output."}
+        },
+        {
+          "@type": "Question",
+          "name": "How do I play over the Internet, away from home?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Streams are direct, peer-to-peer WebRTC between your browser and your PC. Your PC holds one outgoing connection to an introduction server and is reached at a link of its own - no public sub-domain, no exposed web ports; sub-domains registered by v0.2.x are not cut off before January 2027, and each one then keeps working until its current certificate expires. You can also bring your own domain and certificate."}
+        },
+        {
+          "@type": "Question",
+          "name": "Is it secure? Where does my stream go?",
+          "acceptedAnswer": {"@type": "Answer", "text": "MoonlightWeb is self-hosted: the stream goes directly from your PC to your browser, never through anyone else's cloud. Hosts are paired with a PIN, and the entry link is served over HTTPS under a certificate we maintain - nothing is issued for, or published about, your machine."}
+        },
+        {
+          "@type": "Question",
+          "name": "What is Video Enhancement?",
+          "acceptedAnswer": {"@type": "Answer", "text": "GPU upscaling and sharpening running in the browser via WebGL2 or WebGPU (MoonlightWeb's own upscaler). You can stream at 720p over 4G or hotel Wi-Fi and display near-1440p quality — with zero extra load on the gaming PC, since it runs client-side."}
+        },
+        {
+          "@type": "Question",
+          "name": "What is MWSR?",
+          "acceptedAnswer": {"@type": "Answer", "text": "MWSR (MoonlightWeb Super Resolution) is MoonlightWeb's own real-time upscaler, the one Video Enhancement runs in Auto. It rebuilds each decoded frame at your screen's size from that frame alone, in one GPU pass: no frame history and no neural network, so it adds no frame of delay. On an iPhone 13 Pro it adds about 2 ms to a frame at most. On an entry-level phone (Mali-G57) it adds 4 ms or more, too much to hold 60 fps, so Auto leaves it off there. It sharpens edges with little halo, reduces a stream larger than the screen, and works in HDR. Its code is open under the MIT License, so any program may use it. Compare it with FSR1, NIS and SGSR1 on your own GPU at https://moonlightweb.top/mwsr/."}
+        },
+        {
+          "@type": "Question",
+          "name": "Does it work with game controllers?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Yes — Xbox and PlayStation controllers work with rumble, alongside keyboard, pointer-lock mouse, touch trackpad and a virtual keyboard. Most other pads are recognized automatically, and any pad can be remapped in Settings (Switch Pro controllers: over USB). On a touch screen with no controller at hand, an on-screen one is built in. Racing wheels, flight sticks and RC radios work too: from Chrome or Edge on a computer, MoonlightWeb's own host can hand the game the real device, every axis included, with force feedback for wheels on Windows and Linux hosts."}
+        },
+        {
+          "@type": "Question",
+          "name": "What happens on strict firewalls or hotel Wi-Fi?",
+          "acceptedAnswer": {"@type": "Answer", "text": "UDP first, for the lowest latency. On a network that blocks UDP, the stream falls back to TCP on its own, still a direct connection, never through a relay. A network that only lets web ports out (80 and 443) can still block it: with Internet Access on, the host then asks your router for TCP 443 while such a browser needs it, and gives it back afterwards; otherwise the host's direct address is the way."}
+        },
+        {
+          "@type": "Question",
+          "name": "How does MoonlightWeb work under the hood?",
+          "acceptedAnswer": {"@type": "Answer", "text": "A small C++/Qt server runs on the gaming PC. It captures a GPU surface and hands it straight to the GPU encoder in the same process that holds the WebRTC connection — no loopback hop, no RTP, no FEC — then sends video, audio and input to browsers over WebRTC. For a host you pair with instead, it embeds moonlight-common-c and speaks the GameStream protocol (RTSP/RTP/ENet) to it. In the browser: WebCodecs decodes, WebGL2 or WebGPU renders, and the browser's WebRTC player plays the Opus audio."}
+        },
+        {
+          "@type": "Question",
+          "name": "What data does MoonlightWeb collect?",
+          "acceptedAnswer": {"@type": "Answer", "text": "Nothing that identifies you. There is no account, and streams go directly from your PC to your browser. The application sends anonymous statistics about its streams: resolution, frame rate, codec, connection type, session length, MoonlightWeb version and operating system — never your PC name, your account, what you launch, or your IP address. After a stream that ended on an error, it also sends one short error report: the error and warning lines alone, with addresses, names, keys, links and app titles taken out first. One switch in the app’s settings turns them off at once, and changes nothing else. Feedback you choose to send — your message, an optional e-mail address and, if you tick the box, the version, edition and operating system — goes through our server to a private Discord channel read by the moderators, and is deleted once handled, within 12 months at most. This website counts visits with self-hosted cookieless analytics: no cookie, no advertising, no cross-site tracking, and no stored IP address."}
+        },
+        {
+          "@type": "Question",
+          "name": "Why does my system warn me about the installer?",
+          "acceptedAnswer": {"@type": "Answer", "text": "The installers are not signed with a paid certificate, and Windows SmartScreen and macOS Gatekeeper flag anything they do not recognise. The code is public, so you can read exactly what you are installing. On Windows: click More info, then Run anyway. On macOS the warning only applies to browser downloads, so `brew install --cask linckosz/tap/moonlightweb` or `curl -fsSL https://moonlightweb.top/install.sh | bash` avoids it entirely; otherwise allow the downloaded file in System Settings, Privacy & Security, Open Anyway."}
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<!-- Header written by scripts/website/build-site.mjs -->
+<header id="site-header"><div class="wrap"><a class="brand" href="/pt/"><img src="/assets/icon-192.png" alt="MoonlightWeb logo" width="28" height="28"> MOONLIGHTWEB</a><nav aria-label="Main navigation"><a href="/pt/" data-nav="home">Início</a><a href="/pt/guides/" data-nav="guides">Guias</a><a href="/pt/faq.html" data-nav="faq" aria-current="page">FAQ</a><a href="/pt/contact.html" data-nav="contact">Contato</a><a href="/pt/server-access/" data-nav="connect">Conectar</a></nav><div class="hdr-actions"><span class="lang"><select id="lang-select" aria-label="Language" data-umami-event="lang"><option value="en" data-href="/faq.html">English</option><option value="fr" data-href="/fr/faq.html">Français</option><option value="de" data-href="/de/faq.html">Deutsch</option><option value="ja" data-href="/ja/faq.html" lang="ja">日本語</option><option value="pt" data-href="/pt/faq.html" selected>Português (Brasil)</option><option value="ru" data-href="/ru/faq.html">Русский</option><option value="zh" data-href="/zh/faq.html" lang="zh">中文</option></select></span><a class="btn btn-primary gh-btn" href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener" aria-label="GitHub" data-umami-event="github" data-umami-event-loc="nav">★ <span class="gh-label">GitHub</span></a></div></div></header>
+
+<main>
+<div class="wrap">
+  <nav class="crumbs" aria-label="Breadcrumb" data-i18n-html="crumbs"><a href="/pt/">Início</a> / FAQ</nav>
+  <span class="kicker" data-i18n="kicker">FAQ</span>
+  <h1 data-i18n="h1">Transmissão de jogos no navegador, explicada</h1>
+  <p class="lead" data-i18n-html="lead">Tudo o que as pessoas perguntam sobre o <a href="/pt/">MoonlightWeb</a> — latência, codecs, dispositivos, jogar pela internet, segurança. <strong>Não encontrou sua resposta?</strong> Pergunte no <a href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener">GitHub</a>.</p>
+
+  <h2 data-i18n="h2.basics">Básico</h2>
+  <details open>
+    <summary data-i18n="q1.s">O que é o MoonlightWeb?</summary>
+    <div class="a" data-i18n-html="q1.a"><p>Um servidor gratuito, open source (GPL-3.0) e auto-hospedado que transmite seu PC gamer para qualquer dispositivo com navegador — celular, tablet, notebook, TV. Você instala um pequeno servidor no PC gamer, que captura e codifica a própria máquina; todos os outros dispositivos só abrem uma URL. Nada para instalar no cliente.</p></div>
+  </details>
+  <details>
+    <summary data-i18n="q2.s">O MoonlightWeb é gratuito mesmo?</summary>
+    <div class="a" data-i18n-html="q2.a"><p>Sim. Licença GPL-3.0, sem contas, sem assinaturas, sem planos pagos. Ele é auto-hospedado: seus jogos são transmitidos direto do seu próprio PC e nunca passam pela nuvem de terceiros.</p></div>
+  </details>
+  <details>
+    <summary data-i18n="q3.s">Do que eu preciso para usar?</summary>
+    <div class="a" data-i18n-html="q3.a"><p>Duas coisas: o PC gamer (Windows, macOS Apple Silicon ou Linux) com uma GPU capaz de codificar, e qualquer dispositivo cliente com um navegador moderno — Chrome, Edge, Safari ou Firefox.</p> <p>Nenhum segundo servidor de transmissão: o MoonlightWeb captura e codifica a máquina em que está instalado. Se você já usa <strong>Sunshine</strong>, <strong>Wolf</strong> ou <strong>MultiSeat</strong> em outra máquina, esses hosts são descobertos e pareados pela mesma página.</p></div>
+  </details>
+  <details>
+    <summary data-i18n="q4.s">Preciso instalar um app no meu celular, tablet ou TV?</summary>
+    <div class="a" data-i18n-html="q4.a"><p>Não. O cliente é 100% web: você só abre uma URL no navegador. A única instalação é a do servidor, no próprio PC gamer.</p></div>
+  </details>
+  <details>
+    <summary data-i18n="q17.s">O MoonlightWeb é o mesmo projeto que o moonlight-web-stream?</summary>
+    <div class="a" data-i18n-html="q17.a"><p>Não. São dois projetos open source diferentes, com nomes parecidos. O <a href="https://github.com/MrCreativ3001/moonlight-web-stream" target="_blank" rel="noopener">moonlight-web-stream</a> é um cliente web para um host Sunshine. O MoonlightWeb (este site, <a href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener">linckosz/moonlight-web</a>) tem seu próprio mecanismo de captura e codificação: instalado no PC gamer, ele transmite esse PC sozinho, sem precisar do Sunshine. Ele também pode <a href="/pt/sunshine-web-client.html">parear com hosts Sunshine</a>, Apollo, Wolf e MultiSeat.</p></div>
+  </details>
+
+  <h2 data-i18n="h2.devices">Dispositivos</h2>
+  <details>
+    <summary data-i18n="q5.s">Posso jogar jogos de PC em um iPhone ou iPad?</summary>
+    <div class="a" data-i18n-html="q5.a"><p>Sim — abra a URL no Safari, nada da App Store. Seu celular vira um cliente completo: trackpad multitoque (1 dedo mira, 2 rolam e dão zoom com pinça), um teclado virtual nativo com teclas modificadoras e controles de jogo — até 120 fps com menos de 20 ms de latência pelo Wi-Fi.</p></div>
+  </details>
+  <details>
+    <summary data-i18n="q6.s">Posso jogar em uma smart TV?</summary>
+    <div class="a" data-i18n-html="q6.a"><p>Qualquer dispositivo com um navegador moderno pode ser um cliente. Nas TVs, a experiência depende do navegador integrado; um navegador recente com decodificação de vídeo por hardware dá os melhores resultados, e um controle conectado por cabo ou Bluetooth completa o conjunto para jogar do sofá. Um TV box Android também funciona: ele é testado com o navegador TV Bro, e o controle remoto navega pelas páginas e comanda a transmissão.</p></div>
+  </details>
+  <details>
+    <summary data-i18n="q7.s">Funciona com controles de jogo?</summary>
+    <div class="a" data-i18n-html="q7.a"><p>Sim — controles Xbox e PlayStation funcionam, com vibração, junto com teclado, mouse com pointer-lock, trackpad sensível ao toque e um teclado virtual. A maioria dos outros controles é reconhecida automaticamente, e qualquer controle pode ser remapeado nas Configurações (controles Switch Pro: por USB). Em uma tela sensível ao toque sem controle à mão, há um controle na tela integrado.</p> <p><a href="/pt/controllers.html">Volantes, joysticks de voo e rádios RC</a> também funcionam: no Chrome ou no Edge em um computador, o host do próprio MoonlightWeb pode entregar ao jogo o dispositivo real, com todos os eixos, e force feedback para volantes em hosts Windows e Linux.</p></div>
+  </details>
+
+  <h2 data-i18n="h2.perf">Desempenho</h2>
+  <details>
+    <summary data-i18n="q8.s">Que latência posso esperar?</summary>
+    <div class="a" data-i18n-html="q8.a"><p>Menos de 20 ms pelo Wi-Fi. O MoonlightWeb usa um transporte WebRTC UDP com controle de congestionamento adaptativo, projetado para jogos rápidos e não para uso como área de trabalho remota.</p></div>
+  </details>
+  <details>
+    <summary data-i18n="q9.s">Quais resoluções, taxas de quadros e codecs são suportados?</summary>
+    <div class="a" data-i18n-html="q9.a"><p>Até 4K HDR a até 240 fps, com H264, HEVC e AV1 — decodificados por hardware no navegador via WebCodecs. As opções de codec que seu navegador não consegue decodificar ficam acinzentadas automaticamente. Telas HDR recebem saída HDR de verdade.</p></div>
+  </details>
+  <details>
+    <summary data-i18n="q10.s">O que é o Aprimoramento de vídeo?</summary>
+    <div class="a" data-i18n-html="q10.a"><p>Upscaling e nitidez na GPU, rodando no navegador via WebGL2 ou WebGPU (o upscaler do próprio MoonlightWeb). Transmita em 720p pelo 4G ou pelo Wi-Fi de hotel e exiba com qualidade próxima de 1440p — sem nenhuma carga extra no PC gamer, já que tudo roda no cliente.</p></div>
+  </details>
+  <details>
+    <summary data-i18n="q18.s">O que é o MWSR?</summary>
+    <div class="a" data-i18n-html="q18.a"><p>O MWSR (MoonlightWeb Super Resolution) é o upscaler em tempo real do próprio MoonlightWeb, aquele que o Aprimoramento de vídeo usa no modo Auto. Ele reconstrói cada quadro decodificado no tamanho da sua tela a partir apenas desse quadro, em uma única passada na GPU: sem histórico de quadros e sem rede neural, então não adiciona nenhum quadro de atraso. Em um iPhone 13 Pro, ele adiciona no máximo cerca de 2 ms a um quadro. Em um celular de entrada (Mali-G57), ele adiciona 4 ms ou mais, demais para manter 60 fps, então o Auto o deixa desligado nesse caso. Ele deixa as bordas nítidas com pouco halo, reduz uma transmissão maior que a tela e funciona em HDR. O código dele é aberto sob a licença MIT, então qualquer programa pode usá-lo. <a href="/mwsr/">Compare-o com FSR1, NIS e SGSR1 na sua própria GPU</a>.</p></div>
+  </details>
+  <details>
+    <summary data-i18n="q11.s">O que acontece com firewalls rígidos ou Wi-Fi de hotel?</summary>
+    <div class="a" data-i18n-html="q11.a"><p>Primeiro UDP, para a menor latência. Em uma rede que bloqueia UDP, a transmissão passa sozinha para TCP, ainda como conexão direta, nunca por um relay. Uma rede que só deixa sair as portas web (80 e 443) ainda pode bloqueá-la: com o Acesso pela internet ativado, o host então pede ao seu roteador a porta TCP 443 enquanto um navegador desses precisar dela, e a devolve depois; caso contrário, o caminho é o endereço direto do host.</p></div>
+  </details>
+
+  <h2 data-i18n="h2.internet">Jogar pela internet e segurança</h2>
+  <details>
+    <summary data-i18n="q12.s">Como jogo pela internet, longe de casa?</summary>
+    <div class="a" data-i18n-html="q12.a"><p>As transmissões são conexões WebRTC diretas, ponto a ponto, entre seu navegador e seu PC. Seu PC mantém uma conexão de saída com um servidor de apresentação e é alcançado por um link só dele — sem subdomínio público, sem portas web expostas; os subdomínios registrados pela v0.2.x não serão cortados antes de janeiro de 2027, e cada um depois continua funcionando até o certificado atual dele expirar. Você também pode usar seu próprio domínio e certificado.</p></div>
+  </details>
+  <details>
+    <summary data-i18n="q13.s">É seguro? Para onde vai a minha transmissão?</summary>
+    <div class="a" data-i18n-html="q13.a"><p>O MoonlightWeb é auto-hospedado: a transmissão vai direto do seu PC para o seu navegador, nunca pela nuvem de outra pessoa. Os hosts são pareados com um PIN, e o link de acesso é servido por HTTPS com um certificado que nós mantemos — nada é emitido para a sua máquina, nem publicado sobre ela.</p></div>
+  </details>
+  <details>
+    <summary data-i18n="q14.s">Como o MoonlightWeb funciona por baixo dos panos?</summary>
+    <div class="a" data-i18n-html="q14.a"><p>Um pequeno servidor C++/Qt roda no PC gamer. Ele captura uma superfície da GPU e a entrega direto ao codificador da GPU, no mesmo processo que mantém a conexão WebRTC — sem salto de rede em loopback, sem RTP, sem FEC — e depois envia vídeo, áudio e comandos aos navegadores pelo WebRTC. No navegador: o WebCodecs decodifica, o WebGL2 ou o WebGPU renderiza, e o player WebRTC do navegador toca o áudio Opus.</p> <p>Para um host com o qual você pareia, o mesmo servidor incorpora a <code>moonlight-common-c</code> e fala com ele o protocolo GameStream (RTSP/RTP/ENet), e depois repassa essa transmissão do mesmo jeito.</p></div>
+  </details>
+  <details>
+    <summary data-i18n="q15.s">Por que meu sistema me alerta sobre o instalador?</summary>
+    <div class="a" data-i18n-html="q15.a"><p>Porque os instaladores não são assinados com um certificado pago — o SmartScreen do Windows e o Gatekeeper do macOS sinalizam tudo o que não reconhecem, assinado ou não, seguro ou não. O código é público, então você pode ler exatamente o que está instalando.</p> <p>No <strong>Windows</strong>: clique em <em>Mais informações</em> e depois em <em>Executar assim mesmo</em>.</p> <p>No <strong>macOS</strong>, evite o alerta por completo — ele só se aplica a downloads feitos pelo navegador:</p> <pre><code>brew install --cask linckosz/tap/moonlightweb</code></pre> <pre><code>curl -fsSL https://moonlightweb.top/install.sh | bash</code></pre> <p>Ou mantenha o arquivo baixado e permita-o em <strong>Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim</strong>. Detalhes no <a href="/pt/guides/macos.html">guia do macOS</a>.</p></div>
+  </details>
+  <details id="q16">
+    <summary data-i18n="q16.s">Que dados o MoonlightWeb coleta?</summary>
+    <div class="a" data-i18n-html="q16.a"><p>Nada que identifique você. Não há conta para criar, e suas transmissões são diretas entre seu PC e seu navegador — elas nunca chegam até nós.</p> <p><strong>No aplicativo.</strong> Ele envia estatísticas anônimas sobre suas transmissões: resolução, taxa de quadros, codec, tipo de conexão, quanto tempo durou uma sessão, além da versão do MoonlightWeb e do sistema operacional. Nunca o nome do seu PC, sua conta, o que você abre nem seu endereço IP. Depois de uma transmissão que terminou com erro, ele também envia um breve relatório de erro: apenas as linhas de erro e de aviso, com endereços, nomes, chaves, links e os títulos dos seus apps removidos antes, no máximo um a cada 15 minutos. Um único botão nas configurações do app desativa tudo isso de uma vez — e dizer não não muda mais nada: a transmissão e as atualizações funcionam exatamente igual. Todo usuário conectado pode ler ali o que é contado; jogadores convidados recebem a mesma informação pelo botão Cookies da página de entrada deles.</p> <p><strong>Quando você joga pela internet.</strong> Duas coisas precisam acontecer para que seu navegador encontre seu PC, e nenhuma delas é uma estatística. Seu PC mantém uma conexão de saída com o nosso servidor de apresentação, que portanto conhece o endereço público dele e quando ele está online — nunca o que você joga, nem quem você é. E as duas pontas perguntam a um servidor STUN, também nosso, qual é o próprio endereço público, porque é assim que duas máquinas se localizam diretamente. As duas coisas estão descritas no acordo que o app mostra antes de você ativar o acesso pela internet, e nenhuma acontece enquanto ele está desativado.</p> <p><strong>Quando você envia feedback.</strong> Nada sai até você apertar Enviar. Sua mensagem, o endereço de e-mail se você digitar um e — somente se você marcar a caixa — a versão e a edição do MoonlightWeb e o sistema operacional passam pelo nosso servidor até um canal privado do Discord lido pelos moderadores. O Discord hospeda a mensagem. Nosso servidor não armazena nem a mensagem nem seu endereço de e-mail; para limitar abusos, ele mantém seu endereço IP na memória por no máximo uma hora. Uma mensagem é apagada depois de tratada, em no máximo 12 meses. Para pedir que ela seja apagada, peça respondendo ao nosso e-mail ou no Discord.</p> <p><strong>Neste site.</strong> As visitas são contadas com uma ferramenta de estatísticas auto-hospedada e sem cookies (<a href="https://umami.is" target="_blank" rel="noopener">Umami</a>) que nós mesmos operamos: nenhum cookie, nenhuma publicidade, nenhum rastreamento em outros sites, e seu endereço IP não é armazenado — ele é transformado em um número que muda todo dia. É por isso que nenhum banner de cookies recebe você aqui. A única coisa que este site guarda no seu navegador é o idioma que você escolheu.</p></div>
+  </details>
+
+  <h2 data-i18n="h2.start">Comece por aqui</h2>
+  <div class="xlinks">
+    <a class="cyb" href="/pt/guides/windows.html"><strong data-i18n="x.win.t">Instalar no Windows</strong><span data-i18n="x.win.d">Instalador guiado — um assistente, nada mais para configurar.</span></a>
+    <a class="cyb" href="/pt/guides/macos.html"><strong data-i18n="x.mac.t">Instalar no macOS</strong><span data-i18n="x.mac.d">Guia para Apple Silicon com o instalador .pkg.</span></a>
+    <a class="cyb" href="/pt/guides/linux.html"><strong data-i18n="x.lin.t">Instalar no Linux</strong><span data-i18n="x.lin.d">.deb, .rpm ou AppImage portátil.</span></a>
+  </div>
+</div>
+</main>
+
+<!-- Footer written by scripts/website/build-site.mjs -->
+<footer id="site-footer"><div class="wrap"><span><img src="/assets/icon-192.png" alt="" width="18" height="18" style="border-radius:4px;vertical-align:-3px;margin-right:6px"> MoonlightWeb · © 2026 Bruno Martin · GPL‑3.0</span><span><a href="/pt/">Início</a> · <a href="/pt/guides/">Guias</a> · <a href="/pt/faq.html">FAQ</a> · <a href="/pt/contact.html">Contato</a> · <a href="/pt/server-access/">Conectar</a> · <a href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener" data-umami-event="github" data-umami-event-loc="footer">GitHub</a> · <a href="https://buymeacoffee.com/brunoocto" target="_blank" rel="noopener" data-umami-event="buy-me-a-coffee" data-umami-event-loc="footer" class="bmc-link"><span data-bmc-logo></span><span>Café</span></a> · <a href="/pt/privacy.html">Privacidade</a></span><span class="foot-play">Jogue de: <a href="/pt/play/chromebook.html">Chromebook</a> · <a href="/pt/play/iphone-ipad.html">iPhone e iPad</a> · <a href="/pt/play/tv.html">TV</a> · <a href="/pt/sunshine-web-client.html">Cliente web para Sunshine</a> · <a href="/pt/browser-game-streaming.html">Por que um cliente no navegador</a></span></div></footer>
+
+<script src="/assets/chrome.js?v={{(fileStat `/assets/chrome.js`).ModTime.Unix}}"></script>
+</body>
+</html>

@@ -36,8 +36,11 @@ const FALLBACK_LANG = 'en';
 // file to ship a new language — nothing else to wire.
 export const AVAILABLE_LANGUAGES = [
     { code: 'en', label: 'English' },
+    { code: 'de', label: 'Deutsch' },
     { code: 'fr', label: 'Français' },
     { code: 'ja', label: '日本語' },
+    { code: 'pt', label: 'Português (Brasil)' },
+    { code: 'ru', label: 'Русский' },
     { code: 'tr', label: 'Türkçe' },
     { code: 'zh', label: '简体中文' },
 ];

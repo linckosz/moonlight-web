@@ -25,7 +25,7 @@ import { dirname, join } from 'node:path';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
-const LANGS = ['en', 'fr', 'zh'];
+const LANGS = ['en', 'fr', 'zh', 'ja', 'pt', 'ru', 'de'];
 
 const ISS = readFileSync(join(REPO, 'backend', 'installer', 'moonlightweb.iss'), 'utf8');
 

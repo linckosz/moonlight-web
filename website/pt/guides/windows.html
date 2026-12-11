@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<!-- Generated from /guides/windows.html and _i18n/pt/guides/windows.json by scripts/website/build-site.mjs: edit those, then rebuild. -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Instale o MoonlightWeb no Windows — transmita seu PC para qualquer navegador</title>
+<meta name="description" content="Guia passo a passo: instale o servidor MoonlightWeb no seu PC gamer Windows e transmita seus jogos para qualquer dispositivo com navegador — celular, tablet, notebook, TV. Ele captura e codifica o próprio PC; acesso pela internet em um clique incluído no assistente.">
+<meta name="author" content="Bruno Martin">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#05080d">
+<meta property="og:site_name" content="MoonlightWeb">
+<meta property="og:title" content="Instale o MoonlightWeb no Windows — transmita seu PC para qualquer navegador">
+<meta property="og:description" content="Guia passo a passo: instale o servidor MoonlightWeb no seu PC gamer Windows e transmita seus jogos para qualquer dispositivo com navegador — celular, tablet, notebook, TV. Ele captura e codifica o próprio PC; acesso pela internet em um clique incluído no assistente.">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://moonlightweb.top/pt/guides/windows.html">
+<meta property="og:image" content="https://moonlightweb.top/assets/desktop.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Instale o MoonlightWeb no Windows — transmita seu PC para qualquer navegador">
+<meta name="twitter:description" content="Guia passo a passo: instale o servidor MoonlightWeb no seu PC gamer Windows e transmita seus jogos para qualquer dispositivo com navegador — celular, tablet, notebook, TV. Ele captura e codifica o próprio PC; acesso pela internet em um clique incluído no assistente.">
+<meta name="twitter:image" content="https://moonlightweb.top/assets/desktop.jpg">
+<link rel="canonical" href="https://moonlightweb.top/pt/guides/windows.html">
+<!-- i18n:alternates (written by scripts/website/build-site.mjs) -->
+<link rel="alternate" hreflang="en" href="https://moonlightweb.top/guides/windows.html">
+<link rel="alternate" hreflang="fr" href="https://moonlightweb.top/fr/guides/windows.html">
+<link rel="alternate" hreflang="de" href="https://moonlightweb.top/de/guides/windows.html">
+<link rel="alternate" hreflang="ja" href="https://moonlightweb.top/ja/guides/windows.html">
+<link rel="alternate" hreflang="pt-BR" href="https://moonlightweb.top/pt/guides/windows.html">
+<link rel="alternate" hreflang="ru" href="https://moonlightweb.top/ru/guides/windows.html">
+<link rel="alternate" hreflang="zh" href="https://moonlightweb.top/zh/guides/windows.html">
+<link rel="alternate" hreflang="x-default" href="https://moonlightweb.top/guides/windows.html">
+<!-- /i18n:alternates -->
+<link rel="icon" href="/assets/favicon.ico" sizes="48x48">
+<link rel="icon" type="image/png" sizes="48x48" href="/assets/icon-48.png">
+<link rel="icon" type="image/png" sizes="96x96" href="/assets/icon-96.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/assets/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/icon-180.png">
+<link rel="stylesheet" href="/assets/pages.css?v={{(fileStat `/assets/pages.css`).ModTime.Unix}}">
+<!-- Shared header/footer styling -->
+<link rel="stylesheet" href="/assets/chrome.css?v={{(fileStat `/assets/chrome.css`).ModTime.Unix}}">
+<script defer src="https://stats.moonlightweb.top/script.js"
+        data-website-id="6b952a24-dc15-4be8-a595-ae9d835fbc6a"
+        data-domains="moonlightweb.top,www.moonlightweb.top"></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        {"@type": "ListItem", "position": 1, "name": "Home", "item": "https://moonlightweb.top/pt/"},
+        {"@type": "ListItem", "position": 2, "name": "Guides", "item": "https://moonlightweb.top/pt/guides/"},
+        {"@type": "ListItem", "position": 3, "name": "Install on Windows", "item": "https://moonlightweb.top/pt/guides/windows.html"}
+      ]
+    },
+    {
+      "@type": "HowTo",
+      "name": "Install MoonlightWeb on Windows and stream your PC to any browser",
+      "description": "Install the MoonlightWeb server on a Windows gaming PC — it captures and encodes that machine itself — and play from any device with a browser.",
+      "totalTime": "PT5M",
+      "estimatedCost": {"@type": "MonetaryAmount", "currency": "USD", "value": "0"},
+      "supply": [{"@type": "HowToSupply", "name": "Windows gaming PC (x64)"}],
+      "tool": [{"@type": "HowToTool", "name": "A modern browser on any client device (Chrome, Edge, Safari, Firefox)"}],
+      "step": [
+        {"@type": "HowToStep", "name": "Download the installer", "text": "Download the Windows installer (x64 or arm64 .exe) from the MoonlightWeb releases page.", "url": "https://moonlightweb.top/pt/guides/windows.html#step-download"},
+        {"@type": "HowToStep", "name": "Run the guided installer", "text": "Run the wizard on the gaming PC. It installs the gamepad and wheel drivers, offers one-click Internet access and the MoonlightWeb Virtual Display, and no second streaming server. A tray icon appears when the server is running.", "url": "https://moonlightweb.top/pt/guides/windows.html#step-install"},
+        {"@type": "HowToStep", "name": "Open a browser on any device", "text": "Go to https://localhost on the PC itself, or your LAN IP from another device on your network.", "url": "https://moonlightweb.top/pt/guides/windows.html#step-open"},
+        {"@type": "HowToStep", "name": "Your PC is already there", "text": "The gaming PC is listed straight away, with one card per screen — no pairing, no PIN. Other hosts on the network (Sunshine, Wolf, MultiSeat) are discovered too and pair with a PIN.", "url": "https://moonlightweb.top/pt/guides/windows.html#step-pair"},
+        {"@type": "HowToStep", "name": "Press play", "text": "Pick a game or the full desktop and play — up to 4K HDR, 240 fps, under 20 ms Wi-Fi latency.", "url": "https://moonlightweb.top/pt/guides/windows.html#step-play"}
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+
+<!-- Header written by scripts/website/build-site.mjs -->
+<header id="site-header"><div class="wrap"><a class="brand" href="/pt/"><img src="/assets/icon-192.png" alt="MoonlightWeb logo" width="28" height="28"> MOONLIGHTWEB</a><nav aria-label="Main navigation"><a href="/pt/" data-nav="home">Início</a><a href="/pt/guides/" data-nav="guides" aria-current="page">Guias</a><a href="/pt/faq.html" data-nav="faq">FAQ</a><a href="/pt/contact.html" data-nav="contact">Contato</a><a href="/pt/server-access/" data-nav="connect">Conectar</a></nav><div class="hdr-actions"><span class="lang"><select id="lang-select" aria-label="Language" data-umami-event="lang"><option value="en" data-href="/guides/windows.html">English</option><option value="fr" data-href="/fr/guides/windows.html">Français</option><option value="de" data-href="/de/guides/windows.html">Deutsch</option><option value="ja" data-href="/ja/guides/windows.html" lang="ja">日本語</option><option value="pt" data-href="/pt/guides/windows.html" selected>Português (Brasil)</option><option value="ru" data-href="/ru/guides/windows.html">Русский</option><option value="zh" data-href="/zh/guides/windows.html" lang="zh">中文</option></select></span><a class="btn btn-primary gh-btn" href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener" aria-label="GitHub" data-umami-event="github" data-umami-event-loc="nav">★ <span class="gh-label">GitHub</span></a></div></div></header>
+
+<main>
+<div class="wrap">
+  <nav class="crumbs" aria-label="Breadcrumb" data-i18n-html="crumbs"><a href="/pt/">Início</a> / <a href="/pt/guides/">Guias</a> / Windows</nav>
+  <span class="kicker" data-i18n="kicker">Guia de instalação · Windows</span>
+  <h1 data-i18n="h1">Transmita seu PC gamer Windows para qualquer navegador</h1>
+  <p class="lead" data-i18n-html="lead">O MoonlightWeb é um servidor gratuito e open source (GPL-3.0) que transmite seu PC gamer para qualquer dispositivo com navegador — celular, tablet, notebook, TV. <strong>Um download no PC gamer. Nada para instalar em nenhum outro dispositivo — só uma URL.</strong></p>
+
+  <h2 data-i18n="need.h">Do que você precisa</h2>
+  <ul>
+    <li data-i18n="need.1">Um PC gamer com Windows 10 (2004+) ou 11 e uma GPU capaz de codificação por hardware — a máquina que roda seus jogos. Para ser host de si mesma, a máquina precisa ser x64; existe uma versão arm64, que funciona como servidor do lado do cliente para os hosts com os quais você pareia.</li>
+    <li data-i18n-html="need.2"><strong>Nada mais.</strong> O MoonlightWeb captura e codifica o próprio PC — nenhum segundo servidor de transmissão para instalar. Já tem Sunshine, Wolf ou MultiSeat rodando em algum lugar? Essas máquinas são pareadas pela mesma página.</li>
+    <li data-i18n="need.3">Qualquer dispositivo com um navegador moderno como cliente: Chrome, Edge, Safari ou Firefox. Nenhum app, nenhum download, nenhuma conta.</li>
+  </ul>
+
+  <h2 data-i18n="steps.h">Instalação, passo a passo</h2>
+  <div class="gsteps">
+    <div class="gstep cyb" id="step-download">
+      <h3 data-i18n="step1.h">Baixe o instalador</h3>
+      <p data-i18n-html="step1.p">Pegue o instalador do Windows na <a href="https://github.com/linckosz/moonlight-web/releases" target="_blank" rel="noopener">página de versões</a> — <code>x64 .exe</code> para a maioria dos PCs, <code>arm64 .exe</code> para máquinas Windows-on-ARM.</p>
+    </div>
+    <div class="gstep cyb" id="step-install">
+      <h3 data-i18n="step2.h">Rode o instalador guiado — no PC gamer</h3>
+      <p data-i18n="step2.p1">O assistente guia você por tudo: ele instala em silêncio os drivers de controle e de volante, pergunta se deve permitir o link pela internet (sessões de transmissão remotas, desativado por padrão) e oferece o MoonlightWeb Virtual Display, uma tela própria para este PC transmitir. Nada mais — nenhum segundo servidor de transmissão para configurar.</p>
+      <p data-i18n="step2.p2">Quando ele termina, aparece um ícone na bandeja do sistema — o servidor está rodando. Essa é a instalação inteira.</p>
+    </div>
+    <div class="gstep cyb" id="step-open">
+      <h3 data-i18n="step3.h">Abra um navegador em qualquer dispositivo</h3>
+      <p data-i18n-html="step3.p">No próprio PC: <code>https://localhost</code>. De outro dispositivo na sua rede: o IP local. Para jogar de fora da sua rede: ative o acesso pela internet e o app dá a você um link de acesso remoto que leva direto a esta máquina. Você também pode usar seu próprio domínio e certificado.</p>
+    </div>
+    <div class="gstep cyb" id="step-pair">
+      <h3 data-i18n="step4.h">Seu PC já está lá</h3>
+      <p data-i18n="step4.p">Esta máquina aparece na lista na hora, com um cartão por tela — nada para parear, nenhum PIN. Outros hosts da sua rede (Sunshine, Wolf, MultiSeat) são descobertos por mDNS ao lado dela: esses são pareados uma vez — no caso do Sunshine, digitando na página web do Sunshine o PIN que o MoonlightWeb mostra — e o pareamento fica gravado para sempre.</p>
+    </div>
+    <div class="gstep cyb" id="step-play">
+      <h3 data-i18n="step5.h">Aperte o play</h3>
+      <p data-i18n="step5.p">Escolha uma tela, um jogo ou a área de trabalho inteira. Tela cheia, controle na mão — até 4K HDR a 240 fps, com menos de 20 ms de latência pelo Wi-Fi.</p>
+    </div>
+  </div>
+
+  <p style="text-align:center"><a class="btn btn-primary" data-dl-os="win" href="https://github.com/linckosz/moonlight-web/releases" target="_blank" rel="noopener" data-umami-event="download" data-umami-event-loc="guide-windows" data-i18n="dl.btn">Baixar para Windows</a></p>
+
+  <h2 data-i18n="tr.h">Solução de problemas</h2>
+  <h3 data-i18n="tr1.h">O host não aparece no navegador</h3>
+  <p data-i18n="tr1.p">Verifique se o dispositivo cliente está na mesma rede que o PC gamer e se o Firewall do Windows ainda permite o MoonlightWeb (o próprio instalador adiciona a regra). Você também pode adicionar um host manualmente pelo IP.</p>
+  <h3 data-i18n="tr2.h">HEVC ou AV1 aparece acinzentado</h3>
+  <p data-i18n="tr2.p">As opções de codec que seu navegador não consegue decodificar por hardware são desativadas automaticamente — isso é esperado. H264 funciona em todo lugar; a disponibilidade de HEVC e AV1 depende do navegador e da GPU do dispositivo cliente.</p>
+  <h3 data-i18n="tr3.h">A transmissão engasga em uma conexão fraca</h3>
+  <p data-i18n-html="tr3.p">Diminua a resolução transmitida e ative o <strong>Aprimoramento de vídeo</strong>: a transmissão passa por upscaling e ganha nitidez na GPU do cliente (WebGL2 ou WebGPU rodando o upscaler do próprio MoonlightWeb), então uma transmissão em 720p fica parecida com 1440p.</p>
+
+  <div class="note" data-i18n-html="note"><strong>Rede restritiva?</strong> O MoonlightWeb passa sozinho para TCP quando o UDP é bloqueado, ainda direto, então continua funcionando atrás da maioria dos firewalls rígidos e dos Wi-Fi de hotel hostis.</div>
+
+  <h2 data-i18n="read.h">Continue lendo</h2>
+  <div class="xlinks">
+    <a class="cyb" href="/pt/faq.html"><strong data-i18n="x.faq.t">FAQ</strong><span data-i18n="x.faq.d">Latência, codecs, segurança, jogar pela internet — todas as perguntas frequentes.</span></a>
+    <a class="cyb" href="/pt/guides/macos.html"><strong data-i18n="x.mac.t">Instalar no macOS</strong><span data-i18n="x.mac.d">Guia para Apple Silicon com o instalador .pkg.</span></a>
+    <a class="cyb" href="/pt/guides/linux.html"><strong data-i18n="x.lin.t">Instalar no Linux</strong><span data-i18n="x.lin.d">.deb, .rpm ou AppImage portátil.</span></a>
+  </div>
+</div>
+</main>
+
+<!-- Footer written by scripts/website/build-site.mjs -->
+<footer id="site-footer"><div class="wrap"><span><img src="/assets/icon-192.png" alt="" width="18" height="18" style="border-radius:4px;vertical-align:-3px;margin-right:6px"> MoonlightWeb · © 2026 Bruno Martin · GPL‑3.0</span><span><a href="/pt/">Início</a> · <a href="/pt/guides/">Guias</a> · <a href="/pt/faq.html">FAQ</a> · <a href="/pt/contact.html">Contato</a> · <a href="/pt/server-access/">Conectar</a> · <a href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener" data-umami-event="github" data-umami-event-loc="footer">GitHub</a> · <a href="https://buymeacoffee.com/brunoocto" target="_blank" rel="noopener" data-umami-event="buy-me-a-coffee" data-umami-event-loc="footer" class="bmc-link"><span data-bmc-logo></span><span>Café</span></a> · <a href="/pt/privacy.html">Privacidade</a></span><span class="foot-play">Jogue de: <a href="/pt/play/chromebook.html">Chromebook</a> · <a href="/pt/play/iphone-ipad.html">iPhone e iPad</a> · <a href="/pt/play/tv.html">TV</a> · <a href="/pt/sunshine-web-client.html">Cliente web para Sunshine</a> · <a href="/pt/browser-game-streaming.html">Por que um cliente no navegador</a></span></div></footer>
+
+<script src="/assets/chrome.js?v={{(fileStat `/assets/chrome.js`).ModTime.Unix}}"></script>
+<script src="/assets/download.js?v={{(fileStat `/assets/download.js`).ModTime.Unix}}"></script>
+</body>
+</html>
