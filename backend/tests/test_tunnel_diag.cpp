@@ -45,6 +45,23 @@ void run_tunnel_diag_tests()
                              "had 6 from this host; checks sent 14, answered 0, received 0"));
     }
 
+    SECTION("TunnelDiag — a browser that found no address of its own in time");
+    {
+        const QJsonObject msg{
+            {QStringLiteral("why"), QStringLiteral("nothing")},
+            {QStringLiteral("ice"), QStringLiteral("new")},
+            {QStringLiteral("connection"), QStringLiteral("connecting")},
+            {QStringLiteral("gathering"), QStringLiteral("gathering")},
+            {QStringLiteral("ms"), 5003},
+            {QStringLiteral("cand"), QJsonObject{}},
+        };
+        CHECK(
+            describe(msg) ==
+            QStringLiteral("the browser found no route (nothing) — ice=new, connection=connecting, "
+                           "gathering=gathering, 5003 ms after its answer; sent no candidate; "
+                           "had 0 from this host; no check counters"));
+    }
+
     SECTION("TunnelDiag — a state outside the list is written as other, never as sent");
     {
         const QJsonObject msg{

@@ -127,6 +127,15 @@ const REQUEST_TIMEOUT_MS = 30000;
 const CONNECT_TIMEOUT_MS = 25000;
 
 /**
+ * How long after its answer a connection may go without finding a single
+ * address of its own before it is taken for stuck. A gathering yields the
+ * browser's own address within milliseconds; a page that has none after this
+ * long is one whose WebRTC state is stuck (seen in a long-lived tab of a
+ * mobile browser), and a fresh connection is tried once, without a word.
+ */
+const GATHER_STALL_MS = 5000;
+
+/**
  * How long the machine has to say something on the channel once the signalling
  * line has gone from under a working tunnel. See _lineLost().
  */
@@ -718,6 +727,10 @@ export class Tunnel {
         // (tallyChecks), and the timer that reads them.
         this._checkTally = new Map();
         this._checkSampler = null;
+        // The stuck-gathering timer (_watchGathering), and whether connect()
+        // has already given a stuck call its one fresh try.
+        this._gatherWatch = null;
+        this._retried = false;
 
         this._nextId = 1;
         this._pending = new Map(); // request id → { resolve, reject, head, chunks }
@@ -766,7 +779,25 @@ export class Tunnel {
         // Asked while the line comes up: the hello waits for it, a few hundred
         // milliseconds where UDP gets out, UDP_PROBE_MS where it does not.
         this._probe = probeBrowser(location.hostname).catch(() => ({ udp: null, limit: null }));
-        await new Promise((resolve, reject) => {
+        try {
+            await this._attempt();
+        } catch (e) {
+            if (!e.stalled) throw e;
+            // No address of its own (_watchGathering): the browser's WebRTC
+            // state, not the network. Once, on a fresh line and a fresh
+            // connection; the page says nothing new meanwhile.
+            console.warn('[MW] No local candidate in time — trying a fresh connection');
+            this._freshAttempt();
+            await this._attempt();
+        }
+    }
+
+    /**
+     * One call: the signalling line, the machine's offer, the connection.
+     * Settles when the channel opens, or with the error to show.
+     */
+    _attempt() {
+        return new Promise((resolve, reject) => {
             const deadline = setTimeout(() => {
                 this.overdue = true;
                 reject(this._deadlineError());
@@ -882,6 +913,67 @@ export class Tunnel {
         return this._gatherEnded || this._pc.iceGatheringState === 'complete';
     }
 
+    /**
+     * GATHER_STALL_MS after the answer, a connection with no address of its
+     * own and no end to its gathering is stuck. The machine is told
+     * (_reportNoRoute 'nothing': it asks its router for nothing), and the
+     * first such call gives way to a fresh one (connect). A gathering that
+     * ENDED empty is the browser's settings, left to _noRouteError; a second
+     * stuck call waits for the deadline like any other.
+     */
+    _watchGathering() {
+        clearTimeout(this._gatherWatch);
+        const pc = this._pc;
+        this._gatherWatch = setTimeout(async () => {
+            this._gatherWatch = null;
+            if (pc !== this._pc || this.connected || this._localCount > 0) return;
+            if (this._gatheredNothing()) return;
+            await this._reportNoRoute('nothing');
+            const waiting = this._onChannelOpen;
+            if (this._retried || pc !== this._pc || this.connected || !waiting) return;
+            const err = new Error('No local candidate in time.');
+            err.stalled = true;
+            waiting(err);
+        }, GATHER_STALL_MS);
+    }
+
+    /**
+     * Drop the stuck call (line and connection, their handlers first so that
+     * nothing of theirs reaches the next one) and start again from nothing but
+     * the identity and the probe.
+     */
+    _freshAttempt() {
+        this._retried = true;
+        clearTimeout(this._gatherWatch);
+        this._gatherWatch = null;
+        this._stopCheckSampler();
+        const ws = this._ws;
+        const pc = this._pc;
+        if (ws) ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null;
+        if (pc) pc.onicecandidate = pc.ondatachannel = pc.onconnectionstatechange = null;
+        for (const part of [pc, ws]) {
+            try {
+                part?.close();
+            } catch {
+                /* already gone */
+            }
+        }
+        this._ws = null;
+        this._pc = null;
+        this._dc = null;
+        this._onChannelOpen = null;
+        this._earlyCandidates = [];
+        this._localCount = 0;
+        this._gatherEnded = false;
+        this._localTypes = new Set();
+        this._sentKinds = new Map();
+        this._remoteCount = 0;
+        this._answeredAt = null;
+        this._diagSent = false;
+        this._checkTally = new Map();
+        this.overdue = false;
+    }
+
     /** No route to the machine: the network's doing, unless the browser's. */
     _noRouteError() {
         return this._gatheredNothing() ? browserLimitError('relay-only') : noRouteError();
@@ -898,16 +990,17 @@ export class Tunnel {
      * Tell the machine where the direct connection stopped (diagMessage), once
      * per connection, and only when this page's signed answer has gone out:
      * before that, the offer may not have been verified and the machine would
-     * not listen. `why` is 'failed' (the browser gave up on ICE) or 'deadline'
-     * (connect()'s 25 s ran out first).
+     * not listen. `why` is 'failed' (the browser gave up on ICE), 'deadline'
+     * (connect()'s 25 s ran out first) or 'nothing' (no address of its own
+     * within GATHER_STALL_MS; the machine asks its router for nothing then).
      */
     async _reportNoRoute(why) {
         if (this._diagSent || this._answeredAt === null || !this._pc) return;
         this._diagSent = true;
         // The next try of this page says it needs 443 (helloWith443) — unless
-        // this browser found no address of its own: no port of the router
-        // helps it.
-        if (!this._gatheredNothing()) noRouteBefore = true;
+        // this browser found no address of its own, gathering ended or stuck:
+        // no port of the router helps it.
+        if (this._localCount > 0) noRouteBefore = true;
         this._stopCheckSampler();
         const pc = this._pc;
         const checks = await checkCounts(pc, this._checkTally);
@@ -1067,6 +1160,7 @@ export class Tunnel {
         if (this._sendSignal({ type: 'sdp', sdp: answer.sdp, sig })) {
             this._answeredAt = performance.now();
             this._startCheckSampler();
+            this._watchGathering();
         }
         this._status('connecting');
     }

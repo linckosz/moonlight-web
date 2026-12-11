@@ -293,3 +293,139 @@ describe('the connection that gathered nothing', () => {
         expect(JSON.parse(ws.sent[0]).d.needs443).toBe(true);
     });
 });
+
+describe('a connection stuck with no address of its own', () => {
+    /**
+     * Peer connections by order of making: the probe's finds its address; then
+     * one per call, stuck (a gathering that never yields nor ends) or working.
+     */
+    function calls(...stuck) {
+        const made = [];
+        class Pc {
+            constructor() {
+                this.n = made.length;
+                this.iceGatheringState = 'new';
+                this.iceConnectionState = 'new';
+                this.connectionState = 'new';
+                made.push(this);
+            }
+            createDataChannel() {}
+            createOffer() {
+                return Promise.resolve({});
+            }
+            setRemoteDescription() {
+                return Promise.resolve();
+            }
+            createAnswer() {
+                return Promise.resolve({ type: 'answer', sdp: 'v=0' });
+            }
+            setLocalDescription() {
+                if (this.n > 0 && stuck[this.n - 1]) {
+                    this.iceGatheringState = 'gathering';
+                    return Promise.resolve();
+                }
+                setTimeout(() => {
+                    const c = this.n === 0 ? SRFLX_CAND : HOST_CAND;
+                    this.onicecandidate?.({ candidate: c });
+                    this.iceGatheringState = 'complete';
+                    this.onicecandidate?.({ candidate: null });
+                }, 0);
+                return Promise.resolve();
+            }
+            getStats() {
+                return Promise.resolve(new Map());
+            }
+            close() {
+                this.closed = true;
+            }
+        }
+        return { Pc, made };
+    }
+
+    const sent = (ws) => ws.sent.map((s) => JSON.parse(s).d);
+    const step = (ms = 1) => vi.advanceTimersByTimeAsync(ms);
+
+    /** The machine's offer on `ws`, and the page's answer back. */
+    async function offer(ws) {
+        ws.frame({ t: 'ready', v: 1 });
+        await step();
+        ws.frame({ t: 'msg', d: { type: 'sdp', sdp: 'v=0', nonce: 'n' } });
+        await step();
+        expect(ws.types()).toContain('sdp');
+    }
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('tells its machine, asks for no 443, and tries once more on a fresh line', async () => {
+        const { Pc, made } = calls(true, false);
+        vi.stubGlobal('RTCPeerConnection', Pc);
+        const t = new tunnelModule.Tunnel(HOST, 'https://example.test');
+        const pending = t.connect();
+        let result = 'pending';
+        pending.then(
+            () => (result = 'open'),
+            (e) => (result = e),
+        );
+        await step();
+        const first = FakeWebSocket.last;
+        await offer(first);
+
+        await step(5000);
+        const diag = sent(first).find((m) => m.type === 'diag');
+        expect(diag).toMatchObject({ why: 'nothing', cand: {} });
+        expect(first.closed).toBe(true);
+        expect(made[1].closed).toBe(true);
+
+        const second = FakeWebSocket.last;
+        expect(second).not.toBe(first);
+        await offer(second);
+        const hello = sent(second).find((m) => m.type === 'hello');
+        expect('needs443' in hello).toBe(false);
+        expect(made).toHaveLength(3);
+
+        made[2].ondatachannel({ channel: { readyState: 'open', send() {}, close() {} } });
+        await step();
+        expect(result).toBe('open');
+        expect(t.connected).toBe(true);
+    });
+
+    it('a second stuck call waits for the deadline and is not tried again', async () => {
+        const { Pc, made } = calls(true, true);
+        vi.stubGlobal('RTCPeerConnection', Pc);
+        const t = new tunnelModule.Tunnel(HOST, 'https://example.test');
+        const pending = t.connect();
+        let result = 'pending';
+        pending.catch((e) => (result = e));
+        await step();
+        await offer(FakeWebSocket.last);
+        await step(5000);
+        const second = FakeWebSocket.last;
+        await offer(second);
+        await step(5000);
+        expect(sent(second).filter((m) => m.type === 'diag')).toHaveLength(1);
+        expect(result).toBe('pending');
+
+        await step(25000);
+        expect(made).toHaveLength(3);
+        expect(FakeWebSocket.last).toBe(second);
+        // The network's words: nothing new on screen
+        expect(result).toMatchObject({ answered: true, mayPass: true });
+        expect(result.browserLimit).toBeUndefined();
+        t.close();
+    });
+
+    it('a call that finds its address is left alone', async () => {
+        const { Pc } = calls(false);
+        vi.stubGlobal('RTCPeerConnection', Pc);
+        const t = new tunnelModule.Tunnel(HOST, 'https://example.test');
+        t.connect().catch(() => {});
+        await step();
+        const ws = FakeWebSocket.last;
+        await offer(ws);
+        await step(6000);
+        expect(ws.types()).not.toContain('diag');
+        expect(FakeWebSocket.last).toBe(ws);
+        t.close();
+    });
+});

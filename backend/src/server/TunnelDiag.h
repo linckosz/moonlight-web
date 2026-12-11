@@ -87,7 +87,7 @@ inline QString describe(const QJsonObject& msg)
     using detail::count;
     using detail::pick;
 
-    const QString why = pick(msg.value(QStringLiteral("why")), {"failed", "deadline"});
+    const QString why = pick(msg.value(QStringLiteral("why")), {"failed", "deadline", "nothing"});
     const QString ice =
         pick(msg.value(QStringLiteral("ice")),
              {"new", "checking", "connected", "completed", "failed", "disconnected", "closed"});

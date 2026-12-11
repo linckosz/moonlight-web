@@ -1237,8 +1237,9 @@ void ControlTunnel::handleDiag(Peer& p, const QJsonObject& msg)
     p.diagSeen = true;
     // The connection did not come up: 443 is asked for, once for this
     // connection, so that the browser's next try finds it (it says it needs
-    // it then). The same bounds as a hello's.
-    want443(p);
+    // it then). The same bounds as a hello's. Not when the browser found no
+    // address of its own ("nothing"): no port of the router helps it.
+    if (msg.value(QStringLiteral("why")).toString() != QLatin1String("nothing")) want443(p);
 
     const qint64 now = diagClockMs();
     closeDiagWindow();
