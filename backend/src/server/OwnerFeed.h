@@ -277,4 +277,19 @@ inline std::optional<bool> orderOf(const QJsonObject& msg)
     return feed.toBool();
 }
 
+/// How soon after a standby's start the live stream ending reads as the host
+/// taking over instead of adding a session.
+inline constexpr qint64 kTakeOverWindowMs = 3000;
+
+/// Whether a stream's end keeps its host to one session: the live slot (0),
+/// ended within kTakeOverWindowMs of a standby's start (sinceStandbyMs < 0:
+/// no standby started), and not a leg on the shared feed (rode). The page
+/// retires a leg on the feed as soon as the leg beside it shows a picture,
+/// which can come within that window, and the feed says nothing of the
+/// host's two sessions. A standby on the feed starts no timer either.
+inline bool marksHostOneSession(bool rode, int slot, qint64 sinceStandbyMs)
+{
+    return !rode && slot == 0 && sinceStandbyMs >= 0 && sinceStandbyMs < kTakeOverWindowMs;
+}
+
 } // namespace OwnerFeed

@@ -279,6 +279,22 @@ void testRidersGiveTheirPlaceBack()
     CHECK(!riders.ended(0, a));
     CHECK(riders.ended(0, b));
 }
+
+void testASwitchOnTheFeedKeepsNoHostToOneSession()
+{
+    SECTION("owner feed: a leg on the feed ending within 3 s of a standby does not keep its host "
+            "to one session");
+    // The direct case, unchanged: the live slot ending right after a standby.
+    CHECK(OwnerFeed::marksHostOneSession(false, 0, 0));
+    CHECK(OwnerFeed::marksHostOneSession(false, 0, 2999));
+    CHECK(!OwnerFeed::marksHostOneSession(false, 0, OwnerFeed::kTakeOverWindowMs));
+    // No standby started, or not the live slot.
+    CHECK(!OwnerFeed::marksHostOneSession(false, 0, -1));
+    CHECK(!OwnerFeed::marksHostOneSession(false, 1, 500));
+    // A leg on the feed, retired as the leg beside it shows a picture.
+    CHECK(!OwnerFeed::marksHostOneSession(true, 0, 0));
+    CHECK(!OwnerFeed::marksHostOneSession(true, 0, 1500));
+}
 } // namespace
 
 void run_owner_feed_tests()
@@ -295,4 +311,5 @@ void run_owner_feed_tests()
     testTheOrderIsABoolean();
     testOwnerGoneGuestsIdleEnd();
     testRidersGiveTheirPlaceBack();
+    testASwitchOnTheFeedKeepsNoHostToOneSession();
 }

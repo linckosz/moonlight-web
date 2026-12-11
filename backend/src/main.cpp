@@ -6636,7 +6636,8 @@ int main(int argc, char* argv[])
                     // however it ended — promoted and later retired, never
                     // shown, refused or crashed. Only this worker's: a newer
                     // one on the slot holds a token of its own.
-                    if (ownerRiders.ended(reqSlot, streamId)) {
+                    const bool rode = ownerRiders.ended(reqSlot, streamId);
+                    if (rode) {
                         sharedFeed.release(reqSlot);
                     }
                     // A crash under a stream that was flowing brings its page
@@ -6670,8 +6671,10 @@ int main(int argc, char* argv[])
                     // Pathological probe outcome: the LIVE stream died within
                     // ~3s of a standby launch — the host "took over" instead of
                     // adding a session. Remember no-dual for this host.
-                    if (reqSlot == 0 && g_LastStandbyStartMs > 0 &&
-                        QDateTime::currentMSecsSinceEpoch() - g_LastStandbyStartMs < 3000) {
+                    // Not a leg on the shared feed (server/OwnerFeed.h).
+                    const qint64 sinceStandbyMs =
+                        g_LastStandbyStartMs > 0 ? endedAt - g_LastStandbyStartMs : -1;
+                    if (OwnerFeed::marksHostOneSession(rode, reqSlot, sinceStandbyMs)) {
                         qWarning() << "[main] Live stream died right after a standby launch — "
                                       "marking host no-dual";
                         g_DualSupport.refused(hostUuidCopy);
@@ -6922,7 +6925,11 @@ int main(int argc, char* argv[])
                 // Outlives the slot — see the declaration.
                 g_LastOwnerHostUuid = hostUuidCopy;
                 g_LastOwnerAppId = appId;
-                if (standby) g_LastStandbyStartMs = QDateTime::currentMSecsSinceEpoch();
+                // Not a standby on the shared feed: it starts nothing on the
+                // host, so the live stream ending beside it says nothing of
+                // the host's two sessions (server/OwnerFeed.h).
+                if (standby && !*ownerFed)
+                    g_LastStandbyStartMs = QDateTime::currentMSecsSinceEpoch();
             };
 
             // The router hole for this slot, claimed before the child exists
