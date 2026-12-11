@@ -1090,5 +1090,7 @@ export class StreamViewFullscreen {
         this._mobileFsBtn.title = t(
             inFullscreen ? 'stream.exitFullscreen' : 'stream.enterFullscreen',
         );
+        // Its name when a compact bar shows the icon alone (.is-compact).
+        this._mobileFsBtn.setAttribute('aria-label', this._mobileFsBtn.title);
     }
 }

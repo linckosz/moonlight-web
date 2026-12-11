@@ -7,7 +7,13 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-import { MIN_NAME_TEXT_PX, fitStreamBrand, planStreamBrand } from '../js/ui/streamBrandFit.js';
+import {
+    COMPACT_BAR_PX,
+    MIN_NAME_TEXT_PX,
+    fitStreamBrand,
+    planStreamBrand,
+    rowLimit,
+} from '../js/ui/streamBrandFit.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -324,5 +330,99 @@ describe('the Buy me a coffee cup on a small screen', () => {
 
     it('is never moved ahead of the other controls', () => {
         expect(blocks.some((b) => /order:/.test(b.body))).toBe(false);
+    });
+});
+
+/**
+ * A narrow bar (a phone, or a window with its inspector open) puts every
+ * control in one row on the right, icons only: the centred Fullscreen ran
+ * under the controller's button (11/12/2026).
+ */
+describe('the compact bar', () => {
+    const css = readFileSync(join(root, 'css', 'stream.css'), 'utf8').replace(
+        /\/\*[\s\S]*?\*\//g,
+        '',
+    );
+    const rule = (selector) => {
+        const at = css.indexOf(selector);
+        return at < 0 ? '' : css.slice(at, css.indexOf('}', at));
+    };
+
+    afterEach(() => {
+        document.body.innerHTML = '';
+    });
+
+    it('starts under the width a phone or a docked inspector leaves', () => {
+        expect(COMPACT_BAR_PX).toBe(700);
+    });
+
+    it('takes Fullscreen and the sound group out of the middle', () => {
+        const placed = rule('.stream-header.is-compact .btn-stream-fs,');
+        expect(placed).toContain('.stream-header.is-compact .stream-volume');
+        expect(placed).toContain('.stream-header.is-compact .btn-stream-mic.is-docked');
+        expect(placed).toMatch(/position:\s*relative/);
+        expect(placed).toMatch(/transform:\s*none/);
+        expect(rule('.stream-header.is-compact .btn-stream-fs .fs-label')).toMatch(
+            /display:\s*none/,
+        );
+        expect(rule('.stream-header.is-compact .stream-brand')).toMatch(/order:\s*-1/);
+    });
+
+    it('stops the mark short of the leftmost control in the row', () => {
+        const header = document.createElement('div');
+        header.innerHTML = `
+            <div class="stream-brand"></div>
+            <button id="fs"></button>
+            <button id="pad"></button>
+            <button id="cup"></button>`;
+        document.body.appendChild(header);
+        const brand = /** @type {HTMLElement} */ (header.querySelector('.stream-brand'));
+        at(brand, 14, 200);
+        at(/** @type {HTMLElement} */ (header.querySelector('#fs')), 230, 34);
+        at(/** @type {HTMLElement} */ (header.querySelector('#pad')), 272, 34);
+        // Hidden by the CSS: it does not count.
+        at(/** @type {HTMLElement} */ (header.querySelector('#cup')), 0, 0);
+        expect(rowLimit(header, brand, 12)).toBe(218);
+    });
+
+    it('sets no limit when nothing is laid out beside the mark', () => {
+        const header = document.createElement('div');
+        header.innerHTML = '<div class="stream-brand"></div>';
+        document.body.appendChild(header);
+        const brand = /** @type {HTMLElement} */ (header.querySelector('.stream-brand'));
+        expect(rowLimit(header, brand, 12)).toBeNull();
+        expect(rowLimit(null, brand, 12)).toBeNull();
+    });
+});
+
+describe('the machine first', () => {
+    const view = readFileSync(join(root, 'js', 'ui', 'StreamView.js'), 'utf8');
+    const css = readFileSync(join(root, 'css', 'stream.css'), 'utf8').replace(
+        /\/\*[\s\S]*?\*\//g,
+        '',
+    );
+
+    it('puts the name before the title and the version', () => {
+        const mark = view.slice(view.indexOf('<div class="stream-brand"'));
+        const name = mark.indexOf('instance-name');
+        expect(name).toBeGreaterThan(0);
+        expect(name).toBeLessThan(mark.indexOf('stream-brand-title'));
+        expect(mark.indexOf('stream-brand-title')).toBeLessThan(mark.indexOf('"version"'));
+    });
+
+    it('shows the name alone on a phone held upright', () => {
+        const start = css.indexOf('@media (max-width: 767px) and (orientation: portrait)');
+        expect(start).toBeGreaterThan(0);
+        const block = css.slice(start, css.indexOf('@media', start + 1));
+        expect(block).toMatch(/\.stream-brand:has\(\.instance-name\)\s*\{\s*display:\s*flex/);
+        expect(block).toMatch(
+            /\.stream-brand \.stream-brand-title,\s*\.stream-brand \.version\s*\{\s*display:\s*none/,
+        );
+    });
+
+    it('never mounts the coffee cup on a phone or a tablet', () => {
+        const mount = view.slice(view.indexOf('_mountSupportButton() {'));
+        const guard = mount.slice(0, mount.indexOf('return;'));
+        expect(guard).toContain('IS_MOBILE_OR_TABLET');
     });
 });

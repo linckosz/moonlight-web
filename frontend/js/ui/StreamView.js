@@ -181,7 +181,7 @@ import { idleEndBody, leftStreamText } from './MultiSessionText.js';
 import { noticeDialog } from './ConfirmDialog.js';
 import { openSupportPage, showSupportButton } from '../util/supportNudge.js';
 import { BMC_LOGO } from './bmcLogo.js';
-import { fitStreamBrand } from './streamBrandFit.js';
+import { COMPACT_BAR_PX, fitStreamBrand, rowLimit } from './streamBrandFit.js';
 import {
     gamingHelperLevel,
     FIT_FULL,
@@ -2491,19 +2491,20 @@ export class StreamView {
         el.innerHTML = `
             <div class="stream-header">
                 <div class="stream-brand" aria-hidden="true">
-                    <span class="stream-brand-title">MoonlightWeb</span>
                     ${
                         // The shell's own classes, and its own nesting: the name
                         // sits inside .instance-menu because that is where its
                         // padding and its right to shrink come from. No caret and
                         // no button — the switcher is a control, and this bar
-                        // carries the information, not the control.
+                        // carries the information, not the control. The machine
+                        // comes first: it is what the bar is there to say.
                         shell.name
                             ? `<span class="instance-menu"><span class="instance-name">${escapeHtml(
                                   shell.name,
                               )}</span></span>`
                             : ''
                     }
+                    <span class="stream-brand-title">MoonlightWeb</span>
                     ${shell.version ? `<span class="version">${escapeHtml(shell.version)}</span>` : ''}
                 </div>
                 ${
@@ -4803,8 +4804,8 @@ export class StreamView {
      *
      * A <button>, not a link: this overlay is a trackpad, and its touch layer
      * lets only buttons through. It opens the page in a new tab, so the stream
-     * keeps running in this one. Never for a guest, never in booth mode.
-     * Idempotent.
+     * keeps running in this one. Never for a guest, never in booth mode,
+     * never on a phone or a tablet. Idempotent.
      */
     _mountSupportButton() {
         if (
@@ -4812,6 +4813,9 @@ export class StreamView {
             this._playerMode ||
             this._plainHttp ||
             BackendClient.adminLocked ||
+            // A phone or a tablet, at any size: a finger over a game is too
+            // near the cup, and the app's own menu still carries it.
+            IS_MOBILE_OR_TABLET ||
             !this._rootEl
         )
             return;
@@ -7249,6 +7253,13 @@ export class StreamView {
         // what does not fit (HDRHELP). No paint happens in between.
         if (el) el.classList.remove('gm-short', 'gm-no-room');
         if (fsBtn) fsBtn.classList.remove('fs-no-combo');
+        // A narrow bar (a phone, or a window with its inspector open) has no
+        // middle to spare: everything joins one row on the right, icons only.
+        const header = /** @type {HTMLElement | null} */ (
+            this._rootEl?.querySelector('.stream-header') ?? null
+        );
+        const compact = !!header && header.clientWidth > 0 && header.clientWidth < COMPACT_BAR_PX;
+        if (header) header.classList.toggle('is-compact', compact);
         // Require a REAL on-screen rect: in native fullscreen the header (and its
         // button) is hidden via CSS, so style.display stays '' while the rect
         // collapses to 0. Docking off a 0-rect would slam the card to top-left
@@ -7280,7 +7291,13 @@ export class StreamView {
         );
         if (!fsVisible) fitStreamBrand(brand, null, this._supportBtn);
 
-        if (fsVisible) {
+        if (fsVisible && compact) {
+            // In the row: nothing placed by hand, no combo, no reminder docked.
+            fsBtn.classList.add('fs-no-combo');
+            if (vol) vol.style.left = '';
+            if (mic) mic.style.left = '';
+            fitStreamBrand(brand, rowLimit(header, brand, 12), this._supportBtn);
+        } else if (fsVisible) {
             const gap = 12;
             // The microphone sits right of the speaker, closer to it than the
             // group is to the Fullscreen button: one sound group, two buttons.

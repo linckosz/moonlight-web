@@ -110,9 +110,10 @@ body.streaming-active::after {
    just be read out again; and pointer-events:none, because every pixel of this
    overlay that is not a control is a trackpad, and a caption is not a control.
 
-   Hidden below a tablet's width, except on a phone held sideways: Safari on an
+   In full from a tablet's width, and on a phone held sideways: Safari on an
    iPhone in landscape leaves the page about 730 px, under the tablet's 768,
-   with room to spare left of the controls. It is optional by nature, and where
+   with room to spare left of the controls. Below that, the name alone (the
+   rule after this one). It is optional by nature, and where
    the bar is tight the buttons — which ARE the interface — take the room
    (streamBrandFit.js gives up its parts one by one). margin-right rather than a
    change of justify-content: with the mark gone, the buttons must stay exactly
@@ -140,6 +141,40 @@ body.streaming-active::after {
     .stream-brand {
         display: flex;
     }
+}
+/* Narrower still (a phone held upright): the machine's name alone, which is
+   the one thing a person with several machines needs from the bar. No name,
+   no mark. */
+@media (max-width: 767px) and (orientation: portrait) {
+    .stream-brand:has(.instance-name) {
+        display: flex;
+    }
+    .stream-brand .stream-brand-title,
+    .stream-brand .version {
+        display: none;
+    }
+}
+/* A compact bar (StreamView._positionGamingOverlay, below COMPACT_BAR_PX in
+   streamBrandFit.js): Fullscreen, the sound group and the reminder's place
+   leave the middle and join the row on the right, as icons. Nothing is
+   centred over anything else. The mark comes first. */
+.stream-header.is-compact .stream-brand {
+    order: -1;
+}
+.stream-header.is-compact .btn-stream-fs,
+.stream-header.is-compact .stream-volume,
+.stream-header.is-compact .btn-stream-mic.is-docked {
+    position: relative;
+    left: auto;
+    top: auto;
+    transform: none;
+    margin-right: 8px;
+}
+.stream-header.is-compact .btn-stream-fs {
+    padding: 0 8px;
+}
+.stream-header.is-compact .btn-stream-fs .fs-label {
+    display: none;
 }
 /* The title is styled with the header's h1 (layout.css); it only needs the one
    thing an h1 gets from being a block. */

@@ -16,7 +16,7 @@
  */
 
 /**
- * The mark on the stream bar (title, machine name, version) against the
+ * The mark on the stream bar (machine name, title, version) against the
  * controls centred in the same bar.
  *
  * The mark stops at 40 % of the bar, which is short of the Fullscreen button
@@ -41,6 +41,32 @@
  * is no name. About five characters of the bar's font.
  */
 export const MIN_NAME_TEXT_PX = 40;
+
+/**
+ * Below this bar width the controls leave the middle and form one row on the
+ * right, icons only (.stream-header.is-compact): a phone, or a desktop window
+ * with its inspector open, where the centred Fullscreen ran under the others.
+ */
+export const COMPACT_BAR_PX = 700;
+
+/**
+ * Where the mark must stop in a compact bar: `gap` short of the leftmost
+ * control laid out in it, the mark itself left aside.
+ * @param {HTMLElement | null} header
+ * @param {HTMLElement | null} brand
+ * @param {number} gap
+ * @returns {number | null}  a viewport x; null when no control is laid out
+ */
+export function rowLimit(header, brand, gap) {
+    if (!header) return null;
+    let left = Infinity;
+    for (const child of header.children) {
+        if (child === brand) continue;
+        const r = child.getBoundingClientRect();
+        if (r.width > 0 && r.left < left) left = r.left;
+    }
+    return Number.isFinite(left) ? left - gap : null;
+}
 
 /**
  * What the mark keeps in `room` pixels, from where it starts.
