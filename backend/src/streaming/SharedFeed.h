@@ -192,6 +192,9 @@ private:
     /// networks (an Internet one at once, back to this network's after
     /// SharedStream::kBackToLanMs with none back), rebuilt when it changes.
     void applyShared();
+    /// The token of @p slot, drawn now if it has none (a running feed is
+    /// told: grant).
+    QByteArray tokenFor(int slot);
 
     /// What a guest on the feed would like, as Auto weighs it.
     struct Want
@@ -204,7 +207,10 @@ private:
     QString m_Edition;
     Spec m_Spec;
     QString m_Pipe;
-    QByteArray m_Token;
+    /// slot → its own token on the feed's pipe (feedpipe::newToken()), drawn
+    /// at its acquire, withdrawn at its release. Only ever given to the
+    /// workers: never to a page, an API answer or a log.
+    QHash<int, QByteArray> m_SlotTokens;
     QPointer<StreamWorkerHost> m_Worker;
     StreamWorkerHost::Launch m_Launch = StreamWorkerHost::Launch::Plain;
     QSet<int> m_Guests;

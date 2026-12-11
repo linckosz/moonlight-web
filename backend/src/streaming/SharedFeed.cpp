@@ -94,7 +94,7 @@ bool SharedFeed::acquire(const Spec& asked, int slot, Ticket& out)
         // The relaunch on its way takes the picture as it now stands.
         applyShared();
         out.pipe = m_Pipe;
-        out.token = m_Token;
+        out.token = tokenFor(slot);
         out.launch = m_Launch;
         return true;
     }
@@ -131,7 +131,14 @@ bool SharedFeed::acquire(const Spec& asked, int slot, Ticket& out)
         // it as it is, above): once switched, it stays so until it stops.
         m_Spec = spec;
         m_Pipe = feedpipe::newName(m_Edition);
-        m_Token = feedpipe::newToken();
+        // A new pipe: the tokens of slots no longer on it go with the old one.
+        for (auto it = m_SlotTokens.begin(); it != m_SlotTokens.end();) {
+            if (m_Guests.contains(it.key()) || it.key() == slot)
+                ++it;
+            else
+                it = m_SlotTokens.erase(it);
+        }
+        tokenFor(slot);
         m_Failures = 0;
         // A new feed in Auto starts at its first guest's height, the first
         // rebuild free of the minute's wait.
@@ -145,20 +152,27 @@ bool SharedFeed::acquire(const Spec& asked, int slot, Ticket& out)
             noteWant();
             applyShared();
         }
-        if (!launch(false)) return false;
+        if (!launch(false)) {
+            m_SlotTokens.remove(slot);
+            return false;
+        }
     }
     m_Guests.insert(slot);
     noteWant();
     // A device on the Internet takes the shared stream down at once.
     applyShared();
     out.pipe = m_Pipe;
-    out.token = m_Token;
+    out.token = tokenFor(slot);
     out.launch = m_Launch;
     return true;
 }
 
 void SharedFeed::release(int slot)
 {
+    // Its token lets nobody in any more, and closes whoever came in with it.
+    if (m_SlotTokens.remove(slot) && m_Worker)
+        m_Worker->sendControl(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("revoke")},
+                                          {QStringLiteral("slot"), slot}});
     m_Wants.remove(slot);
     if (!m_Guests.remove(slot)) return;
     // Auto does not go down for a guest leaving (I67-baisse B): the feed keeps
@@ -168,6 +182,20 @@ void SharedFeed::release(int slot)
     // The last device on the Internet gone: back to this network's picture
     // after the delay, if none comes back.
     applyShared();
+}
+
+QByteArray SharedFeed::tokenFor(int slot)
+{
+    QByteArray& token = m_SlotTokens[slot];
+    if (!token.isEmpty()) return token;
+    token = feedpipe::newToken();
+    // A running feed learns it now; a feed (re)launched later has it on its
+    // configuration line. Never logged.
+    if (m_Worker)
+        m_Worker->sendControl(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("grant")},
+                                          {QStringLiteral("slot"), slot},
+                                          {QStringLiteral("token"), QString::fromLatin1(token)}});
+    return token;
 }
 
 void SharedFeed::guestConnected(int slot)
@@ -180,6 +208,7 @@ void SharedFeed::guestConnected(int slot)
 
 void SharedFeed::reset()
 {
+    m_SlotTokens.clear();
     m_Guests.clear();
     m_Wants.clear();
     m_Resizing = false;
@@ -213,7 +242,11 @@ bool SharedFeed::launch(bool relaunch)
     cfg[QStringLiteral("bitrateKbps")] = m_Spec.bitrateKbps;
     cfg[QStringLiteral("h264")] = m_Spec.h264;
     cfg[QStringLiteral("feedPipe")] = m_Pipe;
-    cfg[QStringLiteral("feedToken")] = QString::fromLatin1(m_Token);
+    // Each slot's own token (never logged); later ones go by grant/revoke.
+    QJsonObject tokens;
+    for (auto it = m_SlotTokens.cbegin(); it != m_SlotTokens.cend(); ++it)
+        tokens[QString::number(it.key())] = QString::fromLatin1(it.value());
+    cfg[QStringLiteral("feedTokens")] = tokens;
     cfg[QStringLiteral("nativeVideoPipeline")] = m_Spec.videoPipeline;
     cfg[QStringLiteral("nativeTuning")] = m_Spec.tuning;
     cfg[QStringLiteral("portalRestoreToken")] = m_Spec.portalToken;

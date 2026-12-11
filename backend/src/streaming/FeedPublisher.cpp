@@ -229,14 +229,17 @@ private:
         Sub& sub = m_Subs[id];
         const QString type = msg.value(QStringLiteral("type")).toString();
         if (!sub.in) {
-            if (type != QLatin1String("hello") ||
-                !feedpipe::sameToken(msg.value(QStringLiteral("token")).toString().toLatin1(),
-                                     m_Owner->m_Token)) {
+            const int slot =
+                type == QLatin1String("hello")
+                    ? m_Owner->slotOf(msg.value(QStringLiteral("token")).toString().toLatin1())
+                    : -1;
+            if (slot < 0) {
                 drop(id, QStringLiteral("refused: no valid hello"));
                 return false;
             }
             sub.in = true;
-            sub.slot = msg.value(QStringLiteral("slot")).toInt(-1);
+            // Its token's slot: the one it names is not taken on its word.
+            sub.slot = slot;
             {
                 std::lock_guard<std::mutex> lock(m_Mutex);
                 feed::FreshestQueue& q = m_Queues[id];
@@ -283,6 +286,18 @@ private:
         }
     }
 
+public:
+    /// Close every subscriber that came in with the token of @p slot.
+    void dropSlot(int slot)
+    {
+        std::vector<int> ids;
+        for (const auto& [id, sub] : m_Subs)
+            if (sub.in && sub.slot == slot) ids.push_back(id);
+        for (const int id : ids)
+            drop(id, QStringLiteral("its slot's token was withdrawn"));
+    }
+
+private:
     void flush()
     {
         m_FlushPending.store(false, std::memory_order_release);
@@ -318,11 +333,52 @@ private:
 
 // ── FeedPublisher ───────────────────────────────────────────────────────────
 
-FeedPublisher::FeedPublisher(QString name, QByteArray token, QObject* parent)
+FeedPublisher::FeedPublisher(QString name, QObject* parent)
     : QObject(parent)
     , m_Name(std::move(name))
-    , m_Token(std::move(token))
 {}
+
+void FeedPublisher::grant(int slot, const QByteArray& token)
+{
+    if (slot < 0 || token.isEmpty()) return;
+    bool replaced = false;
+    {
+        std::lock_guard<std::mutex> lock(m_TokenMutex);
+        auto it = m_Tokens.find(slot);
+        if (it != m_Tokens.end() && feedpipe::sameToken(it->second, token)) return;
+        replaced = it != m_Tokens.end();
+        m_Tokens[slot] = token;
+    }
+    // Whoever came in with the old token holds nothing any more.
+    if (Server* server = m_Server; replaced && server)
+        QMetaObject::invokeMethod(
+            server, [server, slot]() { server->dropSlot(slot); }, Qt::QueuedConnection);
+}
+
+void FeedPublisher::revoke(int slot)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_TokenMutex);
+        if (m_Tokens.erase(slot) == 0) return;
+    }
+    // Queued behind any hello already read with it: that subscriber is in by
+    // then, and goes with the rest.
+    if (Server* server = m_Server)
+        QMetaObject::invokeMethod(
+            server, [server, slot]() { server->dropSlot(slot); }, Qt::QueuedConnection);
+}
+
+int FeedPublisher::slotOf(const QByteArray& token) const
+{
+    std::lock_guard<std::mutex> lock(m_TokenMutex);
+    int match = -1;
+    // Every token is compared, whichever matches, with no early way out.
+    for (const auto& [slot, held] : m_Tokens) {
+        const int same = feedpipe::sameToken(token, held) ? 1 : 0;
+        match = same * slot + (1 - same) * match;
+    }
+    return match;
+}
 
 FeedPublisher::~FeedPublisher()
 {

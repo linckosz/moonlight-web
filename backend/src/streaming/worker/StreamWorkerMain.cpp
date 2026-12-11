@@ -385,8 +385,15 @@ int runFeedWorker(const QJsonObject& cfg)
         return 1;
     }
 
-    auto* publisher =
-        new FeedPublisher(cfg["feedPipe"].toString(), cfg["feedToken"].toString().toLatin1(), qApp);
+    auto* publisher = new FeedPublisher(cfg["feedPipe"].toString(), qApp);
+    // The slots on the feed as it starts, each with its own token; later ones
+    // come and go on stdin (grant, revoke). Never logged.
+    const QJsonObject tokens = cfg["feedTokens"].toObject();
+    for (auto it = tokens.begin(); it != tokens.end(); ++it) {
+        bool ok = false;
+        const int slot = it.key().toInt(&ok);
+        if (ok) publisher->grant(slot, it.value().toString().toLatin1());
+    }
     if (!publisher->start(&why)) {
         emitEvent({{QStringLiteral("event"), QStringLiteral("response")},
                    {QStringLiteral("code"), 500},
@@ -525,6 +532,22 @@ int runFeedWorker(const QJsonObject& cfg)
             const QString cmd = msg["cmd"].toString();
             if (cmd == QLatin1String("quit") || cmd == QLatin1String("sessionEnded")) {
                 QMetaObject::invokeMethod(qApp, finish, Qt::QueuedConnection);
+            } else if (cmd == QLatin1String("grant") || cmd == QLatin1String("revoke")) {
+                // A slot joins with its own token, or leaves with it (and its
+                // subscriber is closed). The line is never logged: it carries
+                // the token.
+                const int slot = msg["slot"].toInt(-1);
+                const QByteArray token = msg["token"].toString().toLatin1();
+                const bool grant = cmd == QLatin1String("grant");
+                QMetaObject::invokeMethod(
+                    qApp,
+                    [publisher, slot, token, grant]() {
+                        if (grant)
+                            publisher->grant(slot, token);
+                        else
+                            publisher->revoke(slot);
+                    },
+                    Qt::QueuedConnection);
             } else if (cmd == QLatin1String("codec")) {
                 // A guest arrived whose browser decodes no HEVC: the feed goes
                 // H.264 for everyone, from a new worker. This one's guests are

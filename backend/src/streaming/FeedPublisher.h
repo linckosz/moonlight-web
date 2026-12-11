@@ -25,7 +25,9 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <mutex>
 
 class QThread;
 
@@ -56,10 +58,14 @@ bool sameToken(const QByteArray& a, const QByteArray& b);
  *
  * ── Who gets in ─────────────────────────────────────────────────────────────
  *
- * A subscriber's first message must be `hello` with the token the server
- * handed both processes on their configuration line, and nothing is sent to it
- * before. A wrong token, anything else first, or silence past kHelloTimeoutMs:
- * the connection is closed. The pipe is also created for this user only
+ * A subscriber's first message must be `hello` with the token of its slot,
+ * and nothing is sent to it before. The server draws one token per slot,
+ * hands it to that slot's worker and to this one (grant()), and takes it back
+ * when the slot leaves (revoke()), which also closes the subscriber let in
+ * with it. A token no slot holds, anything else first, or silence past
+ * kHelloTimeoutMs: the connection is closed, with no reason given to it. The
+ * slot a subscriber is counted as is its token's, never one it names. The
+ * tokens are never logged. The pipe is also created for this user only
  * (QLocalServer::UserAccessOption): the subscribers are launched in the same
  * context as the feed — the service's SYSTEM, an elevated task, or a plain
  * child — precisely so that this holds.
@@ -97,7 +103,7 @@ public:
     /// in its queue instead (where the freshest wins).
     static constexpr qint64 kHighWaterBytes = 4 * 1024 * 1024;
 
-    FeedPublisher(QString name, QByteArray token, QObject* parent = nullptr);
+    explicit FeedPublisher(QString name, QObject* parent = nullptr);
     ~FeedPublisher() override;
 
     /// Listen, on a thread of its own. False, with @p error, when the name
@@ -130,14 +136,22 @@ public:
     /// to every subscriber already in as well. Any thread.
     void setInfo(const QJsonObject& info);
 
-    /// Subscribers that are in (said hello with the right token).
+    /// The slot @p slot may come in with @p token (feedpipe::newToken()). A
+    /// slot holds one token: a new one replaces the old, and whoever came in
+    /// with the old is closed. Any thread, before start() too.
+    void grant(int slot, const QByteArray& token);
+    /// The slot @p slot leaves: its token lets nobody in any more, and the
+    /// subscribers that came in with it are closed. Any thread.
+    void revoke(int slot);
+
+    /// Subscribers that are in (said hello with a slot's token).
     int subscribers() const { return m_Subscribers.load(std::memory_order_acquire); }
     /// Pictures dropped for subscribers whose pipe fell behind, since start.
     int64_t dropped() const { return m_Dropped.load(std::memory_order_relaxed); }
 
 signals:
-    /// A subscriber is in. @p slot is the one it named in its hello (the
-    /// guest's slot on the share board), for the log and the arbitration.
+    /// A subscriber is in. @p slot is its token's (the guest's slot on the
+    /// share board), for the log and the arbitration.
     void subscriberJoined(int id, int slot);
     /// A subscriber that was in has gone.
     void subscriberLeft(int id, int slot);
@@ -148,8 +162,14 @@ private:
     class Server;
     friend class Server;
 
+    /// The slot whose token @p token is, or -1. Every token held is compared,
+    /// in constant time and to the end, whichever matches.
+    int slotOf(const QByteArray& token) const;
+
     QString m_Name;
-    QByteArray m_Token;
+    /// slot → its token, under m_TokenMutex.
+    mutable std::mutex m_TokenMutex;
+    std::map<int, QByteArray> m_Tokens;
     QThread* m_Thread = nullptr;
     Server* m_Server = nullptr; ///< lives on m_Thread
     std::atomic<int> m_Subscribers{0};
