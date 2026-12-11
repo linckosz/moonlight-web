@@ -159,174 +159,86 @@
   <nav class="crumbs" aria-label="Breadcrumb" data-i18n-html="crumbs"><a href="/ja/">ホーム</a> / よくある質問</nav>
   <span class="kicker" data-i18n="kicker">よくある質問</span>
   <h1 data-i18n="h1">ブラウザーでのゲームストリーミングを解説</h1>
-  <p class="lead" data-i18n-html="lead"><a href="/ja/">MoonlightWeb</a> についてよく聞かれること — 遅延、コーデック、デバイス、
-    インターネット経由のプレイ、セキュリティ。<strong>答えが見つからない場合は</strong>
-    <a href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener">GitHub</a> で質問してください。</p>
+  <p class="lead" data-i18n-html="lead"><a href="/ja/">MoonlightWeb</a> についてよく聞かれること — 遅延、コーデック、デバイス、インターネット経由のプレイ、セキュリティ。<strong>答えが見つからない場合は</strong> <a href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener">GitHub</a> で質問してください。</p>
 
   <h2 data-i18n="h2.basics">基本</h2>
   <details open>
     <summary data-i18n="q1.s">MoonlightWeb とは？</summary>
-    <div class="a" data-i18n-html="q1.a"><p>無料・オープンソース（GPL-3.0）のセルフホスト型サーバーで、
-      ゲーミング PC をスマートフォン、タブレット、ノート PC、テレビなど、ブラウザーのあるあらゆるデバイスにストリーミングします。ゲーミング PC に
-      小さなサーバーを 1 つインストールすると、そのマシン自身で画面をキャプチャしてエンコードします。他のデバイスは URL を開くだけ。クライアント側に
-      インストールするものはありません。</p></div>
+    <div class="a" data-i18n-html="q1.a"><p>無料・オープンソース（GPL-3.0）のセルフホスト型サーバーで、ゲーミング PC をスマートフォン、タブレット、ノート PC、テレビなど、ブラウザーのあるあらゆるデバイスにストリーミングします。ゲーミング PC に小さなサーバーを 1 つインストールすると、そのマシン自身で画面をキャプチャしてエンコードします。他のデバイスは URL を開くだけ。クライアント側にインストールするものはありません。</p></div>
   </details>
   <details>
     <summary data-i18n="q2.s">MoonlightWeb は本当に無料？</summary>
-    <div class="a" data-i18n-html="q2.a"><p>はい。GPL-3.0 ライセンスで、アカウントもサブスクリプションも有料プランもありません。セルフホスト型なので、
-      ゲームはあなた自身の PC から直接ストリーミングされ、第三者のクラウドを通ることはありません。</p></div>
+    <div class="a" data-i18n-html="q2.a"><p>はい。GPL-3.0 ライセンスで、アカウントもサブスクリプションも有料プランもありません。セルフホスト型なので、ゲームはあなた自身の PC から直接ストリーミングされ、第三者のクラウドを通ることはありません。</p></div>
   </details>
   <details>
     <summary data-i18n="q3.s">使うには何が必要？</summary>
-    <div class="a" data-i18n-html="q3.a"><p>2 つだけです: エンコードできる GPU を搭載したゲーミング PC（Windows、macOS Apple Silicon、または Linux）と、
-      最新のブラウザー（Chrome、Edge、Safari、Firefox）があるクライアントのデバイスです。</p>
-      <p>別のストリーミングサーバーは不要です: MoonlightWeb はインストールされたマシン自身で画面をキャプチャしてエンコードします。すでに
-      <strong>Sunshine</strong>、<strong>Wolf</strong>、<strong>MultiSeat</strong> を別の場所で使っている場合、それらのホストも
-      同じページで検出してペアリングできます。</p></div>
+    <div class="a" data-i18n-html="q3.a"><p>2 つだけです: エンコードできる GPU を搭載したゲーミング PC（Windows、macOS Apple Silicon、または Linux）と、最新のブラウザー（Chrome、Edge、Safari、Firefox）があるクライアントのデバイスです。</p> <p>別のストリーミングサーバーは不要です: MoonlightWeb はインストールされたマシン自身で画面をキャプチャしてエンコードします。すでに <strong>Sunshine</strong>、<strong>Wolf</strong>、<strong>MultiSeat</strong> を別の場所で使っている場合、それらのホストも同じページで検出してペアリングできます。</p></div>
   </details>
   <details>
     <summary data-i18n="q4.s">スマートフォン、タブレット、テレビにアプリをインストールする必要はある？</summary>
-    <div class="a" data-i18n-html="q4.a"><p>いいえ。クライアントは 100% Web で、ブラウザーで URL を開くだけです。
-      インストールが必要なのはゲーミング PC 上のサーバーだけです。</p></div>
+    <div class="a" data-i18n-html="q4.a"><p>いいえ。クライアントは 100% Web で、ブラウザーで URL を開くだけです。インストールが必要なのはゲーミング PC 上のサーバーだけです。</p></div>
   </details>
   <details>
     <summary data-i18n="q17.s">MoonlightWeb は moonlight-web-stream と同じプロジェクト？</summary>
-    <div class="a" data-i18n-html="q17.a"><p>いいえ。名前は似ていますが、別々のオープンソースプロジェクトです。
-      <a href="https://github.com/MrCreativ3001/moonlight-web-stream" target="_blank" rel="noopener">moonlight-web-stream</a>
-      は Sunshine ホスト用の Web クライアントです。MoonlightWeb（このサイト、
-      <a href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener">linckosz/moonlight-web</a>）は独自の
-      キャプチャ・エンコードエンジンを持ち、ゲーミング PC にインストールすれば、Sunshine なしでその PC をストリーミングします。
-      <a href="/ja/sunshine-web-client.html">Sunshine</a>、Apollo、Wolf、MultiSeat のホストとペアリングすることもできます。</p></div>
+    <div class="a" data-i18n-html="q17.a"><p>いいえ。名前は似ていますが、別々のオープンソースプロジェクトです。 <a href="https://github.com/MrCreativ3001/moonlight-web-stream" target="_blank" rel="noopener">moonlight-web-stream</a> は Sunshine ホスト用の Web クライアントです。MoonlightWeb（このサイト、 <a href="https://github.com/linckosz/moonlight-web" target="_blank" rel="noopener">linckosz/moonlight-web</a>）は独自のキャプチャ・エンコードエンジンを持ち、ゲーミング PC にインストールすれば、Sunshine なしでその PC をストリーミングします。 <a href="/ja/sunshine-web-client.html">Sunshine</a>、Apollo、Wolf、MultiSeat のホストとペアリングすることもできます。</p></div>
   </details>
 
   <h2 data-i18n="h2.devices">デバイス</h2>
   <details>
     <summary data-i18n="q5.s">iPhone や iPad で PC ゲームをプレイできる？</summary>
-    <div class="a" data-i18n-html="q5.a"><p>はい — Safari で URL を開くだけで、App Store からのインストールは不要です。スマートフォンが本格的なクライアントになります:
-      マルチタッチのトラックパッド（1 本指で照準、2 本指でスクロールとピンチ）、修飾キー付きのネイティブ仮想キーボード、
-      ゲームコントローラー — Wi-Fi で遅延 20 ms 未満、最大 120 fps。</p></div>
+    <div class="a" data-i18n-html="q5.a"><p>はい — Safari で URL を開くだけで、App Store からのインストールは不要です。スマートフォンが本格的なクライアントになります: マルチタッチのトラックパッド（1 本指で照準、2 本指でスクロールとピンチ）、修飾キー付きのネイティブ仮想キーボード、ゲームコントローラー — Wi-Fi で遅延 20 ms 未満、最大 120 fps。</p></div>
   </details>
   <details>
     <summary data-i18n="q6.s">スマートテレビでプレイできる？</summary>
-    <div class="a" data-i18n-html="q6.a"><p>最新のブラウザーがあるデバイスなら、どれでもクライアントになれます。テレビでは、使い勝手は
-      内蔵ブラウザーによって変わります。ハードウェア動画デコードに対応した最新のブラウザーで最良の結果が得られ、有線または
-      Bluetooth のゲームパッドをつなげばソファでのプレイ環境が完成します。Android TV ボックスも使えます: TV Bro
-      ブラウザーで動作を確認しており、リモコンでページを操作したりストリームを操作したりできます。</p></div>
+    <div class="a" data-i18n-html="q6.a"><p>最新のブラウザーがあるデバイスなら、どれでもクライアントになれます。テレビでは、使い勝手は内蔵ブラウザーによって変わります。ハードウェア動画デコードに対応した最新のブラウザーで最良の結果が得られ、有線または Bluetooth のゲームパッドをつなげばソファでのプレイ環境が完成します。Android TV ボックスも使えます: TV Bro ブラウザーで動作を確認しており、リモコンでページを操作したりストリームを操作したりできます。</p></div>
   </details>
   <details>
     <summary data-i18n="q7.s">ゲームコントローラーは使える？</summary>
-    <div class="a" data-i18n-html="q7.a"><p>はい — Xbox と PlayStation のコントローラーが振動も含めて使え、キーボード、
-      ポインターロック対応のマウス、タッチトラックパッド、仮想キーボードも使えます。その他のパッドもほとんどは自動的に認識され、
-      どのパッドも設定で再マッピングできます（Switch Pro コントローラーは USB 接続）。コントローラーが手元にないタッチスクリーンでは、
-      画面上のコントローラーが使えます。</p>
-      <p><a href="/ja/controllers.html">ハンドルコントローラー、フライトスティック、ラジコン用プロポ</a>も使えます: コンピューターの Chrome または Edge から
-      接続すると、MoonlightWeb 独自のホストは実際のデバイスをすべての軸ごとゲームに渡せます。Windows と Linux のホストでは
-      ハンドルのフォースフィードバックにも対応しています。</p></div>
+    <div class="a" data-i18n-html="q7.a"><p>はい — Xbox と PlayStation のコントローラーが振動も含めて使え、キーボード、ポインターロック対応のマウス、タッチトラックパッド、仮想キーボードも使えます。その他のパッドもほとんどは自動的に認識され、どのパッドも設定で再マッピングできます（Switch Pro コントローラーは USB 接続）。コントローラーが手元にないタッチスクリーンでは、画面上のコントローラーが使えます。</p> <p><a href="/ja/controllers.html">ハンドルコントローラー、フライトスティック、ラジコン用プロポ</a>も使えます: コンピューターの Chrome または Edge から接続すると、MoonlightWeb 独自のホストは実際のデバイスをすべての軸ごとゲームに渡せます。Windows と Linux のホストではハンドルのフォースフィードバックにも対応しています。</p></div>
   </details>
 
   <h2 data-i18n="h2.perf">パフォーマンス</h2>
   <details>
     <summary data-i18n="q8.s">遅延はどのくらい？</summary>
-    <div class="a" data-i18n-html="q8.a"><p>Wi-Fi で 20 ms 未満です。MoonlightWeb は適応型の輻輳制御を備えた WebRTC UDP 転送を使っており、
-      リモートデスクトップ用途ではなく、動きの速いゲーム向けに設計されています。</p></div>
+    <div class="a" data-i18n-html="q8.a"><p>Wi-Fi で 20 ms 未満です。MoonlightWeb は適応型の輻輳制御を備えた WebRTC UDP 転送を使っており、リモートデスクトップ用途ではなく、動きの速いゲーム向けに設計されています。</p></div>
   </details>
   <details>
     <summary data-i18n="q9.s">対応している解像度、フレームレート、コーデックは？</summary>
-    <div class="a" data-i18n-html="q9.a"><p>最大 4K HDR・最大 240 fps で、H264、HEVC、AV1 に対応し、ブラウザーの
-      WebCodecs でハードウェアデコードします。ブラウザーがデコードできないコーデックは自動的に選択できないよう表示されます。
-      HDR ディスプレイでは本物の HDR で出力します。</p></div>
+    <div class="a" data-i18n-html="q9.a"><p>最大 4K HDR・最大 240 fps で、H264、HEVC、AV1 に対応し、ブラウザーの WebCodecs でハードウェアデコードします。ブラウザーがデコードできないコーデックは自動的に選択できないよう表示されます。 HDR ディスプレイでは本物の HDR で出力します。</p></div>
   </details>
   <details>
     <summary data-i18n="q10.s">映像補正とは？</summary>
-    <div class="a" data-i18n-html="q10.a"><p>WebGL2 または WebGPU でブラウザー内で動く GPU アップスケーリングとシャープ化です（MoonlightWeb 独自のアップスケーラー）。
-      4G やホテルの Wi-Fi で 720p をストリーミングしても 1440p に近い画質で表示でき、クライアント側で処理するため
-      ゲーミング PC への追加負荷はゼロです。</p></div>
+    <div class="a" data-i18n-html="q10.a"><p>WebGL2 または WebGPU でブラウザー内で動く GPU アップスケーリングとシャープ化です（MoonlightWeb 独自のアップスケーラー）。 4G やホテルの Wi-Fi で 720p をストリーミングしても 1440p に近い画質で表示でき、クライアント側で処理するためゲーミング PC への追加負荷はゼロです。</p></div>
   </details>
   <details>
     <summary data-i18n="q18.s">MWSR とは？</summary>
-    <div class="a" data-i18n-html="q18.a"><p>MWSR（MoonlightWeb Super Resolution）は MoonlightWeb 独自のリアルタイムアップスケーラーで、
-      映像補正の「自動」で使われるものです。デコードした各フレームを、そのフレームだけから GPU の 1 パスで画面のサイズに
-      再構成します: 過去のフレームもニューラルネットワークも使わないため、フレーム単位の遅延は増えません。iPhone 13 Pro では
-      1 フレームあたり最大でも約 2 ms の追加です。エントリークラスのスマートフォン（Mali-G57）では 4 ms 以上かかり、60 fps を維持できないため、そこでは「自動」は
-      これをオフにします。
-      ハローを抑えながら輪郭をシャープにし、画面より大きいストリームは縮小し、HDR でも動作します。コードは MIT ライセンスで
-      公開されているため、どのプログラムでも使えます。<a href="/mwsr/">あなたの GPU で FSR1、NIS、SGSR1 と
-      比較してみてください</a>。</p></div>
+    <div class="a" data-i18n-html="q18.a"><p>MWSR（MoonlightWeb Super Resolution）は MoonlightWeb 独自のリアルタイムアップスケーラーで、映像補正の「自動」で使われるものです。デコードした各フレームを、そのフレームだけから GPU の 1 パスで画面のサイズに再構成します: 過去のフレームもニューラルネットワークも使わないため、フレーム単位の遅延は増えません。iPhone 13 Pro では 1 フレームあたり最大でも約 2 ms の追加です。エントリークラスのスマートフォン（Mali-G57）では 4 ms 以上かかり、60 fps を維持できないため、そこでは「自動」はこれをオフにします。ハローを抑えながら輪郭をシャープにし、画面より大きいストリームは縮小し、HDR でも動作します。コードは MIT ライセンスで公開されているため、どのプログラムでも使えます。<a href="/mwsr/">あなたの GPU で FSR1、NIS、SGSR1 と比較してみてください</a>。</p></div>
   </details>
   <details>
     <summary data-i18n="q11.s">厳しいファイアウォールやホテルの Wi-Fi ではどうなる？</summary>
-    <div class="a" data-i18n-html="q11.a"><p>遅延を最小にするため、まず UDP を使います。UDP をブロックするネットワークでは、ストリームは自動的に TCP に切り替わり、
-      それでも直接接続のままで、リレーを経由することはありません。Web ポート（80 と 443）しか外に出さないネットワークでは
-      それでもブロックされることがあります: インターネットアクセスがオンなら、そうしたブラウザーが必要とする間だけホストがルーターに TCP 443 を
-      開くよう依頼し、その後は閉じます。そうでない場合は、ホストの直接のアドレスを使ってください。</p></div>
+    <div class="a" data-i18n-html="q11.a"><p>遅延を最小にするため、まず UDP を使います。UDP をブロックするネットワークでは、ストリームは自動的に TCP に切り替わり、それでも直接接続のままで、リレーを経由することはありません。Web ポート（80 と 443）しか外に出さないネットワークではそれでもブロックされることがあります: インターネットアクセスがオンなら、そうしたブラウザーが必要とする間だけホストがルーターに TCP 443 を開くよう依頼し、その後は閉じます。そうでない場合は、ホストの直接のアドレスを使ってください。</p></div>
   </details>
 
   <h2 data-i18n="h2.internet">インターネット経由のプレイとセキュリティ</h2>
   <details>
     <summary data-i18n="q12.s">外出先からインターネット経由でプレイするには？</summary>
-    <div class="a" data-i18n-html="q12.a"><p>ストリームはブラウザーと PC を直接結ぶピアツーピアの WebRTC です。PC は仲介サーバーへの
-      外向きの接続を 1 つ保ち、専用のリンクでアクセスされます — 公開サブドメインも
-      Web ポートの公開もありません。v0.2.x で登録されたサブドメインは 2027 年 1 月より前に切られることはなく、
-      その後もそれぞれ現在の証明書の期限が切れるまで使えます。独自のドメインと証明書を
-      使うこともできます。</p></div>
+    <div class="a" data-i18n-html="q12.a"><p>ストリームはブラウザーと PC を直接結ぶピアツーピアの WebRTC です。PC は仲介サーバーへの外向きの接続を 1 つ保ち、専用のリンクでアクセスされます — 公開サブドメインも Web ポートの公開もありません。v0.2.x で登録されたサブドメインは 2027 年 1 月より前に切られることはなく、その後もそれぞれ現在の証明書の期限が切れるまで使えます。独自のドメインと証明書を使うこともできます。</p></div>
   </details>
   <details>
     <summary data-i18n="q13.s">安全？ ストリームはどこを通る？</summary>
-    <div class="a" data-i18n-html="q13.a"><p>MoonlightWeb はセルフホスト型です: ストリームは PC からブラウザーへ直接届き、
-      他の誰かのクラウドを通ることはありません。ホストは PIN でペアリングし、接続用のリンクは当方が管理する証明書のもと
-      HTTPS で提供されます — あなたのマシンのために何かが発行されたり、マシンについて何かが公開されたりすることはありません。</p></div>
+    <div class="a" data-i18n-html="q13.a"><p>MoonlightWeb はセルフホスト型です: ストリームは PC からブラウザーへ直接届き、他の誰かのクラウドを通ることはありません。ホストは PIN でペアリングし、接続用のリンクは当方が管理する証明書のもと HTTPS で提供されます — あなたのマシンのために何かが発行されたり、マシンについて何かが公開されたりすることはありません。</p></div>
   </details>
   <details>
     <summary data-i18n="q14.s">MoonlightWeb の内部の仕組みは？</summary>
-    <div class="a" data-i18n-html="q14.a"><p>ゲーミング PC で小さな C++/Qt のサーバーが動きます。GPU のサーフェスをキャプチャし、
-      WebRTC 接続を持つのと同じプロセス内の GPU エンコーダーに直接渡します — ループバックの
-      ネットワーク経由も RTP も FEC もありません — そして映像、音声、入力を WebRTC でブラウザーとやり取りします。ブラウザーでは、
-      WebCodecs がデコードし、WebGL2 または WebGPU が描画し、ブラウザーの WebRTC プレーヤーが Opus 音声を再生します。</p>
-      <p>代わりにペアリングしたホストに対しては、同じサーバーが <code>moonlight-common-c</code> を組み込んで
-      GameStream プロトコル（RTSP/RTP/ENet）で通信し、そのストリームを同じ方法で中継します。</p></div>
+    <div class="a" data-i18n-html="q14.a"><p>ゲーミング PC で小さな C++/Qt のサーバーが動きます。GPU のサーフェスをキャプチャし、 WebRTC 接続を持つのと同じプロセス内の GPU エンコーダーに直接渡します — ループバックのネットワーク経由も RTP も FEC もありません — そして映像、音声、入力を WebRTC でブラウザーとやり取りします。ブラウザーでは、 WebCodecs がデコードし、WebGL2 または WebGPU が描画し、ブラウザーの WebRTC プレーヤーが Opus 音声を再生します。</p> <p>代わりにペアリングしたホストに対しては、同じサーバーが <code>moonlight-common-c</code> を組み込んで GameStream プロトコル（RTSP/RTP/ENet）で通信し、そのストリームを同じ方法で中継します。</p></div>
   </details>
   <details>
     <summary data-i18n="q15.s">インストーラーについて OS が警告するのはなぜ？</summary>
-    <div class="a" data-i18n-html="q15.a"><p>インストーラーが有料の証明書で署名されていないためです — Windows の
-      SmartScreen や macOS の Gatekeeper は、署名の有無や安全かどうかにかかわらず、認識できないものに警告を出します。コードは
-      公開されているので、何をインストールするのか正確に確認できます。</p>
-      <p><strong>Windows</strong> では: <em>詳細情報</em>をクリックしてから<em>実行</em>をクリックします。</p>
-      <p><strong>macOS</strong> では、警告を完全に回避できます — 警告はブラウザーでダウンロードしたファイルにしか出ません:</p>
-      <pre><code>brew install --cask linckosz/tap/moonlightweb</code></pre>
-      <pre><code>curl -fsSL https://moonlightweb.top/install.sh | bash</code></pre>
-      <p>または、ダウンロードしたファイルを使い、<strong>システム設定 → プライバシーとセキュリティ → このまま開く</strong>で許可します。
-      詳しくは <a href="/ja/guides/macos.html">macOS ガイド</a>をご覧ください。</p></div>
+    <div class="a" data-i18n-html="q15.a"><p>インストーラーが有料の証明書で署名されていないためです — Windows の SmartScreen や macOS の Gatekeeper は、署名の有無や安全かどうかにかかわらず、認識できないものに警告を出します。コードは公開されているので、何をインストールするのか正確に確認できます。</p> <p><strong>Windows</strong> では: <em>詳細情報</em>をクリックしてから<em>実行</em>をクリックします。</p> <p><strong>macOS</strong> では、警告を完全に回避できます — 警告はブラウザーでダウンロードしたファイルにしか出ません:</p> <pre><code>brew install --cask linckosz/tap/moonlightweb</code></pre> <pre><code>curl -fsSL https://moonlightweb.top/install.sh | bash</code></pre> <p>または、ダウンロードしたファイルを使い、<strong>システム設定 → プライバシーとセキュリティ → このまま開く</strong>で許可します。詳しくは <a href="/ja/guides/macos.html">macOS ガイド</a>をご覧ください。</p></div>
   </details>
   <details id="q16">
     <summary data-i18n="q16.s">MoonlightWeb はどんなデータを収集する？</summary>
-    <div class="a" data-i18n-html="q16.a"><p>あなたを特定する情報は何も収集しません。作成するアカウントは
-      なく、ストリームは PC とブラウザーの間で直接やり取りされ、当方に届くことはありません。</p>
-      <p><strong>アプリケーションでは。</strong> ストリームに関する匿名の統計情報を送信します: 解像度、
-      フレームレート、コーデック、接続方式、セッションの長さ、および
-      MoonlightWeb のバージョンと OS です。PC の名前、アカウント、起動したもの、
-      IP アドレスは決して送信しません。エラーで終了したストリームの後には、短いエラーレポートも 1 件送信します: 
-      エラーと警告の行だけで、アドレス、名前、キー、リンク、アプリのタイトルは事前に取り除かれ、
-      送信は最大 15 分に 1 回です。アプリの設定にあるスイッチ 1 つですぐにオフにでき、断っても他には何も
-      変わりません: ストリーミングもアップデートもまったく同じように動作します。サインインしているユーザーは誰でも、そこで何が集計されるかを確認できます。
-      招待されたプレイヤーには、参加ページの「Cookie」ボタンから同じ説明が表示されます。</p>
-      <p><strong>インターネット経由でプレイするとき。</strong> ブラウザーが PC を見つけるには 2 つのことが
-      必要で、どちらも統計ではありません。PC は当方の仲介サーバーへの外向きの接続を 1 つ
-      保つため、仲介サーバーは PC のグローバルアドレスとオンラインかどうかを知ります —
-      何をプレイしているかや、あなたが誰かは知りません。また両端は、同じく当方の STUN サーバーに
-      自分のグローバルアドレスを問い合わせます。2 台のマシンが直接お互いを見つけるにはそれが必要だからです。
-      どちらも、インターネットアクセスをオンにする前にアプリが表示する同意事項に明記されており、
-      オフの間はどちらも行われません。</p>
-      <p><strong>フィードバックを送信するとき。</strong> 「送信」を押すまで何も送られません。メッセージ、入力した場合はメールアドレス、そしてチェックを入れた場合だけ
-      MoonlightWeb のバージョン、エディション、OS が、当方のサーバーを通じてモデレーターが読む非公開の Discord チャンネルに
-      送られます。メッセージは Discord に保管されます。当方のサーバーはメッセージもメールアドレスも保存しません。不正利用を防ぐため、
-      IP アドレスを最大 1 時間メモリに保持します。
-      メッセージは対応後、遅くとも 12 か月以内に削除されます。削除を希望する場合は、
-      当方のメールへの返信または Discord でお知らせください。</p>
-      <p><strong>このウェブサイトでは。</strong> アクセスは、当方が自分で運用している Cookie を使わない
-      セルフホスト型の解析ツール（<a href="https://umami.is" target="_blank" rel="noopener">Umami</a>）で集計しています: Cookie なし、
-      広告なし、他サイトをまたいだ追跡なしで、IP アドレスは保存されず、毎日変わる
-      数値に変換されます。そのため、このサイトでは Cookie のバナーが表示されません。このサイトがブラウザーに
-      保存するのは、選んだ言語だけです。</p></div>
+    <div class="a" data-i18n-html="q16.a"><p>あなたを特定する情報は何も収集しません。作成するアカウントはなく、ストリームは PC とブラウザーの間で直接やり取りされ、当方に届くことはありません。</p> <p><strong>アプリケーションでは。</strong> ストリームに関する匿名の統計情報を送信します: 解像度、フレームレート、コーデック、接続方式、セッションの長さ、および MoonlightWeb のバージョンと OS です。PC の名前、アカウント、起動したもの、 IP アドレスは決して送信しません。エラーで終了したストリームの後には、短いエラーレポートも 1 件送信します:  エラーと警告の行だけで、アドレス、名前、キー、リンク、アプリのタイトルは事前に取り除かれ、送信は最大 15 分に 1 回です。アプリの設定にあるスイッチ 1 つですぐにオフにでき、断っても他には何も変わりません: ストリーミングもアップデートもまったく同じように動作します。サインインしているユーザーは誰でも、そこで何が集計されるかを確認できます。招待されたプレイヤーには、参加ページの「Cookie」ボタンから同じ説明が表示されます。</p> <p><strong>インターネット経由でプレイするとき。</strong> ブラウザーが PC を見つけるには 2 つのことが必要で、どちらも統計ではありません。PC は当方の仲介サーバーへの外向きの接続を 1 つ保つため、仲介サーバーは PC のグローバルアドレスとオンラインかどうかを知ります — 何をプレイしているかや、あなたが誰かは知りません。また両端は、同じく当方の STUN サーバーに自分のグローバルアドレスを問い合わせます。2 台のマシンが直接お互いを見つけるにはそれが必要だからです。どちらも、インターネットアクセスをオンにする前にアプリが表示する同意事項に明記されており、オフの間はどちらも行われません。</p> <p><strong>フィードバックを送信するとき。</strong> 「送信」を押すまで何も送られません。メッセージ、入力した場合はメールアドレス、そしてチェックを入れた場合だけ MoonlightWeb のバージョン、エディション、OS が、当方のサーバーを通じてモデレーターが読む非公開の Discord チャンネルに送られます。メッセージは Discord に保管されます。当方のサーバーはメッセージもメールアドレスも保存しません。不正利用を防ぐため、 IP アドレスを最大 1 時間メモリに保持します。メッセージは対応後、遅くとも 12 か月以内に削除されます。削除を希望する場合は、当方のメールへの返信または Discord でお知らせください。</p> <p><strong>このウェブサイトでは。</strong> アクセスは、当方が自分で運用している Cookie を使わないセルフホスト型の解析ツール（<a href="https://umami.is" target="_blank" rel="noopener">Umami</a>）で集計しています: Cookie なし、広告なし、他サイトをまたいだ追跡なしで、IP アドレスは保存されず、毎日変わる数値に変換されます。そのため、このサイトでは Cookie のバナーが表示されません。このサイトがブラウザーに保存するのは、選んだ言語だけです。</p></div>
   </details>
 
   <h2 data-i18n="h2.start">はじめる</h2>

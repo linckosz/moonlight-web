@@ -82,9 +82,7 @@
   <nav class="crumbs" aria-label="Breadcrumb" data-i18n-html="crumbs"><a href="/ja/">ホーム</a> / <a href="/ja/guides/">ガイド</a> / Linux</nav>
   <span class="kicker" data-i18n="kicker">インストールガイド · Linux</span>
   <h1 data-i18n="h1">Linux のゲーミング PC をどのブラウザーにもストリーミング</h1>
-  <p class="lead" data-i18n-html="lead">MoonlightWeb は無料・オープンソース（GPL-3.0）のサーバーで、
-    ゲーミング PC をブラウザーのあるあらゆるデバイスにストリーミングします。<strong>ゲーミング PC にパッケージを 1 つ。
-    他のデバイスは URL を開くだけです。</strong></p>
+  <p class="lead" data-i18n-html="lead">MoonlightWeb は無料・オープンソース（GPL-3.0）のサーバーで、ゲーミング PC をブラウザーのあるあらゆるデバイスにストリーミングします。<strong>ゲーミング PC にパッケージを 1 つ。他のデバイスは URL を開くだけです。</strong></p>
 
   <h2 data-i18n="need.h">必要なもの</h2>
   <ul>
@@ -95,10 +93,7 @@
   </ul>
 
   <h2 id="one-line-install" data-i18n="repo.h">近道: コマンド 1 つで、アップデートも自動</h2>
-  <p data-i18n-html="repo.p">MoonlightWeb は署名付きの <strong>APT</strong> と <strong>DNF</strong> リポジトリを公開しています。そこから
-     インストールすれば、システムのアップデーターが MoonlightWeb を自動的に最新に保ち、アプリは
-     <strong>GNOME ソフトウェア</strong>、<strong>KDE Discover</strong>、Ubuntu の <strong>App Center</strong> に
-     他のアプリと同じように表示されます。次のコマンド 1 つでディストリビューションを判別し、適切に処理します:</p>
+  <p data-i18n-html="repo.p">MoonlightWeb は署名付きの <strong>APT</strong> と <strong>DNF</strong> リポジトリを公開しています。そこからインストールすれば、システムのアップデーターが MoonlightWeb を自動的に最新に保ち、アプリは <strong>GNOME ソフトウェア</strong>、<strong>KDE Discover</strong>、Ubuntu の <strong>App Center</strong> に他のアプリと同じように表示されます。次のコマンド 1 つでディストリビューションを判別し、適切に処理します:</p>
   <pre><code>curl -fsSL https://moonlightweb.top/install.sh | bash</code></pre>
   <p data-i18n="repo.manual">手動で行いたい場合は、次の手順そのままです:</p>
   <pre><code># Debian / Ubuntu / Mint / Pop!_OS
@@ -117,33 +112,22 @@ sudo zypper install moonlightweb
 
 # Arch / Manjaro / EndeavourOS
 paru -S moonlightweb-bin</code></pre>
-  <p data-i18n-html="repo.rest">SteamOS、Bazzite などのイミュータブルなシステムにはリポジトリを追加するパッケージマネージャーがないため、
-     ポータブルな AppImage を使います。同じコマンドがそれをダウンロードします。下の手動の方法はどこでも使えます。</p>
+  <p data-i18n-html="repo.rest">SteamOS、Bazzite などのイミュータブルなシステムにはリポジトリを追加するパッケージマネージャーがないため、ポータブルな AppImage を使います。同じコマンドがそれをダウンロードします。下の手動の方法はどこでも使えます。</p>
 
   <h2 id="docker" data-i18n="docker.h">Docker がいい？ ヘッドレスサーバー、NAS、ミニ PC 向け</h2>
-  <p data-i18n-html="docker.p">公式のマルチアーキテクチャイメージ（<code>amd64</code> + <code>arm64</code>）を GitHub
-     Container Registry で公開しています。Docker のある Linux ホストでコマンド 1 つ — <code>--network host</code> で
-     コンテナーを LAN に直接参加させ、LAN 上のホストを検出できるようにします。コンテナーにはキャプチャするデスクトップがないため、
-     これはペアリングしたマシンをストリーミングするもので、自分自身はストリーミングしません:</p>
+  <p data-i18n-html="docker.p">公式のマルチアーキテクチャイメージ（<code>amd64</code> + <code>arm64</code>）を GitHub Container Registry で公開しています。Docker のある Linux ホストでコマンド 1 つ — <code>--network host</code> でコンテナーを LAN に直接参加させ、LAN 上のホストを検出できるようにします。コンテナーにはキャプチャするデスクトップがないため、これはペアリングしたマシンをストリーミングするもので、自分自身はストリーミングしません:</p>
   <pre><code>docker run -d --name moonlightweb --network host \
   -v mw-data:/data --restart unless-stopped \
   ghcr.io/linckosz/moonlight-web:latest</code></pre>
-  <p data-i18n-html="docker.p2">コンテナーには信頼できるローカルのブラウザーがないため、一度アクセス PIN を設定してから
-     <code>https://&lt;server-ip&gt;</code> を開き、それを入力してください:</p>
+  <p data-i18n-html="docker.p2">コンテナーには信頼できるローカルのブラウザーがないため、一度アクセス PIN を設定してから <code>https://&lt;server-ip&gt;</code> を開き、それを入力してください:</p>
   <pre><code>docker exec moonlightweb moonlightweb --new-pin</code></pre>
-  <p data-i18n-html="docker.rest"><code>docker pull</code> でアップデートし、コンテナーを作り直します — ボリュームにペアリングと証明書が
-     保持されます。Compose ファイル、ポート一覧、macvlan、ワンクリックのインターネットアクセスについては
-     <a href="https://github.com/linckosz/moonlight-web/blob/main/docker/README.md" target="_blank" rel="noopener">Docker ガイド</a>にすべてあります。</p>
+  <p data-i18n-html="docker.rest"><code>docker pull</code> でアップデートし、コンテナーを作り直します — ボリュームにペアリングと証明書が保持されます。Compose ファイル、ポート一覧、macvlan、ワンクリックのインターネットアクセスについては <a href="https://github.com/linckosz/moonlight-web/blob/main/docker/README.md" target="_blank" rel="noopener">Docker ガイド</a>にすべてあります。</p>
 
   <h2 data-i18n="steps.h">インストール手順</h2>
   <div class="gsteps">
     <div class="gstep cyb" id="step-download">
       <h3 data-i18n="step1.h">パッケージをダウンロード</h3>
-      <p data-i18n-html="step1.p"><a href="https://github.com/linckosz/moonlight-web/releases" target="_blank" rel="noopener">リリースページ</a>から、ディストリビューションの系統に合ったものを選びます:
-         <strong>Debian、Ubuntu、Mint、Pop!_OS、elementary、Zorin</strong> には <code>.deb</code>、
-         <strong>Fedora、RHEL、CentOS Stream、Rocky、Alma、Nobara、openSUSE</strong> には <code>.rpm</code>、
-         <strong>SteamOS、Bazzite</strong> などその他にはポータブルな <code>.AppImage</code>（<strong>Arch と Manjaro</strong> では AUR パッケージ <code>moonlightweb-bin</code>）。
-         どのパッケージも単体で完結しています（Qt と OpenSSL を同梱 — 依存パッケージのインストールは不要）。</p>
+      <p data-i18n-html="step1.p"><a href="https://github.com/linckosz/moonlight-web/releases" target="_blank" rel="noopener">リリースページ</a>から、ディストリビューションの系統に合ったものを選びます: <strong>Debian、Ubuntu、Mint、Pop!_OS、elementary、Zorin</strong> には <code>.deb</code>、 <strong>Fedora、RHEL、CentOS Stream、Rocky、Alma、Nobara、openSUSE</strong> には <code>.rpm</code>、 <strong>SteamOS、Bazzite</strong> などその他にはポータブルな <code>.AppImage</code>（<strong>Arch と Manjaro</strong> では AUR パッケージ <code>moonlightweb-bin</code>）。どのパッケージも単体で完結しています（Qt と OpenSSL を同梱 — 依存パッケージのインストールは不要）。</p>
     </div>
     <div class="gstep cyb" id="step-install">
       <h3 data-i18n="step2.h">インストールして起動 — ゲーミング PC で</h3>
@@ -159,32 +143,24 @@ sudo zypper install --allow-unsigned-rpm ./moonlightweb-*-linux-x64.rpm
 # Arch / SteamOS / other — portable AppImage (needs FUSE 2, see below)
 chmod +x moonlightweb-*.AppImage
 ./moonlightweb-*.AppImage</code></pre>
-      <p data-i18n-html="step2.p">パッケージは <code>/opt/moonlightweb</code> にインストールされ、メニュー項目と
-         <code>moonlightweb</code> コマンドを追加し、必要なファイアウォールのポートを開いて、すぐにサーバーを起動します。</p>
-      <p data-i18n-html="step2.p3"><strong>このマシンをホストにするには、.deb、.rpm、または AUR パッケージを使ってください。</strong>
-         画面キャプチャにはファイルケーパビリティが必要で、これは AppImage の中では維持できません — ポータブルな AppImage でも
-         ネットワーク上の Sunshine、Wolf、MultiSeat ホストはストリーミングできますが、自身の画面はストリーミングできません。</p>
+      <p data-i18n-html="step2.p">パッケージは <code>/opt/moonlightweb</code> にインストールされ、メニュー項目と <code>moonlightweb</code> コマンドを追加し、必要なファイアウォールのポートを開いて、すぐにサーバーを起動します。</p>
+      <p data-i18n-html="step2.p3"><strong>このマシンをホストにするには、.deb、.rpm、または AUR パッケージを使ってください。</strong> 画面キャプチャにはファイルケーパビリティが必要で、これは AppImage の中では維持できません — ポータブルな AppImage でもネットワーク上の Sunshine、Wolf、MultiSeat ホストはストリーミングできますが、自身の画面はストリーミングできません。</p>
     </div>
     <div class="gstep cyb" id="step-setup">
       <h3 data-i18n="stepS.h">セットアップウィザードに答える</h3>
-      <p data-i18n-html="stepS.p">初回起動時に MoonlightWeb は <code>https://localhost/setup</code> を開き、残っている質問を 1 つだけ
-         尋ねます: インターネットリンク（リモートストリーミング、既定ではオフ）を許可するかどうかです。
-         他には何もインストールしません — このデスクトップはアプリ自身がキャプチャします。GNOME 以外の Wayland セッションでは、最初のストリームでコンポジターの画面共有ダイアログが一度表示されることがあります。許可はその後も記憶されます。</p>
+      <p data-i18n-html="stepS.p">初回起動時に MoonlightWeb は <code>https://localhost/setup</code> を開き、残っている質問を 1 つだけ尋ねます: インターネットリンク（リモートストリーミング、既定ではオフ）を許可するかどうかです。他には何もインストールしません — このデスクトップはアプリ自身がキャプチャします。GNOME 以外の Wayland セッションでは、最初のストリームでコンポジターの画面共有ダイアログが一度表示されることがあります。許可はその後も記憶されます。</p>
     </div>
     <div class="gstep cyb" id="step-open">
       <h3 data-i18n="step3.h">任意のデバイスでブラウザーを開く</h3>
-      <p data-i18n-html="step3.p">PC 自身では <code>https://localhost</code>。ネットワーク上の別のデバイスからは LAN の IP アドレスを開きます。
-         ネットワークの外からプレイする場合は、インターネットアクセスをオンにすると、このマシンに直接つながるリモート接続用のリンクが表示されます。独自のドメインと証明書を使うこともできます。</p>
+      <p data-i18n-html="step3.p">PC 自身では <code>https://localhost</code>。ネットワーク上の別のデバイスからは LAN の IP アドレスを開きます。ネットワークの外からプレイする場合は、インターネットアクセスをオンにすると、このマシンに直接つながるリモート接続用のリンクが表示されます。独自のドメインと証明書を使うこともできます。</p>
     </div>
     <div class="gstep cyb" id="step-pair">
       <h3 data-i18n="step4.h">PC はもう表示されています</h3>
-      <p data-i18n="step4.p">このマシンはすぐに一覧に表示され、画面ごとにカードが 1 枚あります — ペアリングも PIN も不要です。
-         ネットワーク上の他のホスト（Sunshine、Wolf、MultiSeat）も mDNS で検出されて隣に並びます。これらは一度だけペアリングします — Sunshine の場合は、MoonlightWeb が表示する PIN を Sunshine の Web ページに入力します — ペアリングはずっと記憶されます。</p>
+      <p data-i18n="step4.p">このマシンはすぐに一覧に表示され、画面ごとにカードが 1 枚あります — ペアリングも PIN も不要です。ネットワーク上の他のホスト（Sunshine、Wolf、MultiSeat）も mDNS で検出されて隣に並びます。これらは一度だけペアリングします — Sunshine の場合は、MoonlightWeb が表示する PIN を Sunshine の Web ページに入力します — ペアリングはずっと記憶されます。</p>
     </div>
     <div class="gstep cyb" id="step-play">
       <h3 data-i18n="step5.h">プレイ開始</h3>
-      <p data-i18n="step5.p">画面、ゲーム、またはデスクトップ全体を選びます。全画面にしてゲームパッドを手に — 最大 4K・240 fps、
-         Wi-Fi で遅延 20 ms 未満。（Linux ホストからの HDR はまだ実装されていません。）</p>
+      <p data-i18n="step5.p">画面、ゲーム、またはデスクトップ全体を選びます。全画面にしてゲームパッドを手に — 最大 4K・240 fps、 Wi-Fi で遅延 20 ms 未満。（Linux ホストからの HDR はまだ実装されていません。）</p>
     </div>
   </div>
 
@@ -192,31 +168,17 @@ chmod +x moonlightweb-*.AppImage
 
   <h2 data-i18n="tr.h">トラブルシューティング</h2>
   <h3 data-i18n="trOld.h">インストールはできたのに、アプリをクリックしても何も起きない</h3>
-  <p data-i18n-html="trOld.p">ほぼ確実に、上記の要件より古いディストリビューションが原因です。メニュー項目はターミナルなしで実行されるため、
-     ローダーのエラーの出力先がなく、クリックしても何も起きないように見えます。ターミナルから
-     <code>/opt/moonlightweb/bin/MoonlightWeb</code> を実行してください: <code>GLIBC_</code> や
-     <code>GLIBCXX_</code> が <em>not found</em> という行が出れば、それが原因です。解決策はディストリビューションのアップグレードだけです — プログラムは
-     自分の C ランタイムを持ち込めません。</p>
+  <p data-i18n-html="trOld.p">ほぼ確実に、上記の要件より古いディストリビューションが原因です。メニュー項目はターミナルなしで実行されるため、ローダーのエラーの出力先がなく、クリックしても何も起きないように見えます。ターミナルから <code>/opt/moonlightweb/bin/MoonlightWeb</code> を実行してください: <code>GLIBC_</code> や <code>GLIBCXX_</code> が <em>not found</em> という行が出れば、それが原因です。解決策はディストリビューションのアップグレードだけです — プログラムは自分の C ランタイムを持ち込めません。</p>
   <h3 data-i18n="tr0.h">AppImage をダブルクリックしても「ソフトウェアを検索」ウィンドウが開くだけ</h3>
-  <p data-i18n-html="tr0.p">AppImage はただのファイルです: 実行可能にするまでデスクトップは実行を拒否します
-     （<code>chmod +x moonlightweb-*.AppImage</code>、または<em>プロパティ → アクセス権 → 実行を許可</em>）。また
-     <strong>FUSE 2</strong> が必要ですが、Ubuntu 22.04 以降には同梱されていません — 
-     <code>sudo apt install libfuse2t64</code>（Ubuntu 24.04 より前は <code>libfuse2</code>）でインストールするか、
-     <code>./moonlightweb-*.AppImage --appimage-extract-and-run</code> で一度実行してください。
-     <strong>Debian、Ubuntu とその派生ディストリビューションでは、代わりに <code>.deb</code> を使ってください</strong> — ダブルクリックで
-     インストールでき、こうした注意点がなく、きちんとしたメニュー項目も追加されます。</p>
+  <p data-i18n-html="tr0.p">AppImage はただのファイルです: 実行可能にするまでデスクトップは実行を拒否します（<code>chmod +x moonlightweb-*.AppImage</code>、または<em>プロパティ → アクセス権 → 実行を許可</em>）。また <strong>FUSE 2</strong> が必要ですが、Ubuntu 22.04 以降には同梱されていません —  <code>sudo apt install libfuse2t64</code>（Ubuntu 24.04 より前は <code>libfuse2</code>）でインストールするか、 <code>./moonlightweb-*.AppImage --appimage-extract-and-run</code> で一度実行してください。 <strong>Debian、Ubuntu とその派生ディストリビューションでは、代わりに <code>.deb</code> を使ってください</strong> — ダブルクリックでインストールでき、こうした注意点がなく、きちんとしたメニュー項目も追加されます。</p>
   <h3 data-i18n="tr1.h">ブラウザーにホストが表示されない</h3>
-  <p data-i18n="tr1.p">クライアントのデバイスがゲーミング PC と同じネットワークにあること、そしてファイアウォールが
-     MoonlightWeb のポートを許可していることを確認してください。IP アドレスを指定してホストを手動で追加することもできます。</p>
+  <p data-i18n="tr1.p">クライアントのデバイスがゲーミング PC と同じネットワークにあること、そしてファイアウォールが MoonlightWeb のポートを許可していることを確認してください。IP アドレスを指定してホストを手動で追加することもできます。</p>
   <h3 data-i18n="tr2.h">HEVC や AV1 が選択できない</h3>
-  <p data-i18n="tr2.p">ブラウザーがハードウェアデコードできないコーデックは自動的に無効になります — これは想定どおりの動作です。
-     H264 はどこでも使えます。HEVC と AV1 が使えるかどうかは、クライアントのデバイスのブラウザーと GPU によります。</p>
+  <p data-i18n="tr2.p">ブラウザーがハードウェアデコードできないコーデックは自動的に無効になります — これは想定どおりの動作です。 H264 はどこでも使えます。HEVC と AV1 が使えるかどうかは、クライアントのデバイスのブラウザーと GPU によります。</p>
   <h3 data-i18n="tr3.h">弱い回線でストリームがカクつく</h3>
-  <p data-i18n-html="tr3.p">ストリーミング解像度を下げて<strong>映像補正</strong>を有効にしてください: ストリームはクライアントの GPU でアップスケールされ
-     シャープになります（WebGL2 または WebGPU で MoonlightWeb 独自のアップスケーラーを実行）。720p のストリームでも 1440p に近い見た目になります。</p>
+  <p data-i18n-html="tr3.p">ストリーミング解像度を下げて<strong>映像補正</strong>を有効にしてください: ストリームはクライアントの GPU でアップスケールされシャープになります（WebGL2 または WebGPU で MoonlightWeb 独自のアップスケーラーを実行）。720p のストリームでも 1440p に近い見た目になります。</p>
 
-  <div class="note" data-i18n-html="note"><strong>制限の厳しいネットワーク？</strong> ネットワークが UDP をブロックしている場合、MoonlightWeb は自動的に TCP に切り替えます。
-    それでも直接接続のままです — ただし PC のファイアウォール（firewalld、または有効にした ufw）がオンの場合は別です: 現時点では、パッケージはストリーム用に UDP しか開きません。</div>
+  <div class="note" data-i18n-html="note"><strong>制限の厳しいネットワーク？</strong> ネットワークが UDP をブロックしている場合、MoonlightWeb は自動的に TCP に切り替えます。それでも直接接続のままです — ただし PC のファイアウォール（firewalld、または有効にした ufw）がオンの場合は別です: 現時点では、パッケージはストリーム用に UDP しか開きません。</div>
 
   <h2 data-i18n="read.h">あわせて読む</h2>
   <div class="xlinks">

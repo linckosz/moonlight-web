@@ -7,7 +7,7 @@
 <title>ホストに接続 — MoonlightWeb</title>
 <meta name="description" content="コードを入力して、どのブラウザーからでも MoonlightWeb ホストを開けます — アドレスバーがなく、ホストのリンクを入力できないデバイス向けです。">
 <meta name="author" content="Bruno Martin">
-<meta name="robots" content="index, follow">
+<meta name="robots" content="noindex, follow">
 <meta name="theme-color" content="#05080d">
 <meta property="og:site_name" content="MoonlightWeb">
 <meta property="og:title" content="ホストに接続 — MoonlightWeb">
@@ -71,8 +71,7 @@
   <nav class="crumbs" aria-label="Breadcrumb" data-i18n-html="crumbs"><a href="/ja/">ホーム</a> / 接続</nav>
   <span class="kicker" data-i18n="kicker">接続</span>
   <h1 data-i18n="h1">ホストを開く</h1>
-  <p class="lead" data-i18n-html="lead">ホストのコードを入力すると、このブラウザーで開きます。ホストのリンクを入力できない、
-    <strong>アドレスバーのない</strong>デバイス向けです。</p>
+  <p class="lead" data-i18n-html="lead">ホストのコードを入力すると、このブラウザーで開きます。ホストのリンクを入力できない、 <strong>アドレスバーのない</strong>デバイス向けです。</p>
 
   <form class="access cyb" id="access-form" novalidate>
     <label for="host-code" data-i18n="label">ホストコード</label>
@@ -83,8 +82,7 @@
       <button class="btn btn-primary" type="submit" data-umami-event="server-access-open"
               data-i18n="open">開く</button>
     </div>
-    <p class="err" id="code-err" hidden data-i18n="err">ホストコードではありません: ホストコードはホストのリンクの末尾にある、
-      26 文字の英数字です。</p>
+    <p class="err" id="code-err" hidden data-i18n="err">ホストコードではありません: ホストコードはホストのリンクの末尾にある、 26 文字の英数字です。</p>
     <p class="hint" id="code-hint" data-i18n="hint">リンク全体を貼り付けても使えます。</p>
   </form>
 
@@ -95,14 +93,10 @@
   </p>
 
   <h2 data-i18n="h2.where">コードはどこにある？</h2>
-  <p data-i18n-html="p.where">ホスト PC では、<strong>インターネットアクセス</strong>を設定すると MoonlightWeb がリンクを
-    表示します。例: <code>stream.moonlightweb.top/a1b2c3d4e5f6g7h8j9k0m1n2</code>。コードは最後の
-    <code>/</code> より後ろの部分で、26 文字の英数字です。</p>
+  <p data-i18n-html="p.where">ホスト PC では、<strong>インターネットアクセス</strong>を設定すると MoonlightWeb がリンクを表示します。例: <code>stream.moonlightweb.top/a1b2c3d4e5f6g7h8j9k0m1n2</code>。コードは最後の <code>/</code> より後ろの部分で、26 文字の英数字です。</p>
 
   <h2 data-i18n="h2.once">デバイスごとに一度だけ</h2>
-  <p data-i18n-html="p.once">ホストを PIN でロック解除すると、このブラウザーがそれを記憶します。2 つ以上のホストを
-    ロック解除した場合は、アプリ内のメニューから切り替えられ、再び入力する必要はありません。このページも
-    ここから最後に開いたコードを記憶します。</p>
+  <p data-i18n-html="p.once">ホストを PIN でロック解除すると、このブラウザーがそれを記憶します。2 つ以上のホストをロック解除した場合は、アプリ内のメニューから切り替えられ、再び入力する必要はありません。このページもここから最後に開いたコードを記憶します。</p>
 
   <div class="xlinks">
     <a class="cyb" href="/ja/faq.html"><strong data-i18n="x.faq.t">よくある質問を読む</strong><span data-i18n="x.faq.d">ほとんどの質問にはここで答えています。</span></a>

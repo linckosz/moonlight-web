@@ -855,7 +855,7 @@
         "rememberMeRiskTitle": "Remembered devices stay signed in for {{days}} days",
         "rememberMeRiskTitleYear": "Remembered devices stay signed in for {{days}} days (1 year)",
         "rememberMeRiskTitleYears": "Remembered devices stay signed in for {{days}} days ({{years}} years)",
-        "rememberMeRiskBody": "A device signed in with “Remember me” keeps its access until it goes {{days}} days without opening MoonlightWeb. If one is lost or stolen, whoever has it can use this server for that long, unless you revoke it in Active Sessions below.",
+        "rememberMeRiskBody": "A device signed in with “Keep me signed in on this device” keeps its access until it goes {{days}} days without opening MoonlightWeb. If one is lost or stolen, whoever has it can use this server for that long, unless you revoke it in Active Sessions below.",
         "rememberMeRiskSource": "The default is {{default}} days. This one comes from <code>remember_me_days</code> in server.json.",
         "rememberMeRiskAck": "I acknowledge the risk",
         "rememberMeRiskNote": "Shown again if the value changes.",
