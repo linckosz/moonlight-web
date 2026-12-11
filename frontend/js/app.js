@@ -4669,6 +4669,9 @@ export const MoonlightApp = {
         // onLinkStall: nothing came over the link for a moment → ask the host
         // at once whether the worker crashed (_onLiveLinkStall).
         sv.onLinkStall = () => this._onLiveLinkStall(sv);
+        // onFeedMode: the host's word, while this app is shared, on which
+        // stream to watch (_onFeedMode).
+        sv.onFeedMode = (feed) => this._onFeedMode(feed);
         // onCongestion: sustained congestion detected mid-stream → relaunch with
         // a degraded session-only profile (bitrate −30% steps, resolution rungs,
         // media transport, 60 fps cap). See _onStreamCongested().
@@ -5745,10 +5748,35 @@ export const MoonlightApp = {
         else this._relaunchTransport(relaunchIndex);
     },
 
-    async _seamlessRelaunch(relaunchIndex) {
+    /**
+     * The host, while this app has guests on its shared stream, says which
+     * stream the owner watches: the one encode its guests watch (true), or an
+     * encoder of its own (false), 30 s after the last guest. The usual seamless
+     * switch, with no cut: the new leg takes over on its first picture. Not a
+     * quality change, so a share does not pin it; and one that fails leaves
+     * the live stream as it is — the host asks again later.
+     * @param {boolean} feed
+     */
+    _onFeedMode(feed) {
+        const live = this.streamView;
+        if (!live || !live._firstFrameRendered) return;
+        if (feed === (live._fedLeg === true)) return;
+        if (this._standbyView || this._standbyLaunching) return;
+        if (this._plainHttpTv || this._dualSupported === false) return;
+        console.log('[MW] The host asks for the', feed ? 'shared feed' : 'own encoder');
+        this._seamlessRelaunch(this._transportIndex || 0, { feedSwitch: true });
+    },
+
+    /**
+     * @param {number} relaunchIndex
+     * @param {{feedSwitch?: boolean}} [opts] feedSwitch: asked by the host
+     *   (_onFeedMode); a failure keeps the live stream, never relaunches it.
+     */
+    async _seamlessRelaunch(relaunchIndex, opts = {}) {
+        const feedSwitch = opts.feedSwitch === true;
         const host = this._lastStreamHost;
         const app = this._lastStreamApp;
-        if (!host || !app) return this._relaunchTransport(relaunchIndex);
+        if (!host || !app) return feedSwitch ? undefined : this._relaunchTransport(relaunchIndex);
 
         // Ping-pong: the standby always takes the slot the live stream is NOT on.
         const standbySlot = this._activeSlot === 0 ? 1 : 0;
@@ -5773,10 +5801,19 @@ export const MoonlightApp = {
             this._standbyLaunching = false;
             if (isCertificateChanged(err)) return this._onTransportFailed(CERTIFICATE_CHANGED);
             if (isLaunchKeyRefusal(err)) return this._onTransportFailed(KEY_REFUSED);
+            if (feedSwitch) {
+                console.warn('[MW] Feed switch: the standby launch failed — the stream stays', err);
+                return;
+            }
             console.warn('[MW] Standby launch failed — legacy relaunch:', err);
             return this._relaunchTransport(relaunchIndex);
         }
         this._standbyLaunching = false;
+        if (feedSwitch && result.status !== 'streaming') {
+            // Says nothing about two sessions: the stream stays as it is.
+            console.warn('[MW] Feed switch: no standby (' + result.status + ') — the stream stays');
+            return;
+        }
         if (result.status === 'dual_unavailable') {
             // Capability probe answered: this host cannot host a second
             // concurrent session — remember it and use the legacy path.
@@ -5798,6 +5835,10 @@ export const MoonlightApp = {
             slotUniqueId: standbyUid,
         });
         sv._suppressShortcutsSlide = true;
+        // Which stream this leg shows, as the host answered (a boolean).
+        sv._fedLeg = result.fed === true;
+        // A host's feed switch: its failure keeps the host's two sessions.
+        sv._feedSwitch = feedSwitch;
         this._standbyView = sv;
         this._standbyResult = result;
         sv.onFirstFrame = () => this._promoteStandby();
@@ -5839,6 +5880,13 @@ export const MoonlightApp = {
         if (crashed) {
             console.warn('[MW] The standby stream worker crashed — the host keeps two sessions');
             this._abortStandby(reason + ' (worker crashed)');
+            return;
+        }
+        if (sv._feedSwitch) {
+            // On the shared feed, or leaving it: that says nothing of the
+            // host's two sessions, and the host asks again later.
+            console.warn('[MW] Feed switch: the standby showed no picture — the stream stays');
+            this._abortStandby(reason + ' (feed switch)');
             return;
         }
         this._dualSupported = false;

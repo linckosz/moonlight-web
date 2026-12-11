@@ -558,6 +558,11 @@ signals:
     /// own codec fallback does.
     void sharedFeedCodecChanged(QString codec);
 
+    /// The server's order to the owner's page (server/OwnerFeed.h): watch the
+    /// app's shared feed (@p feed true) or an encoder of its own. A boolean and
+    /// nothing else; the page switches the way it switches quality.
+    void feedModeOrdered(bool feed);
+
 protected:
     /// Written once by the session thread at stream start, read on every
     /// keystroke by whichever thread owns the input channel — hence atomic.

@@ -30,13 +30,13 @@ SharedFeed::SharedFeed(QString edition, QObject* parent)
 {
     m_IdleTimer.setSingleShot(true);
     connect(&m_IdleTimer, &QTimer::timeout, this, [this]() {
-        if (!m_Guests.isEmpty()) return;
+        if (watched()) return;
         qInfo() << "[SharedFeed] no guest for" << kIdleStopMs / 1000 << "s — the feed stops";
         stopWorker();
     });
     m_RestartTimer.setSingleShot(true);
     connect(&m_RestartTimer, &QTimer::timeout, this, [this]() {
-        if (m_Guests.isEmpty() || m_Worker) return;
+        if (!watched() || m_Worker) return;
         launch(true);
     });
     m_AutoTimer.setSingleShot(true);
@@ -96,6 +96,7 @@ bool SharedFeed::acquire(const Spec& asked, int slot, Ticket& out)
         out.pipe = m_Pipe;
         out.token = tokenFor(slot);
         out.launch = m_Launch;
+        emit guestsChanged();
         return true;
     }
     QSet<int> others = m_Guests;
@@ -131,7 +132,9 @@ bool SharedFeed::acquire(const Spec& asked, int slot, Ticket& out)
         // it as it is, above): once switched, it stays so until it stops.
         m_Spec = spec;
         m_Pipe = feedpipe::newName(m_Edition);
-        // A new pipe: the tokens of slots no longer on it go with the old one.
+        // A new pipe: the tokens of slots no longer on it go with the old one,
+        // its riders' included (their streams ended with it).
+        m_Riders.clear();
         for (auto it = m_SlotTokens.begin(); it != m_SlotTokens.end();) {
             if (m_Guests.contains(it.key()) || it.key() == slot)
                 ++it;
@@ -164,6 +167,22 @@ bool SharedFeed::acquire(const Spec& asked, int slot, Ticket& out)
     out.pipe = m_Pipe;
     out.token = tokenFor(slot);
     out.launch = m_Launch;
+    emit guestsChanged();
+    return true;
+}
+
+bool SharedFeed::join(const QString& hostUuid, int appId, int slot, Ticket& out)
+{
+    // A running shared feed of that very app, not given up on, and not between
+    // two workers: anything else, the owner keeps its own encoder.
+    if (!m_Worker || m_Failed || relaunchDue() || !m_Spec.shared || hostUuid.isEmpty() ||
+        m_Spec.hostUuid != hostUuid || m_Spec.appId != appId || m_Guests.contains(slot))
+        return false;
+    m_Riders.insert(slot);
+    m_IdleTimer.stop();
+    out.pipe = m_Pipe;
+    out.token = tokenFor(slot);
+    out.launch = m_Launch;
     return true;
 }
 
@@ -174,14 +193,27 @@ void SharedFeed::release(int slot)
         m_Worker->sendControl(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("revoke")},
                                           {QStringLiteral("slot"), slot}});
     m_Wants.remove(slot);
-    if (!m_Guests.remove(slot)) return;
+    const bool rider = m_Riders.remove(slot);
+    const bool guest = m_Guests.remove(slot);
+    if (!guest && !rider) return;
     // Auto does not go down for a guest leaving (I67-baisse B): the feed keeps
     // its height until the last one goes, and then stops.
     if (m_Guests.isEmpty()) m_AutoTimer.stop();
-    if (m_Guests.isEmpty() && m_Worker) m_IdleTimer.start(kIdleStopMs);
+    if (!watched() && m_Worker) m_IdleTimer.start(kIdleStopMs);
+    if (!guest) return;
     // The last device on the Internet gone: back to this network's picture
     // after the delay, if none comes back.
     applyShared();
+    emit guestsChanged();
+}
+
+void SharedFeed::dropRiders()
+{
+    for (const int slot : std::as_const(m_Riders))
+        if (m_SlotTokens.remove(slot) && m_Worker)
+            m_Worker->sendControl(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("revoke")},
+                                              {QStringLiteral("slot"), slot}});
+    m_Riders.clear();
 }
 
 QByteArray SharedFeed::tokenFor(int slot)
@@ -210,6 +242,7 @@ void SharedFeed::reset()
 {
     m_SlotTokens.clear();
     m_Guests.clear();
+    m_Riders.clear();
     m_Wants.clear();
     m_Resizing = false;
     m_IdleTimer.stop();
@@ -221,6 +254,7 @@ void SharedFeed::reset()
     m_Failed = false;
     m_Failures = 0;
     stopWorker();
+    emit guestsChanged();
 }
 
 bool SharedFeed::launch(bool relaunch)
@@ -404,7 +438,7 @@ void SharedFeed::rebuild(const char* why)
     // Not running, or a death's relaunch already due: that one takes the new
     // spec. A feed nobody watches stops; the next guest starts it anew.
     if (!m_Worker) return;
-    if (m_Guests.isEmpty()) {
+    if (!watched()) {
         stopWorker();
         return;
     }
@@ -419,7 +453,7 @@ void SharedFeed::rebuild(const char* why)
     // The pipe is the old worker's name until it is gone.
     connect(worker, &StreamWorkerHost::exited, this, [this]() {
         m_Resizing = false;
-        if (!m_Worker && !m_Guests.isEmpty() && !m_Failed) launch(true);
+        if (!m_Worker && watched() && !m_Failed) launch(true);
     });
     worker->requestQuit();
 }
@@ -430,8 +464,12 @@ void SharedFeed::retireForCodec(const QString& codec)
     m_Worker.clear();
     m_IdleTimer.stop();
     m_RestartTimer.stop();
-    // Its guests leave it; they come back to the new feed, one by one.
+    // Its guests leave it; they come back to the new feed, one by one. Its
+    // riders' streams end with it: those pages come back on encoders of
+    // their own, and the owner's switch tries the feed again later.
     m_Guests.clear();
+    dropRiders();
+    emit guestsChanged();
     if (!worker) return;
     // Its end is asked for: not a death to count.
     disconnect(worker, &StreamWorkerHost::ended, this, nullptr);
@@ -463,7 +501,7 @@ void SharedFeed::onEnded(StreamWorkerHost* worker)
 {
     if (worker != m_Worker) return;
     m_Worker.clear();
-    if (m_Guests.isEmpty()) return;
+    if (!watched()) return;
     // A feed that ran a good while before it died starts the count again: it
     // is a crash, not a feed that cannot run.
     if (m_RunningFor.isValid() && m_RunningFor.elapsed() >= kHealthyMs) m_Failures = 0;
@@ -474,7 +512,9 @@ void SharedFeed::onEnded(StreamWorkerHost* worker)
                    << "times running — its guests rejoin on encoders of their own";
         const QSet<int> guestSlots = m_Guests;
         m_Guests.clear();
+        dropRiders();
         emit failedForGood(guestSlots);
+        emit guestsChanged();
         return;
     }
     const int delayMs = 250 << (m_Failures - 1);

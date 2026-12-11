@@ -172,6 +172,18 @@ MediaTrackRelay::MediaTrackRelay(IMediaEngine* engine, QObject* parent)
         } catch (const std::exception&) {}
     });
 
+    // The owner's page is told which stream to watch — see DataChannelRelay.
+    connect(m_Shim, &IMediaEngine::feedModeOrdered, this, [this](bool feed) {
+        if (m_Stopping.load() || !m_InputDc) return;
+        const QByteArray j =
+            QJsonDocument(QJsonObject{{QStringLiteral("type"), QStringLiteral("feedmode")},
+                                      {QStringLiteral("feed"), feed}})
+                .toJson(QJsonDocument::Compact);
+        try {
+            m_InputDc->send(std::string(j.constData(), j.size()));
+        } catch (const std::exception&) {}
+    });
+
     // The mouse pointer's shape when the browser draws it (native host, desktop
     // mode) — same message as DataChannelRelay's, same reasoning there. The
     // input DC carries it here exactly as it does on the other transport.

@@ -69,6 +69,7 @@
 #include <unistd.h>
 #include <termios.h>
 #endif
+#include <algorithm>
 #include <array>
 #include <clocale>
 #include <functional>
@@ -116,6 +117,7 @@
 #include "server/MultiSessionVideo.h"
 #include "server/MultiSessionGate.h"
 #include "server/MultiSessionPin.h"
+#include "server/OwnerFeed.h"
 #include "server/OwnerProof.h"
 #include "server/ShareManager.h"
 #include "server/SeatClaims.h"
@@ -3681,6 +3683,66 @@ int main(int argc, char* argv[])
     SharedFeed sharedFeed(mw::edition::productName() +
                           (mw::edition::devFlag() ? QStringLiteral("-dev") : QString()));
 
+    // ── The owner on the shared stream (server/OwnerFeed.h, issue #68) ─────
+    //
+    // While the app of the shared feed has guests, its owner watches that feed
+    // too instead of an encoder of its own; 30 s after the last guest, it is
+    // back on its own. The switch decides, the owner's live worker tells its
+    // page (a boolean), and the page switches the way it switches quality: a
+    // standby beside the live stream, taking over on its first picture.
+    OwnerFeed::Switch ownerSwitch;
+    QString ownerSwitchHost;
+    int ownerSwitchApp = 0;
+    // Owner slot → the stream started on the feed there: the one whose end
+    // gives the slot's place on the feed back.
+    OwnerFeed::Riders ownerRiders;
+    QTimer ownerSwitchTimer;
+    ownerSwitchTimer.setSingleShot(true);
+    const auto ownerSlotsNow = [&g_Pool, &sharedFeed]() {
+        QList<OwnerFeed::OwnerSlot> held;
+        for (int i = 0; i < kOwnerSlots; ++i)
+            held.append({i, g_Pool.live(i), g_Pool.at(i).hostUuid, g_Pool.at(i).appId,
+                         sharedFeed.isRider(i)});
+        return held;
+    };
+    const auto syncOwnerSwitch = [&g_Pool, &sharedFeed, &ownerSwitch, &ownerSwitchHost,
+                                  &ownerSwitchApp, &ownerSwitchTimer, ownerSlotsNow]() {
+        if (!sharedFeed.shared() || sharedFeed.hostUuid().isEmpty()) {
+            ownerSwitchTimer.stop();
+            return;
+        }
+        const QString host = sharedFeed.hostUuid();
+        const int app = sharedFeed.appId();
+        if (host != ownerSwitchHost || app != ownerSwitchApp) {
+            ownerSwitch = OwnerFeed::Switch();
+            ownerSwitchHost = host;
+            ownerSwitchApp = app;
+        }
+        const qint64 now = InputActivity::monotonicMs();
+        ownerSwitch.guests(sharedFeed.guestCount(), now);
+        const QList<OwnerFeed::OwnerSlot> held = ownerSlotsNow();
+        const std::optional<OwnerFeed::Leg> live = OwnerFeed::liveLeg(held, host, app);
+        if (const std::optional<OwnerFeed::Leg> order = ownerSwitch.due(now, live)) {
+            const int target = OwnerFeed::orderTarget(held, host, app);
+            if (auto* worker = g_Pool.workerAs<StreamWorkerHost>(target)) {
+                const bool feed = *order == OwnerFeed::Leg::Feed;
+                qInfo() << "[OwnerFeed] slot" << target << "— its page is told to watch"
+                        << (feed ? "the shared feed" : "its own encoder");
+                worker->sendControl(OwnerFeed::order(feed));
+            }
+        }
+        // Asked again when the switch is due, and every few seconds while the
+        // feed runs: an owner stream starting, or a switch done or failed.
+        qint64 next = ownerSwitch.nextCheck(now, live);
+        if (sharedFeed.running() && (next < 0 || next > now + 5000)) next = now + 5000;
+        if (next < 0)
+            ownerSwitchTimer.stop();
+        else
+            ownerSwitchTimer.start(static_cast<int>(std::clamp<qint64>(next - now, 0, 5000)));
+    };
+    QObject::connect(&ownerSwitchTimer, &QTimer::timeout, qApp, syncOwnerSwitch);
+    QObject::connect(&sharedFeed, &SharedFeed::guestsChanged, qApp, syncOwnerSwitch);
+
     // ── Who is watching this screen ────────────────────────────────────────
     //
     // The tray's answer to "is anyone streaming me, and who?". Read from the
@@ -4784,7 +4846,9 @@ int main(int argc, char* argv[])
                             &authManager, &sessionMetrics, &routerPorts, stunServer, &historyBegin,
                             &historyEnd, &streamGate, &gateRefusal, &gatePendingStarts,
                             &gatePendingSeq, &startsInFlight, &startsInFlightSeq, &heldStreams,
-                            &seatRefusal](const HttpRequest& req, ResponseCallback respond) {
+                            &seatRefusal, &sharedFeed, &ownerSwitch, &ownerSwitchHost,
+                            &ownerSwitchApp,
+                            &ownerRiders](const HttpRequest& req, ResponseCallback respond) {
         QString uuid = req.pathParams.value("id");
         if (uuid.isEmpty()) {
             respond(HttpResponse::error(400, "Missing host ID"));
@@ -5018,6 +5082,8 @@ int main(int argc, char* argv[])
         // end, replace or share it is told to join it instead
         // (MultiSessionGate). Asked before anything is counted, claimed or torn
         // down; the start then holds its place until it answers.
+        bool standbyPassedGate = false;
+        StreamOwner standbyRequester;
         if (req.multiSession) {
             using GateAction = MultiSessionGate::Action;
             const GateAction action =
@@ -5042,6 +5108,12 @@ int main(int argc, char* argv[])
             if (auto refused = gateRefusal(call)) {
                 respond(*refused);
                 return;
+            }
+            // A standby let through as such: it may ride the shared feed
+            // (OwnerFeed::mayJoin, below), as the one who asked.
+            if (standby && action == GateAction::Standby) {
+                standbyPassedGate = true;
+                standbyRequester = call.requester;
             }
             // In reach of the next start from here until this one answers.
             const quint64 pendingId = ++gatePendingSeq;
@@ -6284,6 +6356,28 @@ int main(int argc, char* argv[])
             const QString hostAppVersion = host->appVersion;
             const QString hostName = host->name;
             const QString uid = reqClientUniqueId;
+            // The owner's standby while its app is shared: on the shared feed,
+            // as the seamless successor of the owner's own live stream on the
+            // other owner slot (OwnerFeed::mayJoin). Anything else is a direct
+            // standby, as before. Decided here, from the server's state only;
+            // the feed is joined as the worker starts (startWorker).
+            bool ownerMayRide = false;
+            if (standby && host->backendType == NativeHostBackend::typeName()) {
+                const int liveSlot = reqSlot == 0 ? 1 : 0;
+                const SessionPool::Slot& live = g_Pool.at(liveSlot);
+                const OwnerFeed::Leg wants =
+                    ownerSwitchHost == hostUuidCopy && ownerSwitchApp == appId
+                        ? ownerSwitch.wanted(InputActivity::monotonicMs())
+                        : OwnerFeed::Leg::Direct;
+                ownerMayRide =
+                    OwnerFeed::mayJoin({standbyPassedGate, AuthManager::fromThisLan(req), reqSlot,
+                                        standbyRequester, uid, hostUuidCopy, appId, sessionToken},
+                                       {g_Pool.live(liveSlot), liveSlot, live.hostUuid, live.appId,
+                                        live.owner, live.clientUniqueId, live.sessionToken},
+                                       wants);
+            }
+            // Whether it did ride: the page's answer says so (a boolean).
+            auto ownerFed = std::make_shared<bool>(false);
             // Held by both handlers below rather than read back from the slot:
             // a take-over can hand this slot to somebody else before our ended()
             // runs, and reaping then has to close OUR session, not theirs.
@@ -6405,7 +6499,8 @@ int main(int argc, char* argv[])
                  &g_LiveSunshineUids, &g_StreamEnds, &authManager, &sessionMetrics, sessionFacts,
                  sessionStartedAt, reqSlot, standby, hostUuidCopy, uid, sessionToken, streamId,
                  hostAppCommand, hostAppOnVirtual, hostAppCloseCommand, hostAppStillOpen,
-                 signInStream, historyLine, &historyBegin](int code, QJsonObject bodyObj) {
+                 signInStream, historyLine, &historyBegin, ownerFed, &sharedFeed,
+                 &ownerRiders](int code, QJsonObject bodyObj) {
                     const bool ok =
                         code == 200 && bodyObj["status"].toString() == QLatin1String("streaming");
                     // Count a session once it actually carries a picture, and
@@ -6424,9 +6519,14 @@ int main(int argc, char* argv[])
                     }
                     if (ok) {
                         bodyObj["slot"] = reqSlot;
-                        if (standby) g_DualSupport.accepted(hostUuidCopy);
+                        // A standby on the shared feed says nothing of the
+                        // host's two sessions (server/OwnerFeed.h).
+                        if (standby && !*ownerFed) g_DualSupport.accepted(hostUuidCopy);
                         bodyObj["dual_supported"] =
                             g_DualSupport.offered(hostUuidCopy, hostAppVersion);
+                        // Which stream a standby shows: the shared feed or its
+                        // own encoder (server/OwnerFeed.h). A boolean only.
+                        if (standby) bodyObj["fed"] = *ownerFed;
                         bodyObj["stream_id"] = streamId;
                         g_StreamEnds.begin(streamId, hostUuidCopy, reqSlot, uid, sessionToken,
                                            QDateTime::currentMSecsSinceEpoch(), signInStream);
@@ -6444,7 +6544,7 @@ int main(int argc, char* argv[])
                         // it still runs; if not, its host is kept to one
                         // session. Only this server's own view of the two
                         // workers counts (server/DualSupport.h).
-                        if (standby) {
+                        if (standby && !*ownerFed) {
                             const SessionPool::Slot& other = g_Pool.at(1 - reqSlot);
                             const QPointer<StreamWorkerHost> standbyLeg = worker;
                             const QPointer<StreamWorkerHost> liveLeg =
@@ -6492,7 +6592,15 @@ int main(int argc, char* argv[])
                         // NOT an HTTP error — so the frontend can fall back to
                         // the legacy relaunch without treating it as a failed
                         // launch, and remember the answer for this host.
-                        g_DualSupport.refused(hostUuidCopy);
+                        // On the shared feed, the feed proves nothing about two
+                        // sessions: its place there goes back, and that is all.
+                        if (*ownerFed) {
+                            if (ownerRiders.ended(reqSlot, streamId)) {
+                                sharedFeed.release(reqSlot);
+                            }
+                        } else {
+                            g_DualSupport.refused(hostUuidCopy);
+                        }
                         QJsonObject r;
                         r["status"] = QStringLiteral("dual_unavailable");
                         r["reason"] = bodyObj.contains("error")
@@ -6521,9 +6629,16 @@ int main(int argc, char* argv[])
                  &computerManager, &authManager, &reapCoopSession, &sessionMetrics, sessionFacts,
                  sessionStartedAt, reqSlot, host, hostUuidCopy, uid, sessionToken, streamId,
                  coopSessionId, backendResumable, quitAppOnEnd, &quitsPerDevice, &quitDeviceApp,
-                 &releaseSeatIfIdle, &historyEnd]() {
+                 &releaseSeatIfIdle, &historyEnd, &sharedFeed, &ownerRiders]() {
                     qInfo() << "[main] Stream worker ended (slot" << reqSlot
                             << ", uid=" << uid.left(4) << ")";
+                    // On the shared feed: its place there goes back with it,
+                    // however it ended — promoted and later retired, never
+                    // shown, refused or crashed. Only this worker's: a newer
+                    // one on the slot holds a token of its own.
+                    if (ownerRiders.ended(reqSlot, streamId)) {
+                        sharedFeed.release(reqSlot);
+                    }
                     // A crash under a stream that was flowing brings its page
                     // back: it asks how this stream ended and starts it again,
                     // and what the stream held waits longer for it below. One
@@ -6715,7 +6830,8 @@ int main(int argc, char* argv[])
                                        NativeHostBackend::usesVirtualDisplay(appId);
             auto startWorker = [worker, respond, standby, reqSlot, appId, &g_Pool,
                                 &g_LastStandbyStartMs, hostUuidCopy, uid, sessionToken, streamOwner,
-                                virtualStream, signInReservationId, &heldStreams,
+                                virtualStream, signInReservationId, &heldStreams, ownerMayRide,
+                                ownerFed, &sharedFeed, &ownerRiders, streamId,
                                 ownerBackend = host->backendType](QJsonObject cfg) {
                 // Quitting: no new worker (common/QuitSignals.h).
                 if (mw::quitting()) return;
@@ -6723,7 +6839,39 @@ int main(int argc, char* argv[])
                 // from, which turning it on (below) has just recorded in this
                 // settings file — a SYSTEM worker does not read it.
                 if (virtualStream) cfg["previousPrimary"] = NativeHostBackend::previousPrimary();
-                const bool started = worker->start(cfg);
+                // The owner's standby on the shared feed: its own token on the
+                // feed's pipe, started exactly as the feed runs (as a guest's
+                // worker is), the rights of the owner's stream unchanged — the
+                // pipe gives it pictures and sound only. A slot that had a
+                // rider already gets a new token: that worker is not this one.
+                // When it cannot ride, it is a direct standby, as before.
+                bool started = false;
+                *ownerFed = false;
+                if (ownerMayRide) {
+                    if (ownerRiders.replacing(reqSlot)) {
+                        sharedFeed.release(reqSlot);
+                    }
+                    SharedFeed::Ticket ticket;
+                    if (sharedFeed.join(hostUuidCopy, appId, reqSlot, ticket)) {
+                        QJsonObject fed = cfg;
+                        fed["feedPipe"] = ticket.pipe;
+                        fed["feedToken"] = QString::fromLatin1(ticket.token);
+                        fed["feedSlot"] = reqSlot;
+                        fed["feedOwner"] = true;
+                        fed["rideOutLoss"] = true;
+                        started = worker->startAs(fed, ticket.launch);
+                        if (started) {
+                            *ownerFed = true;
+                            ownerRiders.rode(reqSlot, streamId);
+                        } else {
+                            qWarning() << "[OwnerFeed] slot" << reqSlot
+                                       << "could not start as the shared feed runs — a direct "
+                                          "standby";
+                            sharedFeed.release(reqSlot);
+                        }
+                    }
+                }
+                if (!*ownerFed) started = worker->start(cfg);
                 // The sign-in screen's reservation ends here: its worker is in
                 // its slot just below, where the live check sees it, or it
                 // failed to start. Only this request's own (a later one keeps

@@ -121,6 +121,15 @@ StreamRelay::StreamRelay(IMediaEngine* engine, quint16 wsPort, const QSslConfigu
             QString::fromUtf8(QJsonDocument(m).toJson(QJsonDocument::Compact)));
     });
 
+    // The owner's page is told which stream to watch — see DataChannelRelay.
+    connect(m_Shim, &IMediaEngine::feedModeOrdered, this, [this](bool feed) {
+        if (!m_WsClient || m_WsClient->state() != QAbstractSocket::ConnectedState) return;
+        m_WsClient->sendTextMessage(QString::fromUtf8(
+            QJsonDocument(QJsonObject{{QStringLiteral("type"), QStringLiteral("feedmode")},
+                                      {QStringLiteral("feed"), feed}})
+                .toJson(QJsonDocument::Compact)));
+    });
+
     // The pointer the client draws (native host, desktop mode): its shape, then
     // where it is — see DataChannelRelay for both messages. Without them a wss
     // client that asked the host to leave the picture clean drew a plain arrow

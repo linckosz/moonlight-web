@@ -34,6 +34,7 @@ describe('hostMessages — what reaches the stream view', () => {
             'inputgate',
             'displayformat',
             'feedcodec',
+            'feedmode',
             'fpsstep',
             'inputstamp',
             'textviaime',

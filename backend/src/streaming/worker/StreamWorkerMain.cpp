@@ -26,6 +26,7 @@
 #include "../InputPolicyConfig.h"
 #include "../TakeoverNotice.h"
 #include "../../server/AppSettings.h"
+#include "../../server/OwnerFeed.h"
 #include "mw/native/FeedArbiter.h"
 #include "mw/native/NativeHost.h"
 #include "CoopSessionResolver.h"
@@ -213,6 +214,26 @@ void applyPolicyToLiveGraph(const InputMsg::Policy& policy)
                 // lift: the guest can no longer send the key-up, and the owner
                 // never pressed it.
                 engine->releaseHeldInputs(true);
+            },
+            Qt::QueuedConnection);
+    };
+    push(g_State->relay.data());
+    push(g_State->mediaRelay.data());
+    push(g_State->streamRelay.data());
+}
+
+/// The server's order to the owner's page (server/OwnerFeed.h): watch the
+/// app's shared feed, or an encoder of its own. Through the relay, which
+/// outlives the session (see applyPolicyToLiveGraph), on its own thread.
+void orderFeedModeToLiveGraph(bool feed)
+{
+    if (!g_State) return;
+    auto push = [feed](auto* relay) {
+        if (!relay) return;
+        QMetaObject::invokeMethod(
+            relay,
+            [relay, feed]() {
+                if (IMediaEngine* engine = relay->mediaEngine()) emit engine->feedModeOrdered(feed);
             },
             Qt::QueuedConnection);
     };
@@ -895,7 +916,9 @@ int runStreamWorker(QCoreApplication& app)
     // A guest on the guests' shared feed: absent → this session captures.
     session->setSharedFeed(cfg["feedPipe"].toString(), cfg["feedToken"].toString().toLatin1(),
                            cfg["feedSlot"].toInt(-1));
-    if (!cfg["feedPipe"].toString().isEmpty()) yieldGuestWorkerToOwner();
+    // The owner on the feed (server/OwnerFeed.h) is the owner: it yields to nobody.
+    if (!cfg["feedPipe"].toString().isEmpty() && !cfg["feedOwner"].toBool(false))
+        yieldGuestWorkerToOwner();
     session->setClientPresentation(cfg["clientRefreshMilliHz"].toInt(0),
                                    cfg["clientVsync"].toBool(false),
                                    cfg["clientTearingReal"].toBool(false));
@@ -1125,6 +1148,15 @@ int runStreamWorker(QCoreApplication& app)
                 const bool allowed = msg["allowed"].toBool(false);
                 qInfo() << "[StreamWorker] viewers' microphones allowed by the host:" << allowed;
                 MicUplink::applyHostState(allowed);
+            } else if (cmd == QLatin1String("feedMode")) {
+                // The owner's stream: which one its page should watch
+                // (server/OwnerFeed.h). A boolean or nothing — any other
+                // value is dropped unread.
+                if (const std::optional<bool> feed = OwnerFeed::orderOf(msg)) {
+                    qInfo() << "[StreamWorker] the page is told to watch"
+                            << (*feed ? "the shared feed" : "its own encoder");
+                    orderFeedModeToLiveGraph(*feed);
+                }
             } else if (cmd == QLatin1String("iceMuxTcp")) {
                 // A TCP connection the server took for this stream on a
                 // shared port: to the agent it is for, here and now

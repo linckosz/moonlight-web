@@ -26,6 +26,7 @@ void run_multi_session_gate_tests();
 void run_multi_session_end_tests();
 void run_multi_session_video_tests();
 void run_shared_stream_tests();
+void run_owner_feed_tests();
 void run_idle_sweep_tests();
 void run_seat_claims_tests();
 void run_pairing_binding_tests();
@@ -55,6 +56,7 @@ int main(int argc, char** argv)
     run_multi_session_end_tests();
     run_multi_session_video_tests();
     run_shared_stream_tests();
+    run_owner_feed_tests();
     run_idle_sweep_tests();
     run_seat_claims_tests();
     run_pairing_binding_tests();

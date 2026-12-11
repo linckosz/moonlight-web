@@ -138,8 +138,17 @@ public:
     /// has guests on it, or this share's feed failed for good.
     bool acquire(const Spec& spec, int slot, Ticket& out);
 
-    /// The guest of @p slot is gone (or never made it in). The last one
-    /// leaving stops the feed after kIdleStopMs.
+    /**
+     * The owner's stream on @p slot (an owner slot) watches the running feed
+     * of @p hostUuid / @p appId, whatever its picture (OwnerFeed): it gets its
+     * own token, the same one while it holds it. A rider keeps the feed from
+     * its idle stop, and counts for nothing else — not for Auto, the wishes
+     * or the network. False when no shared feed of that app runs.
+     */
+    bool join(const QString& hostUuid, int appId, int slot, Ticket& out);
+
+    /// The guest or rider of @p slot is gone (or never made it in): its token
+    /// is withdrawn. The last one leaving stops the feed after kIdleStopMs.
     void release(int slot);
 
     /// The owner stopped: the feed goes now, and the next share starts
@@ -162,11 +171,19 @@ public:
     bool running() const { return !m_Worker.isNull(); }
     /// The host the current feed is of, empty when none was ever asked for.
     const QString& hostUuid() const { return m_Spec.hostUuid; }
+    int appId() const { return m_Spec.appId; }
+    /// The feed is the app's one stream of several devices (Spec::shared).
+    bool shared() const { return m_Spec.shared; }
+    int guestCount() const { return static_cast<int>(m_Guests.size()); }
+    bool isRider(int slot) const { return m_Riders.contains(slot); }
 
 signals:
     /// The feed died kMaxFailures times in a row: the guests of @p guestSlots must
     /// leave and rejoin, each on an encoder of its own.
     void failedForGood(const QSet<int>& guestSlots);
+    /// Guests came or went, or the feed was given up: the owner's switch
+    /// (OwnerFeed::Switch) reads guestCount() again.
+    void guestsChanged();
 
 private:
     /// Start the worker for m_Spec on m_Pipe; @p how, the way the previous
@@ -195,6 +212,12 @@ private:
     /// The token of @p slot, drawn now if it has none (a running feed is
     /// told: grant).
     QByteArray tokenFor(int slot);
+    /// Someone watches the feed: a guest or a rider. What its worker's life
+    /// (idle stop, relaunch, rebuild) follows.
+    bool watched() const { return !m_Guests.isEmpty() || !m_Riders.isEmpty(); }
+    /// The feed goes for good: its riders' tokens with it. Their streams end
+    /// with the feed, and their pages come back on encoders of their own.
+    void dropRiders();
 
     /// What a guest on the feed would like, as Auto weighs it.
     struct Want
@@ -214,6 +237,8 @@ private:
     QPointer<StreamWorkerHost> m_Worker;
     StreamWorkerHost::Launch m_Launch = StreamWorkerHost::Launch::Plain;
     QSet<int> m_Guests;
+    /// The owner slots watching the feed (join): never in m_Guests.
+    QSet<int> m_Riders;
     /// slot → that guest's wish; kept for every guest, so that the owner
     /// picking Auto under a running feed knows them already.
     QHash<int, Want> m_Wants;

@@ -8760,6 +8760,12 @@ export class StreamView {
             this._followFeedCodec(msg.codec);
             return;
         }
+        if (msg.type === 'feedmode') {
+            // The owner's stream, its app shared: watch the shared feed or an
+            // encoder of its own. A boolean, or nothing.
+            if (typeof msg.feed === 'boolean' && this.onFeedMode) this.onFeedMode(msg.feed);
+            return;
+        }
         if (msg.type === 'cursor') {
             // The host's pointer, for us to draw. See _pictureCursor: visible
             // with no image is a real state, not a missing one.

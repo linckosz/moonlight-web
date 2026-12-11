@@ -22,6 +22,7 @@ const LIVE_CALLBACKS = [
     'onCongestionSignal',
     'onHostDisplayFormat',
     'onClientScreenChanged',
+    'onFeedMode',
 ];
 
 function view() {
