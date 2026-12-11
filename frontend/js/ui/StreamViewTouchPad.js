@@ -26,7 +26,7 @@
  */
 import { t } from '../i18n/i18n.js';
 import { touchEnabled, watchTouchEnabled, detectTv } from '../util/BrowserDetect.js';
-import { TouchPadState } from '../stream/TouchPadState.js';
+import { TouchPadState, pictureSeat } from '../stream/TouchPadState.js';
 import { Icons } from './icons.js';
 import { placeGamepadButton } from './streamBarButtons.js';
 import { TouchPadView } from './TouchPadView.js';
@@ -235,7 +235,10 @@ export class StreamViewTouchPad {
                 }
             },
             onFourFingerTap: () => this._toggleTouchPad(),
-            onLaidOut: () => this._placeTouchPadHandle(),
+            onLaidOut: () => {
+                this._placeTouchPadHandle();
+                this._seatPictureOnTouchPad();
+            },
         });
         this._touchPadView.mount();
     }
@@ -368,7 +371,41 @@ export class StreamViewTouchPad {
         if (!this._touchPadView) return;
         this._touchPadView.setVisible(on && !this._kbdVisible && this._padHolds.size === 0);
         this._placeTouchPadHandle();
+        this._seatPictureOnTouchPad();
         if (plugged) gm.pokeVirtual();
+    }
+
+    /**
+     * Upright with the controller on screen, the picture sits right above the
+     * shoulders instead of in the middle, where the controller covered half of
+     * it (11/12/2026). The area is padded down to exactly the picture's box: the
+     * controller fills the area's padding box and stays put, and every mapping
+     * of a touch or the cursor measures the picture's element, which carries
+     * the move. Zoomed, or the controller gone, the picture has the middle back.
+     * @this {StreamViewInstance}
+     */
+    _seatPictureOnTouchPad() {
+        const area = this.canvasArea;
+        if (!area) return;
+        const view = this._touchPadView;
+        let seat = null;
+        if (view && view.isVisible() && !(this._zoom > 1.001)) {
+            const [iw, ih] = this._surfaceIntrinsic(this._displayEl());
+            seat = pictureSeat({
+                layout: view.lastLayout(),
+                width: area.offsetWidth,
+                height: area.offsetHeight,
+                pictureWidth: iw,
+                pictureHeight: ih,
+            });
+        }
+        const top = seat ? seat.top + 'px' : '';
+        const bottom = seat ? seat.bottom + 'px' : '';
+        if (area.style.paddingTop === top && area.style.paddingBottom === bottom) return;
+        area.style.paddingTop = top;
+        area.style.paddingBottom = bottom;
+        this._invalidateMediaRect?.();
+        this._placeClientCursor?.();
     }
 
     /**

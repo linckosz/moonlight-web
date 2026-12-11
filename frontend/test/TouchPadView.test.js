@@ -129,6 +129,26 @@ describe('TouchPadView', () => {
         expect(onLaidOut).toHaveBeenCalledTimes(1);
     });
 
+    it('counts a safe-area inset only where it reaches into the layer', () => {
+        const probe = view._insetsProbe;
+        probe.style.padding = '47px 0px 34px 0px';
+        const vh = window.innerHeight;
+        // Under a header taller than the notch: nothing of the top inset is left.
+        expect(view._insets({ top: 99, left: 0, right: window.innerWidth, bottom: vh }).top).toBe(
+            0,
+        );
+        // Partly under it: the rest of it only.
+        expect(view._insets({ top: 20, left: 0, right: window.innerWidth, bottom: vh }).top).toBe(
+            27,
+        );
+        // Down to the bottom of the screen: the home bar counts in full.
+        expect(view._insets({ top: 0, left: 0, right: window.innerWidth, bottom: vh }).bottom).toBe(
+            34,
+        );
+        // Without a place, the screen's own insets.
+        expect(view._insets()).toEqual({ top: 47, right: 0, bottom: 34, left: 0 });
+    });
+
     it('is at full opacity unless told otherwise', () => {
         expect(el.style.getPropertyValue('--touch-pad-opacity')).toBe('1');
     });

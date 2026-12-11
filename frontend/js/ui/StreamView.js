@@ -4639,6 +4639,8 @@ export class StreamView {
             this._pendingViewState = null;
             this._applyViewState(pending);
         }
+        // Its size is known: upright, it can take its seat above the controller.
+        this._seatPictureOnTouchPad?.();
         if (!this._standby) {
             // Show stats overlay (only if enabled in settings)
             if (this._overlayEl && this._showPerfStats && !this._statsClosed)
@@ -9892,6 +9894,9 @@ export class StreamView {
             return c.rect;
         }
 
+        // A new size of picture (the host changed its resolution): its seat
+        // above the controller is measured again before the rect is.
+        if (c && c.el === el && (c.iw !== iw || c.ih !== ih)) this._seatPictureOnTouchPad?.();
         let rect = this._computeMediaRect(el, iw, ih);
         // A rect with no area maps NOTHING: every position is "outside", so no
         // mouse position ever goes out, while clicks still do — the host

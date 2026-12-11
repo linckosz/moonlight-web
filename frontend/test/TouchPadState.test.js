@@ -13,6 +13,8 @@ import {
     touchPadLayouts,
     touchPadSettings,
     layoutTouchPad,
+    pictureSeat,
+    PICTURE_ABOVE_SHOULDERS,
     rumblePattern,
     stickAt,
     stickFromFinger,
@@ -352,13 +354,19 @@ describe('touchPadSettings', () => {
     it('gives the defaults of a viewer who never opened them', () => {
         expect(touchPadSettings()).toEqual({
             mode: 'auto',
-            scale: 1,
-            opacity: 1,
+            scale: 0.85,
+            opacity: 0.7,
             vibrate: true,
             outside: 'mouse',
             layout: defaultLayout,
             style: 'xbox',
         });
+    });
+
+    it('keeps a full size and opacity that were saved', () => {
+        const s = touchPadSettings({ touch_pad_scale: 1, touch_pad_opacity: 1 });
+        expect(s.scale).toBe(1);
+        expect(s.opacity).toBe(1);
     });
 
     it('takes what was saved', () => {
@@ -391,7 +399,7 @@ describe('touchPadSettings', () => {
             touch_pad_style: 'gamecube',
         });
         expect(odd).toEqual(touchPadSettings());
-        expect(touchPadSettings({ touch_pad_opacity: '0.5' }).opacity).toBe(1);
+        expect(touchPadSettings({ touch_pad_opacity: '0.5' }).opacity).toBe(0.7);
     });
 });
 
@@ -937,5 +945,90 @@ describe('a layout a viewer arranged', () => {
         });
         expect(centre(byId(wide, 'a'))[0]).toBeCloseTo(0.9 * 1180);
         expect(centre(byId(tall, 'a'))[1]).toBeCloseTo(0.8 * 1180);
+    });
+});
+
+describe('pictureSeat', () => {
+    const shoulderTop = (layout) =>
+        Math.min(
+            ...layout.controls
+                .filter((c) => ['lt', 'lb', 'rt', 'rb'].includes(c.id))
+                .map((c) => c.y),
+        );
+
+    it('puts a wide picture right above the shoulders of an upright controller', () => {
+        const layout = layoutTouchPad({ width: 390, height: 745 });
+        expect(layout.stacked).toBe(true);
+        const seat = pictureSeat({
+            layout,
+            width: 390,
+            height: 745,
+            pictureWidth: 1920,
+            pictureHeight: 1080,
+        });
+        expect(seat).not.toBeNull();
+        const floor = shoulderTop(layout) - PICTURE_ABOVE_SHOULDERS;
+        // The area left is the picture's box, its bottom the gap above the shoulders.
+        expect(745 - seat.bottom).toBeCloseTo(floor, 0);
+        expect(745 - seat.top - seat.bottom).toBeCloseTo((1080 * 390) / 1920, 0);
+    });
+
+    it('leaves the picture in the middle with the controller on its side', () => {
+        const layout = layoutTouchPad({ width: 844, height: 390 });
+        expect(layout.stacked).toBe(false);
+        expect(
+            pictureSeat({
+                layout,
+                width: 844,
+                height: 390,
+                pictureWidth: 1920,
+                pictureHeight: 1080,
+            }),
+        ).toBeNull();
+    });
+
+    it('waits for a picture and a layout', () => {
+        const layout = layoutTouchPad({ width: 390, height: 745 });
+        expect(
+            pictureSeat({ layout, width: 390, height: 745, pictureWidth: 0, pictureHeight: 0 }),
+        ).toBeNull();
+        expect(
+            pictureSeat({
+                layout: null,
+                width: 390,
+                height: 745,
+                pictureWidth: 1920,
+                pictureHeight: 1080,
+            }),
+        ).toBeNull();
+    });
+
+    it('follows a shoulder the viewer moved up', () => {
+        const controls = [
+            { id: 'lt', y: 500 },
+            { id: 'rt', y: 300 },
+            { id: 'a', y: 100 },
+        ];
+        const seat = pictureSeat({
+            layout: { stacked: true, controls },
+            width: 390,
+            height: 745,
+            pictureWidth: 1920,
+            pictureHeight: 1080,
+        });
+        expect(745 - seat.bottom).toBe(300 - PICTURE_ABOVE_SHOULDERS);
+    });
+
+    it('gives up when no room is left above the shoulders', () => {
+        const layout = { stacked: true, controls: [{ id: 'lb', y: 10 }] };
+        expect(
+            pictureSeat({
+                layout,
+                width: 390,
+                height: 745,
+                pictureWidth: 1920,
+                pictureHeight: 1080,
+            }),
+        ).toBeNull();
     });
 });

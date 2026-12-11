@@ -286,14 +286,33 @@ export class TouchPadView {
         });
     }
 
-    _insets() {
+    /**
+     * The screen's safe-area insets, as far as they reach into this layer. They
+     * are measured from the edges of the screen, and the layer does not always
+     * touch them: upright, the stream's header sits above it, and the notch's
+     * inset counted again inside the layer pushed View, the toggle and Menu a
+     * notch lower than they need (11/12/2026).
+     * @param {{top: number, right: number, bottom: number, left: number}} [rect]
+     *        the layer's place on the screen
+     */
+    _insets(rect) {
         const style = getComputedStyle(this._insetsProbe);
         const px = (v) => parseFloat(v) || 0;
-        return {
+        const env = {
             top: px(style.paddingTop),
             right: px(style.paddingRight),
             bottom: px(style.paddingBottom),
             left: px(style.paddingLeft),
+        };
+        if (!rect) return env;
+        const vw = window.innerWidth || 0;
+        const vh = window.innerHeight || 0;
+        const within = (inset, gap) => Math.max(0, inset - Math.max(0, gap));
+        return {
+            top: within(env.top, rect.top),
+            right: vw ? within(env.right, vw - rect.right) : env.right,
+            bottom: vh ? within(env.bottom, vh - rect.bottom) : env.bottom,
+            left: within(env.left, rect.left),
         };
     }
 
@@ -303,7 +322,7 @@ export class TouchPadView {
         this._rect = this._el.getBoundingClientRect();
         const { width, height } = this._rect;
         if (!width || !height) return;
-        const insets = this._insets();
+        const insets = this._insets(this._rect);
         const preset = this._layout ? this._layout.preset : 'default';
         const overrides = this._layout
             ? this._layout[layoutOrientation(width, height)] || null

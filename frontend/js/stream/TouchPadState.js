@@ -413,6 +413,14 @@ export function touchPadLayouts(raw) {
 }
 
 /**
+ * The size and see-through of a controller nobody has set (11/12/2026): a
+ * little smaller and lighter than full, so more of the picture shows through.
+ * A value already saved is never replaced by these.
+ */
+export const TOUCH_PAD_DEFAULT_SCALE = 0.85;
+export const TOUCH_PAD_DEFAULT_OPACITY = 0.7;
+
+/**
  * The controller's settings as saved (Settings → On-screen controller, per
  * device), with the defaults of a viewer who never opened them.
  * @param {Record<string, any>} [data]
@@ -422,8 +430,8 @@ export function touchPadSettings(data = {}) {
         typeof v === 'number' && v >= min && v <= max ? v : fallback;
     return {
         mode: ['always', 'never'].includes(data.touch_pad_mode) ? data.touch_pad_mode : 'auto',
-        scale: within(data.touch_pad_scale, 0.8, 1.4, 1),
-        opacity: within(data.touch_pad_opacity, 0.2, 1, 1),
+        scale: within(data.touch_pad_scale, 0.8, 1.4, TOUCH_PAD_DEFAULT_SCALE),
+        opacity: within(data.touch_pad_opacity, 0.2, 1, TOUCH_PAD_DEFAULT_OPACITY),
         vibrate: data.touch_pad_vibrate !== false,
         outside: data.touch_pad_outside === 'ignore' ? 'ignore' : 'mouse',
         layout: touchPadLayouts(data.touch_pad_layout),
@@ -596,9 +604,48 @@ export function layoutTouchPad({
     return {
         d,
         radius,
+        // Upright with the buttons right above the sticks: the picture then
+        // has the screen above the shoulders to itself (pictureSeat).
+        stacked,
         controls,
         toggle: tunedToggle({ controls, toggle, preset, overrides, w, h, d, left, right, insets }),
     };
+}
+
+/** Free space kept between the picture and the shoulders (11/12/2026). */
+export const PICTURE_ABOVE_SHOULDERS = 20;
+
+/**
+ * Where the picture goes on a phone held upright with the controller on
+ * screen: right above the shoulders (LT, LB, RB, RT), not in the middle of the
+ * screen where the controller covers half of it. Returned as the padding that
+ * shrinks the area to exactly the picture's box, so whatever measures the
+ * picture from its element follows. Null when the picture keeps the middle:
+ * the controller not upright, or no picture yet.
+ *
+ * @param {{layout: {stacked?: boolean, controls: Array<{id: string, y: number}>}|null,
+ *          width: number, height: number, pictureWidth: number, pictureHeight: number,
+ *          gap?: number}} opts
+ * @returns {{top: number, bottom: number}|null}
+ */
+export function pictureSeat({
+    layout,
+    width,
+    height,
+    pictureWidth,
+    pictureHeight,
+    gap = PICTURE_ABOVE_SHOULDERS,
+}) {
+    if (!layout || !layout.stacked) return null;
+    if (!(width > 0 && height > 0 && pictureWidth > 0 && pictureHeight > 0)) return null;
+    const shoulders = layout.controls.filter((c) => ['lt', 'lb', 'rt', 'rb'].includes(c.id));
+    if (shoulders.length === 0) return null;
+    // Moved by the viewer or not, the highest of them is the floor.
+    const floor = Math.min(...shoulders.map((c) => c.y)) - gap;
+    const shown = pictureHeight * Math.min(width / pictureWidth, height / pictureHeight);
+    const top = Math.max(0, Math.floor(floor - shown));
+    const bottom = Math.max(0, Math.ceil(height - floor));
+    return top + bottom < height ? { top, bottom } : null;
 }
 
 /** The centre a control is drawn around, whichever way it was built. */

@@ -272,6 +272,9 @@ export class StreamViewTouch {
         // bottom of the picture is reachable without pushing it any higher, and
         // black under it is what the bar's seating removes (27/10/2026).
         const typing = !!this._kbToolbar?.classList.contains('visible');
+        // Zoomed, the picture leaves its seat above the controller first: the
+        // clamp below measures it in the whole area.
+        this._seatPictureOnTouchPad?.();
         if (this.canvasArea) {
             const rect = this.canvasArea.getBoundingClientRect();
             // Displayed image size at zoom 1 (object-fit: contain letterboxes it
