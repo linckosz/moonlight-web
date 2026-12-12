@@ -47,6 +47,9 @@ describe('the on-screen controller in the stream', () => {
             _hideShortcutsSlide: vi.fn(),
             ...fields,
         });
+        // As the constructor sets it: an invitation's guest, not a device that
+        // joined another device's stream.
+        if (view._guestUi === undefined) view._guestUi = view._playerMode && view._joined !== true;
         if (started) gm.start();
         return view;
     }
@@ -114,6 +117,14 @@ describe('the on-screen controller in the stream', () => {
             view._mountTouchPad();
             expect(button(view)).toBeNull();
             expect(handle(view)).not.toBeNull();
+        });
+
+        it("gives a device that joined another device's stream the owner's button, no dialog entry", () => {
+            const view = makeView({ _playerMode: true, _joined: true, _gamepadAllowed: true });
+            view._mountTouchPad();
+            expect(button(view)).not.toBeNull();
+            expect(handle(view)).not.toBeNull();
+            expect(view._touchPadDialogEntry()).toBeNull();
         });
 
         it.each([

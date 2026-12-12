@@ -78,6 +78,7 @@ import { LoginView } from './ui/LoginView.js';
 import { SetupView } from './ui/SetupView.js';
 import {
     PlayerJoinView,
+    guestScreen,
     guestTouchPadMode,
     rememberGuestTouchPadMode,
 } from './ui/PlayerJoinView.js';
@@ -121,6 +122,7 @@ import {
     chroma444ClientCapability,
     chroma444Codec,
     chroma444DeclineReason,
+    hevcClientDecodes,
     IS_GECKO,
 } from './util/BrowserDetect.js';
 import {
@@ -190,13 +192,7 @@ import { init as i18nInit, applyDOM, t } from './i18n/i18n.js';
 import { escapeHtml } from './util/escapeHtml.js';
 import { showMultiSessionJoinDialog } from './ui/MultiSessionJoinDialog.js';
 import { joinedEndToast } from './ui/MultiSessionText.js';
-import {
-    backToApps,
-    guestPageAddress,
-    joinedHere,
-    rememberJoin,
-    takeAppsToast,
-} from './util/JoinedSeat.js';
+import { seatTokenOf } from './util/JoinedSeat.js';
 import { micRequested, micSupported } from './audio/MicUplink.js';
 import {
     HOST_KEY_MISSING,
@@ -354,6 +350,23 @@ const hostAnswered = (err, direct) =>
 const CERTIFICATE_CHANGED = 'certificate_changed';
 const isCertificateChanged = (err) => err?.responseBody?.code === CERTIFICATE_CHANGED;
 
+/**
+ * A guest's stream across its relaunches (MoonlightApp._runGuestLeg): an
+ * invitation's guest on /p/ (joined null), or a device signed in here that
+ * joined another device's stream (multi_session_enabled, issue #68).
+ * @typedef {object} GuestLeg
+ * @property {string} token the seat's invitation token
+ * @property {GuestLadder} ladder the congestion ladder, across the relaunches
+ * @property {{host: object, app: object|null, settings: object}|null} joined
+ *           the joined device's host, app and own streaming settings
+ * @property {boolean} [live] a joined device's stream reached the screen once
+ * @property {() => any} info what the host said of the invitation (player/info)
+ * @property {(args: any, transportIndex?: number, codec?: string, rejoin?: object) => Promise<void>} onJoin
+ *           the leg again: a fallback, a rung, a step of the ladder, a rejoin
+ * @property {() => void} refresh the leg is over: the join screen, or the app list
+ * @property {(notice?: any) => void} renderEnded the owner ended the stream
+ */
+
 export const MoonlightApp = {
     // ── View instances persisted across overlays ─────────────────────────────
     state: 'loading',
@@ -484,11 +497,6 @@ export const MoonlightApp = {
             await this._initPlayerMode();
             return;
         }
-
-        // Back from a stream this device joined, which ended for everyone
-        // (multi_session_enabled, issue #68): the app list says so once.
-        const joinedEnd = takeAppsToast();
-        if (joinedEnd) Toast.info(joinedEnd);
 
         // iOS: pre-buffer the audio-session unlock element and authorize it on
         // the first user interaction, so the launch-click unlock reliably starts
@@ -759,318 +767,333 @@ export const MoonlightApp = {
 
         // The guest's congestion ladder (issue #67, step 2), across the
         // relaunches of its leg: see stream/GuestLadder.js.
-        const ladder = new GuestLadder();
-
-        const view = new PlayerJoinView(
-            container,
+        /** @type {GuestLeg} */
+        const leg = {
             token,
-            async (
-                { height, screen, tv, gaming, touchScreen, padKey },
-                transportIndex = 0,
-                codec,
-                rejoin = {},
-            ) => {
-                // The guest's own Join starts the count of restarts after a
-                // crash again (stream/CrashRelaunch.js), as the owner's launch,
-                // and its ladder from the top.
-                if (!rejoin.reconnectOf && !rejoin.ladder && transportIndex === 0 && !codec) {
-                    this._crashRelaunches = [];
-                    ladder.reset();
-                }
-                // Same question as the owner's launch, same one-minute memory:
-                // a guest on a network that blocks UDP skips the UDP rungs.
-                const udpBlocked = (await this._probeUdpCached()) === false;
-                const result = await BackendClient.playerJoin(
-                    token,
-                    height,
-                    undefined,
-                    transportIndex,
-                    codec,
-                    udpBlocked,
-                    rejoin.reconnectOf,
-                    // What Auto is worked out from on the host (issue #67),
-                    // and the ladder's step when this is one.
-                    rejoin.ladder ? { screen, tv, degrade: rejoin.degrade } : { screen, tv },
-                );
-                // Left from the veil while the rejoin was on its way.
-                if (rejoin.aborted) {
-                    BackendClient.playerLeave().catch(() => {});
-                    return;
-                }
-
-                // StreamView renders (and connects) from its constructor, so the
-                // join screen has to be gone first. The veil of a rejoin after a
-                // crash, or of a ladder's step, stays over the new stream until
-                // its first frame.
-                const veil =
-                    rejoin.reconnectOf || rejoin.ladder
-                        ? document.getElementById('stream-relaunch-loader')
-                        : null;
-                container.innerHTML = '';
-
-                // The launch payload is the same shape as the owner's, so the whole
-                // stream pipeline is reused verbatim — only the controls differ.
-                const streamView = this._createStreamView(
-                    // The two comfort choices the join screen offered. Everything
-                    // else about the pipeline was decided by the backend.
-                    { ...result, gamingMode: gaming === true },
-                    { uuid: '', name: view.info.machine_name, displayName: view.info.machine_name },
-                    {
-                        // A guest gets no say over the pipeline: the backend fixed
-                        // 60 fps, codec, bitrate and SDR. What is left is comfort.
-                        show_performance_stats: false,
-                        // Off, like the owner's default: the plain Canvas2D path
-                        // is the fastest (see StreamView's renderer selection).
-                        video_enhancement: 'off',
-                        touch_screen: touchScreen === true,
-                    },
-                    {
-                        sessionSlot: typeof result.slot === 'number' ? result.slot : 2,
-                        playerMode: true,
-                        shareToken: token,
-                        // One controller per invitation: the one picked on the
-                        // join screen, when the invitation allows a gamepad.
-                        gamepadAllowed: view.info.permissions?.gamepad === true,
-                        keyboardMouseAllowed: view.info.permissions?.keyboardMouse === true,
-                        padKey: padKey || null,
-                        touchPad: { mode: guestTouchPadMode() },
-                        onTouchPadMode: rememberGuestTouchPadMode,
-                    },
-                );
-                this.streamView = streamView;
-                if (veil) {
-                    container.appendChild(veil);
-                    this._holdRelaunchLoader(streamView);
-                }
-
-                // The guest walks the transport chain as the owner does: a rung
-                // that never connects is replaced by the next one, in place,
-                // instead of dropping them back on the join screen. One try per
-                // rung — the backend holds the app session for the next one.
-                const chain = Array.isArray(result.transport_chain) ? result.transport_chain : [];
-                const at =
-                    typeof result.transport_index === 'number'
-                        ? result.transport_index
-                        : transportIndex;
-
-                // The ladder the host sent, and the step this stream is on. A
-                // native host has none: its governor follows the link itself.
-                ladder.adopt(result.native === true ? null : result.guest_ladder);
-                if (ladder.usable) {
-                    // One step to @p move: the toast first, as the owner's, then
-                    // this leg relaunched behind its last picture, on the same
-                    // rung and with the same cookie.
-                    const stepTo = async (move) => {
-                        const down = move.level > ladder.level;
-                        (down ? Toast.warning : Toast.info)(t(move.toast.key, move.toast.params));
-                        const again = { ladder: true, degrade: move.level, aborted: false };
-                        const frame = await streamView.captureLastFrameAsync();
-                        if (this.streamView !== streamView || streamView._quitting) return;
-                        this._showRelaunchLoader(frame, {
-                            stopLabel: t('player.leave'),
-                            onStop: () => {
-                                again.aborted = true;
-                                this._hideRelaunchLoader();
-                                if (this.streamView) {
-                                    this.streamView.quit();
-                                    return;
-                                }
-                                BackendClient.playerLeave().catch(() => {});
-                                view.refresh();
-                            },
-                        });
-                        streamView.onQuit = null;
-                        streamView.onConnectionFailed = null;
-                        streamView.onLinkLost = null;
-                        this.streamView = null;
-                        // Retired, not left: the next join replaces this worker.
-                        await streamView.quit({ silent: true, retire: true });
-                        try {
-                            await view.onJoin(
-                                { height, screen, tv, gaming, touchScreen, padKey },
-                                at,
-                                codec,
-                                again,
-                            );
-                        } catch (err) {
-                            console.error('[MW] Guest ladder step failed:', err);
-                            this._hideRelaunchLoader();
-                            if (again.aborted) return;
-                            // Its worker is still there: leaving frees the slot.
-                            BackendClient.playerLeave().catch(() => {});
-                            Toast.error(t('stream.streamDisconnected'));
-                            view.refresh();
-                        }
-                    };
-                    streamView.onCongestionSignal = () => ladder.noteSignal(performance.now());
-                    streamView.onCongestion = () => {
-                        const move = ladder.down(performance.now());
-                        if (move) stepTo(move);
-                    };
-                    // Back up once the link has been quiet long enough. Ends
-                    // with the view it was armed for.
-                    const climb = setInterval(() => {
-                        if (this.streamView !== streamView || streamView._quitting) {
-                            clearInterval(climb);
-                            return;
-                        }
-                        if (!streamView._firstFrameRendered) return;
-                        const move = ladder.up(performance.now());
-                        if (move) {
-                            clearInterval(climb);
-                            stepTo(move);
-                        }
-                    }, 5000);
-                }
-
-                streamView.onQuit = () => {
-                    this.streamView = null;
-                    // This browser could not decode what the backend picked: back
-                    // in H.264, the guest's one fallback, on the transport that
-                    // just carried the frames. Without it a guest on a browser with
-                    // no HEVC decoder (Firefox, Chrome on Linux) never saw a frame.
-                    if (
-                        !codec &&
-                        streamView._codecFallbackRequested &&
-                        streamView._codecFallback?.codec === 'h264'
-                    ) {
-                        console.warn('[MW] Guest: codec fallback → H.264');
-                        // The guest loses 4:4:4 there as the owner does, and is
-                        // told the same way.
-                        if (streamView._yuv444) Toast.warning(t('launch.chroma444Fallback'));
-                        view.onJoin(
-                            { height, screen, tv, gaming, touchScreen, padKey },
-                            at,
-                            'h264',
-                        ).catch((err) => {
-                            console.error('[MW] Guest codec fallback failed:', err);
-                            view.refresh();
-                        });
-                        return;
-                    }
-                    // A device that joined someone else's stream (issue #68) is
-                    // signed in here: back to its app list once the stream
-                    // ended, or once it left, saying so only for the end.
-                    const joined = joinedHere(token);
-                    if (joined && streamView._sessionEndedByOwner) {
-                        backToApps(joinedEndToast(streamView._sessionEndNotice, joined.host));
-                        return;
-                    }
-                    if (joined && streamView._leftByHand) {
-                        backToApps();
-                        return;
-                    }
-                    // Back to the join screen: the invitation outlives the stream.
-                    if (streamView._sessionEndedByOwner)
-                        view.renderEnded(streamView._sessionEndNotice);
-                    else view.refresh();
-                };
-                streamView.onConnectionFailed = async (reason) => {
-                    const next = this._guestNextRung(reason, at, chain);
-                    if (next === null) {
-                        console.error(`[MW] Guest: ${chain[at] || '?'} failed (${reason})`);
-                        streamView.quit();
-                        return;
-                    }
-                    console.warn(
-                        `[MW] Guest: ${chain[at]} failed (${reason}) — trying ${chain[next]}`,
-                    );
-                    Toast.warning(
-                        t('transport.connectFailed', {
-                            from: this._transportLabel(chain[at]),
-                            to: this._transportLabel(chain[next]),
-                        }),
-                    );
-                    streamView.onQuit = null;
-                    this.streamView = null;
-                    await streamView.quit({ silent: true, retire: true });
-                    try {
-                        await view.onJoin(
-                            { height, screen, tv, gaming, touchScreen, padKey },
-                            next,
-                            codec,
-                        );
-                    } catch (err) {
-                        console.error('[MW] Guest relaunch failed:', err);
-                        view.refresh();
-                    }
-                };
-                // The link went quiet: the same question, early (_onLiveLinkStall).
-                streamView.onLinkStall = async () => {
-                    if (!streamView.streamId) return;
-                    const state = await BackendClient.playerStreamState(streamView.streamId);
-                    if (state === 'crashed' && this.streamView === streamView)
-                        streamView._handOffLinkLoss();
-                };
-                // The link went once connected. As the owner's (_onLiveLinkLost):
-                // a worker that crashed under it is rejoined behind the veil, on
-                // the same rung and with the same cookie; anything else ends as
-                // it always has.
-                streamView.onLinkLost = async () => {
-                    const state = streamView.streamId
-                        ? await settledStreamState(() =>
-                              BackendClient.playerStreamState(streamView.streamId),
-                          )
-                        : 'unknown';
-                    if (
-                        this.streamView !== streamView ||
-                        streamView._quitting ||
-                        streamView._manualQuitting ||
-                        streamView._takenOver
-                    )
-                        return;
-                    const now = Date.now();
-                    if (!shouldRelaunchAfterCrash(state, this._crashRelaunches, now)) {
-                        if (state === 'crashed')
-                            console.warn('[MW] Guest: the stream worker crashed again — leaving');
-                        streamView._linkLostDefault();
-                        return;
-                    }
-                    this._crashRelaunches = recordCrashRelaunch(this._crashRelaunches, now);
-                    console.warn('[MW] Guest: the stream worker on the host crashed — rejoining');
-                    const again = { reconnectOf: streamView.streamId, aborted: false };
-                    const frame = await streamView.captureLastFrameAsync();
-                    this._showRelaunchLoader(frame, {
-                        reconnecting: true,
-                        stopLabel: t('player.leave'),
-                        onStop: () => {
-                            again.aborted = true;
-                            this._hideRelaunchLoader();
-                            // Back already, under the veil until its first
-                            // frame: its own Leave, which ends on the join screen.
-                            if (this.streamView) {
-                                this.streamView.quit();
-                                return;
-                            }
-                            BackendClient.playerLeave().catch(() => {});
-                            view.refresh();
-                        },
-                    });
-                    streamView.onQuit = null;
-                    streamView.onConnectionFailed = null;
-                    this.streamView = null;
-                    // Closed here only: its worker is gone, and a Leave now
-                    // would free the slot the rejoin comes back to.
-                    await streamView.quit({ silent: true, retire: true, takenOver: true });
-                    try {
-                        await view.onJoin(
-                            { height, screen, tv, gaming, touchScreen, padKey },
-                            at,
-                            codec,
-                            again,
-                        );
-                    } catch (err) {
-                        console.error('[MW] Guest rejoin after a crash failed:', err);
-                        this._hideRelaunchLoader();
-                        if (again.aborted) return;
-                        Toast.error(t('stream.streamDisconnected'));
-                        view.refresh();
-                    }
-                };
-            },
-        );
+            ladder: new GuestLadder(),
+            joined: null,
+            info: () => view.info,
+            onJoin: (args, transportIndex, codec, rejoin) =>
+                this._runGuestLeg(leg, args, transportIndex, codec, rejoin),
+            refresh: () => view.refresh(),
+            renderEnded: (notice) => view.renderEnded(notice),
+        };
+        const view = new PlayerJoinView(container, token, leg.onJoin);
 
         await view.start();
+    },
+
+    /**
+     * One leg of a guest's stream: the join, the view, and what follows it
+     * (the transport chain, the H.264 fallback, the congestion ladder, the
+     * rejoin after a crash, the end). An invitation's guest on /p/ and a
+     * device that joined another device's stream (multi_session_enabled,
+     * issue #68) both walk it; @p leg says which, and where each ends.
+     * @param {GuestLeg} leg
+     * @param {{height: number|'auto', screen: string|null, tv: boolean, gaming: boolean, touchScreen: boolean, padKey: string|null}} args
+     * @param {number} [transportIndex]
+     * @param {string} [codec]
+     * @param {{reconnectOf?: string, ladder?: boolean, degrade?: number, aborted?: boolean}} [rejoin]
+     */
+    async _runGuestLeg(leg, args, transportIndex = 0, codec, rejoin = {}) {
+        const { height, screen, tv, gaming, touchScreen, padKey } = args;
+        // The guest's own Join starts the count of restarts after a
+        // crash again (stream/CrashRelaunch.js), as the owner's launch,
+        // and its ladder from the top.
+        if (!rejoin.reconnectOf && !rejoin.ladder && transportIndex === 0 && !codec) {
+            this._crashRelaunches = [];
+            leg.ladder.reset();
+        }
+        // Same question as the owner's launch, same one-minute memory:
+        // a guest on a network that blocks UDP skips the UDP rungs.
+        const udpBlocked = (await this._probeUdpCached()) === false;
+        const result = await BackendClient.playerJoin(
+            leg.token,
+            height,
+            undefined,
+            transportIndex,
+            codec,
+            udpBlocked,
+            rejoin.reconnectOf,
+            // What Auto is worked out from on the host (issue #67),
+            // and the ladder's step when this is one.
+            rejoin.ladder ? { screen, tv, degrade: rejoin.degrade } : { screen, tv },
+        );
+        // Left from the veil while the rejoin was on its way.
+        if (rejoin.aborted) {
+            BackendClient.playerLeave().catch(() => {});
+            return;
+        }
+
+        // A device that joined is signed in here: its app list waits under
+        // the stream, as the owner's does. An invitation's guest leaves
+        // its join screen, which the view replaces.
+        if (leg.joined && !leg.live && this.state !== 'launching') {
+            // Another page taken while the join was on its way.
+            BackendClient.playerLeave().catch(() => {});
+            iosAudioUnlock.release();
+            if (this.hostListView) this.hostListView.clearLaunching();
+            return;
+        }
+        const container = document.getElementById('app');
+        // StreamView renders (and connects) from its constructor, so the
+        // join screen has to be gone first. The veil of a rejoin after a
+        // crash, or of a ladder's step, stays over the new stream until
+        // its first frame.
+        const veil =
+            rejoin.reconnectOf || rejoin.ladder
+                ? document.getElementById('stream-relaunch-loader')
+                : null;
+        if (!leg.joined) container.innerHTML = '';
+
+        // The launch payload is the same shape as the owner's, so the whole
+        // stream pipeline is reused verbatim — only the controls differ.
+        const streamView = this._createStreamView(
+            // The two comfort choices the join screen offered (a joined
+            // device: its own settings). Everything else about the
+            // pipeline was decided by the backend.
+            { ...result, gamingMode: gaming === true },
+            leg.joined
+                ? leg.joined.host
+                : { uuid: '', name: leg.info().machine_name, displayName: leg.info().machine_name },
+            leg.joined
+                ? // This device's own settings, as for its own streams: the
+                  // video is the shared stream's, the rest is its own.
+                  leg.joined.settings
+                : {
+                      // A guest gets no say over the pipeline: the backend fixed
+                      // 60 fps, codec, bitrate and SDR. What is left is comfort.
+                      show_performance_stats: false,
+                      // Off, like the owner's default: the plain Canvas2D path
+                      // is the fastest (see StreamView's renderer selection).
+                      video_enhancement: 'off',
+                      touch_screen: touchScreen === true,
+                  },
+            {
+                sessionSlot: typeof result.slot === 'number' ? result.slot : 2,
+                playerMode: true,
+                // The owner's bar and settings, a guest's seat.
+                joined: !!leg.joined,
+                shareToken: leg.token,
+                // One controller per invitation: the one picked on the
+                // join screen, when the invitation allows a gamepad.
+                gamepadAllowed: leg.info().permissions?.gamepad === true,
+                keyboardMouseAllowed: leg.info().permissions?.keyboardMouse === true,
+                padKey: padKey || null,
+                // A joined device's on-screen controller follows its
+                // settings, as the owner's does.
+                ...(leg.joined
+                    ? {}
+                    : {
+                          touchPad: { mode: guestTouchPadMode() },
+                          onTouchPadMode: rememberGuestTouchPadMode,
+                      }),
+            },
+        );
+        this.streamView = streamView;
+        if (veil) {
+            container.appendChild(veil);
+            this._holdRelaunchLoader(streamView);
+        }
+        // A joined device's stream is on: as the owner's launch, Back
+        // leaves it for the app list (the guard below), and the list stops
+        // asking its hosts meanwhile. Once, for the leg's first view.
+        if (leg.joined && !leg.live) {
+            leg.live = true;
+            this._enterJoinedStream(leg);
+        }
+
+        // The guest walks the transport chain as the owner does: a rung
+        // that never connects is replaced by the next one, in place,
+        // instead of dropping them back on the join screen. One try per
+        // rung — the backend holds the app session for the next one.
+        const chain = Array.isArray(result.transport_chain) ? result.transport_chain : [];
+        const at =
+            typeof result.transport_index === 'number' ? result.transport_index : transportIndex;
+
+        // The ladder the host sent, and the step this stream is on. A
+        // native host has none: its governor follows the link itself.
+        leg.ladder.adopt(result.native === true ? null : result.guest_ladder);
+        if (leg.ladder.usable) {
+            // One step to @p move: the toast first, as the owner's, then
+            // this leg relaunched behind its last picture, on the same
+            // rung and with the same cookie.
+            const stepTo = async (move) => {
+                const down = move.level > leg.ladder.level;
+                (down ? Toast.warning : Toast.info)(t(move.toast.key, move.toast.params));
+                const again = { ladder: true, degrade: move.level, aborted: false };
+                const frame = await streamView.captureLastFrameAsync();
+                if (this.streamView !== streamView || streamView._quitting) return;
+                this._showRelaunchLoader(frame, {
+                    stopLabel: t('player.leave'),
+                    onStop: () => {
+                        again.aborted = true;
+                        this._hideRelaunchLoader();
+                        if (this.streamView) {
+                            this.streamView.quit();
+                            return;
+                        }
+                        BackendClient.playerLeave().catch(() => {});
+                        leg.refresh();
+                    },
+                });
+                streamView.onQuit = null;
+                streamView.onConnectionFailed = null;
+                streamView.onLinkLost = null;
+                this.streamView = null;
+                // Retired, not left: the next join replaces this worker.
+                await streamView.quit({ silent: true, retire: true });
+                try {
+                    await leg.onJoin(args, at, codec, again);
+                } catch (err) {
+                    console.error('[MW] Guest ladder step failed:', err);
+                    this._hideRelaunchLoader();
+                    if (again.aborted) return;
+                    // Its worker is still there: leaving frees the slot.
+                    BackendClient.playerLeave().catch(() => {});
+                    Toast.error(t('stream.streamDisconnected'));
+                    leg.refresh();
+                }
+            };
+            streamView.onCongestionSignal = () => leg.ladder.noteSignal(performance.now());
+            streamView.onCongestion = () => {
+                const move = leg.ladder.down(performance.now());
+                if (move) stepTo(move);
+            };
+            // Back up once the link has been quiet long enough. Ends
+            // with the view it was armed for.
+            const climb = setInterval(() => {
+                if (this.streamView !== streamView || streamView._quitting) {
+                    clearInterval(climb);
+                    return;
+                }
+                if (!streamView._firstFrameRendered) return;
+                const move = leg.ladder.up(performance.now());
+                if (move) {
+                    clearInterval(climb);
+                    stepTo(move);
+                }
+            }, 5000);
+        }
+
+        streamView.onQuit = () => {
+            this.streamView = null;
+            // This browser could not decode what the backend picked: back
+            // in H.264, the guest's one fallback, on the transport that
+            // just carried the frames. Without it a guest on a browser with
+            // no HEVC decoder (Firefox, Chrome on Linux) never saw a frame.
+            if (
+                !codec &&
+                streamView._codecFallbackRequested &&
+                streamView._codecFallback?.codec === 'h264'
+            ) {
+                console.warn('[MW] Guest: codec fallback → H.264');
+                // The guest loses 4:4:4 there as the owner does, and is
+                // told the same way.
+                if (streamView._yuv444) Toast.warning(t('launch.chroma444Fallback'));
+                leg.onJoin(args, at, 'h264').catch((err) => {
+                    console.error('[MW] Guest codec fallback failed:', err);
+                    leg.refresh();
+                });
+                return;
+            }
+            // Back to the join screen: the invitation outlives the stream.
+            // A joined device goes back to its app list instead (leg).
+            if (streamView._sessionEndedByOwner) leg.renderEnded(streamView._sessionEndNotice);
+            else leg.refresh();
+        };
+        streamView.onConnectionFailed = async (reason) => {
+            const next = this._guestNextRung(reason, at, chain);
+            if (next === null) {
+                console.error(`[MW] Guest: ${chain[at] || '?'} failed (${reason})`);
+                streamView.quit();
+                return;
+            }
+            console.warn(`[MW] Guest: ${chain[at]} failed (${reason}) — trying ${chain[next]}`);
+            Toast.warning(
+                t('transport.connectFailed', {
+                    from: this._transportLabel(chain[at]),
+                    to: this._transportLabel(chain[next]),
+                }),
+            );
+            streamView.onQuit = null;
+            this.streamView = null;
+            await streamView.quit({ silent: true, retire: true });
+            try {
+                await leg.onJoin(args, next, codec);
+            } catch (err) {
+                console.error('[MW] Guest relaunch failed:', err);
+                leg.refresh();
+            }
+        };
+        // The link went quiet: the same question, early (_onLiveLinkStall).
+        streamView.onLinkStall = async () => {
+            if (!streamView.streamId) return;
+            const state = await BackendClient.playerStreamState(streamView.streamId);
+            if (state === 'crashed' && this.streamView === streamView)
+                streamView._handOffLinkLoss();
+        };
+        // The link went once connected. As the owner's (_onLiveLinkLost):
+        // a worker that crashed under it is rejoined behind the veil, on
+        // the same rung and with the same cookie; anything else ends as
+        // it always has.
+        streamView.onLinkLost = async () => {
+            const state = streamView.streamId
+                ? await settledStreamState(() =>
+                      BackendClient.playerStreamState(streamView.streamId),
+                  )
+                : 'unknown';
+            if (
+                this.streamView !== streamView ||
+                streamView._quitting ||
+                streamView._manualQuitting ||
+                streamView._takenOver
+            )
+                return;
+            const now = Date.now();
+            if (!shouldRelaunchAfterCrash(state, this._crashRelaunches, now)) {
+                if (state === 'crashed')
+                    console.warn('[MW] Guest: the stream worker crashed again — leaving');
+                streamView._linkLostDefault();
+                return;
+            }
+            this._crashRelaunches = recordCrashRelaunch(this._crashRelaunches, now);
+            console.warn('[MW] Guest: the stream worker on the host crashed — rejoining');
+            const again = { reconnectOf: streamView.streamId, aborted: false };
+            const frame = await streamView.captureLastFrameAsync();
+            this._showRelaunchLoader(frame, {
+                reconnecting: true,
+                stopLabel: t('player.leave'),
+                onStop: () => {
+                    again.aborted = true;
+                    this._hideRelaunchLoader();
+                    // Back already, under the veil until its first
+                    // frame: its own Leave, which ends where the leg
+                    // does (the join screen, or the app list).
+                    if (this.streamView) {
+                        this.streamView.quit();
+                        return;
+                    }
+                    BackendClient.playerLeave().catch(() => {});
+                    leg.refresh();
+                },
+            });
+            streamView.onQuit = null;
+            streamView.onConnectionFailed = null;
+            this.streamView = null;
+            // Closed here only: its worker is gone, and a Leave now
+            // would free the slot the rejoin comes back to.
+            await streamView.quit({ silent: true, retire: true, takenOver: true });
+            try {
+                await leg.onJoin(args, at, codec, again);
+            } catch (err) {
+                console.error('[MW] Guest rejoin after a crash failed:', err);
+                this._hideRelaunchLoader();
+                if (again.aborted) return;
+                Toast.error(t('stream.streamDisconnected'));
+                leg.refresh();
+            }
+        };
     },
 
     // =========================================================================
@@ -3575,12 +3598,27 @@ export const MoonlightApp = {
             theirApp: theirs ? theirs.name : t('appRunning.unknownApp'),
             pinRequired: BackendClient.multiSessionPinRequired === true,
             onJoin: async (pin) => {
-                const joined = await BackendClient.joinStream(host.uuid, theirAppId, pin);
-                // The guest page of their stream; the seat's cookie is set.
-                if (joined && typeof joined.url === 'string' && joined.url.startsWith('/p/')) {
-                    rememberJoin(joined.url, hostName);
-                    window.location.assign(guestPageAddress(joined.url));
+                // This click is the last gesture before the stream, as the
+                // owner's launch click: the sound and the fullscreen are
+                // taken now, before anything is awaited.
+                iosAudioUnlock.prepareForLaunch(48000);
+                this._enterLaunchFullscreen();
+                this.transition('launching');
+                let token = '';
+                try {
+                    const joined = await BackendClient.joinStream(host.uuid, theirAppId, pin);
+                    // The seat's invitation ("/p/<token>"); its cookie is set.
+                    token = seatTokenOf(joined && joined.url);
+                    if (!token) throw new Error(t('launch.failed'));
+                } catch (err) {
+                    // Still on the dialog, which says why.
+                    iosAudioUnlock.release();
+                    this.transition('app_list');
+                    throw err;
                 }
+                // Not awaited: the dialog goes, and the stream opens on this
+                // page as the owner's does.
+                this._openJoinedStream(host, theirs || null, token);
             },
             onCancel: () => {
                 if (this.hostListView) {
@@ -3589,6 +3627,145 @@ export const MoonlightApp = {
                 }
             },
         });
+    },
+
+    /**
+     * The stream this device joined (_showJoinPrompt), opened on this page as
+     * the owner's own: the launching card, the stream's start-up steps, the
+     * owner's bar with Leave for Stop, and the app list back once it ends.
+     * Its seat is a guest's, by the invitation @p token the join handed over.
+     * @param {object} host
+     * @param {object|null} app their app, when this list knows it
+     * @param {string} token
+     */
+    async _openJoinedStream(host, app, token) {
+        const hostName = host.displayName || host.name || '';
+        if (app) Toast.info(t('launch.launching', { name: app.name }));
+        /** @type {GuestLeg|null} */
+        let leg = null;
+        try {
+            const info = await BackendClient.playerInfo(token);
+            // This device's own settings, as its own launches read them.
+            let settings = {};
+            try {
+                settings = JSON.parse(localStorage.getItem('mw-streaming-settings') || '{}') || {};
+            } catch (e) {
+                console.warn('[MW] Failed to parse streaming settings from localStorage:', e);
+            }
+            settings = migratePreset(settings);
+            // As an invitation's Join: a browser that cannot decode HEVC says
+            // so now, and the shared stream goes H.264 once.
+            const codec =
+                info && info.shared_feed === true && !(await hevcClientDecodes())
+                    ? 'h264'
+                    : undefined;
+            leg = {
+                token,
+                ladder: new GuestLadder(),
+                joined: { host, app, settings },
+                info: () => info || {},
+                onJoin: (args, transportIndex, c, rejoin) =>
+                    this._runGuestLeg(
+                        /** @type {GuestLeg} */ (leg),
+                        args,
+                        transportIndex,
+                        c,
+                        rejoin,
+                    ),
+                // Left, or gone: back to the app list.
+                refresh: () => this._leaveJoinedStream(),
+                renderEnded: (notice) => this._leaveJoinedStream(joinedEndToast(notice, hostName)),
+            };
+            await this._runGuestLeg(
+                leg,
+                {
+                    // Auto, from this screen: the host works the picture out.
+                    height: 'auto',
+                    ...guestScreen(),
+                    gaming: settings.gaming_mode !== false,
+                    touchScreen: settings.touch_screen === true,
+                    // The first pad pressed, as the owner's stream takes it.
+                    padKey: null,
+                },
+                0,
+                codec,
+            );
+        } catch (err) {
+            console.error('[MW] Joining the stream failed:', err);
+            if (leg && leg.live) {
+                this._leaveJoinedStream();
+                Toast.error(t('stream.streamDisconnected'));
+                return;
+            }
+            // The seat goes with the launch that never came.
+            BackendClient.playerLeave().catch(() => {});
+            iosAudioUnlock.release();
+            this._hideRelaunchLoader();
+            if (this.hostListView) {
+                this.hostListView.clearLaunching({ failed: true });
+                this.hostListView.start();
+            }
+            this.transition('app_list');
+            // Their stream ended on the way: said as the join dialog says it.
+            const code = err && err.responseBody && err.responseBody.error;
+            Toast.error(
+                code === 'session_ended' ? t('multiSession.streamEnded') : t('launch.failed'),
+            );
+        }
+    },
+
+    /**
+     * A joined device's stream is on screen (_runGuestLeg, its first view):
+     * what the owner's launch does at that moment. Back leaves it.
+     * @param {GuestLeg} leg
+     */
+    _enterJoinedStream(leg) {
+        const app = leg.joined && leg.joined.app;
+        Toast.dismissAll().then(() => {
+            if (app) Toast.success(t('launch.started', { name: app.name }));
+        });
+        this._nav.overlay = 'streaming';
+        this.transition('streaming');
+        if (this.hostListView && typeof this.hostListView.stop === 'function') {
+            this.hostListView.stop();
+        }
+        history.pushState(
+            {
+                view: this._GUARD_PREFIX + 'streaming',
+                mainView: this._nav.mainView,
+                hostUuid: this._nav.mainState.hostUuid,
+                hostDisplayName: this._nav.mainState.hostDisplayName,
+            },
+            '',
+        );
+    },
+
+    /**
+     * A joined device's stream is over (left, or ended for everyone): back to
+     * the app list, as the owner's Stop goes, saying @p toast when given.
+     * @param {string} [toast]
+     */
+    _leaveJoinedStream(toast) {
+        this.streamView = null;
+        this._hideRelaunchLoader();
+        StreamView.releaseSoftKeyboard();
+        iosAudioUnlock.release();
+        if (this.hostListView) this.hostListView.clearLaunching();
+        // Back already taken (popstate): its own way to the list.
+        if (this._nav.overlay === 'streaming') {
+            this._nav.overlay = null;
+            this.transition('host_list');
+            if (history.state && history.state.view === this._GUARD_PREFIX + 'streaming') {
+                history.back();
+            } else {
+                this._renderMainView();
+                history.replaceState({ view: 'hosts' }, '', '/');
+            }
+        } else if (this.state === 'launching') {
+            this.transition('app_list');
+            if (this.hostListView) this.hostListView.start();
+        }
+        if (toast) Toast.info(toast);
     },
 
     _showAppRunningDialog(host, app, runningId) {
@@ -4768,9 +4945,11 @@ export const MoonlightApp = {
             // Every key to the host in fullscreen, not only in gaming mode.
             fullscreenAllKeys: streamingSettings.fullscreen_all_keys === true,
             // The viewer's key mapping (util/KeyMapping.js), experimental: only
-            // when the host turns it on, and never a guest's.
+            // when the host turns it on, and never an invitation's guest's: a
+            // device that joined has its settings, and its mapping with them.
             keyMappings:
-                this._keyboardMappingOn === true && viewOpts.playerMode !== true
+                this._keyboardMappingOn === true &&
+                (viewOpts.playerMode !== true || viewOpts.joined === true)
                     ? loadMappings()
                     : null,
             // A guest has no settings page: only what they chose in their dialog.

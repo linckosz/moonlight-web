@@ -7,8 +7,7 @@
  * of a Stop that only left; the server's video in one line; the join window,
  * which never ends anybody's stream and asks for six digits only when the
  * server asks for its PIN; the join itself, signed and sent to the host's own
- * route; and a joined device's way back to its app list, through the tunnel
- * too.
+ * route; and the seat a joined device's stream opens on.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
@@ -20,11 +19,6 @@ vi.mock('../js/util/pairingCrypto.js', async (importOriginal) => ({
     ...(await importOriginal()),
     signBoothProof: vi.fn(async () => 'SIG'),
 }));
-const tunnel = vi.hoisted(() => ({ id: null }));
-vi.mock('../js/net/tunnelBridge.js', async (importOriginal) => ({
-    ...(await importOriginal()),
-    tunnelHostId: () => tunnel.id,
-}));
 
 import {
     idleEndBody,
@@ -35,13 +29,7 @@ import {
     serverVideoText,
 } from '../js/ui/MultiSessionText.js';
 import { showMultiSessionJoinDialog } from '../js/ui/MultiSessionJoinDialog.js';
-import {
-    backToApps,
-    guestPageAddress,
-    joinedHere,
-    rememberJoin,
-    takeAppsToast,
-} from '../js/util/JoinedSeat.js';
+import { seatTokenOf } from '../js/util/JoinedSeat.js';
 import { BackendClient } from '../js/api/BackendClient.js';
 import { signBoothProof } from '../js/util/pairingCrypto.js';
 
@@ -312,49 +300,15 @@ describe('the join', () => {
     });
 });
 
-describe("a joined device's way back", () => {
-    let assign;
-    beforeEach(() => {
-        sessionStorage.clear();
-        tunnel.id = null;
-        assign = vi.fn();
-        vi.stubGlobal('location', { assign, pathname: '/p/tok' });
-    });
-    afterEach(() => vi.unstubAllGlobals());
-
-    it('knows its own guest page, and no other', () => {
-        rememberJoin('/p/tok', 'Gaming PC');
-        expect(joinedHere('tok')).toEqual({ token: 'tok', host: 'Gaming PC' });
-        expect(joinedHere('other')).toBeNull();
-        expect(joinedHere('')).toBeNull();
-        // Nothing remembered for anything but a guest page.
-        sessionStorage.clear();
-        rememberJoin('https://elsewhere/p/tok', 'X');
-        expect(joinedHere('tok')).toBeNull();
-    });
-
-    it('goes back to the app list once, with what it has to say', () => {
-        rememberJoin('/p/tok', 'Gaming PC');
-        backToApps('multiSession.streamEndedToast');
-        expect(assign).toHaveBeenCalledWith('/');
-        expect(joinedHere('tok')).toBeNull();
-        expect(takeAppsToast()).toBe('multiSession.streamEndedToast');
-        expect(takeAppsToast()).toBe('');
-    });
-
-    it('says nothing after its own Leave', () => {
-        rememberJoin('/p/tok', 'Gaming PC');
-        sessionStorage.setItem('mw-joined-seat-toast', 'stale');
-        backToApps();
-        expect(takeAppsToast()).toBe('');
-    });
-
-    it("goes through the introduction server's address on a tunnel", () => {
-        expect(guestPageAddress('/p/tok')).toBe('/p/tok');
-        tunnel.id = 'abc123';
-        expect(guestPageAddress('/p/t%2Bk')).toBe('/abc123#t=t%2Bk');
-        rememberJoin('/p/tok', 'Gaming PC');
-        backToApps('x');
-        expect(assign).toHaveBeenCalledWith('/abc123');
+describe("a joined device's seat", () => {
+    it("reads the seat's token from the join's answer, and nothing else", () => {
+        expect(seatTokenOf('/p/tok')).toBe('tok');
+        expect(seatTokenOf('/p/t%2Bk')).toBe('t+k');
+        expect(seatTokenOf('/p/')).toBe('');
+        expect(seatTokenOf('https://elsewhere/p/tok')).toBe('');
+        expect(seatTokenOf('/apps')).toBe('');
+        expect(seatTokenOf(undefined)).toBe('');
+        // A broken escape is no token.
+        expect(seatTokenOf('/p/%E0%A4%A')).toBe('');
     });
 });

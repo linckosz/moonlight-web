@@ -115,7 +115,9 @@ export class StreamViewTouchPad {
         if (!this._stopTouchWatch) {
             this._stopTouchWatch = watchTouchEnabled((on) => this._onTouchEnabledChanged(on));
         }
-        if (!this._touchPadBtn && !this._playerMode) this._mountTouchPadButton();
+        // The owner's button, and a joined device's: an invitation's guest
+        // reaches it from its controller dialog instead.
+        if (!this._touchPadBtn && !this._guestUi) this._mountTouchPadButton();
         if (!this._touchPadHandle) this._mountTouchPadHandle();
         this._syncTouchPad();
         if (this._gamepadManager && !this._touchPadStartQueued) {
@@ -331,7 +333,7 @@ export class StreamViewTouchPad {
      * @this {StreamViewInstance}
      */
     _touchPadDialogEntry() {
-        if (!this._playerMode || !this._touchPadAvailable() || !this._gamepadManager) return null;
+        if (!this._guestUi || !this._touchPadAvailable() || !this._gamepadManager) return null;
         return {
             label: t('settings.touchPad'),
             active: this._gamepadManager.hasVirtual(),

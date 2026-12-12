@@ -660,6 +660,12 @@ export class StreamView {
         // there is no Share menu and no seamless quality switch — changing
         // resolution means leaving and rejoining.
         this._playerMode = opts.playerMode === true;
+        // A device that joined another device's stream (multi_session_enabled,
+        // issue #68) sits on a guest's seat — it leaves, never stops — and has
+        // the owner's bar and its own settings otherwise. _guestUi: an
+        // invitation's guest, with only what its join screen gave it.
+        this._joined = this._playerMode && opts.joined === true;
+        this._guestUi = this._playerMode && !this._joined;
         // ── A TV on plain HTTP (issue #42) ──────────────────────────────────
         // Signed in by the code it showed, never paired with a PIN: no browser
         // key, so no MW-BIND (the host sends it an unsigned offer). It shares
@@ -674,7 +680,7 @@ export class StreamView {
         // it costs more than 8ms per frame, measured after a 10s warm-up. The
         // owner's adaptive ladder (a share of their own frame budget) would make
         // the answer depend on the visitor's link instead of on the GPU.
-        this._enhancerProfile = this._playerMode
+        this._enhancerProfile = this._guestUi
             ? { fixedBudgetMs: 8, warmupMs: 10000, noRecovery: true }
             : {};
         /** Called when the owner ended the shared session (backend notice). */
@@ -1658,7 +1664,7 @@ export class StreamView {
             const ceiling = ladderRung(this._enhancerCeiling);
             const kind = this._enhancerCeiling.startsWith('gl-') ? 'webgl' : 'webgpu';
             const start =
-                !this._playerMode && ceiling !== 'off' ? rememberedRung(kind, ceiling) : null;
+                !this._guestUi && ceiling !== 'off' ? rememberedRung(kind, ceiling) : null;
             if (start) {
                 this._enhancerStart = start;
                 this._videoEnhancementAlgo = rendererAlgo(start.rung, kind);
@@ -4811,13 +4817,13 @@ export class StreamView {
      *
      * A <button>, not a link: this overlay is a trackpad, and its touch layer
      * lets only buttons through. It opens the page in a new tab, so the stream
-     * keeps running in this one. Never for a guest, never in booth mode,
-     * never on a phone or a tablet. Idempotent.
+     * keeps running in this one. Never for an invitation's guest, never in
+     * booth mode, never on a phone or a tablet. Idempotent.
      */
     _mountSupportButton() {
         if (
             this._supportBtn ||
-            this._playerMode ||
+            this._guestUi ||
             this._plainHttp ||
             BackendClient.adminLocked ||
             // A phone or a tablet, at any size: a finger over a game is too
@@ -4846,11 +4852,12 @@ export class StreamView {
 
     /**
      * A share guest's controller button: check the pad, remap it, or switch
-     * to another one. Guests only — the owner maps every pad from Settings —
-     * and only when the invitation allows a gamepad. Idempotent.
+     * to another one. An invitation's guests only — the owner, and a device
+     * that joined, map every pad from Settings — and only when the invitation
+     * allows a gamepad. Idempotent.
      */
     _mountGamepadButton() {
-        if (!this._playerMode || !this._gamepadAllowed || this._padBtn || !this._rootEl) return;
+        if (!this._guestUi || !this._gamepadAllowed || this._padBtn || !this._rootEl) return;
         const header = /** @type {HTMLElement | null} */ (
             this._rootEl.querySelector('.stream-header')
         );
@@ -8619,7 +8626,7 @@ export class StreamView {
     /** Keep the ladder's verdict for this device's next session (owner only:
      *  a guest's ladder follows its own fixed rule). */
     _rememberEnhancer(kind, rung, recoverAfterMs) {
-        if (this._playerMode) return;
+        if (this._guestUi) return;
         // A verdict from a rung on trial would follow the viewer back down to a
         // size where it means nothing: the memory holds no size.
         if (this.autoCeilingOnTrial && this.autoCeilingOnTrial()) return;
