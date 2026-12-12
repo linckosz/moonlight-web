@@ -1366,11 +1366,6 @@
         "refused": "Outro dispositivo ({{device}}) abriu este link com o PIN correto às {{time}} e foi recusado.",
         "appLabel": "App a compartilhar",
         "appHint": "Nada está em execução, então é o primeiro convidado a digitar o PIN que inicia este app.",
-        "feedLabel": "Imagem dos convidados",
-        "feedHint": "Uma única altura para todos os convidados, nunca acima da tela do host.",
-        "feedHintShared": "Seus convidados assistem a uma única transmissão compartilhada nesta altura, nunca acima da tela do host. Alterá-la também redimensiona a transmissão para quem já está assistindo.",
-        "feedAuto": "Auto",
-        "feedHintAuto": "Auto: a altura acompanha as telas dos seus convidados. Alterá-la corta a imagem por um ou dois segundos para quem está assistindo.",
         "noApps": "Este host ainda não tem apps para compartilhar.",
         "unavailable": "O compartilhamento de sessão não está disponível neste servidor.",
         "openFailed": "Não foi possível abrir este convite."

@@ -1366,11 +1366,6 @@
         "refused": "Ein anderes Gerät ({{device}}) hat diesen Link um {{time}} mit der richtigen PIN geöffnet und wurde abgewiesen.",
         "appLabel": "Zu teilende App",
         "appHint": "Es läuft nichts, daher startet der erste Gast, der seine PIN eingibt, diese App.",
-        "feedLabel": "Bild der Gäste",
-        "feedHint": "Eine Höhe für jeden Gast, nie über dem Bildschirm des Hosts.",
-        "feedHintShared": "Deine Gäste sehen einen gemeinsamen Stream in dieser Höhe, nie über dem Bildschirm des Hosts. Eine Änderung passt auch die Größe für diejenigen an, die bereits zusehen.",
-        "feedAuto": "Auto",
-        "feedHintAuto": "Auto: Die Höhe folgt den Bildschirmen deiner Gäste. Eine Änderung unterbricht das Bild für ein, zwei Sekunden für diejenigen, die zusehen.",
         "noApps": "Dieser Host hat noch keine Apps zum Teilen.",
         "unavailable": "Das Teilen von Sitzungen ist auf diesem Server nicht verfügbar.",
         "openFailed": "Diese Einladung konnte nicht geöffnet werden."
