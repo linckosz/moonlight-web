@@ -132,7 +132,7 @@ struct ShareRoutesDeps
 
     /// How the guests of @p hostUuid get their picture. On a native host with
     /// the shared feed switched on they all watch one encode of it, so its
-    /// height is the owner's pick (ShareManager::feedHeight), not the guest's.
+    /// height is Auto (ShareManager::feedHeight), not the guest's pick.
     /// Every other host — a native one without the feed included (issue #67):
     /// neither, each guest picks and gets a stream of their own.
     struct GuestPicture

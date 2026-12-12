@@ -85,15 +85,10 @@ public:
     static constexpr qint64 kTtlSecs = 8 * 3600;
     static bool isValidTtl(qint64 secs);
 
-    /// The height of the picture a native host's guests watch, chosen by the
-    /// owner on the board: one for every guest, since they share one feed
-    /// (plan « flux commun des invités »). Auto (kFeedAuto) or 720, 1080 or
-    /// 1440 — never above the host's own display, which the engine sees to (it
-    /// never upscales). Auto, the default (issue #67, I67-défaut A), follows
-    /// the guests' screens (SharedFeed).
+    /// The height of the picture a native host's guests watch: Auto, one for
+    /// every guest since they share one feed, following their screens
+    /// (SharedFeed) and never above the host's own display.
     static constexpr int kFeedAuto = 0;
-    static constexpr int kFeedHeight = kFeedAuto;
-    static bool isValidFeedHeight(int height);
 
     /// Between two relaunches of one guest's ladder (issue #67, step 2): the
     /// page waits longer than this between its own steps, so only a page that
@@ -303,12 +298,8 @@ public:
     /// False for a slot outside the player range.
     bool setName(int slot, const QString& name);
 
-    /// The guests' picture height: kFeedAuto until the owner picks a rung.
-    int feedHeight() const { return m_FeedHeight; }
-    /// Pick it, for every guest at once — those already watching included:
-    /// feedHeightChanged() rebuilds their feed at the new size. False for a
-    /// height not offered.
-    bool setFeedHeight(int height);
+    /// The guests' picture height: always Auto (kFeedAuto).
+    int feedHeight() const { return kFeedAuto; }
 
     /// The address a guest link of @p hostUuid carries, as the owner picked it
     /// on that host's board: "auto" until they do (LinkAddresses for the forms).
@@ -437,9 +428,6 @@ signals:
     /// keys held under the old policy are released on the way.
     void permissionsChanged(int slot, bool gamepad, bool keyboardMouse, bool hid);
 
-    /// The owner picked another height for the guests' picture.
-    void feedHeightChanged(int height);
-
     /// The stream of a joined device went down (issue #68).
     void boothGuestStreamEnded(int slot);
 
@@ -547,7 +535,6 @@ private:
     static QString sanitizeName(const QString& name);
 
     QHash<int, Slot> m_Slots;
-    int m_FeedHeight = kFeedHeight;
     /// joinIdentity → the time of that joiner's last ladder step. Not saved:
     /// a restart ends every stream anyway.
     QHash<QString, qint64> m_LadderSteps;

@@ -67,11 +67,6 @@ bool ShareManager::isValidTtl(qint64 secs)
     return false;
 }
 
-bool ShareManager::isValidFeedHeight(int height)
-{
-    return height == kFeedAuto || height == 720 || height == 1080 || height == 1440;
-}
-
 QString ShareManager::sanitizeName(const QString& name)
 {
     QString out = name.simplified();
@@ -505,16 +500,6 @@ bool ShareManager::setName(int slot, const QString& name)
     return true;
 }
 
-bool ShareManager::setFeedHeight(int height)
-{
-    if (!isValidFeedHeight(height)) return false;
-    if (m_FeedHeight == height) return true;
-    m_FeedHeight = height;
-    save();
-    emit feedHeightChanged(height);
-    return true;
-}
-
 QString ShareManager::linkAddress(const QString& hostUuid) const
 {
     return m_LinkAddress.value(hostUuid, QStringLiteral("auto"));
@@ -932,10 +917,10 @@ void ShareManager::save()
 
     QJsonObject root;
     root[QStringLiteral("slots")] = slotArray;
-    // Auto as its own key: a build from before it reads feedHeight alone, and
-    // takes the 1080 it finds there for Auto as it always took it.
-    root[QStringLiteral("feedHeight")] = m_FeedHeight == kFeedAuto ? 1080 : m_FeedHeight;
-    root[QStringLiteral("feedAuto")] = m_FeedHeight == kFeedAuto;
+    // The guests' picture is always Auto. Both keys stay for an older build
+    // reading this file: it takes feedAuto, or a bare 1080, for Auto.
+    root[QStringLiteral("feedHeight")] = 1080;
+    root[QStringLiteral("feedAuto")] = true;
     QJsonObject linkAddress;
     for (auto it = m_LinkAddress.cbegin(); it != m_LinkAddress.cend(); ++it)
         linkAddress[it.key()] = it.value();
@@ -960,15 +945,8 @@ void ShareManager::load()
 
     const qint64 now = QDateTime::currentSecsSinceEpoch();
     const QJsonObject root = doc.object();
-    // A file from before Auto (no feedAuto) wrote 1080 whether the owner had
-    // picked it or never touched the choice, its default: that one becomes
-    // Auto, the new default. 720 and 1440 were always the owner's pick, and
-    // stay it.
-    const int feedHeight = root.value(QStringLiteral("feedHeight")).toInt(1080);
-    const bool feedAuto = root.contains(QStringLiteral("feedAuto"))
-                              ? root.value(QStringLiteral("feedAuto")).toBool(true)
-                              : feedHeight != 720 && feedHeight != 1440;
-    m_FeedHeight = feedAuto || !isValidFeedHeight(feedHeight) ? kFeedAuto : feedHeight;
+    // feedHeight and feedAuto are not read: the guests' picture is Auto
+    // whatever an older build wrote there.
     const QJsonObject linkAddress = root.value(QStringLiteral("linkAddress")).toObject();
     for (auto it = linkAddress.begin(); it != linkAddress.end(); ++it) {
         const QString id = it.value().toString();

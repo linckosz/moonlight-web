@@ -318,38 +318,6 @@ bool SharedFeed::launch(bool relaunch)
     return true;
 }
 
-void SharedFeed::resize(int height)
-{
-    if (height < 0) return;
-    // The shared stream's size is the server's (applyShared), nobody's pick.
-    if (m_Spec.shared) return;
-    if (height == 0) {
-        // Auto: the feed goes where its connected guests' screens want it.
-        if (m_Spec.autoHeight) return;
-        m_Spec.autoHeight = true;
-        reconsider(true);
-        return;
-    }
-    if (height == m_Spec.height && !m_Spec.autoHeight) return;
-    // A rung of the owner's beats Auto, whatever the guests' screens (G3).
-    m_Spec.autoHeight = false;
-    m_AutoTimer.stop();
-    // The same shape, and the rate the guest profile gives a rung (main.cpp:
-    // the standard estimate for the height, halved).
-    const int was = m_Spec.height;
-    m_Spec.height = height;
-    m_Spec.width = static_cast<int>(height * m_Spec.aspectRatio + 0.5) & ~1;
-    m_Spec.bitrateKbps = qMax(
-        1000, qRound(20000.0 * (static_cast<double>(height) * height) / (1080.0 * 1080.0)) / 2);
-    if (height == was) {
-        // Back from Auto at the same height: only the rate changes, and it
-        // is not worth a cut for the guests watching; the next launch takes it.
-        return;
-    }
-    qInfo() << "[SharedFeed] the owner picked" << height << "p";
-    rebuild("the owner's pick");
-}
-
 void SharedFeed::applyShared()
 {
     m_NetTimer.stop();
@@ -395,7 +363,7 @@ void SharedFeed::applyShared()
     if (next >= 0) m_NetTimer.start(static_cast<int>(qMax<qint64>(0, next - now)));
 }
 
-void SharedFeed::reconsider(bool ownerPick)
+void SharedFeed::reconsider()
 {
     m_AutoTimer.stop();
     if (m_Spec.shared) return;
@@ -407,16 +375,15 @@ void SharedFeed::reconsider(bool ownerPick)
     }
     const mw::guestprofile::FeedTarget now{m_Spec.height, m_Spec.lan, 0};
     const mw::guestprofile::FeedTarget target =
-        mw::guestprofile::feedAutoTarget(now, guests, m_Spec.hostScreenHeight, ownerPick);
+        mw::guestprofile::feedAutoTarget(now, guests, m_Spec.hostScreenHeight, false);
     const int kbps =
         mw::guestprofile::autoBitrateKbps(target.height, m_Spec.aspectRatio, target.lan);
     if (target.height == m_Spec.height && target.lan == m_Spec.lan && kbps == m_Spec.bitrateKbps)
         return;
     // Not running, or a relaunch already due: that one takes the new spec.
     const bool live = m_Worker && !relaunchDue();
-    // One rebuild a minute at most for the whole feed (G2); the owner's own
-    // pick of Auto does not wait.
-    if (live && !ownerPick && m_LastAutoRebuild.isValid() &&
+    // One rebuild a minute at most for the whole feed (G2).
+    if (live && m_LastAutoRebuild.isValid() &&
         m_LastAutoRebuild.elapsed() < mw::guestprofile::kFeedAutoRebuildGapMs) {
         m_AutoTimer.start(static_cast<int>(mw::guestprofile::kFeedAutoRebuildGapMs -
                                            m_LastAutoRebuild.elapsed()));

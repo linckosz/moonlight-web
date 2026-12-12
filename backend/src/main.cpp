@@ -3873,12 +3873,6 @@ int main(int argc, char* argv[])
                              }
                      });
 
-    // The owner picked another height for the guests' picture: the feed they
-    // are watching is rebuilt at it, and they follow (a guest encoding on its
-    // own keeps its size until it rejoins).
-    QObject::connect(&shareManager, &ShareManager::feedHeightChanged, &sharedFeed,
-                     &SharedFeed::resize);
-
     // The share manager decided a player's stream must end (the eight hours ran
     // out, or too many wrong PINs). It knows nothing about workers — this does.
     QObject::connect(&shareManager, &ShareManager::playerMustDisconnect, qApp,
@@ -8858,23 +8852,14 @@ int main(int argc, char* argv[])
         // The owner's Auto bitrate, whole (issue #67, I67-part A): the LAN rule
         // for a guest on this machine's network — as /api/settings/streaming's
         // viewer_lan reads it for the owner's page — the Internet one for
-        // everyone else: 10 Mbps at 1080p, what the halved estimate gave every
-        // guest before, and less above it. The native host's shared feed is
-        // one picture for guests on any network, so its first guest's network
-        // cannot set it: it keeps the estimate it had, the standard one for
-        // the height, halved — on a rung the owner picked. In Auto the feed
-        // takes the owner's Auto rule too, on its guests' networks together
-        // (SharedFeed, issue #67 step 2): this is this guest's part of it.
+        // everyone else: 10 Mbps at 1080p, and less above it. The native
+        // host's shared feed takes the same Auto rule, on its guests' networks
+        // together (SharedFeed, issue #67 step 2): this is this guest's part of it.
         const bool guestOnLan = clientKind == NetClassify::Kind::Loopback ||
                                 clientKind == NetClassify::Kind::Private || clientSameNetwork;
         const bool onSharedFeed = host->backendType == NativeHostBackend::typeName() &&
                                   SharedFeed::enabled(appSettings.sharedFeedEnabled());
-        const bool feedAuto = onSharedFeed && shareManager.feedHeight() == ShareManager::kFeedAuto;
-        const int halvedKbps =
-            qRound(20000.0 * (static_cast<double>(height) * height) / (1080.0 * 1080.0)) / 2;
-        int bitrateKbps = onSharedFeed && !feedAuto
-                              ? qMax(1000, halvedKbps)
-                              : mw::guestprofile::autoBitrateKbps(height, aspectRatio, guestOnLan);
+        int bitrateKbps = mw::guestprofile::autoBitrateKbps(height, aspectRatio, guestOnLan);
         // The guest's congestion ladder (issue #67, step 2): the picture at
         // each step from this one, worked out here and sent to the page, which
         // only ever names a step back. Not on the shared feed: one picture for
@@ -9092,7 +9077,7 @@ int main(int argc, char* argv[])
             feedSpec.bitrateKbps = bitrateKbps;
             // Auto (issue #67, step 2): this guest's height is what it would
             // like, and the feed follows its guests (SharedFeed::acquire).
-            feedSpec.autoHeight = feedAuto;
+            feedSpec.autoHeight = true;
             feedSpec.wantHeight = guestAutoHeight;
             feedSpec.aspectRatio = aspectRatio;
             feedSpec.lan = guestOnLan;

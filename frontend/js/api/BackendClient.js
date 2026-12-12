@@ -807,10 +807,8 @@ export class BackendClient {
     // share; no admin key involved.
 
     /**
-     * The rows of the sharing board, and the guests' picture height for the
-     * host it was opened on (`feed_height`, with `owner_height` when that host
-     * is one whose guests get the owner's height, `shared_feed` when they share
-     * one stream of it). Without a host, the one being streamed.
+     * The rows of the sharing board for the host it was opened on. Without a
+     * host, the one being streamed.
      * @param {string} [hostUuid]
      */
     static async getShareStatus(hostUuid) {
@@ -819,14 +817,6 @@ export class BackendClient {
                 ? `/api/share/status?host=${encodeURIComponent(hostUuid)}`
                 : '/api/share/status',
         );
-    }
-    /**
-     * The guests' picture height — 720, 1080 or 1440 — for every guest at once.
-     * A shared stream already running is resized; its guests follow.
-     * @param {number} height
-     */
-    static async shareFeedHeight(height) {
-        return this.post('/api/share/feed', { height });
     }
     /**
      * The address a host's guest links carry: `auto`, `lan`, `tailscale` or

@@ -320,7 +320,8 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
         // goes — it only lets the board say so instead of letting an owner hand
         // out an address believing it is being answered.
         obj[QStringLiteral("remote_reachable")] = deps.remoteReachable && deps.remoteReachable();
-        // One height for every guest: on a native host they share one feed.
+        // How this host's guests get their picture: on a native host they
+        // share one feed, always in Auto.
         QString hostUuid = req.queryParams.value(QStringLiteral("host"));
         if (hostUuid.isEmpty() && deps.currentOwnerContext)
             hostUuid =
@@ -329,7 +330,6 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
                                                           ? deps.guestPicture(hostUuid)
                                                           : ShareRoutesDeps::GuestPicture{};
         obj[QStringLiteral("feed_height")] = share.feedHeight();
-        obj[QStringLiteral("owner_height")] = picture.ownerHeight;
         obj[QStringLiteral("shared_feed")] = picture.shared;
         // The address menu, and this host's pick. A pick whose network this PC
         // no longer has stays the pick; the board says it is missing.
@@ -357,17 +357,6 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
         if (!share.setLinkAddress(hostUuid, id)) return HttpResponse::error(400, "Unknown address");
         QJsonObject obj;
         obj[QStringLiteral("link_address")] = share.linkAddress(hostUuid);
-        return HttpResponse::json(obj);
-    });
-
-    // POST /api/share/feed — {height}: the guests' picture height, for every
-    // guest at once; a feed already running is rebuilt at the new size.
-    router->post(QStringLiteral("/api/share/feed"), [&share](const HttpRequest& req) {
-        const QJsonObject body = QJsonDocument::fromJson(req.body).object();
-        if (!share.setFeedHeight(body.value(QStringLiteral("height")).toInt()))
-            return HttpResponse::error(400, "Unsupported height");
-        QJsonObject obj;
-        obj[QStringLiteral("feed_height")] = share.feedHeight();
         return HttpResponse::json(obj);
     });
 
@@ -641,8 +630,8 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
             deps.joinTarget ? deps.joinTarget(slot) : std::pair<QString, bool>{};
         obj[QStringLiteral("app_name")] = target.first;
         obj[QStringLiteral("cold_start")] = target.second;
-        // On a native host the picture's height is the owner's, one for every
-        // guest: the page shows it instead of offering a choice.
+        // On a native host every guest watches one picture, in Auto: the page
+        // says so instead of offering a choice.
         const ShareRoutesDeps::GuestPicture picture =
             deps.guestPicture ? deps.guestPicture(share.hostForSlot(slot))
                               : ShareRoutesDeps::GuestPicture{};
@@ -736,8 +725,7 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
             // out from their screen where the host's shape is known
             // (startPlayerStream). Everything else — fps, codec, bitrate — is
             // decided there too. On a native host sharing one feed not even
-            // that: its guests watch one picture, at the height the owner
-            // picked.
+            // that: its guests watch one picture, in Auto.
             int height = mw::guestprofile::requestedRung(body);
             if (deps.guestPicture && deps.guestPicture(share.hostForSlot(slot)).ownerHeight)
                 height = share.feedHeight();

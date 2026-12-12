@@ -74,11 +74,10 @@ public:
         /// What of the host's sound its guests hear (audio_source), the same
         /// for every guest: the feed captures it once for them all.
         QString audioSource;
-        /// The owner left the height to Auto (issue #67, step 2): the feed
-        /// follows its guests' screens, and @p height is this guest's wish.
+        /// The height is Auto (issue #67, step 2): the feed follows its
+        /// guests' screens, and @p height is this guest's wish.
         bool autoHeight = false;
-        /// This guest's own Auto height, whatever the owner picked: what it
-        /// weighs once the feed is in Auto.
+        /// This guest's own Auto height: what it weighs once the feed is in Auto.
         int wantHeight = 1080;
         /// The host's shape (width / height) and this guest's network, which
         /// the feed's width and Auto bitrate follow.
@@ -155,15 +154,6 @@ public:
     /// afresh (a feed given up on is tried again).
     void reset();
 
-    /// The owner picked another height for the guests' picture. A feed with
-    /// guests on it is rebuilt at it under the same pipe — they wait for it
-    /// as for a relaunch after a death, and their decoders take the new size
-    /// on its first keyframe — the width and the rate following, as the guest
-    /// profile's do. An idle feed simply stops: the next guest starts it anew.
-    /// 0 is Auto (ShareManager::kFeedAuto): the feed goes to its connected
-    /// guests' Auto height, lower included, and follows them from then on.
-    void resize(int height);
-
     /// The browser of the guest of @p slot has its stream: in Auto, its
     /// screen counts from now on (issue #67, G1), and the feed may go up.
     void guestConnected(int slot);
@@ -202,9 +192,8 @@ private:
     void rebuild(const char* why);
     /// In Auto: where the connected guests want the feed (feedAutoTarget), and
     /// a rebuild there when it is not — at most one a minute (G2), the next
-    /// one waiting on m_AutoTimer. @p ownerPick: the owner has just picked
-    /// Auto, which may lower it and does not wait.
-    void reconsider(bool ownerPick = false);
+    /// one waiting on m_AutoTimer.
+    void reconsider();
     /// Several devices on one stream: the feed's picture from its devices'
     /// networks (an Internet one at once, back to this network's after
     /// SharedStream::kBackToLanMs with none back), rebuilt when it changes.

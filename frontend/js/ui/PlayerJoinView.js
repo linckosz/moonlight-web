@@ -469,15 +469,10 @@ export class PlayerJoinView {
         // because pressing Join then wakes a machine nobody is sitting at.
         const app = this.info.app_name || '';
         const willLaunch = this.info.cold_start === true;
-        // A native host's guests watch one picture, at the height its owner
-        // picked: nothing to choose here, only to know.
-        const fixedHeight = [720, 1080, 1440].includes(Number(this.info.feed_height))
-            ? Number(this.info.feed_height)
-            : 0;
-        // Or left to Auto, which follows the guests' screens (issue #67): this
-        // one's screen goes along with the join, and still nothing to choose.
+        // A native host's guests watch one picture, in Auto, which follows
+        // their screens (issue #67): this one's screen goes along with the
+        // join, and there is nothing to choose here, only to know.
         const feedAuto = this.info.feed_height === 0 && this.info.shared_feed === true;
-        if (fixedHeight) this._quality = fixedHeight;
         if (feedAuto) this._quality = 'auto';
 
         this._shell(`
@@ -496,11 +491,9 @@ export class PlayerJoinView {
                         : ''
                 }
                 ${
-                    fixedHeight || feedAuto
+                    feedAuto
                         ? `<p class="player-hint player-quality-fixed">${escapeHtml(
-                              feedAuto
-                                  ? t('player.qualityAutoHint')
-                                  : t('player.qualityFixed', { height: fixedHeight }),
+                              t('player.qualityAutoHint'),
                           )}</p>`
                         : `
                 <div class="player-quality">

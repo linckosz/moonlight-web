@@ -66,37 +66,29 @@ describe('PlayerJoinView on a native host', () => {
         return onJoin.mock.calls[0];
     };
 
-    it("says the owner's height instead of offering a choice", async () => {
-        await mount({ feed_height: 1440, shared_feed: true }, true);
-        expect(container.querySelector('.player-quality-btn')).toBeNull();
-        const fixed = container.querySelector('.player-quality-fixed');
-        expect(fixed.textContent).toContain('text:player.qualityFixed');
-        expect(fixed.textContent).toContain('1440');
-    });
-
-    it("joins at the owner's height, leaving the codec to the host", async () => {
-        const onJoin = await mount({ feed_height: 720, shared_feed: true }, true);
-        const [info, transportIndex, codec] = await join(onJoin);
-        expect(info.height).toBe(720);
-        expect(transportIndex).toBe(0);
-        expect(codec).toBeUndefined();
-    });
-
-    // The owner left the shared picture to Auto (issue #67, step 2): still
-    // nothing to choose, and the guest's screen goes along with the join.
-    it('joins in Auto when the owner left the shared picture to it', async () => {
+    // The shared picture is always Auto (issue #67, step 2): nothing to
+    // choose, and the guest's screen goes along with the join.
+    it('joins the shared picture in Auto, leaving the codec to the host', async () => {
         const onJoin = await mount({ feed_height: 0, shared_feed: true }, true);
         expect(container.querySelector('.player-quality-btn')).toBeNull();
         const fixed = container.querySelector('.player-quality-fixed');
         expect(fixed.textContent).toContain('text:player.qualityAutoHint');
-        const [info] = await join(onJoin);
+        const [info, transportIndex, codec] = await join(onJoin);
         expect(info.height).toBe('auto');
         expect(info).toHaveProperty('screen');
         expect(info).toHaveProperty('tv');
+        expect(transportIndex).toBe(0);
+        expect(codec).toBeUndefined();
+    });
+
+    it('takes no fixed height for the shared picture, whatever the server sends', async () => {
+        await mount({ feed_height: 1440, shared_feed: true }, true);
+        expect(container.textContent).not.toContain('text:player.qualityFixed');
+        expect(container.querySelector('.player-quality-fixed')).toBeNull();
     });
 
     it('asks for H.264 at once when this browser decodes no HEVC', async () => {
-        const onJoin = await mount({ feed_height: 1080, shared_feed: true }, false);
+        const onJoin = await mount({ feed_height: 0, shared_feed: true }, false);
         const [, , codec] = await join(onJoin);
         expect(codec).toBe('h264');
     });

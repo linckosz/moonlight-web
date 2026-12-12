@@ -109,13 +109,6 @@ describe("PlayerJoinView: a guest's Auto", () => {
         expect(selected().dataset.quality).toBe('auto');
     });
 
-    it('offers nothing where the owner set one picture for every guest', async () => {
-        const onJoin = await mount({ feed_height: 1080 });
-        expect(buttons()).toEqual([]);
-        expect(hint()).toBeNull();
-        expect((await join(onJoin)).height).toBe(1080);
-    });
-
     it('reads the screen in device pixels, held landscape', () => {
         const restore = { screen: window.screen, dpr: window.devicePixelRatio };
         Object.defineProperty(window, 'screen', {

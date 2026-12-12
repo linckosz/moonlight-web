@@ -24,6 +24,9 @@
 #include <QString>
 #include <QVector>
 
+#include <type_traits>
+#include <utility>
+
 namespace {
 
 const int kSlot = ShareManager::kFirstSlot;
@@ -656,66 +659,68 @@ void test_share_is_bound_to_its_host()
     delete restarted;
 }
 
+/// Whether ShareManager still has a way to set the guests' picture height.
+template <typename T, typename = void> struct HasFeedHeightSetter : std::false_type
+{};
+template <typename T>
+struct HasFeedHeightSetter<T, std::void_t<decltype(std::declval<T&>().setFeedHeight(1440))>>
+    : std::true_type
+{};
+
 void test_guests_picture_height()
 {
-    SECTION("share: one picture height for every guest, the owner's pick, kept");
+    SECTION("share: the guests' picture is always Auto, with nothing to set it");
+    static_assert(!HasFeedHeightSetter<ShareManager>::value,
+                  "the guests' picture height has no setter");
     ShareManager* mgr = freshManager();
-    // Auto, the default (issue #67, I67-défaut A).
     CHECK_EQ(mgr->feedHeight(), ShareManager::kFeedAuto);
-
-    QVector<int> told;
-    QObject::connect(mgr, &ShareManager::feedHeightChanged, [&told](int h) { told.append(h); });
-    // Only the heights the board offers: it arrives from a browser.
-    CHECK(!mgr->setFeedHeight(2160));
-    CHECK(!mgr->setFeedHeight(-1));
-    CHECK(!mgr->setFeedHeight(1081));
-    CHECK_EQ(mgr->feedHeight(), ShareManager::kFeedAuto);
-    CHECK(mgr->setFeedHeight(ShareManager::kFeedAuto)); // the same: nothing to rebuild
-    CHECK(told.isEmpty());
-    CHECK(mgr->setFeedHeight(720));
-    CHECK_EQ(mgr->feedHeight(), 720);
-    CHECK_EQ(told.size(), 1);
-    CHECK_EQ(told.value(0), 720);
+    CHECK(mgr->setName(kSlot, QStringLiteral("Den"))); // anything that saves
     delete mgr;
 
-    // The owner's pick outlives a restart, like the rows' own labels.
+    // What it writes reads as Auto to a build from before, too.
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+                         QStringLiteral("/share.json");
+    QFile f(path);
+    CHECK(f.open(QIODevice::ReadOnly));
+    const QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+    f.close();
+    CHECK_EQ(root.value(QStringLiteral("feedAuto")).toBool(false), true);
+    CHECK_EQ(root.value(QStringLiteral("feedHeight")).toInt(), 1080);
+
     auto* restarted = new ShareManager();
-    CHECK_EQ(restarted->feedHeight(), 720);
-    // Auto too, and a 1080 picked by hand stays 1080.
-    CHECK(restarted->setFeedHeight(ShareManager::kFeedAuto));
-    delete restarted;
-    restarted = new ShareManager();
     CHECK_EQ(restarted->feedHeight(), ShareManager::kFeedAuto);
-    CHECK(restarted->setFeedHeight(1080));
-    delete restarted;
-    restarted = new ShareManager();
-    CHECK_EQ(restarted->feedHeight(), 1080);
     delete restarted;
 }
 
-void test_guests_picture_height_from_before_auto()
+void test_guests_picture_height_from_any_file()
 {
-    SECTION("share: a file from before Auto keeps 720 and 1440, and its 1080 is Auto");
+    SECTION("share: any feedHeight a file holds, valid or not, reads as Auto");
     const QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
                          QStringLiteral("/share.json");
-    const auto written = [&path](int height) {
+    const auto written = [&path](const QJsonObject& extra) {
+        QJsonObject root{{QStringLiteral("slots"), QJsonArray()}};
+        for (auto it = extra.begin(); it != extra.end(); ++it)
+            root.insert(it.key(), it.value());
         QFile f(path);
         if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
-        f.write(QJsonDocument(QJsonObject{{QStringLiteral("slots"), QJsonArray()},
-                                          {QStringLiteral("feedHeight"), height}})
-                    .toJson());
+        f.write(QJsonDocument(root).toJson());
         return true;
     };
-    for (const int h : {720, 1440}) {
-        CHECK(written(h));
-        auto* mgr = new ShareManager();
-        CHECK_EQ(mgr->feedHeight(), h);
-        delete mgr;
-    }
-    // 1080 was written whether the owner picked it or never touched the
-    // choice: the new default it is.
-    for (const int h : {1080, 2160, 0}) {
-        CHECK(written(h));
+    const QList<QJsonObject> files{
+        {{QStringLiteral("feedHeight"), 720}},
+        {{QStringLiteral("feedHeight"), 1440}},
+        {{QStringLiteral("feedHeight"), 1440}, {QStringLiteral("feedAuto"), false}},
+        {{QStringLiteral("feedHeight"), 1080}},
+        {{QStringLiteral("feedHeight"), 2160}},
+        {{QStringLiteral("feedHeight"), -1}},
+        {{QStringLiteral("feedHeight"), 1e12}},
+        {{QStringLiteral("feedHeight"), QStringLiteral("1440")}},
+        {{QStringLiteral("feedHeight"), QJsonArray{1440}}},
+        {{QStringLiteral("feedAuto"), QStringLiteral("no")}},
+        {},
+    };
+    for (const QJsonObject& extra : files) {
+        CHECK(written(extra));
         auto* mgr = new ShareManager();
         CHECK_EQ(mgr->feedHeight(), ShareManager::kFeedAuto);
         delete mgr;
@@ -1207,7 +1212,7 @@ void run_share_manager_tests()
     test_clear_secrets_are_memory_only();
     test_share_is_bound_to_its_host();
     test_guests_picture_height();
-    test_guests_picture_height_from_before_auto();
+    test_guests_picture_height_from_any_file();
     test_guest_ladder_steps_once_a_minute();
     test_guest_ladder_steps_stay_in_their_row();
     test_link_address_is_per_host_and_kept();

@@ -27,7 +27,6 @@ vi.mock('../js/api/BackendClient.js', () => ({
         shareDeactivate: vi.fn(async () => ({})),
         shareTtl: vi.fn(async () => ({})),
         shareRename: vi.fn(async () => ({})),
-        shareFeedHeight: vi.fn(async (height) => ({ feed_height: height })),
         shareLinkAddress: vi.fn(async (host, id) => ({ link_address: id })),
     },
 }));
@@ -729,88 +728,20 @@ describe('ShareBoard', () => {
             vi.useRealTimers();
         }
     });
-    // A native host's guests watch one picture: its height is one choice for
-    // the whole board, never a row's (two rows, two heights, one stream).
-    it('offers one picture height for every guest on a native host', async () => {
-        await openBoard([slot(2), slot(3), slot(4)], undefined, {
-            feed_height: 1080,
-            owner_height: true,
-            shared_feed: true,
-        });
-        expect(BackendClient.getShareStatus).toHaveBeenCalledWith('h');
-        const buttons = document.querySelectorAll('.share-board-feed .share-feed-btn');
-        // Auto first (issue #67), then the rungs.
-        expect([...buttons].map((b) => b.textContent)).toEqual([
-            'sharing.feedAuto',
-            '720p',
-            '1080p',
-            '1440p',
-        ]);
-        expect(document.querySelector('.share-feed-btn.is-selected').textContent).toBe('1080p');
-        // Only one, above the rows: no row carries a height of its own.
-        expect(document.querySelectorAll('.share-board-feed').length).toBe(1);
-        expect(document.querySelector('.share-player .share-feed-btn')).toBeNull();
-        expect(document.querySelector('.share-board-feed').textContent).toContain(
-            'sharing.feedHintShared',
-        );
-
-        buttons[1].dispatchEvent(new Event('click'));
-        await vi.waitFor(() => expect(BackendClient.shareFeedHeight).toHaveBeenCalledWith(720));
-        await vi.waitFor(() =>
-            expect(document.querySelector('.share-feed-btn.is-selected').textContent).toBe('720p'),
-        );
-    });
-
-    it('puts the height back when the backend refuses it', async () => {
-        await openBoard([slot(2), slot(3), slot(4)], undefined, {
-            feed_height: 1080,
-            owner_height: true,
-        });
-        BackendClient.shareFeedHeight.mockRejectedValueOnce(new Error('400'));
-        document.querySelectorAll('.share-feed-btn')[3].dispatchEvent(new Event('click'));
-        await vi.waitFor(() => expect(BackendClient.shareFeedHeight).toHaveBeenCalledWith(1440));
-        await vi.waitFor(() =>
-            expect(document.querySelector('.share-feed-btn.is-selected').textContent).toBe('1080p'),
-        );
-    });
-
-    // Auto, the default (issue #67, I67-défaut A): the board says what it
-    // follows and what changing it costs those watching.
-    it('offers Auto first, picked by default, with its own line', async () => {
-        await openBoard([slot(2), slot(3), slot(4)], undefined, {
-            feed_height: 0,
-            owner_height: true,
-            shared_feed: true,
-        });
-        const selected = document.querySelector('.share-feed-btn.is-selected');
-        expect(selected.textContent).toBe('sharing.feedAuto');
-        expect(selected.getAttribute('aria-pressed')).toBe('true');
-        const note = document.querySelector('.share-board-feed .share-board-note').textContent;
-        expect(note).toContain('sharing.feedHintAuto');
-        expect(note).not.toContain('sharing.feedHintShared');
-
-        document.querySelectorAll('.share-feed-btn')[2].dispatchEvent(new Event('click'));
-        await vi.waitFor(() => expect(BackendClient.shareFeedHeight).toHaveBeenCalledWith(1080));
-        await vi.waitFor(() =>
-            expect(document.querySelector('.share-board-feed').textContent).toContain(
-                'sharing.feedHintShared',
-            ),
-        );
-        document.querySelectorAll('.share-feed-btn')[0].dispatchEvent(new Event('click'));
-        await vi.waitFor(() => expect(BackendClient.shareFeedHeight).toHaveBeenCalledWith(0));
-        await vi.waitFor(() =>
-            expect(document.querySelector('.share-feed-btn.is-selected').textContent).toBe(
-                'sharing.feedAuto',
-            ),
-        );
-    });
-
-    it('leaves the height to each guest elsewhere', async () => {
-        await openBoard([slot(2), slot(3), slot(4)], undefined, {
-            feed_height: 1080,
-            owner_height: false,
-        });
-        expect(document.querySelector('.share-board-feed')).toBeNull();
+    // A native host's guests watch one picture, always in Auto: the board
+    // offers no height for it, on any host, and never writes one.
+    it('offers no picture height for the guests, even on a native host', async () => {
+        for (const data of [
+            { feed_height: 0, owner_height: true, shared_feed: true },
+            { feed_height: 1080, owner_height: true, shared_feed: true },
+            { feed_height: 1080, owner_height: false },
+        ]) {
+            await openBoard([slot(2), slot(3), slot(4)], undefined, data);
+            expect(document.querySelector('.share-board-feed')).toBeNull();
+            expect(document.querySelector('.share-feed-btn')).toBeNull();
+            expect(document.body.textContent).not.toContain('sharing.feed');
+            board.close();
+        }
     });
 
     // multi_session_enabled (issue #68): a device that joined the stream itself

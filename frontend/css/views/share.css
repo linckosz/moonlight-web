@@ -175,38 +175,10 @@
     border-bottom: 1px solid var(--border-1);
 }
 
-/* The guests' picture height: one choice for the whole board — a native
-   host's guests watch one shared stream — under the app picker. */
-.share-board-feed {
-    padding: 4px 2px 10px;
-    border-bottom: 1px solid var(--border-1);
-}
-
 /* Which address the host's guest links carry: Automatic, the LAN, Tailscale. */
 .share-board-address {
     padding: 4px 2px 10px;
     border-bottom: 1px solid var(--border-1);
-}
-
-.share-feed-choice {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-
-.share-feed-btn {
-    padding: 6px 14px;
-    font-size: 13px;
-    color: var(--text-2);
-    background: var(--surface-2);
-    border: 1px solid var(--border-1);
-    cursor: pointer;
-}
-
-.share-feed-btn.is-selected {
-    color: var(--on-accent);
-    background: var(--accent-1);
-    border-color: var(--accent-1);
 }
 
 .share-app-select {
