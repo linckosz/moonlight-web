@@ -169,10 +169,11 @@ add_subdirectory(third_party/moonlight-common-c)
 # fork: each is applied to the submodule's working tree at configure time, once
 # (a patch that already reverses cleanly is left alone). A later patch may rewrite
 # lines an earlier one wrote, and the earlier one then no longer reverses on a tree
-# holding both: REQUIRED_BY names that later patch, and if it reverses, both are in.
+# holding both: REQUIRED_BY names the later patches, and if one of them reverses, the earlier
+# one is in.
 find_package(Git REQUIRED)
 function(mw_apply_patch dir patch)
-    cmake_parse_arguments(PARSE_ARGV 2 ARG "" "REQUIRED_BY" "")
+    cmake_parse_arguments(PARSE_ARGV 2 ARG "" "" "REQUIRED_BY")
     set(patches "${CMAKE_CURRENT_SOURCE_DIR}/third_party/patches")
     # The checks below mean something only in the submodule's own repository. A
     # submodule never checked out is a plain folder inside ours: git then reads the
@@ -268,7 +269,7 @@ mw_apply_patch("${MW_LIBJUICE_DIR}" libjuice-ice-tcp-passive.patch
                REQUIRED_BY libjuice-ice-mux.patch)
 mw_apply_patch("${CMAKE_CURRENT_SOURCE_DIR}/third_party/libdatachannel"
                libdatachannel-ice-tcp-passive.patch
-               REQUIRED_BY libdatachannel-ice-mux.patch)
+               REQUIRED_BY libdatachannel-ice-mux.patch libdatachannel-ice-credentials.patch)
 # A datagram longer than libjuice's read buffer: Windows reports it as an error,
 # other systems cut it short. With this one libjuice drops it there too.
 mw_apply_patch("${MW_LIBJUICE_DIR}" libjuice-udp-long-datagram.patch)
@@ -282,10 +283,12 @@ mw_apply_patch("${MW_LIBJUICE_DIR}" libjuice-ice-mux.patch)
 # And the way to it through libdatachannel: rtc::Configuration::iceSharedSockets
 # gives a PeerConnection's agent such sockets, with ICE credentials of its own.
 mw_apply_patch("${CMAKE_CURRENT_SOURCE_DIR}/third_party/libdatachannel"
-               libdatachannel-ice-mux.patch)
+               libdatachannel-ice-mux.patch
+               REQUIRED_BY libdatachannel-ice-credentials.patch)
 # rtc::Configuration::iceUfrag and icePwd: every agent takes the ICE credentials the server draws
 # (mw::ice::newCredentials). A pair that is not valid refuses the connection. After the patch
-# above: it writes next to its lines.
+# above: it rewrites lines next to those of the two libdatachannel patches above, hence
+# REQUIRED_BY there. It does not apply without them.
 mw_apply_patch("${CMAKE_CURRENT_SOURCE_DIR}/third_party/libdatachannel"
                libdatachannel-ice-credentials.patch)
 # No socket or pipe of libjuice passes to a process the program starts: created closed at exec,
