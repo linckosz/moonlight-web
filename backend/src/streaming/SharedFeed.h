@@ -18,7 +18,6 @@
 #pragma once
 
 #include "StreamWorkerHost.h"
-#include "../server/MultiSessionVideo.h"
 #include "../server/SharedStream.h"
 
 #include <QByteArray>
@@ -91,8 +90,9 @@ public:
         /// heights or the owner's rung. @p lan is then this device's network as
         /// AuthManager::fromThisLan read it on the request that opened its stream.
         bool shared = false;
-        /// server.json's video, validated (MultiSessionVideo::fixed).
-        MultiSessionVideo::Video base;
+        /// The owner's stream on that screen as it started (its size;
+        /// SharedStream::ownerBase), the host's own when none streams.
+        SharedStream::Base base;
 
         /// In Auto, every guest of the display shares the feed whatever its
         /// own height; on a rung, those at that height do. And only those who
@@ -142,9 +142,11 @@ public:
      * of @p hostUuid / @p appId, whatever its picture (OwnerFeed): it gets its
      * own token, the same one while it holds it. A rider keeps the feed from
      * its idle stop, and counts for nothing else — not for Auto, the wishes
-     * or the network. False when no shared feed of that app runs.
+     * or the network. False when no shared feed of that app runs, and when
+     * the owner's browser decodes no HEVC (@p h264) while the feed carries
+     * it: the feed then goes H.264, as for such a guest.
      */
-    bool join(const QString& hostUuid, int appId, int slot, Ticket& out);
+    bool join(const QString& hostUuid, int appId, int slot, Ticket& out, bool h264 = false);
 
     /// The guest or rider of @p slot is gone (or never made it in): its token
     /// is withdrawn. The last one leaving stops the feed after kIdleStopMs.

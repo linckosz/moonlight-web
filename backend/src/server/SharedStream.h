@@ -17,15 +17,13 @@
 
 #pragma once
 
-#include "server/MultiSessionVideo.h"
-#include "streaming/StreamConfig.h"
-
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QList>
 #include <QString>
 #include <QtGlobal>
 
 #include <algorithm>
-#include <optional>
 
 /**
  * One video stream per app with several devices on it (multi_session_enabled,
@@ -168,39 +166,98 @@ inline bool hasGuest(const QList<Streamer>& streamers)
     return owner < 0 ? !streamers.isEmpty() : streamers.size() > 1;
 }
 
-/**
- * The codec of the shared stream: the one server.json names, else H.264, like
- * the Performance preset; HEVC on the native host when HDR is asked, since
- * H.264 carries no HDR. @p named is a value server.json was checked for
- * (MultiSessionVideo::fixed: known codecs only), never one a browser sent.
- */
-inline VideoCodec codec(std::optional<VideoCodec> named, bool nativeHost, bool hdr)
+/// An owner's page that decodes no HEVC asks for the shared feed in H.264
+/// ("feed_codec": "h264", that exact string): anything else asks nothing.
+inline bool asksH264(const QJsonValue& feedCodec)
 {
-    if (named && *named != VideoCodec::Auto) return *named;
-    return nativeHost && hdr ? VideoCodec::HEVC : VideoCodec::H264;
+    return feedCodec.isString() && feedCodec.toString() == QLatin1String("h264");
+}
+
+/**
+ * The feed's codec as a device comes to it. A feed carries HEVC, and H.264
+ * once a device on it decodes no HEVC: a running feed in HEVC that such a
+ * device comes to switches once for everyone (ToH264: retired, its devices
+ * back on the new one), and stays H.264 until it stops. Anything else keeps
+ * it as it is.
+ */
+enum class FeedCodec
+{
+    Keep,
+    ToH264
+};
+
+inline FeedCodec feedCodecFor(bool feedRunning, bool feedH264, bool deviceAsksH264)
+{
+    return feedRunning && !feedH264 && deviceAsksH264 ? FeedCodec::ToH264 : FeedCodec::Keep;
+}
+
+/// What the shared stream starts from (ownerBase), and the administrator's
+/// ceilings it is held to after its own (withLimits).
+struct Base
+{
+    /// Lines of the picture; 0, the host's own.
+    int height = 0;
+    /// A width of its own; 0, from the height and the host's shape.
+    int width = 0;
+    /// Frames a second; 0, the ceiling's.
+    int fps = 0;
+    /// max_allowed_stream_height and _width, max_allowed_frame_rate and
+    /// max_allowed_bitrate (in kbps); 0, none.
+    int maxHeight = 0;
+    int maxWidth = 0;
+    int maxFps = 0;
+    int maxKbps = 0;
+};
+
+/**
+ * Where the shared stream starts: the owner's stream as it runs, its size
+ * (SessionPool::Slot, the administrator's ceilings held already); 0 where it
+ * has none, the host's own. Nothing else of the owner's: the shared stream's
+ * codec, frame rate, bitrate and picture are its own (capped, bitrateKbps,
+ * feedVideo).
+ */
+inline Base ownerBase(int height, int width)
+{
+    Base b;
+    b.height = height;
+    b.width = width;
+    return b;
+}
+
+/// @p base with the administrator's ceilings (AppSettings::StreamLimits: 0,
+/// none; a negative one counts as none).
+inline Base withLimits(Base base, int maxHeight, int maxWidth, int maxFps, int maxKbps)
+{
+    base.maxHeight = std::max(maxHeight, 0);
+    base.maxWidth = std::max(maxWidth, 0);
+    base.maxFps = std::max(maxFps, 0);
+    base.maxKbps = std::max(maxKbps, 0);
+    return base;
 }
 
 /**
  * The bitrate of the shared stream: the automatic one for its size (@p autoKbps,
  * GuestProfile::autoBitrateKbps) taken to two thirds, like the Performance
- * preset; never above a bitrate server.json fixes (@p fixedKbps).
+ * preset; never above the administrator's (@p maxKbps, 0 for none).
  */
-inline int bitrateKbps(int autoKbps, std::optional<int> fixedKbps)
+inline int bitrateKbps(int autoKbps, int maxKbps = 0)
 {
-    const int performance = static_cast<int>(static_cast<qint64>(autoKbps) * 2 / 3);
-    return fixedKbps && *fixedKbps > 0 ? std::min(performance, *fixedKbps) : performance;
+    const int performance = static_cast<int>(static_cast<qint64>(std::max(autoKbps, 0)) * 2 / 3);
+    return maxKbps > 0 ? std::min(performance, maxKbps) : performance;
 }
 
 /**
- * @p base (the owner's video, server.json's values over it) held to the shared
- * stream's ceilings: 1200 lines on this network, 768 with a device on the
- * Internet, at the same shape; 60 frames a second, "Auto" (0) taken as 60. A
- * custom width follows its height. Codec and bitrate are left to the caller
- * (codec, bitrateKbps); the administrator's max_allowed_* apply after this.
+ * @p base (the owner's, ownerBase) held to the shared stream's ceilings: 1200
+ * lines on this network, 768 with a device on the Internet, at the same shape;
+ * 60 frames a second, "Auto" (0) taken as 60; then to the administrator's
+ * height and frame rate (withLimits). A custom width follows its height. Any
+ * value: one out of reason is the default, never past a ceiling. The width
+ * limit and the bitrate are left to the caller (feedPicture, bitrateKbps).
  */
-inline MultiSessionVideo::Video capped(MultiSessionVideo::Video base, bool internet)
+inline Base capped(Base base, bool internet)
 {
-    const int maxHeight = internet ? kInternetMaxHeight : kLanMaxHeight;
+    int maxHeight = internet ? kInternetMaxHeight : kLanMaxHeight;
+    if (base.maxHeight > 0) maxHeight = std::max(std::min(maxHeight, base.maxHeight), 2);
     if (base.width < 0) base.width = 0;
     if (base.height <= 0) {
         // No height: no width either, the host's shape at the ceiling.
@@ -218,40 +275,53 @@ inline MultiSessionVideo::Video capped(MultiSessionVideo::Video base, bool inter
     base.width &= ~1;
     base.height = std::max(base.height & ~1, 2);
     base.fps = base.fps <= 0 ? kMaxFps : std::min(base.fps, kMaxFps);
+    if (base.maxFps > 0) base.fps = std::min(base.fps, base.maxFps);
     return base;
-}
-
-/// The bitrate server.json fixes for the shared stream, none when it leaves it
-/// to Auto.
-inline std::optional<int> fixedKbps(const MultiSessionVideo::Video& base)
-{
-    if (base.bitrateAuto || base.bitrateKbps <= 0) return std::nullopt;
-    return base.bitrateKbps;
 }
 
 /// The picture of the native host's shared feed (one encode for every device
 /// on the app): @p base under the ceilings, its width from the host's shape
-/// (@p aspectRatio) when it names none. The feed carries H.264 or HEVC only:
-/// HEVC when that is the codec, H.264 for anything else.
+/// (@p aspectRatio) when it names none, then held to the administrator's
+/// width at the same shape.
 struct FeedPicture
 {
     int width = 0;
     int height = 0;
-    bool h264 = true;
+    int fps = kMaxFps;
 };
 
-inline FeedPicture feedPicture(const MultiSessionVideo::Video& base, bool internet,
-                               double aspectRatio)
+inline FeedPicture feedPicture(const Base& base, bool internet, double aspectRatio)
 {
-    const MultiSessionVideo::Video v = capped(base, internet);
+    const Base v = capped(base, internet);
     // A shape out of reason is the usual one.
     if (!(aspectRatio >= 0.25 && aspectRatio <= 4.0)) aspectRatio = 16.0 / 9.0;
     FeedPicture p;
     p.height = v.height;
     p.width = v.width > 0 ? v.width : static_cast<int>(v.height * aspectRatio + 0.5) & ~1;
     p.width = std::max(p.width, 2);
-    p.h264 = codec(v.codec, true, false) != VideoCodec::HEVC;
+    if (base.maxWidth > 0 && p.width > base.maxWidth) {
+        const int maxWidth = std::max(base.maxWidth & ~1, 2);
+        p.height =
+            std::max(static_cast<int>(static_cast<qint64>(p.height) * maxWidth / p.width) & ~1, 2);
+        p.width = maxWidth;
+    }
+    p.fps = v.fps;
     return p;
+}
+
+/**
+ * The video keys of the feed worker's launch (SharedFeed): its picture and
+ * frame rate, its bitrate, and H.264 or HEVC. Nothing more: the feed is 8-bit
+ * SDR 4:2:0 whatever the owner streams (the worker's HDR and 4:4:4 stay off),
+ * and no device's own choice reaches it.
+ */
+inline QJsonObject feedVideo(const FeedPicture& picture, int bitrateKbps, bool h264)
+{
+    return QJsonObject{{QStringLiteral("width"), picture.width},
+                       {QStringLiteral("height"), picture.height},
+                       {QStringLiteral("fps"), picture.fps},
+                       {QStringLiteral("bitrateKbps"), bitrateKbps},
+                       {QStringLiteral("h264"), h264}};
 }
 
 /**

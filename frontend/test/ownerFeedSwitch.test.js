@@ -3,6 +3,17 @@
  * GPLv3 — see repository LICENSE.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+// What this browser decodes, as each test sets it.
+const decode = vi.hoisted(() => ({ hevc: true, failed: false }));
+vi.mock('../js/util/BrowserDetect.js', async (importOriginal) => ({
+    ...(await importOriginal()),
+    hevcClientDecodes: vi.fn(async () => decode.hevc),
+}));
+vi.mock('../js/util/CodecAuto.js', async (importOriginal) => ({
+    ...(await importOriginal()),
+    hevcFailedHere: vi.fn(() => decode.failed),
+}));
+
 import { MoonlightApp } from '../js/app.js';
 import { BackendClient } from '../js/api/BackendClient.js';
 
@@ -101,6 +112,47 @@ describe("the host's word on the owner's stream", () => {
         expect(standby._fedLeg).toBe(true);
         clearTimeout(MoonlightApp._standbyTimer);
         MoonlightApp._standbyTimer = null;
+    });
+});
+
+describe("the owner's standby on a native host's shared stream", () => {
+    /** The body of the standby the switch asks for, on @p backendType. */
+    async function standbyAsked(backendType) {
+        MoonlightApp.streamView = view();
+        MoonlightApp._lastStreamHost = { uuid: 'h', backendType };
+        MoonlightApp._lastStreamApp = { id: 7 };
+        MoonlightApp._lastStreamingSettings = { video_codec: 'hevc' };
+        MoonlightApp._activeSlot = 0;
+        const launch = vi
+            .spyOn(BackendClient, 'launchApp')
+            .mockResolvedValue({ status: 'dual_unavailable' });
+        await MoonlightApp._seamlessRelaunch(0, { feedSwitch: true });
+        expect(launch).toHaveBeenCalledTimes(1);
+        return launch.mock.calls[0][2];
+    }
+
+    afterEach(() => {
+        decode.hevc = true;
+        decode.failed = false;
+    });
+
+    it('asks for H.264 when this browser decodes no HEVC', async () => {
+        decode.hevc = false;
+        expect((await standbyAsked('native')).feed_codec).toBe('h264');
+    });
+
+    it('asks for H.264 where HEVC failed before', async () => {
+        decode.failed = true;
+        expect((await standbyAsked('native')).feed_codec).toBe('h264');
+    });
+
+    it('asks nothing of a browser that decodes HEVC', async () => {
+        expect(await standbyAsked('native')).not.toHaveProperty('feed_codec');
+    });
+
+    it('asks nothing of another host, which has no shared stream', async () => {
+        decode.hevc = false;
+        expect(await standbyAsked('sunshine')).not.toHaveProperty('feed_codec');
     });
 });
 

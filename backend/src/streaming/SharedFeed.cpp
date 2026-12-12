@@ -63,14 +63,9 @@ bool SharedFeed::enabled(bool setting)
 #endif
 }
 
-bool SharedFeed::acquire(const Spec& asked, int slot, Ticket& out)
+bool SharedFeed::acquire(const Spec& spec, int slot, Ticket& out)
 {
     if (m_Failed) return false;
-    // The shared stream's codec is the server's, fixed for the feed's life: a
-    // guest that decodes no HEVC still takes it to H.264 (below).
-    Spec spec = asked;
-    if (spec.shared)
-        spec.h264 = spec.h264 || SharedStream::feedPicture(spec.base, false, spec.aspectRatio).h264;
     // Its wish, not yet weighed: only once its browser has the stream (G1).
     // On the shared stream its network is read once, by the request that
     // opened its stream: a later rung of the same slot does not change it.
@@ -112,13 +107,15 @@ bool SharedFeed::acquire(const Spec& asked, int slot, Ticket& out)
             return false;
         }
         stopWorker();
-    } else if (m_Worker && spec.h264 && !m_Spec.h264) {
+    } else if (SharedStream::feedCodecFor(m_Worker, m_Spec.h264, spec.h264) ==
+               SharedStream::FeedCodec::ToH264) {
         // A guest whose browser decodes no HEVC: the whole feed goes H.264,
         // which every browser decodes, and stays there until it stops — never
         // two feeds. The guests already on it are told by the feed itself;
         // their pages come back the way a codec fallback does, into the new
-        // one. One keyframe for everyone, once.
-        if (!others.isEmpty()) {
+        // one. One keyframe for everyone, once. The owner on it is told the
+        // same way, and comes back on an encoder of its own.
+        if (!others.isEmpty() || !m_Riders.isEmpty()) {
             qInfo() << "[SharedFeed] slot" << slot << "decodes no HEVC — the feed goes H.264,"
                     << others.size() << "guest(s) on it rejoin";
             retireForCodec(QStringLiteral("h264"));
@@ -171,13 +168,23 @@ bool SharedFeed::acquire(const Spec& asked, int slot, Ticket& out)
     return true;
 }
 
-bool SharedFeed::join(const QString& hostUuid, int appId, int slot, Ticket& out)
+bool SharedFeed::join(const QString& hostUuid, int appId, int slot, Ticket& out, bool h264)
 {
     // A running shared feed of that very app, not given up on, and not between
     // two workers: anything else, the owner keeps its own encoder.
     if (!m_Worker || m_Failed || relaunchDue() || !m_Spec.shared || hostUuid.isEmpty() ||
         m_Spec.hostUuid != hostUuid || m_Spec.appId != appId || m_Guests.contains(slot))
         return false;
+    // An owner whose browser decodes no HEVC: the feed goes H.264 as it does
+    // for such a guest (acquire) — its guests come back into the new one —
+    // and the owner keeps its own encoder this time; the switch asks again
+    // later, onto a feed it decodes.
+    if (SharedStream::feedCodecFor(true, m_Spec.h264, h264) == SharedStream::FeedCodec::ToH264) {
+        qInfo() << "[SharedFeed] the owner decodes no HEVC — the feed goes H.264,"
+                << m_Guests.size() << "guest(s) on it rejoin";
+        retireForCodec(QStringLiteral("h264"));
+        return false;
+    }
     m_Riders.insert(slot);
     m_IdleTimer.stop();
     out.pipe = m_Pipe;
@@ -270,11 +277,15 @@ bool SharedFeed::launch(bool relaunch)
     cfg[QStringLiteral("displayKey")] = NativeHostBackend::displayKeyForApp(m_Spec.appId, &why);
     if (!why.isEmpty())
         qWarning() << "[SharedFeed] no display for app" << m_Spec.appId << ":" << why;
-    cfg[QStringLiteral("width")] = m_Spec.width;
-    cfg[QStringLiteral("height")] = m_Spec.height;
-    cfg[QStringLiteral("fps")] = 60;
-    cfg[QStringLiteral("bitrateKbps")] = m_Spec.bitrateKbps;
-    cfg[QStringLiteral("h264")] = m_Spec.h264;
+    // 60 frames a second, or the administrator's rate on the shared stream
+    // (its base; any other feed's holds no limit).
+    SharedStream::FeedPicture picture;
+    picture.width = m_Spec.width;
+    picture.height = m_Spec.height;
+    picture.fps = SharedStream::capped(m_Spec.base, false).fps;
+    const QJsonObject video = SharedStream::feedVideo(picture, m_Spec.bitrateKbps, m_Spec.h264);
+    for (auto it = video.begin(); it != video.end(); ++it)
+        cfg.insert(it.key(), it.value());
     cfg[QStringLiteral("feedPipe")] = m_Pipe;
     // Each slot's own token (never logged); later ones go by grant/revoke.
     QJsonObject tokens;
@@ -334,7 +345,7 @@ void SharedFeed::applyShared()
         SharedStream::feedPicture(m_Spec.base, internet, m_Spec.aspectRatio);
     const int kbps = SharedStream::bitrateKbps(
         mw::guestprofile::autoBitrateKbps(p.height, m_Spec.aspectRatio, !internet),
-        SharedStream::fixedKbps(m_Spec.base));
+        m_Spec.base.maxKbps);
     if (p.height != m_Spec.height || p.width != m_Spec.width || kbps != m_Spec.bitrateKbps ||
         internet == m_Spec.lan) {
         m_Spec.height = p.height;

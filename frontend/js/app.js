@@ -5975,6 +5975,11 @@ export const MoonlightApp = {
         // change must not start a second launch on the same slot.
         this._standbyLaunching = true;
         try {
+            // A standby that may ride a native host's shared stream (HEVC): a
+            // browser that decodes no HEVC says so, and the stream goes H.264
+            // before it rides (the host asks again once it has).
+            if (host.backendType === 'native' && (hevcFailedHere() || !(await hevcClientDecodes())))
+                settings.feed_codec = 'h264';
             result = await BackendClient.launchApp(host.uuid, app.id, settings);
         } catch (err) {
             this._standbyLaunching = false;

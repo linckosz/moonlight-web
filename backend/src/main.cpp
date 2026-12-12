@@ -114,7 +114,7 @@
 #include "server/RequestGuard.h"
 #include "server/IdleSweep.h"
 #include "server/MultiSessionEnd.h"
-#include "server/MultiSessionVideo.h"
+#include "server/SharedStream.h"
 #include "server/MultiSessionGate.h"
 #include "server/MultiSessionPin.h"
 #include "server/OwnerFeed.h"
@@ -3643,6 +3643,7 @@ int main(int argc, char* argv[])
         sl.streamOwner = StreamOwner{};
         sl.screenKey.clear();
         sl.appId = 0;
+        sl.videoHeight = sl.videoWidth = 0;
         if (onVirtualDisplay) VirtualDisplayJob::instance().releaseSoon();
         if (g_RestoreKeptSoon && !VirtualDisplayJob::keptDisplay().isEmpty())
             g_RestoreKeptSoon(kKeptReleaseGraceMs);
@@ -4689,14 +4690,11 @@ int main(int argc, char* argv[])
         const NvComputer* host = computerManager.getHost(hostUuid);
         return host ? host->backendType : QString();
     };
-    // The owner of the stream a guest's seat on @p hostUuid shows, on the
-    // screen @p screen that @p appId captures (MultiSessionGate::streamOwnerOf):
-    // the owner streaming that screen now, else the owner who left it to its
-    // guests, else the seat's own.
-    const auto guestStreamOwner = [&g_Pool, &heldStreams, &shareManager,
-                                   isOwnerSlot](const QString& hostUuid, const QString& screen,
-                                                int appId, int seat) {
-        StreamOwner streaming;
+    // The owner's slot streaming the screen @p screen that @p appId captures
+    // on @p hostUuid now, -1 when none: never another host's, nor another
+    // screen's.
+    const auto streamingOwnerSlot = [&g_Pool, isOwnerSlot](const QString& hostUuid,
+                                                           const QString& screen, int appId) {
         for (int i = 0; i < g_Pool.size(); ++i) {
             const SessionPool::Slot& sl = g_Pool.at(i);
             if (!isOwnerSlot(i) || !g_Pool.live(i) || sl.hostUuid != hostUuid) continue;
@@ -4705,9 +4703,19 @@ int main(int argc, char* argv[])
             if (!screen.isEmpty() &&
                 !MultiSessionGate::sameScreen(sl.appId, sl.screenKey, appId, screen))
                 continue;
-            streaming = sl.owner;
-            break;
+            return i;
         }
+        return -1;
+    };
+    // The owner of the stream a guest's seat on @p hostUuid shows, on the
+    // screen @p screen that @p appId captures (MultiSessionGate::streamOwnerOf):
+    // the owner streaming that screen now, else the owner who left it to its
+    // guests, else the seat's own.
+    const auto guestStreamOwner = [&g_Pool, &heldStreams, &shareManager,
+                                   streamingOwnerSlot](const QString& hostUuid,
+                                                       const QString& screen, int appId, int seat) {
+        const int owner = streamingOwnerSlot(hostUuid, screen, appId);
+        const StreamOwner streaming = owner >= 0 ? g_Pool.at(owner).owner : StreamOwner{};
         return MultiSessionGate::streamOwnerOf(streaming, heldStreams.ownerOf(hostUuid, screen),
                                                shareManager.seatOwner(seat));
     };
@@ -5358,64 +5366,24 @@ int main(int argc, char* argv[])
         // The browser sends its per-browser preferences (from localStorage)
         // alongside the launch request. These override AppSettings defaults
         // for this session only.
-        //
-        // With several devices on the stream (multi_session_enabled, issue
-        // #68), the video is the server's instead: server.json's, the same for
-        // every device (MultiSessionVideo.h), whatever the launch asks for but
-        // a codec simpler to decode. It is asked below as a launch of its own,
-        // with no box, no floor and no rate of the device's screen, and the
-        // administrator's ceilings hold it like any other.
-        const QJsonObject serverFile = req.multiSession ? appSettings.readAll() : QJsonObject();
-        const std::optional<MultiSessionVideo::Video> msVideo =
-            MultiSessionVideo::forLaunch(req.multiSession, serverFile, body);
-        QJsonObject msAsk;
-        if (msVideo) {
-            qInfo() << "[Session] multi-session: the server's video";
-            for (const QString& key : msVideo->rejected)
-                qInfo().noquote() << "[Session] multi-session: server.json's" << key
-                                  << "is out of bounds, its default instead";
-            const VideoCodec fileCodec = MultiSessionVideo::fixed(serverFile).codec;
-            if (msVideo->codec != fileCodec)
-                qInfo().noquote() << "[Session] multi-session: the device decodes"
-                                  << MultiSessionVideo::codecName(msVideo->codec) << "for"
-                                  << MultiSessionVideo::codecName(fileCodec);
-            msAsk["video_codec"] = MultiSessionVideo::codecName(msVideo->codec);
-            msAsk["stream_height"] = msVideo->height;
-            // A custom size states its own shape; otherwise the one server.json
-            // names, else the host's as this server last learnt it.
-            msAsk["stream_aspect"] =
-                msVideo->width > 0
-                    ? QStringLiteral("%1:%2").arg(msVideo->width).arg(msVideo->height)
-                : !msVideo->aspect.isEmpty()
-                    ? msVideo->aspect
-                    : g_HostAspect.value(host->uuid, QStringLiteral("auto"));
-            msAsk["stream_fps"] = msVideo->fps;
-            msAsk["stream_bitrate_auto"] = msVideo->bitrateAuto;
-            if (!msVideo->bitrateAuto) msAsk["stream_bitrate"] = msVideo->bitrateKbps;
-        }
-        // The launch's video: the device's, or the server's above.
-        const QJsonObject& videoAsk = msVideo ? msAsk : body;
-
         VideoCodec reqCodec = appSettings.videoCodec();
-        if (videoAsk.contains("video_codec"))
-            reqCodec = AppSettings::videoCodecFromString(videoAsk["video_codec"].toString());
+        if (body.contains("video_codec"))
+            reqCodec = AppSettings::videoCodecFromString(body["video_codec"].toString());
 
         bool reqGamingMode =
             body.contains("gaming_mode") ? body["gaming_mode"].toBool() : appSettings.gamingMode();
 
-        int reqBitrate =
-            videoAsk.contains("stream_bitrate") && videoAsk["stream_bitrate"].toInt() > 0
-                ? videoAsk["stream_bitrate"].toInt()
-                : appSettings.streamBitrate();
+        int reqBitrate = body.contains("stream_bitrate") && body["stream_bitrate"].toInt() > 0
+                             ? body["stream_bitrate"].toInt()
+                             : appSettings.streamBitrate();
 
         // Height 0 is "the display's own size", which only the native host can
         // answer (SessionConfig::height); asked of any other host it is the
         // default, since GameStream needs a size on the wire. The browser's
         // "Same as the remote PC" sends it only to a native host anyway.
-        int reqHeight = videoAsk.contains("stream_height") && videoAsk["stream_height"].toInt() > 0
-                            ? videoAsk["stream_height"].toInt()
-                        : videoAsk["stream_height"].isDouble() &&
-                                videoAsk["stream_height"].toInt() == 0 &&
+        int reqHeight = body.contains("stream_height") && body["stream_height"].toInt() > 0
+                            ? body["stream_height"].toInt()
+                        : body["stream_height"].isDouble() && body["stream_height"].toInt() == 0 &&
                                 backendType == QStringLiteral("native")
                             ? 0
                             : appSettings.streamHeight();
@@ -5431,8 +5399,8 @@ int main(int argc, char* argv[])
         // last-resort net for a backend that does report one — on Sunshine it
         // falls through to 16:9.
         QString reqAspect =
-            videoAsk.contains("stream_aspect") && !videoAsk["stream_aspect"].toString().isEmpty()
-                ? videoAsk["stream_aspect"].toString()
+            body.contains("stream_aspect") && !body["stream_aspect"].toString().isEmpty()
+                ? body["stream_aspect"].toString()
                 : appSettings.streamAspect();
         double aspect = 16.0 / 9.0;
         if (reqAspect.contains(':')) {
@@ -5453,15 +5421,15 @@ int main(int argc, char* argv[])
         // browser's "Same as your device" and "Custom" resolutions; absent
         // (an older frontend, a fixed rung) → today's reading. Every other
         // host gets the explicit width and height above regardless.
-        bool reqFitBox = videoAsk["stream_fit_box"].toBool(false);
-        const bool reqAllowUpscale = reqFitBox && videoAsk["stream_allow_upscale"].toBool(false);
+        bool reqFitBox = body["stream_fit_box"].toBool(false);
+        const bool reqAllowUpscale = reqFitBox && body["stream_allow_upscale"].toBool(false);
         // "Match my screen": the native host puts its display in that very
         // mode for the session, when its driver lists one.
-        const bool reqMatchDisplay = reqFitBox && videoAsk["stream_match_display"].toBool(false);
+        const bool reqMatchDisplay = reqFitBox && body["stream_match_display"].toBool(false);
         // …and the box it fits instead (Auto's) when it cannot. Bounded like a
         // custom size; 0 = fit the request itself.
-        const auto boxSide = [&videoAsk](const char* key) {
-            const int v = videoAsk[QLatin1String(key)].toInt(0);
+        const auto boxSide = [&body](const char* key) {
+            const int v = body[QLatin1String(key)].toInt(0);
             return v >= AppSettings::kCustomSizeMin && v <= AppSettings::kCustomSizeMax ? v & ~1
                                                                                         : 0;
         };
@@ -5509,9 +5477,8 @@ int main(int argc, char* argv[])
                                     : "");
         if (reqMinFrameH > 0)
             qInfo() << "[Session] Floor:" << reqMinFrameH << "lines at the display's shape";
-        // Players joining this host's share inherit it (see g_HostAspect): the
-        // shape a device measured, never the server's own video.
-        if (!msVideo && reqAspect.contains(':')) g_HostAspect[host->uuid] = reqAspect;
+        // Players joining this host's share inherit it (see g_HostAspect).
+        if (reqAspect.contains(':')) g_HostAspect[host->uuid] = reqAspect;
 
         // The client's own screen, in whole frames per second: 59 940 mHz is
         // 60, 164 800 is 165 (the browser measures it unrounded — see
@@ -5521,14 +5488,14 @@ int main(int argc, char* argv[])
             const int hz = (milliHz + 500) / 1000;
             return hz < 24 ? 24 : hz > 240 ? 240 : hz;
         };
-        const int reqClientFps = clientFps(videoAsk["client_refresh_mhz"].toInt(0));
+        const int reqClientFps = clientFps(body["client_refresh_mhz"].toInt(0));
 
         // Frame rate. 0 — "Auto", the default — is the client's own screen
         // rate: one frame per refresh of the screen the stream lands on, no
         // more (wasted) and no less (judder). A client that measured nothing,
         // or an older one that sends no rate at all, streams at 60.
-        int reqFps = videoAsk.contains("stream_fps") ? videoAsk["stream_fps"].toInt()
-                                                     : appSettings.streamFps();
+        int reqFps =
+            body.contains("stream_fps") ? body["stream_fps"].toInt() : appSettings.streamFps();
         if (reqFps <= 0) reqFps = reqClientFps > 0 ? reqClientFps : 60;
 
         // The ceiling the browser states when the rate above is ITS choice and
@@ -5539,7 +5506,7 @@ int main(int argc, char* argv[])
         // and a 144 Hz panel would answer an Auto 120 with 144. Absent — an
         // older frontend, a rate the viewer named — means no ceiling, and the
         // alignment keeps the freedom it was designed with.
-        int reqFpsCeiling = qMax(0, videoAsk["stream_fps_max"].toInt(0));
+        int reqFpsCeiling = qMax(0, body["stream_fps_max"].toInt(0));
 
         // The administrator's frame rate: the stream's, and the ceiling the
         // native host's alignment may not cross either.
@@ -5561,24 +5528,10 @@ int main(int argc, char* argv[])
         // then util/AutoBitrate.js), and nothing is taken here. A bitrate the
         // viewer set is theirs, under the administrator's own ceiling like
         // everything else.
-        const bool reqBitrateAuto = videoAsk.contains("stream_bitrate_auto")
-                                        ? videoAsk["stream_bitrate_auto"].toBool(true)
+        const bool reqBitrateAuto = body.contains("stream_bitrate_auto")
+                                        ? body["stream_bitrate_auto"].toBool(true)
                                         : appSettings.streamBitrateAuto();
-        if (msVideo && reqBitrateAuto) {
-            // The server's automatic bitrate, for the size streamed once the
-            // ceilings held it: the rule the owner's page and the guests' take
-            // (GuestProfile::autoBitrateKbps), on this device's network.
-            const NetClassify::Kind kind = streamClientKind(req);
-            const bool lan = kind == NetClassify::Kind::Loopback ||
-                             kind == NetClassify::Kind::Private ||
-                             streamClientSameNetwork(req, kind, {routerPorts.publicIp()});
-            const double shape = reqHeight > 0 && reqWidth > 0
-                                     ? static_cast<double>(reqWidth) / reqHeight
-                                     : 16.0 / 9.0;
-            reqBitrate = mw::guestprofile::autoBitrateKbps(reqHeight, shape, lan);
-            qInfo() << "[Session] multi-session: automatic bitrate" << reqBitrate << "kbps"
-                    << (lan ? "(LAN)" : "(Internet)");
-        } else if (reqBitrateAuto && !body["power_save"].toBool(false)) {
+        if (reqBitrateAuto && !body["power_save"].toBool(false)) {
             double ratio = 1.0;
             if (reqFps < fpsAsked) ratio *= double(reqFps) / fpsAsked;
             if (pixelsAsked > 0 && pixelsLimited > 0 && pixelsLimited < pixelsAsked)
@@ -5596,15 +5549,11 @@ int main(int argc, char* argv[])
             reqBitrate = limits.bitrateMbps * 1000;
         }
 
-        // With several devices on the stream, HDR and 4:4:4 are server.json's,
-        // which a device may only turn off (MultiSessionVideo::forLaunch).
-        bool reqYuv444 = msVideo                               ? msVideo->yuv444
-                         : body.contains("chroma_444_enabled") ? body["chroma_444_enabled"].toBool()
-                                                               : appSettings.chroma444Enabled();
+        bool reqYuv444 = body.contains("chroma_444_enabled") ? body["chroma_444_enabled"].toBool()
+                                                             : appSettings.chroma444Enabled();
 
-        bool reqHdr = msVideo                        ? msVideo->hdr
-                      : body.contains("hdr_enabled") ? body["hdr_enabled"].toBool()
-                                                     : appSettings.hdrEnabled();
+        bool reqHdr =
+            body.contains("hdr_enabled") ? body["hdr_enabled"].toBool() : appSettings.hdrEnabled();
 
         // Mobile clients request lower-bandwidth audio (10ms Opus frames).
         bool reqLowAudio = body.contains("low_audio") && body["low_audio"].toBool();
@@ -5614,17 +5563,14 @@ int main(int argc, char* argv[])
         const bool reqMic = body["mic_enabled"].toBool(false);
 
         // Mute host PC speakers while streaming (localAudioPlayMode). Default true.
-        // The host's, with several devices on the stream: server.json's.
-        bool reqMuteHost = msVideo                            ? msVideo->muteHostAudio
-                           : body.contains("mute_host_audio") ? body["mute_host_audio"].toBool()
-                                                              : appSettings.muteHostAudio();
+        bool reqMuteHost = body.contains("mute_host_audio") ? body["mute_host_audio"].toBool()
+                                                            : appSettings.muteHostAudio();
 
         // Which sound the stream carries: the browser's choice, else the host's
-        // default; server.json's alone with several devices on the stream.
+        // default.
         const QString reqAudioSource =
-            streamableAudioSource(msVideo                         ? msVideo->audioSource
-                                  : body.contains("audio_source") ? body["audio_source"].toString()
-                                                                  : appSettings.audioSource());
+            streamableAudioSource(body.contains("audio_source") ? body["audio_source"].toString()
+                                                                : appSettings.audioSource());
 
         // Video enhancement (WebGPU): the browser renders via canvas, so when it
         // is on the transport negotiation must avoid webrtc-media (<video>).
@@ -5826,10 +5772,10 @@ int main(int argc, char* argv[])
         // frames ride the audio road (ultra-lan-poc.md §6.41), and it codes
         // 8-bit SDR only: no HDR asked. A bench's own native_tuning and
         // rtp_video still come after.
-        const bool nativePyrowave =
-            backendType == QStringLiteral("native") &&
-            MultiSessionVideo::ultraCodec(msVideo, body) == QLatin1String("pyrowave") &&
-            internalTransport == QLatin1String("webrtc") && NativeHostBackend::pyrowaveSupported();
+        const bool nativePyrowave = backendType == QStringLiteral("native") &&
+                                    body["ultra_codec"].toString() == QLatin1String("pyrowave") &&
+                                    internalTransport == QLatin1String("webrtc") &&
+                                    NativeHostBackend::pyrowaveSupported();
         QString nativeTuningSpec = appSettings.nativeTuning();
         QString rtpVideoSpec = appSettings.rtpVideo();
         if (nativePyrowave) {
@@ -6370,6 +6316,10 @@ int main(int argc, char* argv[])
                                         live.owner, live.clientUniqueId, live.sessionToken},
                                        wants);
             }
+            // Read only for a standby that may ride, and only ever toward
+            // H.264: a page that decodes no HEVC (SharedFeed::join).
+            const bool ownerFeedH264 =
+                ownerMayRide && SharedStream::asksH264(body.value(QStringLiteral("feed_codec")));
             // Whether it did ride: the page's answer says so (a boolean).
             auto ownerFed = std::make_shared<bool>(false);
             // Held by both handlers below rather than read back from the slot:
@@ -6806,6 +6756,7 @@ int main(int argc, char* argv[])
                         sl.screenKey.clear();
                         sl.coopSessionId.clear();
                         sl.appId = 0;
+                        sl.videoHeight = sl.videoWidth = 0;
                     }
                     // The last stream on "MoonlightWeb Virtual Display" turns
                     // it off again — after a grace, so a reload comes back to
@@ -6828,7 +6779,7 @@ int main(int argc, char* argv[])
             auto startWorker = [worker, respond, standby, reqSlot, appId, &g_Pool,
                                 &g_LastStandbyStartMs, hostUuidCopy, uid, sessionToken, streamOwner,
                                 virtualStream, signInReservationId, &heldStreams, ownerMayRide,
-                                ownerFed, &sharedFeed, &ownerRiders, streamId,
+                                ownerFeedH264, ownerFed, &sharedFeed, &ownerRiders, streamId,
                                 ownerBackend = host->backendType](QJsonObject cfg) {
                 // Quitting: no new worker (common/QuitSignals.h).
                 if (mw::quitting()) return;
@@ -6849,7 +6800,7 @@ int main(int argc, char* argv[])
                         sharedFeed.release(reqSlot);
                     }
                     SharedFeed::Ticket ticket;
-                    if (sharedFeed.join(hostUuidCopy, appId, reqSlot, ticket)) {
+                    if (sharedFeed.join(hostUuidCopy, appId, reqSlot, ticket, ownerFeedH264)) {
                         QJsonObject fed = cfg;
                         fed["feedPipe"] = ticket.pipe;
                         fed["feedToken"] = QString::fromLatin1(ticket.token);
@@ -6912,6 +6863,9 @@ int main(int argc, char* argv[])
                 sl.sessionToken = sessionToken;
                 sl.owner = streamOwner;
                 sl.appId = appId;
+                // As the worker was told: the ceilings held already.
+                sl.videoHeight = cfg["height"].toInt(0);
+                sl.videoWidth = cfg["width"].toInt(0);
                 sl.screenKey = captureKeyFor(ownerBackend, appId);
                 // An owner's stream on that screen again: the note of a stream
                 // left to its guests there goes (MultiSessionGate::HeldStreams).
@@ -8648,7 +8602,7 @@ int main(int argc, char* argv[])
                                    &dropPendingHostCancel, &releaseGuestHoleSoon, &keepGuestHole,
                                    &g_PlayerRetiring, &g_StreamEnds, &sharedFeed, &historyBegin,
                                    &historyEnd, &startsInFlight, &startsInFlightSeq,
-                                   &guestStreamOwner,
+                                   &guestStreamOwner, &streamingOwnerSlot,
                                    &heldStreams](int slot, int height, QString aspect,
                                                  ShareManager::Permissions perms,
                                                  QString serverHost, int transportIndex,
@@ -9089,13 +9043,22 @@ int main(int argc, char* argv[])
             // The guests' sound, as each guest's own session takes it.
             feedSpec.audioSource = streamableAudioSource(appSettings.audioSource());
             // Several devices on one stream (multi_session_enabled, issue #68):
-            // the feed is the app's one stream, at server.json's video (checked
-            // against its bounds) under the shared stream's ceilings. This
-            // device's network is the authentication's own rule, read on this
-            // request: never anything its browser says.
+            // the feed is the app's one stream, at the size of the owner's
+            // stream on that screen (none streaming: the host's own) under the
+            // shared stream's ceilings. This device's network is the
+            // authentication's own rule, read on this request: never anything
+            // its browser says.
             if (req.multiSession) {
                 feedSpec.shared = true;
-                feedSpec.base = MultiSessionVideo::fixed(appSettings.readAll());
+                const int owner =
+                    streamingOwnerSlot(hostUuid, captureKeyFor(host->backendType, appId), appId);
+                // The administrator's ceilings hold it too, after its own.
+                const AppSettings::StreamLimits limits = appSettings.streamLimits();
+                feedSpec.base = SharedStream::withLimits(
+                    owner >= 0 ? SharedStream::ownerBase(g_Pool.at(owner).videoHeight,
+                                                         g_Pool.at(owner).videoWidth)
+                               : SharedStream::ownerBase(0, 0),
+                    limits.height, limits.width, limits.fps, limits.bitrateMbps * 1000);
                 feedSpec.lan = AuthManager::fromThisLan(req);
             }
         }
@@ -9228,6 +9191,7 @@ int main(int argc, char* argv[])
                     sl.screenKey.clear();
                     sl.coopSessionId.clear();
                     sl.appId = 0;
+                    sl.videoHeight = sl.videoWidth = 0;
                     // Off the shared feed — this slot's, not a newer join's
                     // on it: the last guest leaving stops the feed soon.
                     sharedFeed.release(slot);
@@ -9293,6 +9257,7 @@ int main(int argc, char* argv[])
             sl.clientUniqueId = uid;
             sl.hostUuid = hostUuidCopy;
             sl.appId = appId;
+            sl.videoHeight = sl.videoWidth = 0;
             // Whose stream this seat shows, for the multi-session gate: it stays
             // that owner's once the owner has left it to the guests, and so does
             // the screen's, for a guest whose seat starts after.

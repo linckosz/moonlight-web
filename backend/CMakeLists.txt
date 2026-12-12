@@ -885,7 +885,6 @@ if(MW_BUILD_TESTS)
         tests/test_join_routes.cpp
         tests/test_multi_session_gate.cpp
         tests/test_multi_session_end.cpp
-        tests/test_multi_session_video.cpp
         tests/test_shared_stream.cpp
         tests/test_owner_feed.cpp
         tests/test_idle_sweep.cpp

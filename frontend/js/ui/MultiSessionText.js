@@ -119,32 +119,3 @@ export function leftStreamText(result) {
     if (!Number.isInteger(n) || n < 1) return t('multiSession.leftOthers');
     return n === 1 ? t('multiSession.leftOne') : t('multiSession.leftMany', { count: n });
 }
-
-/** The codecs by the names a person reads. */
-export const CODEC_NAMES = { h264: 'H.264', hevc: 'HEVC', av1: 'AV1' };
-
-/**
- * The server's video for every device on one stream (multi_session_video,
- * GET /api/settings/streaming), in one line: "1080p · 60 fps · H.264 ·
- * automatic bitrate".
- * @param {any} video
- * @returns {string}
- */
-export function serverVideoText(video) {
-    const v = video || {};
-    const parts = [];
-    const width = Number(v.stream_width) || 0;
-    const height = Number(v.stream_height) || 0;
-    if (width > 0 && height > 0) parts.push(`${width}×${height}`);
-    else if (height > 0) parts.push(`${height}p`);
-    const fps = Number(v.stream_fps) || 0;
-    if (fps > 0) parts.push(t('settings.fpsSuffix', { fps }));
-    parts.push(CODEC_NAMES[v.video_codec] || CODEC_NAMES.h264);
-    const kbps = Number(v.stream_bitrate) || 0;
-    parts.push(
-        v.stream_bitrate_auto === false && kbps > 0
-            ? `${Math.round(kbps / 1000)} ${t('settings.bitrateUnit')}`
-            : t('multiSession.bitrateAuto'),
-    );
-    return parts.join(' · ');
-}

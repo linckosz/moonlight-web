@@ -4,7 +4,7 @@
  *
  * Several devices on one stream (multi_session_enabled, issue #68), the page's
  * side. Pinned down: the words of a refused join, of a stream nobody used and
- * of a Stop that only left; the server's video in one line; the join window,
+ * of a Stop that only left; the join window,
  * which never ends anybody's stream and asks for six digits only when the
  * server asks for its PIN; the join itself, signed and sent to the host's own
  * route; and the seat a joined device's stream opens on.
@@ -26,7 +26,6 @@ import {
     joinErrorText,
     joinedEndToast,
     leftStreamText,
-    serverVideoText,
 } from '../js/ui/MultiSessionText.js';
 import { showMultiSessionJoinDialog } from '../js/ui/MultiSessionJoinDialog.js';
 import { seatTokenOf } from '../js/util/JoinedSeat.js';
@@ -128,36 +127,6 @@ describe('a Stop that only left the stream', () => {
     it('says nothing for a Stop that ended the stream', () => {
         for (const answer of [undefined, null, {}, { status: 'quit' }, { left: 'true' }])
             expect(leftStreamText(answer)).toBe('');
-    });
-});
-
-describe("the server's video in one line", () => {
-    it('names the size, the rate, the codec and the bitrate', () => {
-        expect(
-            serverVideoText({
-                video_codec: 'h264',
-                stream_height: 1080,
-                stream_width: 0,
-                stream_fps: 60,
-                stream_bitrate_auto: true,
-                stream_bitrate: 0,
-            }),
-        ).toBe('1080p · settings.fpsSuffix {"fps":60} · H.264 · multiSession.bitrateAuto');
-        expect(
-            serverVideoText({
-                video_codec: 'av1',
-                stream_height: 1440,
-                stream_width: 2560,
-                stream_fps: 120,
-                stream_bitrate_auto: false,
-                stream_bitrate: 40000,
-            }),
-        ).toBe('2560×1440 · settings.fpsSuffix {"fps":120} · AV1 · 40 settings.bitrateUnit');
-        // Whatever else: the server's defaults read as H.264 and its own bitrate.
-        expect(serverVideoText({ video_codec: 'pyrowave' })).toBe(
-            'H.264 · multiSession.bitrateAuto',
-        );
-        expect(serverVideoText(null)).toBe('H.264 · multiSession.bitrateAuto');
     });
 });
 
