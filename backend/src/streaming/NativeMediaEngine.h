@@ -19,6 +19,7 @@
 
 #include "FrameSentSink.h"
 #include "IMediaEngine.h"
+#include "NativeTouch.h"
 
 #include "mw/native/FpsStep.h"
 #include "mw/native/HidPassthrough.h"
@@ -294,6 +295,8 @@ public:
     void sendMouseHScroll(short scrollAmount) override;
     bool supportsPen() const override;
     void sendPen(const PenEvent& event) override;
+    bool supportsTouch() const override;
+    void sendTouch(const TouchMessage& message) override;
     void sendControllerArrival(uint8_t controllerNumber, uint16_t activeGamepadMask, uint8_t type,
                                bool hasRumble) override;
     void sendControllerState(short controllerNumber, short activeGamepadMask, int buttonFlags,
@@ -582,6 +585,11 @@ private:
     /// never falls between a pen event and its record.
     std::mutex m_PenMutex;
     PenHostState m_Pen;
+
+    /// The page's fingers as the host was told about them (NativeTouch.h):
+    /// open while the session takes input, every contact cancelled by the
+    /// watchdog and at stop, never resumed.
+    NativeTouchForward m_Touch;
 
     std::atomic<bool> m_Connected{false};
 

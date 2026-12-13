@@ -80,6 +80,7 @@ if(WIN32)
         src/input/windows/Win32Input.cpp
         src/input/windows/WinTextKeys.cpp
         src/input/windows/WinPen.cpp
+        src/input/windows/WinTouch.cpp
         src/input/windows/VigemGamepad.cpp
         third_party/vigem-client/src/ViGEmClient.cpp
         src/encode/windows/NvencApi.cpp
@@ -579,6 +580,8 @@ if(MW_BUILD_TESTS)
         tests/test_wheel_carry.cpp
         tests/test_pen_track.cpp
         tests/test_win_pen.cpp
+        tests/test_touch_track.cpp
+        tests/test_win_touch.cpp
         tests/test_uinput_pen.cpp
         tests/test_natural_scroll.cpp
         tests/test_xkb_text_map.cpp

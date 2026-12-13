@@ -277,6 +277,11 @@ public:
     /// a platform, or an input path, that has no pen to make.
     virtual bool takesPen() { return false; }
 
+    /// Whether this session injects fingers as a touch screen's contacts
+    /// (InputEvent::Type::Touch). Valid after a successful start(); false on
+    /// a platform, or an input path, that has no touch screen to make.
+    virtual bool takesTouch() { return false; }
+
     /// Whether to draw the mouse pointer into the encoded picture.
     ///
     /// True — the default — burns it in, which is what a client that cannot

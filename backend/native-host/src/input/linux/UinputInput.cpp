@@ -914,6 +914,9 @@ void UinputInput::inject(const InputEvent& event)
     case Type::ControllerState:
     case Type::ControllerRemoval: break;
     case Type::Pen: injectPenLocked(event); break;
+    // takesTouch() is false on this sink, so the page keeps its fingers as
+    // the mouse and none is sent here.
+    case Type::Touch: break;
     }
 }
 

@@ -160,6 +160,13 @@ public:
     /// the page keeps its pen as a finger or the mouse. A sink that says false
     /// ignores pen events. Serialised against inject() like the setters.
     virtual bool takesPen() { return false; }
+
+    /// Whether this sink injects InputEvent::Type::Touch as a touch screen's
+    /// contacts. Answered once the sink has started, and from then on for the
+    /// session: a sink whose OS cannot make a touch screen says false and the
+    /// page keeps its fingers as the mouse. A sink that says false ignores
+    /// touch events. Serialised against inject() like the setters.
+    virtual bool takesTouch() { return false; }
 };
 
 } // namespace mw::native::input

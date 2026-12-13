@@ -202,6 +202,13 @@ QString encoderLabel(const mw::native::SessionInfo& info)
 
 NativeMediaEngine::NativeMediaEngine(QObject* parent)
     : IMediaEngine(parent)
+    , m_Touch(
+          [this](const mw::native::InputEvent& event) {
+              if (m_Session) m_Session->sendInput(event);
+          },
+          [this](bool anyDown) {
+              if (m_Watchdog) m_Watchdog->noteTouch(anyDown);
+          })
 {
     // Route the engine's logging into ours once, so a native session explains
     // itself in the same log file as everything else.
@@ -261,6 +268,8 @@ NativeMediaEngine::NativeMediaEngine(QObject* parent)
         for (const PenEvent& e : m_Pen.lift())
             m_Session->sendInput(nativePenEvent(e));
     };
+    // Contacts still down are cancelled, never resumed (NativeTouch.h).
+    sink.cancelTouch = [this]() { m_Touch.cancelAll(); };
     m_Watchdog = new InputWatchdog(std::move(sink), this);
 }
 
@@ -531,6 +540,7 @@ void NativeMediaEngine::startCapture(const StartParams& params)
 
     const mw::native::SessionInfo& info = m_Session->info();
     m_NegotiatedVideoFormat.store(formatFromSession(info), std::memory_order_release);
+    m_Touch.open();
     m_Connected.store(true, std::memory_order_release);
 
     // The feed worker: what its subscribers join, before its first picture.
@@ -643,6 +653,7 @@ void NativeMediaEngine::startSubscriber(const StartParams& params)
             Qt::QueuedConnection);
     });
 
+    m_Touch.open();
     m_Connected.store(true, std::memory_order_release);
     qInfo().noquote() << "[NativeMediaEngine] streaming" << describeSession();
     emit connectionStarted();
@@ -964,6 +975,10 @@ void NativeMediaEngine::stopConnection()
         m_Hid.reset();
     }
     if (!m_Session) return;
+    // Contacts still down are cancelled while the session still takes them
+    // (#70), as on the GameStream path, and nothing more goes: the record
+    // then knows, so a page that carries on starts new contacts.
+    m_Touch.close();
     m_Connected.store(false, std::memory_order_release);
     m_Session->stop();
     const mw::native::Session::CaptureHoldStatus hold = m_Session->captureHold();
@@ -1515,6 +1530,17 @@ void NativeMediaEngine::sendPen(const PenEvent& event)
     for (const PenEvent& e : m_Pen.apply(event))
         m_Session->sendInput(nativePenEvent(e));
     m_Watchdog->notePen(m_Pen.down());
+}
+
+bool NativeMediaEngine::supportsTouch() const
+{
+    // As the pen's: the sink knows once the session has started.
+    return m_Connected.load(std::memory_order_acquire) && m_Session && m_Session->takesTouch();
+}
+
+void NativeMediaEngine::sendTouch(const TouchMessage& message)
+{
+    m_Touch.message(message);
 }
 
 namespace {

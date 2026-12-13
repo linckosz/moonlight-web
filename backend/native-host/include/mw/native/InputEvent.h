@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 
@@ -67,6 +68,11 @@ struct InputEvent
         /// (fields under "Pen" below). Sent only to a host whose sink takes
         /// one (IInputSink::takesPen); every other sink ignores it.
         Pen,
+        /// Fingers as a touch screen's (issue #70): one page message, up to
+        /// ten contacts (fields under "Touch" below). Sent only to a host
+        /// whose sink takes touch (IInputSink::takesTouch); every other sink
+        /// ignores it.
+        Touch,
     };
 
     Type type = Type::KeyDown;
@@ -179,6 +185,36 @@ struct InputEvent
     /// unknown, or neither.
     uint8_t penTilt = kPenTiltUnknown;
     uint16_t penRotation = kPenRotationUnknown;
+
+    // ── Touch ────────────────────────────────────────────────────────────────
+    /// What one contact did in this message. Each contact has its own: the
+    /// engine turns a second down on a contact already down into a move, so
+    /// one message may hold both. The sink checks them again (TouchTrack).
+    enum class TouchPhase : uint8_t
+    {
+        Down,
+        Move,
+        Up,
+        Cancel,
+    };
+    /// Contacts at once, and the highest id plus one: the page numbers its
+    /// fingers 0..9.
+    static constexpr uint8_t kTouchContacts = 10;
+    struct TouchPoint
+    {
+        TouchPhase phase = TouchPhase::Move;
+        uint8_t id = 0;
+        /// Position as a fraction (0..1) of the captured display, as for the
+        /// pen: the platform layer maps it onto the display.
+        float x = 0.0f;
+        float y = 0.0f;
+        /// 0..1; 0 when the browser does not know it.
+        float pressure = 0.0f;
+    };
+    /// How many of @ref touches this message uses, 1..kTouchContacts. A fixed
+    /// array rather than a vector: what the page sends never sizes anything.
+    uint8_t touchCount = 0;
+    std::array<TouchPoint, kTouchContacts> touches{};
 
     // ── Lock keys ────────────────────────────────────────────────────────────
     bool numLock = false;

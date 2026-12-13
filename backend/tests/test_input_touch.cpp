@@ -8,6 +8,7 @@
  */
 #include "test_framework.h"
 #include "streaming/InputMessageCodec.h"
+#include "streaming/NativeTouch.h"
 #include "streaming/TouchInput.h"
 
 #include <QJsonArray>
@@ -15,7 +16,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <limits>
+#include <vector>
 
 namespace {
 
@@ -362,5 +365,162 @@ void run_input_touch_tests()
         CHECK(!host.anyDown());
         CHECK(sizeof(TouchHostState) < 512);
         CHECK(sizeof(TouchMessage) < 512);
+    }
+
+    // ── The native host (NativeTouch.h) ─────────────────────────────────────
+    using NativeEvent = mw::native::InputEvent;
+    using NativePhase = mw::native::InputEvent::TouchPhase;
+    const auto messageOf = [](uint8_t type, std::initializer_list<TouchEvent> points) {
+        TouchMessage m;
+        m.eventType = type;
+        for (TouchEvent p : points) {
+            p.eventType = type;
+            m.points[static_cast<size_t>(m.count++)] = p;
+        }
+        return m;
+    };
+
+    // One event per page message, the contacts whole; the watchdog's cancel
+    // once per contact; and nothing at all once the session stops (SR, c2).
+    {
+        std::vector<NativeEvent> sent;
+        std::vector<bool> noted;
+        NativeTouchForward forward([&](const NativeEvent& e) { sent.push_back(e); },
+                                   [&](bool down) { noted.push_back(down); });
+
+        // Closed until the session takes input.
+        forward.message(messageOf(Touch::kDown, {contact(Touch::kDown, 0)}));
+        forward.cancelAll();
+        CHECK(sent.empty());
+
+        forward.open();
+        forward.message(messageOf(
+            Touch::kDown, {contact(Touch::kDown, 0, 0.2f, 0.3f), contact(Touch::kDown, 1)}));
+        CHECK_EQ(sent.size(), size_t(1));
+        CHECK(sent[0].type == NativeEvent::Type::Touch);
+        CHECK_EQ(sent[0].touchCount, uint8_t(2));
+        CHECK(sent[0].touches[0].phase == NativePhase::Down);
+        CHECK_EQ(sent[0].touches[0].id, uint8_t(0));
+        CHECK(approx(sent[0].touches[0].x, 0.2f));
+        CHECK(approx(sent[0].touches[0].y, 0.3f));
+        CHECK_EQ(sent[0].touches[1].id, uint8_t(1));
+        CHECK(!noted.empty() && noted.back());
+
+        // A second down on contact 0 moves it, beside a new contact: both in
+        // one event, each with its own phase.
+        forward.message(
+            messageOf(Touch::kDown, {contact(Touch::kDown, 0), contact(Touch::kDown, 2)}));
+        CHECK_EQ(sent.size(), size_t(2));
+        CHECK_EQ(sent[1].touchCount, uint8_t(2));
+        CHECK(sent[1].touches[0].phase == NativePhase::Move);
+        CHECK(sent[1].touches[1].phase == NativePhase::Down);
+
+        // The watchdog's cancel: the three contacts, once, then nothing.
+        forward.cancelAll();
+        CHECK_EQ(sent.size(), size_t(3));
+        CHECK_EQ(sent[2].touchCount, uint8_t(3));
+        for (uint8_t i = 0; i < sent[2].touchCount; ++i)
+            CHECK(sent[2].touches[i].phase == NativePhase::Cancel);
+        forward.cancelAll();
+        forward.message(
+            messageOf(Touch::kMove, {contact(Touch::kMove, 0), contact(Touch::kMove, 1)}));
+        CHECK_EQ(sent.size(), size_t(3));
+        CHECK(!noted.back());
+
+        // Lifted by the page, then down again: a new contact.
+        forward.message(messageOf(Touch::kUp, {contact(Touch::kUp, 0)}));
+        CHECK_EQ(sent.size(), size_t(3));
+        forward.message(messageOf(Touch::kDown, {contact(Touch::kDown, 0)}));
+        CHECK_EQ(sent.size(), size_t(4));
+        CHECK(sent[3].touches[0].phase == NativePhase::Down);
+
+        // stopConnection: every contact down cancelled while the session still
+        // takes them, the watchdog told, and then nothing more goes.
+        forward.close();
+        CHECK_EQ(sent.size(), size_t(5));
+        CHECK_EQ(sent[4].touchCount, uint8_t(1));
+        CHECK(sent[4].touches[0].phase == NativePhase::Cancel);
+        CHECK_EQ(sent[4].touches[0].id, uint8_t(0));
+        CHECK(!noted.back());
+        const size_t atStop = sent.size();
+        forward.message(messageOf(Touch::kMove, {contact(Touch::kMove, 0)}));
+        forward.message(messageOf(Touch::kDown, {contact(Touch::kDown, 5)}));
+        forward.message(messageOf(Touch::kUp, {contact(Touch::kUp, 0)}));
+        forward.cancelAll();
+        forward.close();
+        CHECK_EQ(sent.size(), atStop);
+
+        // A new session: the page's next down is a new contact, never a move
+        // from where the last one was cut.
+        forward.open();
+        forward.message(messageOf(Touch::kDown, {contact(Touch::kDown, 0)}));
+        CHECK_EQ(sent.size(), atStop + 1);
+        CHECK(sent.back().touches[0].phase == NativePhase::Down);
+    }
+
+    // The event never holds more than ten points, and a message that claims
+    // more than ten (a caller that skipped readTouch) is read as ten.
+    {
+        const std::vector<TouchEvent> many(12, contact(Touch::kMove, 1));
+        CHECK_EQ(nativeTouchEvent(many).touchCount, uint8_t(10));
+        const NativeEvent mapped =
+            nativeTouchEvent({contact(Touch::kDown, 0), contact(Touch::kUp, 1),
+                              contact(Touch::kCancel, 2), contact(Touch::kMove, 3)});
+        CHECK(mapped.touches[0].phase == NativePhase::Down);
+        CHECK(mapped.touches[1].phase == NativePhase::Up);
+        CHECK(mapped.touches[2].phase == NativePhase::Cancel);
+        CHECK(mapped.touches[3].phase == NativePhase::Move);
+
+        size_t events = 0;
+        uint8_t most = 0;
+        NativeTouchForward forward(
+            [&](const NativeEvent& e) {
+                ++events;
+                most = std::max(most, e.touchCount);
+            },
+            {});
+        forward.open();
+        TouchMessage claims;
+        claims.eventType = Touch::kDown;
+        for (uint8_t id = 0; id < Touch::kMaxContacts; ++id)
+            claims.points[id] = contact(Touch::kDown, id);
+        claims.count = 1000;
+        forward.message(claims);
+        CHECK_EQ(events, size_t(1));
+        CHECK_EQ(most, uint8_t(10));
+        claims.count = -5;
+        forward.message(claims);
+        CHECK_EQ(events, size_t(1));
+    }
+
+    // Bounded (SR, condition 2) on the native host's way: ten fingers moving
+    // as fast as a page can send make one event per message, ten points each,
+    // and nothing is held back between messages.
+    {
+        size_t events = 0;
+        bool whole = true;
+        NativeTouchForward forward(
+            [&](const NativeEvent& e) {
+                ++events;
+                whole = whole && e.touchCount == Touch::kMaxContacts;
+            },
+            {});
+        forward.open();
+        TouchMessage down;
+        down.eventType = Touch::kDown;
+        for (uint8_t id = 0; id < Touch::kMaxContacts; ++id)
+            down.points[static_cast<size_t>(down.count++)] = contact(Touch::kDown, id);
+        forward.message(down);
+        for (int round = 0; round < 10000; ++round) {
+            TouchMessage move;
+            move.eventType = Touch::kMove;
+            for (uint8_t id = 0; id < Touch::kMaxContacts; ++id)
+                move.points[static_cast<size_t>(move.count++)] =
+                    contact(Touch::kMove, id, float(round % 100) / 100.0f, float(id) / 10.0f);
+            forward.message(move);
+        }
+        CHECK_EQ(events, size_t(10001));
+        CHECK(whole);
+        CHECK(sizeof(NativeEvent) < 1024);
     }
 }

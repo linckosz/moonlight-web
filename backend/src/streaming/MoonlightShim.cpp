@@ -978,7 +978,11 @@ void MoonlightShim::sendTouch(const TouchMessage& message)
     if (!m_Connected.load(std::memory_order_acquire)) return;
     // As for the pen: the watchdog hears of it under the lock its cancel takes.
     QMutexLocker lock(&m_TouchMutex);
-    for (int i = 0; i < message.count; ++i) {
+    // Bounded here too, not only by InputMsg::readTouch: the array holds ten.
+    const int count = message.count < 0                     ? 0
+                      : message.count > Touch::kMaxContacts ? Touch::kMaxContacts
+                                                            : message.count;
+    for (int i = 0; i < count; ++i) {
         for (const TouchEvent& e : m_Touch.apply(message.points[static_cast<size_t>(i)]))
             sendTouchPacket(e);
     }
