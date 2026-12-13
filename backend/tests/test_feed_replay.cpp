@@ -416,6 +416,42 @@ void run_feed_replay_tests()
         CHECK_EQ(countPrefix(sink.calls, "padstate 0 "), 3);
     }
 
+    SECTION("Feed replay — a feed come back: a pad's state waits for its arrival said again");
+    {
+        // The feed's new session: none of the subscriber's pads known.
+        FakeSink sink;
+        FeedInputReplay replay(sink);
+        replay.input(1, Full, false, pad(State, 2, 0x1000));
+        CHECK(sink.calls.empty());
+        CHECK_EQ(int(replay.padsRefused()), 1);
+        // Its guest says the pad again (FeedInputUplink::replayPads): the
+        // state that follows reaches the host.
+        replay.input(1, Full, false, pad(Arrival, 2));
+        replay.input(1, Full, false, pad(State, 2, 0x1000));
+        CHECK_EQ(sink.count("padon 0 mask 1"), 1);
+        CHECK_EQ(countPrefix(sink.calls, "padstate 0 "), 1);
+        // Said again on a feed that still had it (the same session): the
+        // same one number, no second pad; its removal frees it.
+        replay.input(1, Full, false, pad(Arrival, 2));
+        CHECK_EQ(replay.padsOnHost(), 1);
+        CHECK_EQ(countPrefix(sink.calls, "padon 1 "), 0);
+        replay.input(1, Full, false, pad(Removal, 2));
+        CHECK_EQ(replay.padsOnHost(), 0);
+        CHECK_EQ(sink.count("padoff 0 mask 0"), 1);
+        // Rights read as they are now: a Desk or Watch guest's arrival said
+        // again is refused, and so is its state.
+        const size_t before = sink.calls.size();
+        replay.input(2, Desk, false, pad(Arrival, 0));
+        replay.input(2, Desk, false, pad(State, 0, 0x1000));
+        replay.input(3, Watch, false, pad(Arrival, 0));
+        CHECK_EQ(sink.calls.size(), before);
+        CHECK_EQ(int(replay.refused()), 3);
+        CHECK_EQ(replay.padsOnHost(), 0);
+        // A Pad guest's is taken.
+        replay.input(4, Pad, false, pad(Arrival, 0));
+        CHECK_EQ(replay.padsOnHost(), 1);
+    }
+
     SECTION("Feed replay — pads: a silent subscriber's stick back at rest; the feed's end");
     {
         FakeSink sink;

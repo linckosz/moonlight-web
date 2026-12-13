@@ -822,6 +822,11 @@ void NativeMediaEngine::onFeedRejoined(const QJsonObject& info)
 {
     m_FeedNeedsKeyframe.store(true, std::memory_order_release);
     onFeedControl(info); // the feed's session as it came back, desktop included
+    // A GameStream host's guest still on it: the feed's new session knows
+    // none of its pads, said again here (their arrivals alone).
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire);
+        up && m_Connected.load(std::memory_order_acquire))
+        up->replayPads();
     requestIdrFrame();
 }
 

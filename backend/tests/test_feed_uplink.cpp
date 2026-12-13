@@ -271,6 +271,38 @@ void run_feed_uplink_tests()
         CHECK(local.calls.empty());
     }
 
+    SECTION("Feed uplink — the feed back: the pads still plugged in arrive again, nothing more");
+    {
+        Sent sent;
+        FeedInputUplink up = sent.make();
+        up.padArrival(0, 1, false);
+        up.padArrival(2, 3, true);
+        up.padState(2, 0x1000, 0, 0, 0, 0, 0, 0);
+        up.padRemoval(0);
+        up.padArrival(4, 1, true); // a page's fifth pad: never sent, never said again
+        sent.records.clear();
+        up.replayPads();
+        CHECK_EQ(sent.records.size(), size_t(1));
+        CHECK(sent.allReadable());
+        CHECK(sent.records[0].type == feed::InputType::PadArrival);
+        CHECK_EQ(int(sent.records[0].pad), 2);
+        CHECK_EQ(int(sent.records[0].padType), 3);
+        CHECK(sent.records[0].padRumble);
+        // Said again as often as the feed comes back; gone once removed.
+        sent.records.clear();
+        up.replayPads();
+        CHECK_EQ(sent.count(feed::InputType::PadArrival), 1);
+        up.padRemoval(2);
+        sent.records.clear();
+        up.replayPads();
+        CHECK(sent.records.empty());
+        // Detached: nothing, whatever was plugged in.
+        up.padArrival(1, 1, false);
+        up.detach();
+        up.replayPads();
+        CHECK_EQ(sent.count(feed::InputType::PadArrival), 1); // the arrival itself
+    }
+
     SECTION("Feed uplink — alive at most once a second, and nothing once detached");
     {
         Sent sent;

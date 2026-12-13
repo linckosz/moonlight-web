@@ -33,9 +33,16 @@ void FeedInputUplink::detach()
     std::lock_guard<std::mutex> lock(m_Mutex);
     m_SendInput = nullptr;
     m_SendAlive = nullptr;
+    m_Pads = {};
 }
 
 void FeedInputUplink::send(const feed::InputRecord& r)
+{
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    sendLocked(r);
+}
+
+void FeedInputUplink::sendLocked(const feed::InputRecord& r)
 {
     // What the feed would cut this guest for never leaves: the same reading
     // the feed does, done here first.
@@ -45,7 +52,6 @@ void FeedInputUplink::send(const feed::InputRecord& r)
         m_Invalid.fetch_add(1, std::memory_order_relaxed);
         return;
     }
-    std::lock_guard<std::mutex> lock(m_Mutex);
     if (m_SendInput) m_SendInput(r);
 }
 
@@ -197,7 +203,9 @@ void FeedInputUplink::padArrival(int controllerNumber, uint8_t type, bool rumble
     // A type the wire does not name is an unknown pad, not a malformed one.
     r.padType = type <= feed::kPadTypeMax ? type : 0;
     r.padRumble = rumble;
-    send(r);
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    m_Pads[r.pad] = PadSeen{true, r.padType, r.padRumble};
+    sendLocked(r);
 }
 
 void FeedInputUplink::padState(int controllerNumber, uint32_t buttons, uint8_t leftTrigger,
@@ -222,7 +230,23 @@ void FeedInputUplink::padRemoval(int controllerNumber)
     feed::InputRecord r;
     if (!padIndex(controllerNumber, &r.pad)) return;
     r.type = feed::InputType::PadRemoval;
-    send(r);
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    m_Pads[r.pad] = PadSeen{};
+    sendLocked(r);
+}
+
+void FeedInputUplink::replayPads()
+{
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    for (size_t i = 0; i < m_Pads.size(); ++i) {
+        if (!m_Pads[i].present) continue;
+        feed::InputRecord r;
+        r.type = feed::InputType::PadArrival;
+        r.pad = static_cast<uint8_t>(i);
+        r.padType = m_Pads[i].type;
+        r.padRumble = m_Pads[i].rumble;
+        sendLocked(r);
+    }
 }
 
 void FeedInputUplink::release(bool includeHold)

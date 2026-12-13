@@ -22,6 +22,7 @@
 
 #include <QString>
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -79,6 +80,11 @@ public:
     void padState(int controllerNumber, uint32_t buttons, uint8_t leftTrigger, uint8_t rightTrigger,
                   int16_t leftStickX, int16_t leftStickY, int16_t rightStickX, int16_t rightStickY);
     void padRemoval(int controllerNumber);
+    /// The feed came back (a new session on the host, which knows none of
+    /// this guest's pads): each pad still plugged in is said again, its
+    /// arrival alone — no state, no key. The feed reads it as any arrival,
+    /// with this guest's rights as they are now.
+    void replayPads();
     /// Let go, on the feed, of what this guest holds: everything, or what it
     /// does not hold on purpose.
     void release(bool includeHold);
@@ -106,12 +112,25 @@ public:
 
 private:
     void send(const mw::native::feed::InputRecord& input);
+    /// send()'s, with m_Mutex already held.
+    void sendLocked(const mw::native::feed::InputRecord& input);
     bool padIndex(int controllerNumber, uint8_t* index);
+
+    /// A pad of this guest's page, plugged in: what its arrival said.
+    struct PadSeen
+    {
+        bool present = false;
+        uint8_t type = 0;
+        bool rumble = false;
+    };
 
     std::mutex m_Mutex;
     SendInput m_SendInput;      ///< under m_Mutex
     SendAlive m_SendAlive;      ///< under m_Mutex
     int64_t m_LastAliveMs = -1; ///< under m_Mutex
+    /// By the page's number; kept with what is sent, under m_Mutex, so a
+    /// removal and a replay never cross.
+    std::array<PadSeen, mw::native::feed::kMaxPadsPerSubscriber> m_Pads{};
     std::atomic<bool> m_Pen{false};
     std::atomic<int64_t> m_Invalid{0};
     std::atomic<int64_t> m_PadsDropped{0};
