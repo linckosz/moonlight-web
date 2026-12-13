@@ -909,18 +909,53 @@ export class BackendClient {
         const body = {};
         if (appId > 0) body.app_id = appId;
         if (pin) body.pin = pin;
-        const challenge = await this.post('/api/share/owner-proof', {});
-        if (challenge?.nonce) {
-            // The proof's action keeps its historical name (OwnerProof).
-            const sig = await signBoothProof(
-                challenge.host_id,
-                challenge.nonce,
-                'booth_join',
-                hostUuid,
-            );
-            if (sig) body.owner_proof = { nonce: challenge.nonce, sig };
-        }
+        // The proof's action keeps its historical name (OwnerProof).
+        const proof = await this._boothProof(hostUuid, 'booth_join');
+        if (proof) body.owner_proof = proof;
         return this.post(`/api/hosts/${encodeURIComponent(hostUuid)}/join`, body);
+    }
+
+    /**
+     * This browser's key over a fresh challenge, for @p action on
+     * @p hostUuid's stream; null where it has no key (the server then says
+     * what it needs).
+     * @param {string} hostUuid
+     * @param {string} action
+     * @returns {Promise<{nonce: string, sig: string}|null>}
+     */
+    static async _boothProof(hostUuid, action) {
+        const challenge = await this.post('/api/share/owner-proof', {});
+        if (!challenge?.nonce) return null;
+        const sig = await signBoothProof(challenge.host_id, challenge.nonce, action, hostUuid);
+        return sig ? { nonce: challenge.nonce, sig } : null;
+    }
+
+    // In a booth, whoever started the stream on a host sets what the devices
+    // that join it may do: the next ones, and each one already there.
+
+    /**
+     * The levels on this browser's stream of @p hostUuid.
+     * → {default_level, ceiling, seats: [{slot, label, level, streaming}]}
+     * @param {string} hostUuid
+     */
+    static async joinedLevels(hostUuid) {
+        return this.get(`/api/hosts/${encodeURIComponent(hostUuid)}/joined`);
+    }
+
+    /**
+     * Set the level of the device on seat @p slot, or, with no slot, of the
+     * devices that join next; signed like a join. → what joinedLevels says.
+     * @param {string} hostUuid
+     * @param {string} level viewer, gamer, desktop or full
+     * @param {number|null} [slot]
+     */
+    static async setJoinedLevel(hostUuid, level, slot = null) {
+        /** @type {Record<string, unknown>} */
+        const body = { level };
+        const proof = await this._boothProof(hostUuid, 'joined_level');
+        if (proof) body.owner_proof = proof;
+        const base = `/api/hosts/${encodeURIComponent(hostUuid)}/joined`;
+        return this.post(Number.isInteger(slot) ? `${base}/${slot}/level` : `${base}/level`, body);
     }
 
     // Player side: no session cookie, no admin key — the mw_player cookie the

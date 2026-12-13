@@ -177,6 +177,7 @@ import { shortcutsGridHtml, shortcutsTitle } from '../util/shortcutsHelp.js';
 import { Icons } from './icons.js';
 import { ShareMenu } from './ShareMenu.js';
 import { GuestPresence } from './SharePresence.js';
+import { JoinedPeople } from './JoinedPeople.js';
 import { idleEndBody, leftStreamText } from './MultiSessionText.js';
 import { noticeDialog } from './ConfirmDialog.js';
 import { openSupportPage, showSupportButton } from '../util/supportNudge.js';
@@ -688,6 +689,8 @@ export class StreamView {
         this._shareMenu = null;
         /** @type {GuestPresence|null} a guest's header count (issue #47) */
         this._presence = null;
+        /** @type {JoinedPeople|null} a booth owner's People button (issue #68) */
+        this._joinedPeople = null;
         this._shareExitOverlay = null;
         this._stallPopinOverlay = null;
         // A TV remote's menu (long press of OK), the press being held for it,
@@ -4789,7 +4792,27 @@ export class StreamView {
         this._mountMicButton();
         this._mountShareMenu();
         this._mountGuestPresence();
+        this._mountJoinedPeople();
         this._mountSupportButton();
+    }
+
+    /**
+     * In a booth where devices may join a stream, the People button of
+     * whoever started this one: what the devices that join it may do. Never
+     * on a device that joined, never outside a booth; the server answers for
+     * the rest (JoinedPeople.mount). Idempotent.
+     */
+    _mountJoinedPeople() {
+        if (this._playerMode || this._plainHttp || this._joinedPeople || !this._rootEl) return;
+        if (!BackendClient.adminLocked || !BackendClient.multiSession || !this.host?.uuid) return;
+        const header = /** @type {HTMLElement} */ (this._rootEl.querySelector('.stream-header'));
+        if (!header) return;
+        const quitBtn = /** @type {HTMLElement} */ (this._rootEl.querySelector('#btn-stream-quit'));
+        const people = new JoinedPeople(header, quitBtn, this.host.uuid);
+        this._joinedPeople = people;
+        people.mount().then((mounted) => {
+            if (!mounted && this._joinedPeople === people) this._joinedPeople = null;
+        });
     }
 
     /**
@@ -11704,7 +11727,7 @@ export class StreamView {
     /**
      * True when a keystroke belongs to the page, not the game: a text field, or
      * anything inside a dialog layered over the stream (the share popin, the
-     * sharing board). The whole surface is a keyboard capture, so without this
+     * sharing board, a booth's People window). The whole surface is a keyboard capture, so without this
      * exclusion typing a guest's name or copying a PIN sends the chord to the
      * host and does nothing here.
      */
@@ -11713,7 +11736,8 @@ export class StreamView {
         if (!el || typeof el.closest !== 'function') return false;
         return !!el.closest(
             'input, textarea, select, [contenteditable="true"], ' +
-                '.share-popin-overlay, .share-board-overlay, .gamepad-remap-overlay',
+                '.share-popin-overlay, .share-board-overlay, .gamepad-remap-overlay, ' +
+                '.ms-people-overlay',
         );
     }
 
@@ -15578,6 +15602,10 @@ export class StreamView {
         if (this._presence) {
             this._presence.destroy();
             this._presence = null;
+        }
+        if (this._joinedPeople) {
+            this._joinedPeople.destroy();
+            this._joinedPeople = null;
         }
         if (this._shareExitOverlay) {
             this._shareExitOverlay.remove();

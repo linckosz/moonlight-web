@@ -71,6 +71,58 @@
     color: var(--c-danger-text);
 }
 
+/* A booth's People window (JoinedPeople): the level of the devices that join
+   next, then one row per device already there. */
+.stream-people {
+    cursor: pointer;
+}
+
+.ms-people {
+    max-width: 440px;
+    text-align: left;
+}
+
+.ms-people h3 {
+    text-align: center;
+}
+
+.ms-people-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 0;
+}
+
+.ms-people-next {
+    border-bottom: 1px solid var(--border-1);
+    margin-bottom: 6px;
+    padding-bottom: 12px;
+}
+
+.ms-people-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ms-people-level.settings-select {
+    width: 170px;
+    flex: none;
+}
+
+.ms-people-none {
+    font-size: 13px;
+    color: var(--text-2);
+}
+
+.ms-people-close {
+    width: 100%;
+    margin-top: 10px;
+}
+
 /* A device that joined, on the owner's board: its name, never a field. */
 .share-name-text {
     overflow: hidden;
