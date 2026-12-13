@@ -3615,10 +3615,12 @@ int main(int argc, char* argv[])
             backend->endCoopSession(sessionId, done);
     };
 
-    // An owner's stream leaving by detachWorkerSlot, its slot as it held it:
-    // set below, where the owner's place on a GameStream host's feed is kept
-    // (OwnerFeed::Relaunch).
-    std::function<void(int slot, const SessionPool::Slot& sl)> onOwnerSlotDetached;
+    // A stream leaving by detachWorkerSlot, its slot as it held it and the
+    // stream's id: set below, where its place on the shared feed goes back
+    // and an owner's place on a GameStream host's feed is kept
+    // (OwnerFeed::Relaunch). This door skips the worker's ended handler.
+    std::function<void(int slot, const SessionPool::Slot& sl, const QString& streamId)>
+        onSlotDetached;
 
     // Detach a worker slot from session-level bookkeeping and tear the child
     // down. Suppresses the slot's normal ended-cleanup (no Sunshine /cancel:
@@ -3627,11 +3629,12 @@ int main(int argc, char* argv[])
     // @p endDetail: what a session-ended notice says beyond itself
     // (TakeoverNotice: a stream nobody used); empty everywhere else.
     auto detachWorkerSlot = [&g_Pool, &authManager, &g_StreamEnds, &historyEnd,
-                             &onOwnerSlotDetached](int i, bool takenOver, bool sessionEnded = false,
-                                                   const QJsonObject& endDetail = QJsonObject()) {
+                             &onSlotDetached](int i, bool takenOver, bool sessionEnded = false,
+                                              const QJsonObject& endDetail = QJsonObject()) {
         SessionPool::Slot& sl = g_Pool.at(i);
         StreamWorkerHost* old = g_Pool.workerAs<StreamWorkerHost>(i);
-        if (old && i < kOwnerSlots && onOwnerSlotDetached) onOwnerSlotDetached(i, sl);
+        // Before the slot is cleared just below.
+        if (old && onSlotDetached) onSlotDetached(i, sl, old->streamId());
         const QString token = sl.sessionToken;
         const QString hostUuid = sl.hostUuid;
         // A stream on "MoonlightWeb Virtual Display" leaving by this door
@@ -3788,9 +3791,17 @@ int main(int argc, char* argv[])
         qInfo() << "[OwnerFeed] slot" << slot
                 << "— its stream ended beside the shared feed, which its next start rides";
     };
-    onOwnerSlotDetached = [ownerLegLeft, &sharedFeed](int slot, const SessionPool::Slot& sl) {
-        ownerLegLeft(slot, sharedFeed.isRider(slot), sl.owner, sl.sessionToken, sl.clientUniqueId,
-                     sl.hostUuid, sl.appId);
+    onSlotDetached = [ownerLegLeft, &sharedFeed, &ownerRiders](
+                         int slot, const SessionPool::Slot& sl, const QString& streamId) {
+        const bool guestSlot = slot >= kOwnerSlots && slot < kTotalSlots;
+        // Read while the slot still rides: a rider's leg leaves no ticket.
+        if (!guestSlot)
+            ownerLegLeft(slot, sharedFeed.isRider(slot), sl.owner, sl.sessionToken,
+                         sl.clientUniqueId, sl.hostUuid, sl.appId);
+        // Its place on the feed goes back at once, its token withdrawn: a
+        // guest's, or the stream that rode there — never a newer one's.
+        if (OwnerFeed::placeBackOnDetach(guestSlot, ownerRiders, slot, streamId))
+            sharedFeed.release(slot);
     };
     // The worker of an owner's direct stream on a GameStream host is gone:
     // with none left there, a feed held for the owner's cut opens its session.

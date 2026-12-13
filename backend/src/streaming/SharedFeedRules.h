@@ -20,6 +20,7 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QtGlobal>
@@ -105,6 +106,45 @@ inline QJsonObject tokensLine(const QHash<int, QByteArray>& tokens, const QHash<
             grantFor(it.value(), hostFeed, grant.rights, grant.plainHttp);
     }
     return line;
+}
+
+/// The token of @p slot: the one it holds, or one drawn now by @p draw
+/// (feedpipe::newToken()), @p drawn said so. A slot that gave its place back
+/// holds none: its next join comes in with a new token, never the old one.
+template <typename Draw>
+QByteArray tokenOf(QHash<int, QByteArray>& tokens, int slot, Draw draw, bool* drawn)
+{
+    QByteArray& token = tokens[slot];
+    *drawn = token.isEmpty();
+    if (*drawn) token = draw();
+    return token;
+}
+
+/// What a slot giving its place on the feed back did (releasePlace).
+struct Released
+{
+    /// Its token was withdrawn: a running feed is told (revoke).
+    bool revoke = false;
+    /// It was on the feed as a guest, or as an owner's slot that joined it.
+    bool guest = false;
+    bool rider = false;
+    /// Someone is still on the feed. Nobody: its idle stop is armed, and a
+    /// death is not relaunched.
+    bool watchedAfter = false;
+};
+
+/// @p slot gives its place on the feed back: its token, and its seat as a
+/// guest or a rider. A second time withdraws nothing, whichever door went
+/// first: a stream detached, then stopped, or the other way round.
+inline Released releasePlace(QHash<int, QByteArray>& tokens, QSet<int>& guests, QSet<int>& riders,
+                             int slot)
+{
+    Released r;
+    r.revoke = tokens.remove(slot);
+    r.rider = riders.remove(slot);
+    r.guest = guests.remove(slot);
+    r.watchedAfter = !guests.isEmpty() || !riders.isEmpty();
+    return r;
 }
 
 /// How an owner's stream joins the feed.

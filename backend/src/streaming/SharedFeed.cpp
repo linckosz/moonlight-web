@@ -272,21 +272,23 @@ bool SharedFeed::joinAs(sharedfeedrules::JoinBy by, const QString& hostUuid, int
 void SharedFeed::release(int slot)
 {
     // Its token lets nobody in any more, and closes whoever came in with it.
+    // Whichever door goes first (a stream detached, a guest stopped), the
+    // second finds nothing left to give back.
     m_SlotGrants.remove(slot);
-    if (m_SlotTokens.remove(slot) && m_Worker)
+    m_Wants.remove(slot);
+    const sharedfeedrules::Released gone =
+        sharedfeedrules::releasePlace(m_SlotTokens, m_Guests, m_Riders, slot);
+    if (gone.revoke && m_Worker)
         m_Worker->sendControl(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("revoke")},
                                           {QStringLiteral("slot"), slot}});
-    m_Wants.remove(slot);
-    const bool rider = m_Riders.remove(slot);
-    const bool guest = m_Guests.remove(slot);
-    if (!guest && !rider) return;
+    if (!gone.guest && !gone.rider) return;
     // Auto does not go down for a guest leaving (I67-baisse B): the feed keeps
     // its height until the last one goes, and then stops.
     if (m_Guests.isEmpty()) m_AutoTimer.stop();
-    if (!watched() && m_Worker) m_IdleTimer.start(kIdleStopMs);
+    if (!gone.watchedAfter && m_Worker) m_IdleTimer.start(kIdleStopMs);
     // Held, and nobody waits for it any more: no session is ever opened.
-    if (!watched() && m_Held) unhold();
-    if (!guest) return;
+    if (!gone.watchedAfter && m_Held) unhold();
+    if (!gone.guest) return;
     // The last device on the Internet gone: back to this network's picture
     // after the delay, if none comes back.
     applyShared();
@@ -304,9 +306,11 @@ void SharedFeed::dropRiders()
 
 QByteArray SharedFeed::tokenFor(int slot)
 {
-    QByteArray& token = m_SlotTokens[slot];
-    if (!token.isEmpty()) return token;
-    token = feedpipe::newToken();
+    // A slot that gave its place back holds none: a new one, never the old.
+    bool drawn = false;
+    const QByteArray token =
+        sharedfeedrules::tokenOf(m_SlotTokens, slot, [] { return feedpipe::newToken(); }, &drawn);
+    if (!drawn) return token;
     // A running feed learns it now; a feed (re)launched later has it on its
     // configuration line. Never logged.
     // On a GameStream host's feed, what it may send goes with it, always said.

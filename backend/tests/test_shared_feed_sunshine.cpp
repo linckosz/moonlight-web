@@ -12,7 +12,10 @@
 #include "streaming/FeedPublisher.h"
 #include "streaming/SharedFeedRules.h"
 
+#include <QByteArray>
+#include <QHash>
 #include <QJsonObject>
+#include <QSet>
 #include <QStringList>
 
 namespace feed = mw::native::feed;
@@ -286,5 +289,55 @@ void run_shared_feed_sunshine_tests()
         // A native feed's line: the bare tokens.
         const QJsonObject native = sharedfeedrules::tokensLine(tokens, grants, false);
         CHECK(native.value(QStringLiteral("2")).isString());
+    }
+
+    SECTION("Shared feed — a place given back twice is given back once, whichever door goes "
+            "first; a relaunch no longer carries its token, and a new join draws a new one");
+    {
+        using sharedfeedrules::releasePlace;
+        // A guest's stream detached, then stopped; and the other way round.
+        for (int order = 0; order < 2; ++order) {
+            QHash<int, QByteArray> tokens{{3, feedpipe::newToken()}};
+            QSet<int> guests{3};
+            QSet<int> riders;
+            const sharedfeedrules::Released first = releasePlace(tokens, guests, riders, 3);
+            const sharedfeedrules::Released second = releasePlace(tokens, guests, riders, 3);
+            CHECK(first.revoke);
+            CHECK(first.guest);
+            CHECK(!first.rider);
+            CHECK(!first.watchedAfter);
+            CHECK(!second.revoke);
+            CHECK(!second.guest);
+            CHECK(!second.rider);
+            CHECK(!second.watchedAfter);
+            CHECK(tokens.isEmpty());
+            CHECK(guests.isEmpty());
+        }
+        // An owner's slot that rode, with a guest still on: the feed stays
+        // watched, and the line a relaunch opens with has the guest alone.
+        QHash<int, QByteArray> tokens{{0, feedpipe::newToken()}, {2, feedpipe::newToken()}};
+        QSet<int> guests{2};
+        QSet<int> riders{0};
+        const QByteArray old = tokens.value(0);
+        const sharedfeedrules::Released owner = releasePlace(tokens, guests, riders, 0);
+        CHECK(owner.revoke);
+        CHECK(owner.rider);
+        CHECK(owner.watchedAfter);
+        const QJsonObject line = sharedfeedrules::tokensLine(tokens, {}, true);
+        CHECK(!line.contains(QStringLiteral("0")));
+        CHECK(line.contains(QStringLiteral("2")));
+        // Its next join: a token drawn now, not the old one.
+        bool drawn = false;
+        const QByteArray fresh =
+            sharedfeedrules::tokenOf(tokens, 0, [] { return feedpipe::newToken(); }, &drawn);
+        CHECK(drawn);
+        CHECK(!fresh.isEmpty());
+        CHECK(!feedpipe::sameToken(fresh, old));
+        // Held already: the same one, nothing drawn.
+        CHECK(sharedfeedrules::tokenOf(tokens, 0, [] { return QByteArray("x"); }, &drawn) == fresh);
+        CHECK(!drawn);
+        // The last one gone: nobody watches.
+        CHECK(!releasePlace(tokens, guests, riders, 2).watchedAfter);
+        CHECK(!releasePlace(tokens, guests, riders, 0).watchedAfter);
     }
 }

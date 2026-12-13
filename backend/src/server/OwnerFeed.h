@@ -205,6 +205,17 @@ private:
     QHash<int, QString> m_Workers;
 };
 
+/// A stream leaving its slot by a detach (stopped, taken over, started again
+/// on a standby, ended from the tray or by the idle sweep), a door that skips
+/// its worker's ended handler: whether that slot's place on the shared feed
+/// goes back now. A guest's always: a later join of the slot takes a new one.
+/// Any other slot's only when that very stream rode the feed (Riders::ended).
+inline bool placeBackOnDetach(bool guestSlot, Riders& riders, int slot, const QString& streamId)
+{
+    if (guestSlot) return true;
+    return riders.ended(slot, streamId);
+}
+
 /// Two secrets, both set and equal, compared in constant time.
 inline bool sameSecret(const QString& a, const QString& b)
 {

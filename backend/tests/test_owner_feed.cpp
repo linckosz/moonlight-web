@@ -17,7 +17,9 @@
 #include "server/OwnerFeed.h"
 #include "streaming/SharedFeedRules.h"
 
+#include <QByteArray>
 #include <QJsonDocument>
+#include <QSet>
 
 namespace {
 
@@ -591,6 +593,112 @@ void testRidersGiveTheirPlaceBack()
     CHECK(riders.ended(0, b));
 }
 
+/// The feed's places as the server holds them, for the detach cases below.
+struct FeedPlaces
+{
+    QHash<int, QByteArray> tokens;
+    QSet<int> guests;
+    QSet<int> riders;
+    int drawn = 0;
+
+    QByteArray join(int slot)
+    {
+        bool fresh = false;
+        return sharedfeedrules::tokenOf(
+            tokens, slot, [this] { return QByteArray("tok-") + QByteArray::number(++drawn); },
+            &fresh);
+    }
+    sharedfeedrules::Released release(int slot)
+    {
+        return sharedfeedrules::releasePlace(tokens, guests, riders, slot);
+    }
+};
+
+void testADetachGivesThePlaceBack()
+{
+    SECTION("owner feed: a stream detached from its slot gives its place on the feed back at "
+            "once — the owner's Stop after a relaunch, a standby, a guest — never a newer one's");
+    const QString a = QStringLiteral("stream-a");
+    const QString b = QStringLiteral("stream-b");
+
+    // The owner rides, the feed dies and is relaunched (nothing of the riders
+    // changes), then the owner stops: its place and token go at once, nobody
+    // is left — the idle stop is armed, and a death is not relaunched.
+    {
+        OwnerFeed::Riders riders;
+        FeedPlaces feed;
+        feed.join(0);
+        feed.riders.insert(0);
+        riders.rode(0, a);
+        CHECK(OwnerFeed::placeBackOnDetach(false, riders, 0, a));
+        const sharedfeedrules::Released gone = feed.release(0);
+        CHECK(gone.revoke);
+        CHECK(gone.rider);
+        CHECK(!gone.watchedAfter);
+        CHECK(!feed.tokens.contains(0));
+        CHECK(!sharedfeedrules::tokensLine(feed.tokens, {}, true).contains(QStringLiteral("0")));
+        // Its worker's late end gives nothing back a second time.
+        CHECK(!riders.ended(0, a));
+        CHECK(!feed.release(0).revoke);
+    }
+
+    // A standby whose new start streams directly: the place goes at the detach.
+    {
+        OwnerFeed::Riders riders;
+        FeedPlaces feed;
+        feed.join(0);
+        feed.riders.insert(0);
+        riders.rode(0, a);
+        CHECK(OwnerFeed::placeBackOnDetach(false, riders, 0, a));
+        CHECK(feed.release(0).revoke);
+        CHECK(!riders.replacing(0));
+        CHECK(feed.riders.isEmpty());
+        CHECK(feed.tokens.isEmpty());
+    }
+
+    // A standby or a take-over whose new start rides again: a new token, never
+    // the old one; the old stream's end leaves the new one on the feed.
+    {
+        OwnerFeed::Riders riders;
+        FeedPlaces feed;
+        const QByteArray old = feed.join(0);
+        feed.riders.insert(0);
+        riders.rode(0, a);
+        CHECK(OwnerFeed::placeBackOnDetach(false, riders, 0, a));
+        CHECK(feed.release(0).revoke);
+        // Its place already went: the new start has nothing to replace.
+        CHECK(!riders.replacing(0));
+        const QByteArray fresh = feed.join(0);
+        feed.riders.insert(0);
+        riders.rode(0, b);
+        CHECK(fresh != old);
+        CHECK_EQ(feed.drawn, 2);
+        CHECK(!riders.ended(0, a));
+        CHECK(!OwnerFeed::placeBackOnDetach(false, riders, 0, a));
+        CHECK(feed.riders.contains(0));
+        CHECK(OwnerFeed::placeBackOnDetach(false, riders, 0, b));
+    }
+
+    // A slot that never rode gives nothing back; a guest's always goes, with
+    // the owner still on the feed after it.
+    {
+        OwnerFeed::Riders riders;
+        FeedPlaces feed;
+        feed.join(0);
+        feed.riders.insert(0);
+        riders.rode(0, a);
+        CHECK(!OwnerFeed::placeBackOnDetach(false, riders, 1, b));
+        feed.join(3);
+        feed.guests.insert(3);
+        CHECK(OwnerFeed::placeBackOnDetach(true, riders, 3, QString()));
+        const sharedfeedrules::Released gone = feed.release(3);
+        CHECK(gone.revoke);
+        CHECK(gone.guest);
+        CHECK(gone.watchedAfter);
+        CHECK(feed.riders.contains(0));
+    }
+}
+
 void testASwitchOnTheFeedKeepsNoHostToOneSession()
 {
     SECTION("owner feed: a leg on the feed ending within 3 s of a standby does not keep its host "
@@ -630,5 +738,6 @@ void run_owner_feed_tests()
     testOwnerGoneGuestsIdleEnd();
     testOwnerGoneGuestsIdleEndOnAGameStreamHost();
     testRidersGiveTheirPlaceBack();
+    testADetachGivesThePlaceBack();
     testASwitchOnTheFeedKeepsNoHostToOneSession();
 }
