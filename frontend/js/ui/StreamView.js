@@ -5041,14 +5041,19 @@ export class StreamView {
     /**
      * Grow the owner's Share menu in this view's own header. Idempotent, and a
      * no-op for an invitation's guest (nothing to share), for a device that
-     * joined below the full level (the host refuses it the board), or when the
-     * backend has session sharing switched off — mount() then answers false and
-     * the button never appears. A device that joined at the full level shares
-     * the host it joined, as its owner does.
+     * joined below the full level or joined a booth's stream (the host refuses
+     * it the board), or when the backend has session sharing switched off —
+     * mount() then answers false and the button never appears. Outside a
+     * booth, a device that joined at the full level shares the host it joined,
+     * as its owner does.
      */
     _mountShareMenu() {
         if (this._guestUi || this._plainHttp || this._shareMenu || !this._rootEl) return;
-        if (this._joined && !(this._gamepadAllowed && this._mouseAllowed)) return;
+        if (
+            this._joined &&
+            (BackendClient.adminLocked || !(this._gamepadAllowed && this._mouseAllowed))
+        )
+            return;
         const header = /** @type {HTMLElement} */ (this._rootEl.querySelector('.stream-header'));
         const quitBtn = /** @type {HTMLElement} */ (this._rootEl.querySelector('#btn-stream-quit'));
         if (!header || !quitBtn) return;

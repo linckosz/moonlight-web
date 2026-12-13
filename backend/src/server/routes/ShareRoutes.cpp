@@ -343,11 +343,13 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
         return HttpResponse::json(obj);
     });
 
-    // A device that joined a host's stream below the "full" level writes
-    // nothing on that host's board (JoinRoutes: joinedLevelRefusal). Asked
-    // before anything is written or handed out, of the seats as they are now.
+    // A device that joined a host's stream below the "full" level, or at any
+    // level in booth mode, writes nothing on that host's board (JoinRoutes:
+    // joinedLevelRefusal). Asked before anything is written or handed out, of
+    // the seats as they are now.
     auto levelRefusal = [&share](const HttpRequest& req, const QString& hostUuid) {
-        return joinedLevelRefusal(share, HttpServer::sessionTokenFromRequest(req), hostUuid);
+        return joinedLevelRefusal(share, HttpServer::sessionTokenFromRequest(req), hostUuid,
+                                  req.adminLocked);
     };
 
     // POST /api/share/link-address — {host_uuid, link_address}: the address the

@@ -114,6 +114,7 @@
 #include "server/NetClassify.h"
 #include "server/RequestGuard.h"
 #include "server/IdleSweep.h"
+#include "server/JoinedLevels.h"
 #include "server/MultiSessionEnd.h"
 #include "server/SharedStream.h"
 #include "server/MultiSessionGate.h"
@@ -3848,18 +3849,25 @@ int main(int argc, char* argv[])
         return static_cast<int>(stopped.size());
     };
 
+    // In booth mode, the level the owner of each host's stream chose for the
+    // devices that join it (JoinRoutes). Gone with that stream: here when its
+    // app ends, by the idle sweep when its owner's stream is no longer up.
+    JoinedLevels joinedLevels;
+
     // Tear the player workers of @p hostUuid down and revoke their shares.
     // Called when the app the players resumed into ends on that host. Guests
     // invited to another host are not on that app, and stay.
-    auto endPlayerSessions = [&g_Pool, &detachWorkerSlot, &shareManager,
-                              &sharedFeed](const QString& hostUuid, ShareManager::EndReason reason,
-                                           const QJsonObject& endDetail = QJsonObject()) {
+    auto endPlayerSessions = [&g_Pool, &detachWorkerSlot, &shareManager, &sharedFeed,
+                              &joinedLevels](const QString& hostUuid,
+                                             ShareManager::EndReason reason,
+                                             const QJsonObject& endDetail = QJsonObject()) {
         if (hostUuid.isEmpty()) return;
         for (int i = kOwnerSlots; i < kTotalSlots; ++i)
             if (g_Pool.at(i).worker &&
                 (g_Pool.at(i).hostUuid == hostUuid || shareManager.hostForSlot(i) == hostUuid))
                 detachWorkerSlot(i, false, true, endDetail);
         shareManager.deactivateForHost(hostUuid, reason);
+        joinedLevels.forget(hostUuid);
         if (sharedFeed.hostUuid() == hostUuid) sharedFeed.reset();
     };
 
@@ -8154,8 +8162,22 @@ int main(int argc, char* argv[])
         [&computerManager, &g_Pool, &g_LiveSunshineUids, &shareManager, &appSettings,
          &startsInFlight, &emptyJoinedSeats, &detachWorkerSlot, &noteEndedBy, &forceHostDown,
          &quitsPerDevice, &quitDeviceApp, &releaseSeatIfIdle, adminLocked, &server, &heldStreams,
-         &pruneHeldStreams]() {
+         &pruneHeldStreams, &joinedLevels, isOwnerSlot]() {
             const qint64 nowMs = InputActivity::monotonicMs();
+
+            // A level chosen for the devices that join a stream that is no
+            // longer up, or is up under another owner now: gone. Up as the
+            // join finds it (joinStreamOf): its owner's slot, or a guest's
+            // seat still on it once the owner left it to them.
+            joinedLevels.prune(
+                [&g_Pool, isOwnerSlot](const QString& hostUuid, const StreamOwner& owner) {
+                    for (int i = 0; i < g_Pool.size(); ++i) {
+                        const SessionPool::Slot& sl = g_Pool.at(i);
+                        if (!sl.worker || sl.hostUuid != hostUuid) continue;
+                        if ((isOwnerSlot(i) ? sl.owner : sl.streamOwner).sameAs(owner)) return true;
+                    }
+                    return false;
+                });
 
             // Starts under way; one older than the gate's window answers no more.
             QSet<QString> pendingHosts;
@@ -9443,9 +9465,10 @@ int main(int argc, char* argv[])
     };
     joinDeps.ownerStream = joinStreamOf;
     joinDeps.pin = [&appSettings]() { return appSettings.multiSessionPin(); };
-    joinDeps.level = [&appSettings]() { return appSettings.multiSessionLevel(); };
+    joinDeps.ceiling = [&appSettings]() { return appSettings.multiSessionLevel(); };
     joinDeps.nowMs = []() { return QDateTime::currentMSecsSinceEpoch(); };
-    registerJoinRoutes(*server.router(), shareManager, joinPins, *ownerProofs, joinDeps);
+    registerJoinRoutes(*server.router(), shareManager, joinPins, *ownerProofs, joinedLevels,
+                       joinDeps);
 
     // Diagnostics: the browsers' console (debug mode) and the "Download logs"
     // archive. Static: its thread must be joined after the event loop, and

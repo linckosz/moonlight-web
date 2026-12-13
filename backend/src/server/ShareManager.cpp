@@ -391,6 +391,16 @@ int ShareManager::boothSeatOf(const QString& hostUuid, const QString& holder)
 
 bool ShareManager::holdsSeatBelowFull(const QString& hostUuid, const QString& holder)
 {
+    return holdsSeat(hostUuid, holder, true);
+}
+
+bool ShareManager::holdsJoinedSeat(const QString& hostUuid, const QString& holder)
+{
+    return holdsSeat(hostUuid, holder, false);
+}
+
+bool ShareManager::holdsSeat(const QString& hostUuid, const QString& holder, bool belowFullOnly)
+{
     if (holder.isEmpty()) return false;
     pruneExpired();
     // Every seat, not the first one found: the most restrictive decides.
@@ -398,7 +408,7 @@ bool ShareManager::holdsSeatBelowFull(const QString& hostUuid, const QString& ho
         const Activation& a = m_Slots[slot].activation;
         if (!a.live() || !a.booth || !constantTimeEquals(a.holder, holder)) continue;
         if (!hostUuid.isEmpty() && a.hostUuid != hostUuid) continue;
-        if (a.permissions.accessLevel() != QLatin1String("full")) return true;
+        if (!belowFullOnly || a.permissions.accessLevel() != QLatin1String("full")) return true;
     }
     return false;
 }

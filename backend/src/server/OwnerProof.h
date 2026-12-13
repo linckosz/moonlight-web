@@ -108,8 +108,10 @@ public:
 
     static constexpr char kBoothLabel[] = "MW-BIND-v1|booth";
 
-    /// What such a proof may be made for: "booth_join", a join. Anything else
-    /// is refused unsigned.
+    /// What such a proof may be made for: "booth_join", a join, and
+    /// "joined_level", a booth stream owner setting the level of the devices
+    /// that join it. Anything else is refused unsigned. The action is part of
+    /// what is signed: a proof made for one never stands for the other.
     static bool isBoothAction(const QString& action);
 
     /// The bytes the browser signs for @p action on @p hostUuid's stream:

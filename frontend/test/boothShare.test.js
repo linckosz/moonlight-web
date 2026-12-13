@@ -156,6 +156,32 @@ describe('booth mode and Share', () => {
         expect(guest._shareMenu).toBeNull();
     });
 
+    // In a booth everything is set before anyone comes: a device that joined
+    // offers no Share at any level, share_in_booth_mode or not. Its owner does.
+    it('a device that joined a booth offers no Share, even at the full level', async () => {
+        for (const boothShare of [false, true]) {
+            await authStatus({
+                authenticated: true,
+                admin_locked: true,
+                booth_share: boothShare,
+                multi_session: true,
+            });
+            const joined = {
+                ...view(),
+                _playerMode: true,
+                _joined: true,
+                _guestUi: false,
+                _gamepadAllowed: true,
+                _mouseAllowed: true,
+            };
+            mount(joined);
+            expect(joined._shareMenu).toBeNull();
+        }
+        const owner = view();
+        mount(owner);
+        expect(owner._shareMenu).not.toBeNull();
+    });
+
     // A machine's name in an exit notice comes from somebody else's device:
     // whatever it says is drawn as text.
     it("draws a forced exit's words as text, never as markup", () => {

@@ -237,6 +237,28 @@ void run_owner_proof_tests()
             CHECK(proofs.checkBooth(s, b.spki, kHostId, QStringLiteral("booth_join"), host,
                                     signBooth(b, fresh(), QString::fromLatin1(other), host),
                                     t0) == R::Refused);
+        // The level of the devices that join a booth's stream: its own action,
+        // bound to its host, and neither it nor a join stands for the other.
+        {
+            const QString act = QStringLiteral("joined_level");
+            CHECK(OwnerProof::isBoothAction(act));
+            const QJsonObject p = signBooth(b, fresh(), act, host);
+            CHECK(proofs.checkBooth(s, b.spki, kHostId, act, host, p, t0) == R::Ok);
+            CHECK(proofs.checkBooth(s, b.spki, kHostId, act, host, p, t0) == R::Refused);
+            CHECK(proofs.checkBooth(s, b.spki, kHostId, act, host,
+                                    signBooth(b, fresh(), QStringLiteral("booth_join"), host),
+                                    t0) == R::Refused);
+            CHECK(proofs.checkBooth(s, b.spki, kHostId, QStringLiteral("booth_join"), host,
+                                    signBooth(b, fresh(), act, host), t0) == R::Refused);
+            CHECK(proofs.checkBooth(s, b.spki, kHostId, act, host,
+                                    signBooth(b, fresh(), act, QStringLiteral("other-host")),
+                                    t0) == R::Refused);
+            // Refused, and spent all the same: the same proof never holds after.
+            const QJsonObject wrongHost = signBooth(b, fresh(), act, QStringLiteral("other-host"));
+            CHECK(proofs.checkBooth(s, b.spki, kHostId, act, host, wrongHost, t0) == R::Refused);
+            CHECK(proofs.checkBooth(s, b.spki, kHostId, act, QStringLiteral("other-host"),
+                                    wrongHost, t0) == R::Refused);
+        }
         // An action of the board's is no booth action, and the label keeps them
         // apart both ways: a board proof never opens a booth action, and the
         // reverse.

@@ -257,6 +257,9 @@ public:
     /// @p hostUuid, or on any host when @p hostUuid is empty. Read from the
     /// live seats on every call, never kept.
     bool holdsSeatBelowFull(const QString& hostUuid, const QString& holder);
+    /// Whether @p holder holds a joined seat at any level on @p hostUuid, or on
+    /// any host when @p hostUuid is empty. Read like holdsSeatBelowFull().
+    bool holdsJoinedSeat(const QString& hostUuid, const QString& holder);
     /// The owner of the stream a live seat is for, for the multi-session gate
     /// (MultiSessionGate::streamOwnerOf): the creator of an invitation, or the
     /// owner of the stream a device joined. Kept in memory with the activation
@@ -514,6 +517,9 @@ private:
     /// Drop activations past their TTL, disconnecting whoever is streaming.
     /// Called at the top of every public accessor and by the sweep timer.
     void pruneExpired();
+
+    /// holdsJoinedSeat(), or holdsSeatBelowFull() with @p belowFullOnly.
+    bool holdsSeat(const QString& hostUuid, const QString& holder, bool belowFullOnly);
 
     /// Wipe an activation and notify. @p notify false during load/shutdown.
     void clearActivation(int slot, EndReason reason, bool notify = true);

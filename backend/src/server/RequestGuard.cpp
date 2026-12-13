@@ -715,9 +715,25 @@ bool lockedByNoAdmin(const QString& method, const QString& path, bool shareAllow
             QStringLiteral("quit"),         QStringLiteral("stop-session"),
             QStringLiteral("launch-proof"), QStringLiteral("quit-ticket"),
             QStringLiteral("join")};
+        // The level the owner of a booth's stream gives the devices that join
+        // it (JoinRoutes): these two shapes exactly, nothing else under it.
+        if (seg.size() >= 4 && seg[3] == QLatin1String("joined")) {
+            const bool forAll = seg.size() == 5 && seg[4] == QLatin1String("level");
+            const bool forOne =
+                seg.size() == 6 && isSeatNumber(seg[4]) && seg[5] == QLatin1String("level");
+            return !forAll && !forOne;
+        }
         return seg.size() != 4 || !play.contains(seg[3]);
     }
     return false;
+}
+
+bool isSeatNumber(const QString& segment)
+{
+    if (segment.isEmpty() || segment.size() > 2) return false;
+    for (const QChar c : segment)
+        if (c < QLatin1Char('0') || c > QLatin1Char('9')) return false;
+    return segment.size() == 1 || segment.at(0) != QLatin1Char('0');
 }
 
 bool tunnelKeyRefused(bool viaTunnel, const QByteArray& tunnelKey, const QByteArray& boundKey)

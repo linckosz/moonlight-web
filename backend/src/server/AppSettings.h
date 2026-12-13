@@ -308,8 +308,10 @@ public:
     //
     // A device already signed in that opens an app someone is streaming joins
     // that stream instead of ending it: nobody's stream is ever ended by
-    // somebody else's. Everyone on a stream has the same level, the one who
-    // started it included. In admin mode and under --noadmin alike.
+    // somebody else's. In admin mode and under --noadmin alike. A device that
+    // joins has every input, as the one who started the stream does; under
+    // --noadmin it has the level that one chose for the devices that join,
+    // never above multi_session_level (JoinRoutes).
     //
     // File-only settings (no UI, no write route), seeded so they can be found,
     // read once at startup:
@@ -319,7 +321,9 @@ public:
     //                                   on top of being signed in. Never shown.
     //                                   Anything else reads as no PIN;
     //   "multi_session_level"           "viewer" | "gamer" | "desktop" | "full",
-    //                                   DEFAULT "full". Anything else reads as
+    //                                   DEFAULT "full": under --noadmin only, the
+    //                                   most a device that joins gets, read at
+    //                                   each join. Anything else reads as
     //                                   "viewer", the least;
     //   "session_idle_timeout_minutes"  0..1440, DEFAULT 30 — a stream nobody
     //                                   used that long ends: under --noadmin

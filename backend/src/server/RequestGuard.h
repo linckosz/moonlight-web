@@ -435,8 +435,14 @@ AdminTokenReply adminTokenReply(const Decision& decision, const Context& ctx, bo
 /// share slots, a guest's PIN), the admin unlock and the system actions. shareAllowed
 /// (share_in_booth_mode, issue #40) lets the share slots and a guest's PIN
 /// through, and nothing else. Joining someone's stream on a host
-/// (multi_session_enabled, issue #68) is playing on it, and stays open.
+/// (multi_session_enabled, issue #68) is playing on it, and stays open, and
+/// so does the level its owner gives the devices that join it
+/// (/api/hosts/:id/joined/level and /api/hosts/:id/joined/:slot/level).
 bool lockedByNoAdmin(const QString& method, const QString& path, bool shareAllowed = false);
+
+/// Whether @p segment names a seat the way a path may: one or two ASCII
+/// digits, no leading zero, no sign, no space, nothing encoded.
+bool isSeatNumber(const QString& segment);
 
 /// Whether a session arrives over a tunnel whose browser key is not the one it
 /// was paired with (HttpServer::tunnelKeyRefused): @p boundKey is the session's
