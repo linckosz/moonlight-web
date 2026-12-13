@@ -320,7 +320,7 @@ private:
             m_Owner->m_InputsRefused.fetch_add(1, std::memory_order_relaxed);
             return true;
         }
-        emit m_Owner->inputReceived(id, sub.slot, input);
+        emit m_Owner->inputReceived(id, sub.slot, sub.rights, input);
         return true;
     }
 

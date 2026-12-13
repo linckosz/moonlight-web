@@ -149,7 +149,7 @@ struct Pub
     {
         QObject::connect(
             &pub, &FeedPublisher::inputReceived, &pub,
-            [this](int, int slot, const feed::InputRecord& input) {
+            [this](int, int slot, feed::Rights, const feed::InputRecord& input) {
                 std::lock_guard<std::mutex> lock(mutex);
                 inputs.emplace_back(slot, input);
             },

@@ -194,8 +194,10 @@ signals:
     /// An input from a subscriber that is in, read whole and within its ranges,
     /// and allowed by its rights. Emitted on the pipe's own thread, and meant
     /// for a direct connection: the order of a subscriber's inputs is theirs.
-    /// @p slot is its token's.
-    void inputReceived(int id, int slot, const mw::native::feed::InputRecord& input);
+    /// @p slot is its token's; @p rights, what the server lets it send, for the
+    /// feed to check the input once more before it acts on the host.
+    void inputReceived(int id, int slot, mw::native::feed::Rights rights,
+                       const mw::native::feed::InputRecord& input);
     /// The rights of subscriber @p id went down: what the feed holds for it
     /// (keys, buttons, pads) is to be let go of. Emitted on the pipe's thread.
     void rightsLowered(int id, int slot);

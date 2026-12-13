@@ -513,6 +513,7 @@ add_executable(mw-server
     src/streaming/IceMuxHandles.cpp
     src/streaming/FeedInfo.cpp
     src/streaming/FeedPublisher.cpp
+    src/streaming/FeedInputReplay.cpp
     src/streaming/FeedSubscriber.cpp
     src/streaming/SharedFeed.cpp
     src/streaming/NativeBench.cpp
@@ -891,6 +892,10 @@ if(MW_BUILD_TESTS)
         # ranges and its rights, or its sender closed alone.
         tests/test_feed_input.cpp
         src/streaming/FeedPublisher.cpp
+        # A GameStream host's feed: each subscriber's input checked once more
+        # and played, what it holds let go of when it goes, the app never ended.
+        tests/test_feed_replay.cpp
+        src/streaming/FeedInputReplay.cpp
         tests/test_idle_sweep.cpp
         # The guard on the ViGEmBus install notice: header-only pure logic, so
         # it verifies here without a driver, a network or the native module.
