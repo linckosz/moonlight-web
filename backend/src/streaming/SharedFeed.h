@@ -96,9 +96,9 @@ public:
         /// The owner's stream on that screen as it started (its size;
         /// SharedStream::ownerBase), the host's own when none streams.
         SharedStream::Base base;
-        /// The host's provider: this machine's native host, or a GameStream
-        /// host (sharedfeedrules::opensFor), whose feed holds one session on it and plays its
-        /// guests' input there.
+        /// The host's provider (sharedfeedrules::providerOf): this machine's
+        /// native host, or a GameStream host (sharedfeedrules::opensFor), whose
+        /// feed holds one session on it and plays its subscribers' input there.
         QString backendType = QStringLiteral("native");
         /// A GameStream host's fields, as a guest's worker gets them
         /// (sharedfeedrules::hostFieldsOf): on the feed's configuration line only.
@@ -170,9 +170,13 @@ public:
      * its idle stop, and counts for nothing else — not for Auto, the wishes
      * or the network. False when no shared feed of that app runs, and when
      * the owner's browser decodes no HEVC (@p h264) while the feed carries
-     * it: the feed then goes H.264, as for such a guest.
+     * it: the feed then goes H.264, as for such a guest. On a GameStream
+     * host's feed, whose input the feed plays, the owner sends everything
+     * ("full"), @p plainHttp said with it; who may ride is the caller's
+     * (OwnerFeed::mayRide).
      */
-    bool join(const QString& hostUuid, int appId, int slot, Ticket& out, bool h264 = false);
+    bool join(const QString& hostUuid, int appId, int slot, Ticket& out, bool h264 = false,
+              bool plainHttp = false);
 
     /// The guest or rider of @p slot is gone (or never made it in): its token
     /// is withdrawn. The last one leaving stops the feed after kIdleStopMs.
@@ -192,9 +196,11 @@ public:
     int appId() const { return m_Spec.appId; }
     /// The feed is the app's one stream of several devices (Spec::shared).
     bool shared() const { return m_Spec.shared; }
-    /// The feed is a GameStream host's (Spec::backendType): its owner keeps
-    /// a session of its own, and never rides it (join).
+    /// The feed is a GameStream host's (Spec::backendType): it holds a session
+    /// on that host, and plays its subscribers' input there.
     bool hostFeed() const;
+    /// The provider of the feed's host (Spec::backendType).
+    const QString& backendType() const { return m_Spec.backendType; }
     int guestCount() const { return static_cast<int>(m_Guests.size()); }
     bool isRider(int slot) const { return m_Riders.contains(slot); }
 

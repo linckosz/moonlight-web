@@ -29,11 +29,12 @@
 #include <optional>
 
 /**
- * The owner of an app on the native host, on the shared stream (issue #68):
- * while the app is shared, the owner watches the one encode its guests watch
- * (SharedFeed) instead of an encoder of its own; 30 s after the last guest,
- * it is back on its own. Each way is the page's usual seamless switch: the new
- * leg starts beside the live one and takes over on its first picture, so the
+ * The owner of an app on the shared stream (issue #68): while the app is
+ * shared, the owner watches the one stream its guests watch (SharedFeed)
+ * instead of a stream of its own; 30 s after the last guest, it is back on its
+ * own. On the native host, and on a GameStream host that takes a second
+ * session (wayFor), each way is the page's usual seamless switch: the new leg
+ * starts beside the live one and takes over on its first picture, so the
  * owner never sees a cut.
  *
  * Pure rules, no Qt event loop: main.cpp feeds them and acts on what they say.
@@ -257,6 +258,45 @@ inline bool mayJoin(const StandbyAsk& ask, const LiveOwner& live, Leg switchWant
     const QString twin = pairedDevice(live.device);
     if (twin.isEmpty() || twin.compare(ask.device, Qt::CaseInsensitive) != 0) return false;
     return switchWants == Leg::Feed;
+}
+
+/// How the owner of an app gets onto its shared feed.
+enum class Way
+{
+    /// Beside its live stream, which goes once the feed shows.
+    Seamless,
+    /// Its own stream ends first: the host takes one session.
+    Cut,
+    /// Never: the host has no shared feed.
+    None,
+};
+
+/**
+ * The way for a host of @p provider (sharedfeedrules::providerOf): seamless on
+ * the native host; on a GameStream host, seamless only where it is offered a
+ * second session (@p dualOffered, DualSupport::offered), a cut otherwise; none
+ * on any other host.
+ */
+inline Way wayFor(const QString& provider, bool dualOffered)
+{
+    if (provider == QLatin1String("native")) return Way::Seamless;
+    if (provider == QLatin1String("gamestream")) return dualOffered ? Way::Seamless : Way::Cut;
+    return Way::None;
+}
+
+/**
+ * Whether the standby @p ask rides the shared feed on a host of @p provider:
+ * mayJoin on the native host; on a GameStream host, only seamlessly (wayFor)
+ * and only onto the feed of that very host and app (@p thisAppsHostFeed: the
+ * feed is the GameStream host's of @p ask's host and app), with every check
+ * of mayJoin. Never on any other host.
+ */
+inline bool mayRide(const QString& provider, bool thisAppsHostFeed, bool dualOffered,
+                    const StandbyAsk& ask, const LiveOwner& live, Leg switchWants)
+{
+    if (provider == QLatin1String("native")) return mayJoin(ask, live, switchWants);
+    if (wayFor(provider, dualOffered) != Way::Seamless || !thisAppsHostFeed) return false;
+    return mayJoin(ask, live, switchWants);
 }
 
 /// The order line to the owner's worker: the boolean and nothing else.

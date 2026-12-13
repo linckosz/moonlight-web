@@ -40,9 +40,17 @@ inline bool sunshineSwitch()
     return switchOn(qEnvironmentVariable("MW_SHARED_FEED_SUNSHINE"));
 }
 
-/// Whether the guests of a host of @p backendType share one feed: the native
-/// host with @p settingOn (SharedFeed::enabled), a plain GameStream host
-/// (Sunshine, Apollo) only with @p switchOn too, any other provider never —
+/// A host's provider as these rules name it: a plain GameStream host (Sunshine,
+/// Apollo) has no backend type of its own (NvComputer::backendType is empty)
+/// and is "gamestream"; any other type is itself.
+inline QString providerOf(const QString& backendType)
+{
+    return backendType.isEmpty() ? QStringLiteral("gamestream") : backendType;
+}
+
+/// Whether the guests of a host of @p backendType (providerOf) share one feed:
+/// the native host with @p settingOn (SharedFeed::enabled), a plain GameStream
+/// host (Sunshine, Apollo) only with @p switchOn too, any other provider never —
 /// Wolf and MultiSeat keep a session per guest.
 inline bool opensFor(const QString& backendType, bool settingOn, bool switchOn)
 {

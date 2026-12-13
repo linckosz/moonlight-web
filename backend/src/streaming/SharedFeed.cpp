@@ -190,15 +190,13 @@ bool SharedFeed::acquire(const Spec& spec, int slot, Ticket& out)
     return true;
 }
 
-bool SharedFeed::join(const QString& hostUuid, int appId, int slot, Ticket& out, bool h264)
+bool SharedFeed::join(const QString& hostUuid, int appId, int slot, Ticket& out, bool h264,
+                      bool plainHttp)
 {
     // A running shared feed of that very app, not given up on, and not between
     // two workers: anything else, the owner keeps its own encoder.
-    // The owner rides a native host's feed only: on a GameStream host its
-    // stream is a session of its own.
-    if (!m_Worker || m_Failed || relaunchDue() || !m_Spec.shared || hostFeed() ||
-        hostUuid.isEmpty() || m_Spec.hostUuid != hostUuid || m_Spec.appId != appId ||
-        m_Guests.contains(slot))
+    if (!m_Worker || m_Failed || relaunchDue() || !m_Spec.shared || hostUuid.isEmpty() ||
+        m_Spec.hostUuid != hostUuid || m_Spec.appId != appId || m_Guests.contains(slot))
         return false;
     // An owner whose browser decodes no HEVC: the feed goes H.264 as it does
     // for such a guest (acquire) — its guests come back into the new one —
@@ -212,6 +210,9 @@ bool SharedFeed::join(const QString& hostUuid, int appId, int slot, Ticket& out,
     }
     m_Riders.insert(slot);
     m_IdleTimer.stop();
+    // A GameStream host's feed plays the owner's input as its own stream did:
+    // all of it, said with the token (drawn just below).
+    if (hostFeed()) m_SlotGrants.insert(slot, Grant{QStringLiteral("full"), plainHttp});
     out.pipe = m_Pipe;
     out.token = tokenFor(slot);
     out.launch = m_Launch;

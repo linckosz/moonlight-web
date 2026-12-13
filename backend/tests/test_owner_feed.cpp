@@ -4,13 +4,15 @@
  * The owner on the shared stream (server/OwnerFeed.h, issue #68): on the feed
  * at once with a guest, back on its own encoder 30 s after the last, one
  * switch per 2 minutes; a standby rides the feed only as the owner's own
- * seamless successor, on this network; the order is a boolean, to the
- * owner's live slot only.
+ * seamless successor, on this network — on a GameStream host, only where it
+ * takes a second session, onto that app's feed there; the order is a
+ * boolean, to the owner's live slot only.
  */
 #include "test_framework.h"
 #include "server/IdleSweep.h"
 #include "server/MultiSessionEnd.h"
 #include "server/OwnerFeed.h"
+#include "streaming/SharedFeedRules.h"
 
 #include <QJsonDocument>
 
@@ -168,6 +170,80 @@ void testMayJoinOnThisNetworkOnly()
     CHECK(!OwnerFeed::mayJoin(away, live(), Leg::Feed));
 }
 
+void testTheWayByHost()
+{
+    SECTION("owner feed: seamless on the native host and on a GameStream host offered a second "
+            "session, a cut on one kept to one session, never on any other host");
+    using OwnerFeed::Way;
+    using OwnerFeed::wayFor;
+    const QString native = QStringLiteral("native");
+    const QString gameStream = QStringLiteral("gamestream");
+    CHECK(wayFor(native, false) == Way::Seamless);
+    CHECK(wayFor(native, true) == Way::Seamless);
+    CHECK(wayFor(gameStream, true) == Way::Seamless);
+    CHECK(wayFor(gameStream, false) == Way::Cut);
+    CHECK(wayFor(QStringLiteral("wolf"), true) == Way::None);
+    CHECK(wayFor(QStringLiteral("multiseat"), true) == Way::None);
+    // A raw empty type is no provider: providerOf names it first.
+    CHECK(wayFor(QString(), true) == Way::None);
+    CHECK(wayFor(sharedfeedrules::providerOf(QString()), true) == Way::Seamless);
+    CHECK(wayFor(QStringLiteral("Gamestream"), true) == Way::None);
+}
+
+void testMayRideOnAGameStreamHost()
+{
+    SECTION("owner feed: on a GameStream host, a standby rides only onto that app's feed there, "
+            "only where the host takes a second session, with every check of the native host; "
+            "another device on the same host and app is refused");
+    using OwnerFeed::mayRide;
+    const QString gameStream = QStringLiteral("gamestream");
+    CHECK(mayRide(gameStream, true, true, ask(), live(), Leg::Feed));
+    // Kept to one session, or refused lately: no standby rides.
+    CHECK(!mayRide(gameStream, true, false, ask(), live(), Leg::Feed));
+    // The running feed is not that app's on that host.
+    CHECK(!mayRide(gameStream, false, true, ask(), live(), Leg::Feed));
+    // The app alone again.
+    CHECK(!mayRide(gameStream, true, true, ask(), live(), Leg::Direct));
+    // Another device on the same host and app: another authenticated device,
+    // another page's id, or the live stream's own id instead of its twin.
+    OwnerFeed::StandbyAsk otherDevice = ask();
+    otherDevice.sessionToken = QStringLiteral("dev-b");
+    CHECK(!mayRide(gameStream, true, true, otherDevice, live(), Leg::Feed));
+    OwnerFeed::StandbyAsk otherPage = ask();
+    otherPage.device = QStringLiteral("FEDCBA9876543210");
+    CHECK(!mayRide(gameStream, true, true, otherPage, live(), Leg::Feed));
+    OwnerFeed::StandbyAsk sameId = ask();
+    sameId.device = kDevice0;
+    CHECK(!mayRide(gameStream, true, true, sameId, live(), Leg::Feed));
+    // Somebody else, from outside this network, not past the gate, a guest's seat.
+    OwnerFeed::StandbyAsk mallory = ask();
+    mallory.requester = session("mallory");
+    CHECK(!mayRide(gameStream, true, true, mallory, live(), Leg::Feed));
+    OwnerFeed::StandbyAsk away = ask();
+    away.fromThisLan = false;
+    CHECK(!mayRide(gameStream, true, true, away, live(), Leg::Feed));
+    OwnerFeed::StandbyAsk ungated = ask();
+    ungated.passedGate = false;
+    CHECK(!mayRide(gameStream, true, true, ungated, live(), Leg::Feed));
+    OwnerFeed::StandbyAsk guestSeat = ask();
+    guestSeat.slot = 2;
+    CHECK(!mayRide(gameStream, true, true, guestSeat, live(), Leg::Feed));
+    // Another app or another host than the live stream's.
+    OwnerFeed::LiveOwner otherApp = live();
+    otherApp.appId = 8;
+    CHECK(!mayRide(gameStream, true, true, ask(), otherApp, Leg::Feed));
+    OwnerFeed::LiveOwner otherHost = live();
+    otherHost.hostUuid = QStringLiteral("host-2");
+    CHECK(!mayRide(gameStream, true, true, ask(), otherHost, Leg::Feed));
+    // Wolf, MultiSeat, a raw empty type: never.
+    CHECK(!mayRide(QStringLiteral("wolf"), true, true, ask(), live(), Leg::Feed));
+    CHECK(!mayRide(QStringLiteral("multiseat"), true, true, ask(), live(), Leg::Feed));
+    CHECK(!mayRide(QString(), true, true, ask(), live(), Leg::Feed));
+    // The native host: mayJoin as before, whatever the GameStream inputs say.
+    CHECK(mayRide(QStringLiteral("native"), false, false, ask(), live(), Leg::Feed));
+    CHECK(!mayRide(QStringLiteral("native"), true, true, otherDevice, live(), Leg::Feed));
+}
+
 void testPairedDevice()
 {
     SECTION("owner feed: the page's id for the other owner slot, both ways; nothing for an id "
@@ -250,6 +326,35 @@ void testOwnerGoneGuestsIdleEnd()
     CHECK(MultiSessionEnd::leavesOnly({true, false, true}));
 }
 
+void testOwnerGoneGuestsIdleEndOnAGameStreamHost()
+{
+    SECTION("owner feed: on a GameStream host's feed too, the owner's leg on it is never swept; "
+            "the owner gone and its guests idle, the guests' stream ends, and a guest's end "
+            "closes nothing on the host");
+    const qint64 minute = 60 * kSecond;
+    const qint64 now = 100 * minute;
+    // Sunshine or Apollo sharing its app: one group for the host.
+    const IdleSweep::Group owner = IdleSweep::groupOf(kHost, false, true, kDevice0);
+    const IdleSweep::Group guests = IdleSweep::groupOf(kHost, false, false, QString());
+    CHECK_EQ(owner.key, guests.key);
+    // The owner's leg on the feed and a guest, nobody used them for an hour:
+    // an owner's stream is left, so nothing is held by guests alone.
+    const QList<IdleSweep::Stream> withOwner = {{owner, now - 60 * minute, 0},
+                                                {guests, now - 60 * minute, 0}};
+    CHECK(IdleSweep::sweptGroups(false, true, 30, withOwner, {}, now, {}).isEmpty());
+    // The owner gone: the guests alone, idle past the half hour, end.
+    const QList<IdleSweep::Stream> guestsOnly = {{guests, now - 60 * minute, 0}};
+    CHECK(IdleSweep::sweptGroups(false, true, 30, guestsOnly, {guests.key}, now, {}).size() == 1);
+    // Used within the half hour: kept.
+    const QList<IdleSweep::Stream> busy = {{guests, now - 10 * minute, 0}};
+    CHECK(IdleSweep::sweptGroups(false, true, 30, busy, {guests.key}, now, {}).isEmpty());
+    // A guest of a GameStream host's feed holds no session there: its end,
+    // swept or not, asks the host for nothing.
+    CHECK(!sharedfeedrules::guestCancelsHost(true, sharedfeedrules::providerOf(QString())));
+    // The owner leaving ends nothing of the guests' at once.
+    CHECK(MultiSessionEnd::leavesOnly({true, false, true}));
+}
+
 void testRidersGiveTheirPlaceBack()
 {
     SECTION("owner feed: a rider's end gives its slot's place back, whenever and however it "
@@ -306,10 +411,13 @@ void run_owner_feed_tests()
     testMayJoin();
     testMayJoinNeedsTheLiveOwnerSlot();
     testMayJoinOnThisNetworkOnly();
+    testTheWayByHost();
+    testMayRideOnAGameStreamHost();
     testPairedDevice();
     testTheOrderGoesToTheOwnerSlotOnly();
     testTheOrderIsABoolean();
     testOwnerGoneGuestsIdleEnd();
+    testOwnerGoneGuestsIdleEndOnAGameStreamHost();
     testRidersGiveTheirPlaceBack();
     testASwitchOnTheFeedKeepsNoHostToOneSession();
 }

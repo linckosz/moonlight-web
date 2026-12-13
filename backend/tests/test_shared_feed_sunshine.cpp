@@ -54,6 +54,26 @@ void run_shared_feed_sunshine_tests()
         CHECK(!opensFor(QStringLiteral("Gamestream"), true, true));
     }
 
+    SECTION("Shared feed on GameStream hosts — a host with no backend type is a plain GameStream "
+            "host");
+    {
+        using sharedfeedrules::opensFor;
+        using sharedfeedrules::providerOf;
+        // Sunshine and Apollo have no backend type of their own (NvComputer).
+        CHECK_EQ(providerOf(QString()), QStringLiteral("gamestream"));
+        CHECK_EQ(providerOf(QStringLiteral("native")), QStringLiteral("native"));
+        CHECK_EQ(providerOf(QStringLiteral("wolf")), QStringLiteral("wolf"));
+        CHECK_EQ(providerOf(QStringLiteral("multiseat")), QStringLiteral("multiseat"));
+        // So such a host's guests share one feed with the switch, as any
+        // plain GameStream host's, and only with it.
+        CHECK(opensFor(providerOf(QString()), true, true));
+        CHECK(!opensFor(providerOf(QString()), true, false));
+        CHECK(!opensFor(providerOf(QString()), false, true));
+        CHECK(!opensFor(providerOf(QStringLiteral("wolf")), true, true));
+        // A guest of its feed ends nothing on the host.
+        CHECK(!sharedfeedrules::guestCancelsHost(true, providerOf(QString())));
+    }
+
     SECTION("Shared feed on GameStream hosts — the switch is \"1\" exactly");
     {
         using sharedfeedrules::switchOn;

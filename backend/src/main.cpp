@@ -3712,10 +3712,22 @@ int main(int argc, char* argv[])
         return held;
     };
     const auto syncOwnerSwitch = [&g_Pool, &sharedFeed, &ownerSwitch, &ownerSwitchHost,
-                                  &ownerSwitchApp, &ownerSwitchTimer, ownerSlotsNow]() {
-        // A GameStream host's feed: the owner's stream stays its own session
-        // there (its page is never told to switch).
-        if (!sharedFeed.shared() || sharedFeed.hostUuid().isEmpty() || sharedFeed.hostFeed()) {
+                                  &ownerSwitchApp, &ownerSwitchTimer, ownerSlotsNow,
+                                  &computerManager, &g_DualSupport]() {
+        if (!sharedFeed.shared() || sharedFeed.hostUuid().isEmpty()) {
+            ownerSwitchTimer.stop();
+            return;
+        }
+        // Only where the owner's page switches without a cut (OwnerFeed::wayFor):
+        // on a GameStream host kept to one session, the owner's stream stays
+        // its own, and its page is told nothing.
+        bool dualOffered = false;
+        if (sharedFeed.hostFeed()) {
+            const NvComputer* feedHost = computerManager.getHost(sharedFeed.hostUuid());
+            dualOffered =
+                feedHost && g_DualSupport.offered(sharedFeed.hostUuid(), feedHost->appVersion);
+        }
+        if (OwnerFeed::wayFor(sharedFeed.backendType(), dualOffered) != OwnerFeed::Way::Seamless) {
             ownerSwitchTimer.stop();
             return;
         }
@@ -6326,19 +6338,28 @@ int main(int argc, char* argv[])
             const QString uid = reqClientUniqueId;
             // The owner's standby while its app is shared: on the shared feed,
             // as the seamless successor of the owner's own live stream on the
-            // other owner slot (OwnerFeed::mayJoin). Anything else is a direct
-            // standby, as before. Decided here, from the server's state only;
-            // the feed is joined as the worker starts (startWorker).
+            // other owner slot (OwnerFeed::mayRide): on the native host, and on
+            // a GameStream host offered a second session, onto that app's feed
+            // there. Anything else is a direct standby, as before. Decided
+            // here, from the server's state only; the feed is joined as the
+            // worker starts (startWorker).
             bool ownerMayRide = false;
-            if (standby && host->backendType == NativeHostBackend::typeName()) {
+            const QString provider = sharedfeedrules::providerOf(host->backendType);
+            if (standby) {
                 const int liveSlot = reqSlot == 0 ? 1 : 0;
                 const SessionPool::Slot& live = g_Pool.at(liveSlot);
                 const OwnerFeed::Leg wants =
                     ownerSwitchHost == hostUuidCopy && ownerSwitchApp == appId
                         ? ownerSwitch.wanted(InputActivity::monotonicMs())
                         : OwnerFeed::Leg::Direct;
+                const bool thisAppsHostFeed = sharedFeed.hostFeed() &&
+                                              sharedFeed.hostUuid() == hostUuidCopy &&
+                                              sharedFeed.appId() == appId;
+                const bool dualOffered = provider != NativeHostBackend::typeName() &&
+                                         g_DualSupport.offered(hostUuidCopy, hostAppVersion);
                 ownerMayRide =
-                    OwnerFeed::mayJoin({standbyPassedGate, AuthManager::fromThisLan(req), reqSlot,
+                    OwnerFeed::mayRide(provider, thisAppsHostFeed, dualOffered,
+                                       {standbyPassedGate, AuthManager::fromThisLan(req), reqSlot,
                                         standbyRequester, uid, hostUuidCopy, appId, sessionToken},
                                        {g_Pool.live(liveSlot), liveSlot, live.hostUuid, live.appId,
                                         live.owner, live.clientUniqueId, live.sessionToken},
@@ -6348,6 +6369,10 @@ int main(int argc, char* argv[])
             // H.264: a page that decodes no HEVC (SharedFeed::join).
             const bool ownerFeedH264 =
                 ownerMayRide && SharedStream::asksH264(body.value(QStringLiteral("feed_codec")));
+            // Said with the owner's token to a GameStream host's feed, as a
+            // guest's is (SharedFeed::join). A TV on plain HTTP takes no
+            // standby: false there in practice.
+            const bool ownerFeedPlainHttp = ownerMayRide && req.lanHttp;
             // Whether it did ride: the page's answer says so (a boolean).
             auto ownerFed = std::make_shared<bool>(false);
             // Held by both handlers below rather than read back from the slot:
@@ -6807,7 +6832,8 @@ int main(int argc, char* argv[])
             auto startWorker = [worker, respond, standby, reqSlot, appId, &g_Pool,
                                 &g_LastStandbyStartMs, hostUuidCopy, uid, sessionToken, streamOwner,
                                 virtualStream, signInReservationId, &heldStreams, ownerMayRide,
-                                ownerFeedH264, ownerFed, &sharedFeed, &ownerRiders, streamId,
+                                ownerFeedH264, ownerFeedPlainHttp, ownerFed, &sharedFeed,
+                                &ownerRiders, streamId,
                                 ownerBackend = host->backendType](QJsonObject cfg) {
                 // Quitting: no new worker (common/QuitSignals.h).
                 if (mw::quitting()) return;
@@ -6817,10 +6843,11 @@ int main(int argc, char* argv[])
                 if (virtualStream) cfg["previousPrimary"] = NativeHostBackend::previousPrimary();
                 // The owner's standby on the shared feed: its own token on the
                 // feed's pipe, started exactly as the feed runs (as a guest's
-                // worker is), the rights of the owner's stream unchanged — the
-                // pipe gives it pictures and sound only. A slot that had a
-                // rider already gets a new token: that worker is not this one.
-                // When it cannot ride, it is a direct standby, as before.
+                // worker is), the rights of the owner's stream unchanged — a
+                // native host's pipe gives it pictures and sound only; a
+                // GameStream host's feed plays its input as the owner's. A slot
+                // that had a rider already gets a new token: that worker is not
+                // this one. When it cannot ride, it is a direct standby, as before.
                 bool started = false;
                 *ownerFed = false;
                 if (ownerMayRide) {
@@ -6828,7 +6855,8 @@ int main(int argc, char* argv[])
                         sharedFeed.release(reqSlot);
                     }
                     SharedFeed::Ticket ticket;
-                    if (sharedFeed.join(hostUuidCopy, appId, reqSlot, ticket, ownerFeedH264)) {
+                    if (sharedFeed.join(hostUuidCopy, appId, reqSlot, ticket, ownerFeedH264,
+                                        ownerFeedPlainHttp)) {
                         QJsonObject fed = cfg;
                         fed["feedPipe"] = ticket.pipe;
                         fed["feedToken"] = QString::fromLatin1(ticket.token);
@@ -8435,7 +8463,7 @@ int main(int argc, char* argv[])
         NvComputer* host = computerManager.getHost(hostUuid);
         // The hosts whose guests share one feed (a GameStream host only with
         // the bench's switch).
-        if (host && sharedfeedrules::opensFor(host->backendType,
+        if (host && sharedfeedrules::opensFor(sharedfeedrules::providerOf(host->backendType),
                                               SharedFeed::enabled(appSettings.sharedFeedEnabled()),
                                               sharedfeedrules::sunshineSwitch())) {
             picture.shared = true;
@@ -8862,7 +8890,7 @@ int main(int argc, char* argv[])
                                 clientKind == NetClassify::Kind::Private || clientSameNetwork;
         const bool onSharedFeed =
             !req.lanHttp &&
-            sharedfeedrules::opensFor(host->backendType,
+            sharedfeedrules::opensFor(sharedfeedrules::providerOf(host->backendType),
                                       SharedFeed::enabled(appSettings.sharedFeedEnabled()),
                                       sharedfeedrules::sunshineSwitch());
         int bitrateKbps = mw::guestprofile::autoBitrateKbps(height, aspectRatio, guestOnLan);
@@ -9092,7 +9120,7 @@ int main(int argc, char* argv[])
         if (feedWanted) {
             feedSpec.hostUuid = hostUuid;
             feedSpec.appId = appId;
-            feedSpec.backendType = host->backendType;
+            feedSpec.backendType = sharedfeedrules::providerOf(host->backendType);
             // What this guest may send up a GameStream host's feed: what its
             // own worker would let through (cfg["inputPolicy"]).
             feedSpec.rights = sharedfeedrules::rightsFor(perms.gamepad, perms.keyboardMouse);
