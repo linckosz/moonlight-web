@@ -69,10 +69,11 @@ type config struct {
 
 	// MW_SUBDOMAIN_REGISTRATION=off — no NEW sub-domain may be created.
 	//
-	// The retirement, expressed as one switch. Existing sub-domains are
-	// untouched by it: their A record still follows a changing home IP and
-	// their certificate still renews, right up to the January 2027 shutdown.
-	// Only the creation of a name that does not exist yet is refused.
+	// The retirement, expressed as one switch. Owner writes are now refused
+	// whatever its value: no record is created or updated through this
+	// gateway, the _acme-challenge TXT included, so an existing sub-domain
+	// keeps the A record and the certificate it already has until that
+	// certificate expires. The check this switch drives is no longer reached.
 	//
 	// Deliberately a switch and not a date. It is flipped the day 0.3.0 is
 	// published, because that is the day there is somewhere else to send
