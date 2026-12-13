@@ -56,6 +56,18 @@ function physicalPadPresent() {
     return Array.from(pads).some(Boolean);
 }
 
+/**
+ * What the gamepad button in the stream's header does. A guest with no real pad
+ * and the on-screen controller on offer gets it straight away, in its default
+ * mode, and the next press hides it again; everyone else gets the controller
+ * dialog.
+ * @param {{ guestUi: boolean, touchPadAvailable: boolean, physicalPad: boolean }} state
+ * @returns {'toggle' | 'dialog'}
+ */
+export function padButtonAction({ guestUi, touchPadAvailable, physicalPad }) {
+    return guestUi && touchPadAvailable && !physicalPad ? 'toggle' : 'dialog';
+}
+
 export class StreamViewTouchPad {
     /**
      * What this viewer's settings say, with the defaults of a viewer who never
@@ -325,6 +337,25 @@ export class StreamViewTouchPad {
             this._touchPadShown = false;
         }
         this._syncTouchPad();
+    }
+
+    /**
+     * The header's gamepad button, for a guest with no real pad: the on-screen
+     * controller is shown or hidden, without the dialog and without changing
+     * what is remembered for the next visit. False when the dialog is the
+     * answer (padButtonAction).
+     * @this {StreamViewInstance}
+     * @returns {boolean}
+     */
+    _padButtonTogglesTouchPad() {
+        const action = padButtonAction({
+            guestUi: this._guestUi === true,
+            touchPadAvailable: !!this._gamepadManager && this._touchPadAvailable(),
+            physicalPad: physicalPadPresent(),
+        });
+        if (action !== 'toggle') return false;
+        this._toggleTouchPad();
+        return true;
     }
 
     /**

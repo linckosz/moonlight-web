@@ -4896,6 +4896,8 @@ export class StreamView {
         btn.setAttribute('aria-label', t('stream.gamepadButton'));
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
+            // With no real pad, a guest's button is the on-screen controller.
+            if (this._padButtonTogglesTouchPad()) return;
             // The on-screen controller is no pad the dialog can show.
             const gm = this._gamepadManager;
             this._openGamepadDialog((!gm?.hasVirtual() && gm?.forwardedKey()) || this._padKey);

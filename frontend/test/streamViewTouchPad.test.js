@@ -3,7 +3,7 @@
  * GPLv3 — see repository LICENSE.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { StreamViewTouchPad } from '../js/ui/StreamViewTouchPad.js';
+import { StreamViewTouchPad, padButtonAction } from '../js/ui/StreamViewTouchPad.js';
 import { StreamViewTouch } from '../js/ui/StreamViewTouch.js';
 import { GamepadManager } from '../js/stream/GamepadManager.js';
 import { PAD } from '../js/stream/TouchPadState.js';
@@ -548,6 +548,46 @@ describe('the on-screen controller in the stream', () => {
             expect(view._gamepadManager.hasVirtual()).toBe(true);
             expect(shown(view)).toBe(true);
             expect(remember).toHaveBeenCalledWith('always');
+        });
+    });
+
+    describe("the header's gamepad button", () => {
+        const realPad = { index: 2, id: 'Xbox', mapping: 'standard', buttons: [], axes: [] };
+
+        it('gives a guest with no real pad the controller, the dialog to anyone else', () => {
+            const ask = { guestUi: true, touchPadAvailable: true, physicalPad: false };
+            expect(padButtonAction(ask)).toBe('toggle');
+            expect(padButtonAction({ ...ask, guestUi: false })).toBe('dialog');
+            expect(padButtonAction({ ...ask, touchPadAvailable: false })).toBe('dialog');
+            expect(padButtonAction({ ...ask, physicalPad: true })).toBe('dialog');
+        });
+
+        it('shows it, then hides it, without remembering anything', async () => {
+            const remember = vi.fn();
+            const view = makeView({
+                _playerMode: true,
+                _gamepadAllowed: true,
+                _touchPadRemember: remember,
+            });
+            view._mountTouchPad();
+            await flush();
+            expect(view._padButtonTogglesTouchPad()).toBe(true);
+            expect(view._gamepadManager.hasVirtual()).toBe(true);
+            expect(shown(view)).toBe(true);
+            expect(view._padButtonTogglesTouchPad()).toBe(true);
+            expect(shown(view)).toBe(false);
+            expect(remember).not.toHaveBeenCalled();
+        });
+
+        it('leaves the dialog to a guest with a real pad, and to the owner', () => {
+            const owner = makeView();
+            owner._mountTouchPad();
+            expect(owner._padButtonTogglesTouchPad()).toBe(false);
+            pads = [realPad];
+            const view = makeView({ _playerMode: true, _gamepadAllowed: true });
+            view._mountTouchPad();
+            expect(view._padButtonTogglesTouchPad()).toBe(false);
+            expect(shown(view)).toBe(false);
         });
     });
 
