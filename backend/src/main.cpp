@@ -1274,7 +1274,7 @@ static int runEnableInternetCommand(quint16 persistedHttpsPort, bool assumeYes)
                      : ".\n                 No UPnP gateway answered: remote streams will need a "
                        "manual port forward.\n");
         out << "  Web interface  stays on the LAN address (no sub-domain is registered,\n"
-            << "                 no certificate is issued, ports 80/443 stay closed).\n";
+            << "                 no certificate is issued, port 80 stays closed).\n";
     } else {
         out << "\n  Public URL     https://" << domain << extSuffix << "\n";
 

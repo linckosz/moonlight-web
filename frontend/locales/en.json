@@ -895,7 +895,7 @@
         "portMappingDest": "Destination",
         "portMappingEnterIp": "Enter the LAN IP address of this server (e.g. 192.168.1.x) as the destination.",
         "portMappingDomain": "For your own domain:",
-        "portMappingNoWebPort": "Nothing else to open: ports 80 and 443 stay closed.",
+        "portMappingNoWebPort": "Nothing else to open: port 80 stays closed.",
         "localAccess": "Local Access",
         "localAccessHint": "Access this server from other devices on your local network.",
         "localAccessMulti": "The first address is the one on your shared network; the others belong to virtual adapters and only reach their own virtual machines.",
