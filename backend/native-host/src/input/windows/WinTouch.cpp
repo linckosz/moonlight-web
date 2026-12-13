@@ -53,8 +53,8 @@ bool winTouchFrame(const TouchFrame& frame, int left, int top, int right, int bo
         POINTER_INFO& p = w.pointerInfo;
         p.pointerType = PT_TOUCH;
         p.pointerId = c.id;
+        // Only the location is set; the raw location stays zero for Windows to fill.
         p.ptPixelLocation = at;
-        p.ptPixelLocationRaw = at;
 
         // The flags of InjectTouchInput's table.
         switch (c.edge) {

@@ -196,9 +196,11 @@ void run_win_touch_tests()
         CHECK_EQ(down.pointerFlags, kDown);
         CHECK_EQ(down.ptPixelLocation.x, LONG(960));
         CHECK_EQ(down.ptPixelLocation.y, LONG(540));
-        CHECK_EQ(down.ptPixelLocationRaw.x, LONG(960));
+        CHECK_EQ(down.ptPixelLocationRaw.x, LONG(0));
+        CHECK_EQ(down.ptPixelLocationRaw.y, LONG(0));
         const POINTER_INFO& move = w.contacts[1].pointerInfo;
         CHECK_EQ(move.pointerId, UINT32(3));
+        CHECK_EQ(move.ptPixelLocationRaw.x, LONG(0));
         CHECK_EQ(move.pointerFlags, kUpdate);
         // The far edge is the display's last pixel, never the next screen's.
         CHECK_EQ(move.ptPixelLocation.x, LONG(0));
