@@ -396,6 +396,7 @@ QByteArray RelayBase::inputCapsMessage(const InputMsg::Policy& policy, const IMe
 {
     const bool pen = InputMsg::penCaps(policy, engine && engine->supportsPen());
     const bool touch = InputMsg::touchCaps(policy, engine && engine->supportsTouch());
+    if (engine) engine->noteTouchCaps(touch);
     return QJsonDocument(QJsonObject{{QStringLiteral("type"), QStringLiteral("inputcaps")},
                                      {QStringLiteral("keyboardMouse"), policy.keyboardMouse},
                                      {QStringLiteral("pen"), pen},

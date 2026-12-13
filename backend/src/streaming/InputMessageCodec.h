@@ -852,9 +852,17 @@ inline bool readTouch(const QJsonObject& msg, TouchMessage& out)
 /// dropped, never turned into something the host did not ask for.
 inline void sendTouch(IMediaEngine& engine, const QJsonObject& msg)
 {
-    if (!engine.supportsTouch()) return;
+    using Fate = IMediaEngine::TouchFate;
+    if (!engine.supportsTouch()) {
+        engine.noteTouchMessage(Fate::NoTouch);
+        return;
+    }
     TouchMessage message;
-    if (!readTouch(msg, message)) return;
+    if (!readTouch(msg, message)) {
+        engine.noteTouchMessage(Fate::Unreadable);
+        return;
+    }
+    engine.noteTouchMessage(Fate::Passed);
     engine.sendTouch(message);
 }
 

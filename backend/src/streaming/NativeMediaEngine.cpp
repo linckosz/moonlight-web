@@ -980,6 +980,12 @@ void NativeMediaEngine::stopConnection()
     // then knows, so a page that carries on starts new contacts.
     m_Touch.close();
     m_Connected.store(false, std::memory_order_release);
+    // Counts only (#70): what reached the host of the page's touch.
+    const uint64_t touchSent = m_Touch.takeSent();
+    if (m_TouchTally.involved(m_Session->takesTouch()))
+        qInfo().noquote() << "[NativeMediaEngine]"
+                          << QString::fromStdString(m_TouchTally.line(touchSent));
+    m_TouchTally.reset();
     m_Session->stop();
     const mw::native::Session::CaptureHoldStatus hold = m_Session->captureHold();
     if (hold.judged && hold.displayMilliHz > 0) {
@@ -1541,6 +1547,19 @@ bool NativeMediaEngine::supportsTouch() const
 void NativeMediaEngine::sendTouch(const TouchMessage& message)
 {
     m_Touch.message(message);
+}
+
+void NativeMediaEngine::noteTouchMessage(TouchFate fate)
+{
+    if (fate == TouchFate::Passed)
+        m_TouchTally.passed();
+    else
+        m_TouchTally.dropped(fate == TouchFate::Unreadable);
+}
+
+void NativeMediaEngine::noteTouchCaps(bool touch) const
+{
+    m_TouchTally.caps(touch);
 }
 
 namespace {

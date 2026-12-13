@@ -33,6 +33,7 @@
 
 #include "../TouchTrack.h"
 #include "WinSyntheticPointer.h"
+#include "WinTouchTally.h"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -42,6 +43,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <utility>
@@ -97,6 +99,15 @@ inline POINTER_FLAGS winTouchRepeatFlags(POINTER_FLAGS flags)
 
 /// The frame that cancels every contact of @p last where it was. Pure.
 WinTouchFrame winTouchCancelFrame(const WinTouchFrame& last);
+
+/// The contacts that come down in @p frame. Pure.
+inline uint64_t winTouchDowns(const WinTouchFrame& frame)
+{
+    uint64_t downs = 0;
+    for (UINT32 i = 0; i < frame.count && i < frame.contacts.size(); ++i)
+        if (frame.contacts[i].pointerInfo.pointerFlags & POINTER_FLAG_DOWN) ++downs;
+    return downs;
+}
 
 /// What keeps the fingers alive between the page's events, without a
 /// device, so the tests read it.

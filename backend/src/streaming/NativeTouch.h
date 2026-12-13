@@ -26,10 +26,67 @@
 
 #include "mw/native/InputEvent.h"
 
+#include <atomic>
+#include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <mutex>
+#include <string>
 #include <utility>
 #include <vector>
+
+/// What became of the page's touch on one native stream, in counts only: the
+/// inputcaps the page was sent, the page's touch messages and their fate, the
+/// events handed to the host. Written once, at the stream's end, by line().
+class NativeTouchTally
+{
+public:
+    void caps(bool touch) const { (touch ? m_CapsOn : m_CapsOff).fetch_add(1, kOrder); }
+    void dropped(bool unreadable) { (unreadable ? m_Unreadable : m_NoTouch).fetch_add(1, kOrder); }
+    void passed() { m_Passed.fetch_add(1, kOrder); }
+
+    /// Whether the stream had anything to do with touch: the host could make a
+    /// touch screen (@p hostTakesTouch), the page was told it could send touch,
+    /// or the page sent some all the same.
+    bool involved(bool hostTakesTouch) const
+    {
+        return hostTakesTouch || m_CapsOn.load(kOrder) || messages() > 0;
+    }
+
+    /// The end-of-stream line: integers and fixed words, nothing else.
+    std::string line(uint64_t toHost) const
+    {
+        return "touch: inputcaps with touch " + std::to_string(m_CapsOn.load(kOrder)) +
+               "; inputcaps without touch " + std::to_string(m_CapsOff.load(kOrder)) +
+               "; page touch messages " + std::to_string(messages()) +
+               "; dropped as the host takes no touch " + std::to_string(m_NoTouch.load(kOrder)) +
+               "; unreadable " + std::to_string(m_Unreadable.load(kOrder)) +
+               "; events to the host " + std::to_string(toHost);
+    }
+
+    /// For the next stream of the same engine.
+    void reset()
+    {
+        for (std::atomic<uint64_t>* c :
+             {&m_CapsOn, &m_CapsOff, &m_NoTouch, &m_Unreadable, &m_Passed})
+            c->store(0, kOrder);
+    }
+
+private:
+    static constexpr std::memory_order kOrder = std::memory_order_relaxed;
+
+    uint64_t messages() const
+    {
+        return m_NoTouch.load(kOrder) + m_Unreadable.load(kOrder) + m_Passed.load(kOrder);
+    }
+
+    // inputcaps is built from a const engine: counted all the same.
+    mutable std::atomic<uint64_t> m_CapsOn{0};
+    mutable std::atomic<uint64_t> m_CapsOff{0};
+    std::atomic<uint64_t> m_NoTouch{0};
+    std::atomic<uint64_t> m_Unreadable{0};
+    std::atomic<uint64_t> m_Passed{0};
+};
 
 /// One event for the contacts @p events: the whole page message. At most ten,
 /// the rest left out; TouchHostState never gives more for one message. The
@@ -119,16 +176,28 @@ public:
         sendLocked(m_State.cancelAll());
     }
 
+    /// How many events went to the session since the last call, cancels
+    /// included; the count starts again from zero.
+    uint64_t takeSent()
+    {
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        const uint64_t sent = m_Sent;
+        m_Sent = 0;
+        return sent;
+    }
+
 private:
     void sendLocked(const std::vector<TouchEvent>& events)
     {
         if (events.empty() || !m_Send) return;
         m_Send(nativeTouchEvent(events));
+        ++m_Sent;
     }
 
     std::mutex m_Mutex;
     TouchHostState m_State;
     bool m_Open = false;
+    uint64_t m_Sent = 0;
     Send m_Send;
     Note m_Note;
 };

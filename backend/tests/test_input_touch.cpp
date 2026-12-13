@@ -18,6 +18,8 @@
 #include <cmath>
 #include <initializer_list>
 #include <limits>
+#include <regex>
+#include <string>
 #include <vector>
 
 namespace {
@@ -522,5 +524,56 @@ void run_input_touch_tests()
         CHECK_EQ(events, size_t(10001));
         CHECK(whole);
         CHECK(sizeof(NativeEvent) < 1024);
+    }
+
+    // The end-of-stream tally: counts only, each on its own path, and a line
+    // of integers and fixed words that could never carry a point.
+    {
+        NativeTouchTally tally;
+        CHECK(!tally.involved(false));
+        CHECK(tally.involved(true));
+        tally.caps(false);
+        CHECK(!tally.involved(false)); // told no touch, sent none: not a touch stream
+        tally.caps(true);
+        CHECK(tally.involved(false));
+        tally.reset();
+        tally.dropped(false);
+        CHECK(tally.involved(false)); // a page that sent touch all the same
+        tally.dropped(true);
+        tally.dropped(true);
+        tally.passed();
+        tally.passed();
+        tally.passed();
+        tally.caps(true);
+        tally.caps(false);
+        tally.caps(false);
+        const std::string line = tally.line(3);
+        CHECK_EQ(line, std::string("touch: inputcaps with touch 1; inputcaps without touch 2; "
+                                   "page touch messages 6; dropped as the host takes no touch 1; "
+                                   "unreadable 2; events to the host 3"));
+        CHECK(std::regex_match(line, std::regex("[a-z: ;0-9]+")));
+        CHECK(!std::regex_search(line, std::regex("[0-9]\\s*[,x]\\s*[0-9]|-[0-9]")));
+        tally.reset();
+        CHECK(!tally.involved(false));
+        CHECK_EQ(tally.line(0),
+                 std::string("touch: inputcaps with touch 0; inputcaps without touch 0; "
+                             "page touch messages 0; dropped as the host takes no touch 0; "
+                             "unreadable 0; events to the host 0"));
+    }
+
+    // What went to the session: every event, cancels included, counted once.
+    {
+        NativeTouchForward forward([](const NativeEvent&) {}, {});
+        CHECK_EQ(forward.takeSent(), uint64_t(0));
+        TouchMessage down;
+        down.eventType = Touch::kDown;
+        down.points[static_cast<size_t>(down.count++)] = contact(Touch::kDown, 1);
+        forward.message(down); // closed: nothing goes, nothing counted
+        CHECK_EQ(forward.takeSent(), uint64_t(0));
+        forward.open();
+        forward.message(down);
+        forward.close(); // cancels the contact still down
+        CHECK_EQ(forward.takeSent(), uint64_t(2));
+        CHECK_EQ(forward.takeSent(), uint64_t(0));
     }
 }

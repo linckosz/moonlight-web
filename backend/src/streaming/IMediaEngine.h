@@ -256,6 +256,19 @@ public:
     /// by an engine that does not support touch.
     virtual void sendTouch(const TouchMessage& message) { Q_UNUSED(message); }
 
+    /// What became of one touch message from the page, before sendTouch().
+    enum class TouchFate
+    {
+        NoTouch,
+        Unreadable,
+        Passed
+    };
+    /// Counts only, for the engine's end-of-stream line: one call per page
+    /// touch message, and one per inputcaps sent with its `touch` value.
+    /// Nothing by default.
+    virtual void noteTouchMessage(TouchFate fate) { Q_UNUSED(fate); }
+    virtual void noteTouchCaps(bool touch) const { Q_UNUSED(touch); }
+
     virtual void sendControllerArrival(uint8_t controllerNumber, uint16_t activeGamepadMask,
                                        uint8_t type, bool hasRumble) = 0;
     virtual void sendControllerState(short controllerNumber, short activeGamepadMask,

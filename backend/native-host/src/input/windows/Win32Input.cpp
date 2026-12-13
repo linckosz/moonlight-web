@@ -948,6 +948,7 @@ bool Win32Input::start(std::string& error)
     m_TouchTrack = TouchTrack{};
     m_TouchCancelDue.store(false, std::memory_order_release);
     m_TouchDropped.store(0, std::memory_order_relaxed);
+    m_TouchTally.reset();
     if (!platform::signInScreenOnly()) {
         auto touch = std::make_unique<WinTouch>();
         std::string why;
@@ -1034,7 +1035,8 @@ void Win32Input::stop()
                        ? ", " + std::to_string(m_TouchTrack.rejected()) + " touch event(s) refused"
                        : std::string()) +
                   (dropped ? ", " + std::to_string(dropped) + " dropped off the display"
-                           : std::string()));
+                           : std::string()) +
+                  m_TouchTally.note());
     }
     // Unplugged before anything else: a virtual pad that outlived its session
     // would sit in the Windows game controller list forever, and the next game
@@ -1899,11 +1901,32 @@ bool touchFrameOn(const capture::DesktopRect& display, const TouchFrame& frame, 
     return winTouchFrame(frame, display.left, display.top, display.right, display.bottom, out);
 }
 
+/// The contacts that came down in @p frame, Windows having taken it, and for
+/// each whether its pixel is on the monitor of @p display: counts only.
+void tallyDowns(const capture::DesktopRect& display, const WinTouchFrame& frame,
+                WinTouchTally& tally)
+{
+    const uint64_t downs = winTouchDowns(frame);
+    if (downs == 0) return;
+    WinTouchTally::add(tally.downs, downs);
+    // The frame's own space: physical pixels of the virtual desktop.
+    const ScopedPerMonitorDpi dpi;
+    const HMONITOR own =
+        ::MonitorFromPoint(POINT{display.left, display.top}, MONITOR_DEFAULTTONULL);
+    for (UINT32 i = 0; i < frame.count && i < frame.contacts.size(); ++i) {
+        const POINTER_INFO& p = frame.contacts[i].pointerInfo;
+        if ((p.pointerFlags & POINTER_FLAG_DOWN) == 0) continue;
+        const HMONITOR at = ::MonitorFromPoint(p.ptPixelLocation, MONITOR_DEFAULTTONULL);
+        WinTouchTally::add(at && at == own ? tally.onDisplay : tally.offDisplay);
+    }
+}
+
 } // namespace
 
 void Win32Input::injectTouch(const InputEvent& event)
 {
     if (!m_Touch || !m_Touch->isOpen()) return;
+    WinTouchTally::add(m_TouchTally.events);
     // The repeat cancelled the contacts at a closed gate while the page was
     // quiet: what TouchTrack holds is dead already, until each finger lifts.
     if (m_Touch->takeGateLift()) m_TouchTrack.cancelledByDevice();
@@ -1914,8 +1937,14 @@ void Win32Input::injectTouch(const InputEvent& event)
     // (touchPixelOnDisplay, which the frame uses too), in the frame's space:
     // physical pixels of the virtual desktop, on a per-monitor-aware thread.
     const TouchTrack::Gate gate = [this](const InputEvent::TouchPoint& point) {
-        if (m_Follow && !m_PenDesktopOk) return false;
-        if (point.id >= InputEvent::kTouchContacts) return false;
+        if (m_Follow && !m_PenDesktopOk) {
+            WinTouchTally::add(m_TouchTally.gateDesktop);
+            return false;
+        }
+        if (point.id >= InputEvent::kTouchContacts) {
+            WinTouchTally::add(m_TouchTally.gateId);
+            return false;
+        }
         POINT at{};
         if (!touchPixelOnDisplay(m_DisplayRect.left, m_DisplayRect.top, m_DisplayRect.right,
                                  m_DisplayRect.bottom, point.x, point.y, at)) {
@@ -1924,6 +1953,7 @@ void Win32Input::injectTouch(const InputEvent& event)
         }
         const ScopedPerMonitorDpi dpi;
         HWND target = windowAt(at);
+        WinTouchTally::add(target ? m_TouchTally.windowFound : m_TouchTally.windowNone);
         if (!target) target = ::GetForegroundWindow();
         const WindowStanding& standing = cachedStanding(target, m_UnderTouch[point.id]);
         if (*gateReason(standing)) {
@@ -1935,6 +1965,7 @@ void Win32Input::injectTouch(const InputEvent& event)
     };
     const TouchFrame frame = m_TouchTrack.apply(event, gate);
     if (frame.empty()) return;
+    WinTouchTally::add(m_TouchTally.frames);
     WinTouchFrame placed;
     if (!touchFrameOn(m_DisplayRect, frame, placed)) {
         // A contact with no pixel on the display, which changed under the
@@ -1945,7 +1976,11 @@ void Win32Input::injectTouch(const InputEvent& event)
         m_TouchTrack.cancelledByDevice();
         return;
     }
-    if (m_Touch->send(placed)) return;
+    if (m_Touch->send(placed)) {
+        WinTouchTally::add(m_TouchTally.accepted);
+        tallyDowns(m_DisplayRect, placed, m_TouchTally);
+        return;
+    }
     // Refused by Windows (counted): it and TouchTrack may no longer agree on
     // what is down. Every contact is cancelled, as far as Windows takes it,
     // and stays dead until its finger lifts; the repeat has stopped, so

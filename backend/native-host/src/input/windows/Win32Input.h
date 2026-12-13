@@ -28,6 +28,7 @@
 #include "../../core/ClickTrace.h"
 #include "../../core/DesktopGate.h"
 #include "VigemGamepad.h"
+#include "WinTouchTally.h"
 #include "WinTextKeys.h"
 
 #include <array>
@@ -224,6 +225,8 @@ private:
     /// Fingers and frames dropped for want of a pixel on the display, for
     /// the let-go line.
     std::atomic<uint64_t> m_TouchDropped{0};
+    /// What became of the rest, in counts, for the let-go line too.
+    WinTouchTally m_TouchTally;
 
     // ── The host's own mouse ────────────────────────────────────────────────
     //

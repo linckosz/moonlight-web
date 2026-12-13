@@ -11,6 +11,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <limits>
+#include <regex>
 #include <string>
 #include <vector>
 
@@ -413,6 +414,56 @@ void run_win_touch_tests()
         touch.close();
         CHECK(touch.refusedNote() ==
               std::string(", 2 frame(s) refused by Windows (the first at DOWN, error 87)"));
+    }
+
+    // The contacts that come down in a frame: the down edge only.
+    {
+        WinTouchFrame f;
+        CHECK_EQ(winTouchDowns(f), uint64_t(0));
+        CHECK(winTouchFrame(
+            frameOf({contactAt(Edge::Down, 0, 0.1f, 0.1f), contactAt(Edge::Move, 1, 0.2f, 0.2f),
+                     contactAt(Edge::Down, 2, 0.3f, 0.3f), contactAt(Edge::Up, 3, 0.4f, 0.4f)}),
+            0, 0, 1000, 1000, f));
+        CHECK_EQ(winTouchDowns(f), uint64_t(2));
+        CHECK_EQ(winTouchDowns(winTouchCancelFrame(f)), uint64_t(0));
+    }
+
+    // The let-go tally: zero at start, each counter on its own, and a note of
+    // integers and fixed words that could never carry a point.
+    {
+        WinTouchTally tally;
+        const std::string zero = tally.note();
+        CHECK_EQ(zero, std::string("; touch events received 0; frames built 0; "
+                                   "gate refusals off the user's desktop 0; "
+                                   "gate refusals for an unknown contact 0; "
+                                   "page frames accepted by Windows 0; contacts down 0; "
+                                   "down on the captured display 0; "
+                                   "down off the captured display 0; window under the finger 0; "
+                                   "no window under the finger 0"));
+        std::atomic<uint64_t>* counters[] = {
+            &tally.events,      &tally.frames,    &tally.gateDesktop, &tally.gateId,
+            &tally.accepted,    &tally.downs,     &tally.onDisplay,   &tally.offDisplay,
+            &tally.windowFound, &tally.windowNone};
+        // Each counter moves its own number only: a distinct count for each.
+        uint64_t n = 1;
+        for (std::atomic<uint64_t>* c : counters)
+            WinTouchTally::add(*c, n++);
+        const std::string note = tally.note();
+        CHECK_EQ(note, std::string("; touch events received 1; frames built 2; "
+                                   "gate refusals off the user's desktop 3; "
+                                   "gate refusals for an unknown contact 4; "
+                                   "page frames accepted by Windows 5; contacts down 6; "
+                                   "down on the captured display 7; "
+                                   "down off the captured display 8; window under the finger 9; "
+                                   "no window under the finger 10"));
+        for (const std::string& s : {zero, note}) {
+            CHECK(std::regex_match(s, std::regex("[a-zA-Z' ;0-9]+")));
+            CHECK(!std::regex_search(s, std::regex("[0-9]\\s*[,x]\\s*[0-9]|-[0-9]")));
+        }
+        WinTouchTally::add(tally.events, (std::numeric_limits<uint64_t>::max)() - 1);
+        CHECK(tally.note().find("received 18446744073709551615;") != std::string::npos);
+        tally.reset();
+        CHECK_EQ(tally.note(), zero);
     }
 #endif
 }

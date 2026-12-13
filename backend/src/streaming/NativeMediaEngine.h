@@ -297,6 +297,8 @@ public:
     void sendPen(const PenEvent& event) override;
     bool supportsTouch() const override;
     void sendTouch(const TouchMessage& message) override;
+    void noteTouchMessage(TouchFate fate) override;
+    void noteTouchCaps(bool touch) const override;
     void sendControllerArrival(uint8_t controllerNumber, uint16_t activeGamepadMask, uint8_t type,
                                bool hasRumble) override;
     void sendControllerState(short controllerNumber, short activeGamepadMask, int buttonFlags,
@@ -590,6 +592,9 @@ private:
     /// open while the session takes input, every contact cancelled by the
     /// watchdog and at stop, never resumed.
     NativeTouchForward m_Touch;
+    /// What became of the page's touch, in counts: one line at the stream's
+    /// end, then zero again.
+    NativeTouchTally m_TouchTally;
 
     std::atomic<bool> m_Connected{false};
 
