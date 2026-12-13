@@ -54,6 +54,33 @@ QJsonObject toJson(const mw::native::SessionInfo& info, int format, const QStrin
     return j;
 }
 
+QJsonObject gameStream(int width, int height, int fps, int format, bool pen)
+{
+    mw::native::SessionInfo info;
+    info.displayId = -1;
+    info.width = width;
+    info.height = height;
+    info.fps = fps;
+    info.codec = mw::native::Codec::H264;
+    QJsonObject j = toJson(info, format, QStringLiteral("GameStream host"),
+                           QStringLiteral("a GameStream host's session"));
+    j[QStringLiteral("desktop")] = QJsonArray{};
+    j[QStringLiteral("source")] = QStringLiteral("gamestream");
+    j[QStringLiteral("pen")] = pen;
+    j[QStringLiteral("audio_frame")] = 240;
+    return j;
+}
+
+bool isGameStream(const QJsonObject& json)
+{
+    return json.value(QStringLiteral("source")).toString() == QLatin1String("gamestream");
+}
+
+bool penOf(const QJsonObject& json)
+{
+    return json.value(QStringLiteral("pen")).toBool(false);
+}
+
 int audioFrameOf(const QJsonObject& json)
 {
     const QJsonValue v = json.value(QStringLiteral("audio_frame"));

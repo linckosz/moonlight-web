@@ -104,6 +104,11 @@ public:
         /// Lift the pen where it last was, if the host holds it down. Called
         /// at every release of everything, so it must be a no-op otherwise.
         std::function<void()> liftPen;
+        /// After each release, once the calls above are made, with what it let
+        /// go of: everything (@p includeHold), or what was not held on
+        /// purpose, modifiers kept or not. Optional: a feed's guest says it
+        /// up the pipe, for the feed to let go of what it holds for it.
+        std::function<void(bool includeHold, bool keepModifiers)> released;
     };
 
     static constexpr int kTickMs = 100;

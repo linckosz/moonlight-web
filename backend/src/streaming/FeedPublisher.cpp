@@ -167,6 +167,8 @@ private:
         int slot = -1;
         /// Its token's, as the server gave them; never its own word.
         feed::Rights rights = feed::Rights::Watch;
+        /// A TV on plain HTTP: the short list of what may act on the host.
+        bool plainHttp = false;
         feed::InputBucket bucket;
         QByteArray inbox;
     };
@@ -253,10 +255,11 @@ private:
         const QString type = msg.value(QStringLiteral("type")).toString();
         if (!sub.in) {
             feed::Rights rights = feed::Rights::Watch;
+            bool plainHttp = false;
             const int slot =
                 type == QLatin1String("hello")
                     ? m_Owner->slotOf(msg.value(QStringLiteral("token")).toString().toLatin1(),
-                                      &rights)
+                                      &rights, &plainHttp)
                     : -1;
             if (slot < 0) {
                 drop(id, QStringLiteral("refused: no valid hello"));
@@ -275,6 +278,7 @@ private:
             // its word, and it names no rights at all.
             sub.slot = slot;
             sub.rights = rights;
+            sub.plainHttp = plainHttp;
             {
                 std::lock_guard<std::mutex> lock(m_Mutex);
                 feed::FreshestQueue& q = m_Queues[id];
@@ -289,6 +293,16 @@ private:
         }
         // No command over the session: quitting, relaunching, its size or its
         // rate stay the server's.
+        // Every control of a subscriber that is in costs it as an input does.
+        if (!sub.bucket.take(steadyNowUs())) {
+            drop(id, QStringLiteral("control faster than anyone sends it"));
+            return false;
+        }
+        // Its page still beats: no field read, none kept, nothing logged.
+        if (type == QLatin1String("alive")) {
+            emit m_Owner->subscriberAlive(id);
+            return true;
+        }
         if (type != QLatin1String("idr") && type != QLatin1String("link") &&
             type != QLatin1String("bye")) {
             drop(id, QStringLiteral("a control message a subscriber may not send"));
@@ -320,7 +334,7 @@ private:
             m_Owner->m_InputsRefused.fetch_add(1, std::memory_order_relaxed);
             return true;
         }
-        emit m_Owner->inputReceived(id, sub.slot, sub.rights, input);
+        emit m_Owner->inputReceived(id, sub.slot, sub.rights, sub.plainHttp, input);
         return true;
     }
 
@@ -380,6 +394,20 @@ public:
             emit m_Owner->rightsLowered(id, slot);
     }
 
+    /// The subscriber of @p slot is a TV on plain HTTP from now on; told to
+    /// let go of what it held outside the short list.
+    void applyPlain(int slot)
+    {
+        std::vector<int> raised;
+        for (auto& [id, sub] : m_Subs) {
+            if (!sub.in || sub.slot != slot || sub.plainHttp) continue;
+            sub.plainHttp = true;
+            raised.push_back(id);
+        }
+        for (const int id : raised)
+            emit m_Owner->plainHttpRaised(id, slot);
+    }
+
 private:
     void flush()
     {
@@ -421,7 +449,16 @@ FeedPublisher::FeedPublisher(QString name, QObject* parent)
     , m_Name(std::move(name))
 {}
 
-void FeedPublisher::grant(int slot, const QByteArray& token, feed::Rights rights)
+feed::Rights FeedPublisher::clampUnknown(int slot, const Grant& held, feed::Rights rights)
+{
+    if (held.plainKnown || rights == feed::Rights::Watch) return rights;
+    m_RightsRefused.fetch_add(1, std::memory_order_relaxed);
+    qWarning() << "[FeedPublisher] slot" << slot << "rights refused: plain HTTP never said";
+    return feed::Rights::Watch;
+}
+
+void FeedPublisher::grant(int slot, const QByteArray& token, feed::Rights rights,
+                          std::optional<bool> plainHttp)
 {
     if (slot < 0 || token.isEmpty()) return;
     bool replaced = false;
@@ -429,10 +466,21 @@ void FeedPublisher::grant(int slot, const QByteArray& token, feed::Rights rights
         std::lock_guard<std::mutex> lock(m_TokenMutex);
         auto it = m_Tokens.find(slot);
         if (it != m_Tokens.end() && feedpipe::sameToken(it->second.token, token)) {
+            Grant& held = it->second;
+            // A TV stays one: the same token never lifts plain HTTP. Said now
+            // for the first time, its subscriber already in gets it at once.
+            const bool raise = plainHttp.value_or(false) && !held.plainHttp;
+            held.plainHttp = held.plainHttp || plainHttp.value_or(false);
+            held.plainKnown = held.plainKnown || plainHttp.has_value();
+            rights = clampUnknown(slot, held, rights);
+            Server* server = m_Server;
+            if (raise && server)
+                QMetaObject::invokeMethod(
+                    server, [server, slot]() { server->applyPlain(slot); }, Qt::QueuedConnection);
             // The same token: its subscriber stays, with the rights given now.
-            if (it->second.rights != rights) {
-                it->second.rights = rights;
-                if (Server* server = m_Server)
+            if (held.rights != rights) {
+                held.rights = rights;
+                if (server)
                     QMetaObject::invokeMethod(
                         server, [server, slot, rights]() { server->applyRights(slot, rights); },
                         Qt::QueuedConnection);
@@ -440,7 +488,9 @@ void FeedPublisher::grant(int slot, const QByteArray& token, feed::Rights rights
             return;
         }
         replaced = it != m_Tokens.end();
-        m_Tokens[slot] = Grant{token, rights};
+        Grant fresh{token, feed::Rights::Watch, plainHttp.value_or(false), plainHttp.has_value()};
+        fresh.rights = clampUnknown(slot, fresh, rights);
+        m_Tokens[slot] = fresh;
     }
     // Whoever came in with the old token holds nothing any more.
     if (Server* server = m_Server; replaced && server)
@@ -466,7 +516,10 @@ void FeedPublisher::setRights(int slot, feed::Rights rights)
     {
         std::lock_guard<std::mutex> lock(m_TokenMutex);
         auto it = m_Tokens.find(slot);
-        if (it == m_Tokens.end() || it->second.rights == rights) return;
+        if (it == m_Tokens.end()) return;
+        // Going down is always allowed; up, only once plain HTTP was said.
+        rights = clampUnknown(slot, it->second, rights);
+        if (it->second.rights == rights) return;
         it->second.rights = rights;
     }
     // Queued behind any hello already read: that subscriber is in by then,
@@ -477,20 +530,58 @@ void FeedPublisher::setRights(int slot, feed::Rights rights)
             Qt::QueuedConnection);
 }
 
-int FeedPublisher::slotOf(const QByteArray& token, feed::Rights* rights) const
+int FeedPublisher::slotOf(const QByteArray& token, feed::Rights* rights, bool* plainHttp) const
 {
     std::lock_guard<std::mutex> lock(m_TokenMutex);
     int match = -1;
     uint8_t matchRights = static_cast<uint8_t>(feed::Rights::Watch);
+    int matchPlain = 0;
     // Every token is compared, whichever matches, with no early way out.
     for (const auto& [slot, held] : m_Tokens) {
         const int same = feedpipe::sameToken(token, held.token) ? 1 : 0;
         match = same * slot + (1 - same) * match;
         matchRights = static_cast<uint8_t>(same * static_cast<int>(held.rights) +
                                            (1 - same) * static_cast<int>(matchRights));
+        matchPlain = same * (held.plainHttp ? 1 : 0) + (1 - same) * matchPlain;
     }
     if (rights) *rights = static_cast<feed::Rights>(matchRights);
+    if (plainHttp) *plainHttp = matchPlain != 0;
     return match;
+}
+
+bool FeedPublisher::readGrant(const QJsonValue& entry, QByteArray* token, feed::Rights* rights,
+                              bool* plainHttp, bool* plainKnown)
+{
+    *rights = feed::Rights::Watch;
+    *plainHttp = false;
+    if (plainKnown) *plainKnown = false;
+    // A bare token: a subscriber that sends nothing up (a native feed's
+    // guest, whose own worker presses its input).
+    if (entry.isString()) {
+        *token = entry.toString().toLatin1();
+        return !token->isEmpty();
+    }
+    if (!entry.isObject()) return false;
+    const QJsonObject o = entry.toObject();
+    *token = o.value(QStringLiteral("token")).toString().toLatin1();
+    if (token->isEmpty()) return false;
+    // No rights named: the same bare token.
+    if (!o.contains(QStringLiteral("rights"))) return true;
+    // Rights named: whether it is a TV on plain HTTP is said too, or the
+    // token is refused. There is no older server to read it from.
+    const QJsonValue plain = o.value(QStringLiteral("plainHttp"));
+    if (!plain.isBool()) return false;
+    *plainHttp = plain.toBool();
+    if (plainKnown) *plainKnown = true;
+    *rights = rightsOf(o.value(QStringLiteral("rights")).toString());
+    return true;
+}
+
+feed::Rights FeedPublisher::rightsOf(const QString& word)
+{
+    if (word == QLatin1String("full")) return feed::Rights::Full;
+    if (word == QLatin1String("pad")) return feed::Rights::Pad;
+    return feed::Rights::Watch;
 }
 
 void FeedPublisher::publishTo(int id, const QJsonObject& message)

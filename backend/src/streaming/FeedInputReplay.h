@@ -24,6 +24,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <mutex>
 
@@ -64,23 +65,39 @@ public:
         virtual void lockKeys(bool numLock, bool capsLock, bool scrollLock) = 0;
     };
 
-    explicit FeedInputReplay(Sink& sink)
-        : m_Sink(sink)
-    {}
+    /// How long a subscriber that holds something may go without a sign of
+    /// life (an input, or `alive`) before the feed lets go of it all: a
+    /// subscriber whose worker froze with its pipe still open. The same as a
+    /// worker's own watchdog for what is held on purpose.
+    static constexpr int64_t kStaleHoldMs = 3000;
 
-    /// The input policy a subscriber's rights stand for.
-    static InputMsg::Policy policyFor(mw::native::feed::Rights rights);
+    explicit FeedInputReplay(Sink& sink);
+
+    /// The input policy a subscriber's rights stand for; @p plainHttp, a TV on
+    /// plain HTTP, narrows it to InputMsg::allowedPlainHttp.
+    static InputMsg::Policy policyFor(mw::native::feed::Rights rights, bool plainHttp);
     /// The message type an input record is, as the input policy names it.
     static QString policyType(const mw::native::feed::InputRecord& input);
 
-    /// One input of subscriber @p id, whose rights are @p rights.
-    void input(int id, mw::native::feed::Rights rights, const mw::native::feed::InputRecord& input);
+    /// One input of subscriber @p id, whose rights are @p rights and who is a
+    /// TV on plain HTTP when @p plainHttp. It is also a sign of life.
+    void input(int id, mw::native::feed::Rights rights, bool plainHttp,
+               const mw::native::feed::InputRecord& input);
+    /// Subscriber @p id says it is still there. It only puts off the letting
+    /// go of what it already holds: it presses nothing, and lets it hold
+    /// nothing new.
+    void alive(int id);
+    /// Let go of everything held by each subscriber that holds something and
+    /// has given no sign of life for kStaleHoldMs. How many were let go of.
+    int sweep();
+    /// The clock sweep() and the signs of life are read on, in ms (tests).
+    void setClock(std::function<int64_t()> nowMs);
     /// Let go of what subscriber @p id alone holds; with @p includeHold false,
     /// what it holds as held on purpose (a movement key in gaming mode, the
     /// pen) stays down.
     void release(int id, bool includeHold);
     /// Subscriber @p id has gone: everything it held is let go of.
-    void leave(int id) { release(id, true); }
+    void leave(int id);
     /// The feed ends: everything anyone holds is let go of, on the host.
     void releaseAll();
     /// The session these inputs were held in is gone: forget them without a
@@ -99,8 +116,11 @@ public:
     /// Releases of what the subscriber did not hold, and pen moves while
     /// another subscriber's pen was down.
     int64_t stray() const { return m_Stray.load(std::memory_order_relaxed); }
+    /// Subscribers let go of for want of a sign of life (sweep).
+    int64_t staleReleased() const { return m_StaleReleased.load(std::memory_order_relaxed); }
 
 private:
+    bool holdsLocked(int id) const;
     using Holders = std::map<int, bool>; ///< subscriber → held on purpose
 
     void releaseLocked(int id, bool includeHold);
@@ -112,6 +132,10 @@ private:
     std::map<int, Holders> m_Buttons;
     int m_PenOwner = -1;
     PenEvent m_LastPen;
+    /// subscriber → its last sign of life, on m_Now
+    std::map<int, int64_t> m_LastSeen;
+    std::function<int64_t()> m_Now;
+    std::atomic<int64_t> m_StaleReleased{0};
     std::atomic<int64_t> m_Refused{0};
     std::atomic<int64_t> m_PadsDropped{0};
     std::atomic<int64_t> m_Stray{0};

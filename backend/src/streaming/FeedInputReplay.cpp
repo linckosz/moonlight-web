@@ -16,15 +16,33 @@
  */
 #include "FeedInputReplay.h"
 
+#include <chrono>
+
 namespace feed = mw::native::feed;
 
-InputMsg::Policy FeedInputReplay::policyFor(feed::Rights rights)
+FeedInputReplay::FeedInputReplay(Sink& sink)
+    : m_Sink(sink)
+    , m_Now([]() {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    })
+{}
+
+void FeedInputReplay::setClock(std::function<int64_t()> nowMs)
+{
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    m_Now = std::move(nowMs);
+}
+
+InputMsg::Policy FeedInputReplay::policyFor(feed::Rights rights, bool plainHttp)
 {
     InputMsg::Policy p;
     p.gamepad = rights != feed::Rights::Watch;
     p.keyboardMouse = rights == feed::Rights::Full;
     // The HID passthrough has no record on the pipe; refused all the same.
     p.hid = false;
+    p.plainHttp = plainHttp;
     return p;
 }
 
@@ -51,13 +69,14 @@ QString FeedInputReplay::policyType(const feed::InputRecord& r)
     return QStringLiteral("release");
 }
 
-void FeedInputReplay::input(int id, feed::Rights rights, const feed::InputRecord& r)
+void FeedInputReplay::input(int id, feed::Rights rights, bool plainHttp, const feed::InputRecord& r)
 {
+    alive(id);
     if (r.type == feed::InputType::Release) {
         release(id, r.includeHold);
         return;
     }
-    if (!InputMsg::allowed(policyType(r), policyFor(rights))) {
+    if (!InputMsg::allowed(policyType(r), policyFor(rights, plainHttp))) {
         m_Refused.fetch_add(1, std::memory_order_relaxed);
         return;
     }
@@ -144,6 +163,33 @@ void FeedInputReplay::release(int id, bool includeHold)
     releaseLocked(id, includeHold);
 }
 
+void FeedInputReplay::leave(int id)
+{
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    releaseLocked(id, true);
+    m_LastSeen.erase(id);
+}
+
+void FeedInputReplay::alive(int id)
+{
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    m_LastSeen[id] = m_Now();
+}
+
+int FeedInputReplay::sweep()
+{
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    const int64_t now = m_Now();
+    int released = 0;
+    for (const auto& [id, seen] : m_LastSeen) {
+        if (now - seen < kStaleHoldMs || !holdsLocked(id)) continue;
+        releaseLocked(id, true);
+        ++released;
+    }
+    m_StaleReleased.fetch_add(released, std::memory_order_relaxed);
+    return released;
+}
+
 void FeedInputReplay::releaseLocked(int id, bool includeHold)
 {
     for (auto it = m_Keys.begin(); it != m_Keys.end();) {
@@ -212,6 +258,11 @@ void FeedInputReplay::reset()
 bool FeedInputReplay::holds(int id) const
 {
     std::lock_guard<std::mutex> lock(m_Mutex);
+    return holdsLocked(id);
+}
+
+bool FeedInputReplay::holdsLocked(int id) const
+{
     if (m_PenOwner == id) return true;
     for (const auto& k : m_Keys)
         if (k.second.count(id)) return true;

@@ -59,4 +59,18 @@ inline bool audioPacketFits(uint32_t headerSamples, int announced)
     return announced > 0 && headerSamples == static_cast<uint32_t>(announced);
 }
 
+/// The `info` of a feed that streams a GameStream host (Sunshine and the
+/// like) rather than this machine: the same message, read by the same
+/// fromJson, with no display of this machine behind it (displayId -1, no
+/// desktop), "source": "gamestream", whether the host takes pen events, and
+/// the 5 ms audio frame a stereo session gets.
+QJsonObject gameStream(int width, int height, int fps, int format, bool pen);
+
+/// Whether an `info` says its feed streams a GameStream host.
+bool isGameStream(const QJsonObject& json);
+
+/// Whether an `info` says its host takes pen events. False when it does not
+/// say: a native feed's guest injects its pen here, never up the pipe.
+bool penOf(const QJsonObject& json);
+
 } // namespace feedinfo

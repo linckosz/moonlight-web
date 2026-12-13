@@ -682,6 +682,10 @@ private:
     QString m_FeedPipe;
     QByteArray m_FeedToken;
     int m_FeedSlot = -1;
+    /// A guest of a GameStream host's feed: the native engine takes its
+    /// pictures, but the host is that GameStream host (keyboard mode
+    /// included), and nothing is asked of that host. Set by start().
+    bool m_FeedUplink = false;
 
     /// The client's screen at /start — see setClientPresentation.
     int m_ClientRefreshMilliHz = 0;

@@ -391,3 +391,20 @@ void FeedSubscriber::sendControl(const QJsonObject& message)
     QMetaObject::invokeMethod(
         client, [client, bytes]() { client->write(bytes); }, Qt::QueuedConnection);
 }
+
+void FeedSubscriber::sendInput(const mw::native::feed::InputRecord& input)
+{
+    if (!m_Client) return;
+    const std::vector<uint8_t> payload = feed::encodeInput(input);
+    feed::Header h;
+    h.kind = feed::Kind::Input;
+    h.publishedUs = steadyNowUs();
+    const std::vector<uint8_t> message = feed::message(h, payload.data(), payload.size());
+    const QByteArray bytes(reinterpret_cast<const char*>(message.data()),
+                           static_cast<qsizetype>(message.size()));
+    Client* client = m_Client;
+    // Queued in the caller's order: one subscriber's inputs reach the feed in
+    // the order they were given.
+    QMetaObject::invokeMethod(
+        client, [client, bytes]() { client->write(bytes); }, Qt::QueuedConnection);
+}

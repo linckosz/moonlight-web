@@ -172,6 +172,26 @@ void StreamSession::start()
         return;
     }
 
+    // A guest of a GameStream host's shared feed: the feed holds the one
+    // session on that host, and this one asks nothing of it — no launch, no
+    // resume, and so nothing to quit or cancel. Only a GameStream host has
+    // such a feed; another backend's guest is refused rather than guessed at.
+    if (!m_FeedPipe.isEmpty() && m_Backend->type() != QLatin1String("native")) {
+        if (m_Backend->type() != QLatin1String("gamestream")) {
+            m_Respond(HttpResponse::error(409, "This host has no shared stream"));
+            emit sessionFailed("No shared stream on this host");
+            deleteLater();
+            return;
+        }
+        m_FeedUplink = true;
+        qInfo() << "[Session] Joining a GameStream host's shared stream (slot" << m_FeedSlot
+                << "): nothing asked of the host";
+        MediaDescriptor media;
+        media.type = MediaType::GameStreamRtsp;
+        onLaunchResult(true, BackendError{}, media);
+        return;
+    }
+
     // Start the app without force-quitting other sessions.
     //
     // Sunshine supports concurrent sessions (e.g. iOS + Moonlight-QT on the same
@@ -611,7 +631,8 @@ void StreamSession::onLaunchResult(bool ok, const BackendError& err, const Media
     // names a display and carries no URL at all, so validating one would
     // reject every native launch — which is exactly what it did until this
     // check was scoped to the media type it belongs to.
-    if (media.type == MediaType::GameStreamRtsp) {
+    // A feed's guest dials nothing: the feed holds the RTSP session.
+    if (media.type == MediaType::GameStreamRtsp && !m_FeedUplink) {
         const QString sessionUrl = media.gameStream.rtspSessionUrl;
         if (!QUrl(sessionUrl).isValid()) {
             m_Respond(HttpResponse::error(502, "Invalid RTSP URL: " + sessionUrl));
@@ -624,7 +645,8 @@ void StreamSession::onLaunchResult(bool ok, const BackendError& err, const Media
 
     // Session is now live on the host for this uniqueid: remember it so a later
     // reconnect (reload) resumes instead of relaunching. Cleared in quit().
-    s_ActiveUniqueIds.insert(effectiveUniqueId());
+    // A feed's guest has none of its own on the host.
+    if (!m_FeedUplink) s_ActiveUniqueIds.insert(effectiveUniqueId());
 
     // ── Media engine selection ───────────────────────────────────────────────
     // The single place a media engine is chosen. Adding one means a case here
@@ -682,14 +704,22 @@ void StreamSession::onLaunchResult(bool ok, const BackendError& err, const Media
     // this is the one place that knows them.
     std::function<void()> startEngine;
 
-    if (media.type == MediaType::NativeHost) {
+    // A guest of a GameStream host's shared feed takes its pictures and sound
+    // from the feed's pipe as a native host's guest does, and sends its input
+    // up it: the feed plays it on that host, which is not this machine.
+    // Everything else about this session stays the GameStream host's.
+    const bool feedUplink = m_FeedUplink && media.type != MediaType::NativeHost;
+    if (media.type == MediaType::NativeHost || feedUplink) {
         auto* native = new NativeMediaEngine(this);
         m_Engine = native;
 
         NativeMediaEngine::StartParams nativeParams;
+        nativeParams.feedInputUplink = feedUplink;
         nativeParams.displayId = media.nativeHost.displayId;
-        m_VirtualDisplayGpu = media.nativeHost.virtualDisplayGpu;
-        m_PreviousPrimaryGpu = media.nativeHost.previousPrimaryGpu;
+        if (!feedUplink) {
+            m_VirtualDisplayGpu = media.nativeHost.virtualDisplayGpu;
+            m_PreviousPrimaryGpu = media.nativeHost.previousPrimaryGpu;
+        }
         nativeParams.width = m_StreamWidth;
         nativeParams.height = m_StreamHeight;
         nativeParams.fps = m_StreamFps;
@@ -793,7 +823,9 @@ void StreamSession::onLaunchResult(bool ok, const BackendError& err, const Media
     // and that sink is the host's default output during the stream — volume
     // keys pressed on the host mid-stream silently attenuate every client and
     // the value persists. Normalize it back to 100% at each stream start.
-    if (hostIsSelf) {
+    // Not for a feed's guest: the stream it joins is already running, and the
+    // host's volume is its owner's to set.
+    if (hostIsSelf && !m_FeedUplink) {
         HostAudioSink::ensureFullVolume();
     }
 
@@ -1181,7 +1213,8 @@ void StreamSession::applyKeyboardMode(HostOsProbe::HostOs os)
     // resolved by its character wherever that is possible (InputMsg::
     // resolveKey), so the mode no longer folds the setting in.
     KeyboardMode mode = KeyboardMode::Positional;
-    if (qobject_cast<NativeMediaEngine*>(m_Engine)) {
+    // A GameStream host's feed guest is on that host's keyboard, not ours.
+    if (qobject_cast<NativeMediaEngine*>(m_Engine) && !m_FeedUplink) {
         // Our own host, whatever the OS: it resolves the character in its own
         // layout and presses the key that carries it.
         mode = KeyboardMode::Native;

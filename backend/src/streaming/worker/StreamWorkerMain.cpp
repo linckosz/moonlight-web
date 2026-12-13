@@ -35,6 +35,7 @@
 #include "../../backend/streambackend/StreamBackendSetup.h"
 #include "../DataChannelRelay.h"
 #include "../FeedPublisher.h"
+#include "../FeedInfo.h"
 #include "../FeedInputReplay.h"
 #include "../FeedSunshine.h"
 #include "../MoonlightShim.h"
@@ -409,15 +410,6 @@ void teardownAndExit(int notify /*0=none, 1=takenOver, 2=revoked, 3=sessionEnded
                    });
 }
 
-/// A slot's rights on the feed's pipe, as the server writes them: "pad" or
-/// "full"; anything else, a missing word included, is "watch".
-mw::native::feed::Rights feedRights(const QString& word)
-{
-    if (word == QLatin1String("full")) return mw::native::feed::Rights::Full;
-    if (word == QLatin1String("pad")) return mw::native::feed::Rights::Pad;
-    return mw::native::feed::Rights::Watch;
-}
-
 /// The host a worker streams from, rebuilt from its config line.
 struct WorkerHost
 {
@@ -482,20 +474,24 @@ FeedPublisher* openFeedPipe(const QJsonObject& cfg)
     auto* publisher = new FeedPublisher(cfg["feedPipe"].toString(), qApp);
     // Never logged.
     // A slot's token is a string (it sends no input up the pipe), or
-    // {token, rights} with what it may send (feedRights). The rights come from
-    // the server alone: never from what a subscriber says.
+    // {token, rights, plainHttp} with what it may send (FeedPublisher::
+    // readGrant). The rights come from the server alone: never from what a
+    // subscriber says.
     const QJsonObject tokens = cfg["feedTokens"].toObject();
     for (auto it = tokens.begin(); it != tokens.end(); ++it) {
         bool ok = false;
         const int slot = it.key().toInt(&ok);
         if (!ok) continue;
-        if (it.value().isObject()) {
-            const QJsonObject grant = it.value().toObject();
-            publisher->grant(slot, grant["token"].toString().toLatin1(),
-                             feedRights(grant["rights"].toString()));
-        } else {
-            publisher->grant(slot, it.value().toString().toLatin1());
+        QByteArray token;
+        mw::native::feed::Rights rights = mw::native::feed::Rights::Watch;
+        bool plainHttp = false;
+        bool plainKnown = false;
+        if (!FeedPublisher::readGrant(it.value(), &token, &rights, &plainHttp, &plainKnown)) {
+            qWarning() << "[StreamWorker] feed: slot" << slot << "refused: incomplete grant";
+            continue;
         }
+        publisher->grant(slot, token, rights,
+                         plainKnown ? std::optional<bool>(plainHttp) : std::nullopt);
     }
     QString why;
     if (!publisher->start(&why)) {
@@ -526,14 +522,24 @@ void readFeedCommands(FeedPublisher* publisher, std::function<void()> finish)
                 // subscriber is closed). The line is never logged: it carries
                 // the token.
                 const int slot = msg["slot"].toInt(-1);
-                const QByteArray token = msg["token"].toString().toLatin1();
                 const bool grant = cmd == QLatin1String("grant");
-                const mw::native::feed::Rights rights = feedRights(msg["rights"].toString());
+                QByteArray token;
+                mw::native::feed::Rights rights = mw::native::feed::Rights::Watch;
+                bool plainHttp = false;
+                bool plainKnown = false;
+                if (grant &&
+                    !FeedPublisher::readGrant(msg, &token, &rights, &plainHttp, &plainKnown)) {
+                    qWarning() << "[StreamWorker] feed: slot" << slot
+                               << "refused: incomplete grant";
+                    continue;
+                }
+                const std::optional<bool> plain =
+                    plainKnown ? std::optional<bool>(plainHttp) : std::nullopt;
                 QMetaObject::invokeMethod(
                     qApp,
-                    [publisher, slot, token, grant, rights]() {
+                    [publisher, slot, token, grant, rights, plain]() {
                         if (grant)
-                            publisher->grant(slot, token, rights);
+                            publisher->grant(slot, token, rights, plain);
                         else
                             publisher->revoke(slot);
                     },
@@ -542,7 +548,8 @@ void readFeedCommands(FeedPublisher* publisher, std::function<void()> finish)
                 // What a slot's subscriber may send from now on (its level
                 // on the share board changed).
                 const int slot = msg["slot"].toInt(-1);
-                const mw::native::feed::Rights rights = feedRights(msg["rights"].toString());
+                const mw::native::feed::Rights rights =
+                    FeedPublisher::rightsOf(msg["rights"].toString());
                 QMetaObject::invokeMethod(
                     qApp, [publisher, slot, rights]() { publisher->setRights(slot, rights); },
                     Qt::QueuedConnection);
@@ -678,18 +685,9 @@ int runSunshineFeed(const QJsonObject& cfg)
     auto sink = std::make_shared<ShimInputSink>();
     auto replay = std::make_shared<FeedInputReplay>(*sink);
 
-    // The subscribers' inputs, on the pipe's thread and in their order.
-    QObject::connect(
-        publisher, &FeedPublisher::inputReceived, publisher,
-        [replay](int id, int, mw::native::feed::Rights rights,
-                 const mw::native::feed::InputRecord& input) { replay->input(id, rights, input); },
-        Qt::DirectConnection);
-    QObject::connect(
-        publisher, &FeedPublisher::rightsLowered, publisher,
-        [replay](int id, int) { replay->release(id, true); }, Qt::DirectConnection);
-    QObject::connect(
-        publisher, &FeedPublisher::subscriberLeft, publisher,
-        [replay](int id, int) { replay->leave(id); }, Qt::DirectConnection);
+    // The subscribers' inputs, on the pipe's thread and in their order; what
+    // a subscriber that goes, is lowered, or froze held is let go of.
+    feedsun::connectReplay(publisher, replay);
 
     // The session up, if any; this thread's alone.
     struct State
@@ -828,13 +826,10 @@ int runSunshineFeed(const QJsonObject& cfg)
             QObject::connect(shim, &IMediaEngine::connectionStarted, qApp, [=]() {
                 if (state->ended || state->shim != shim) return;
                 sink->setShim(shim);
-                publisher->setInfo(
-                    QJsonObject{{QStringLiteral("source"), QStringLiteral("gamestream")},
-                                {QStringLiteral("codec"), QStringLiteral("h264")},
-                                {QStringLiteral("width"), p.width},
-                                {QStringLiteral("height"), p.height},
-                                {QStringLiteral("fps"), p.fps},
-                                {QStringLiteral("audio_frame"), 240}});
+                // What every guest reads with feedinfo::fromJson, and what
+                // tells it to send its input up the pipe.
+                publisher->setInfo(feedinfo::gameStream(p.width, p.height, p.fps, VIDEO_FORMAT_H264,
+                                                        shim->supportsPen()));
                 qInfo() << "[StreamWorker] feed: session" << state->sessions << "up at" << p.width
                         << "x" << p.height << "@" << p.fps;
                 if (state->answered) return;

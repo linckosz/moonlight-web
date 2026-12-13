@@ -114,8 +114,8 @@ void run_feed_replay_tests()
     {
         FakeSink sink;
         FeedInputReplay replay(sink);
-        replay.input(1, Full, key(0x41, true));
-        replay.input(1, Full, key(0x41, false));
+        replay.input(1, Full, false, key(0x41, true));
+        replay.input(1, Full, false, key(0x41, false));
         CHECK_EQ(sink.count("keydown 65"), 1);
         CHECK_EQ(sink.count("keyup 65"), 1);
         CHECK(!replay.holds(1));
@@ -126,13 +126,13 @@ void run_feed_replay_tests()
     {
         FakeSink sink;
         FeedInputReplay replay(sink);
-        replay.input(1, Full, key(0x10, true));
-        replay.input(2, Full, key(0x10, true));
-        replay.input(1, Full, key(0x10, false));
+        replay.input(1, Full, false, key(0x10, true));
+        replay.input(2, Full, false, key(0x10, true));
+        replay.input(1, Full, false, key(0x10, false));
         CHECK_EQ(sink.count("keyup 16"), 0);
         replay.leave(1);
         CHECK_EQ(sink.count("keyup 16"), 0);
-        replay.input(2, Full, key(0x10, false));
+        replay.input(2, Full, false, key(0x10, false));
         CHECK_EQ(sink.count("keyup 16"), 1);
     }
 
@@ -140,9 +140,9 @@ void run_feed_replay_tests()
     {
         FakeSink sink;
         FeedInputReplay replay(sink);
-        replay.input(2, Full, key(0x20, true));
-        replay.input(1, Full, key(0x20, false));
-        replay.input(1, Full, button(1, false));
+        replay.input(2, Full, false, key(0x20, true));
+        replay.input(1, Full, false, key(0x20, false));
+        replay.input(1, Full, false, button(1, false));
         CHECK_EQ(sink.count("keyup 32"), 0);
         CHECK_EQ(sink.count("buttonup 1"), 0);
         CHECK_EQ(int(replay.stray()), 2);
@@ -153,10 +153,10 @@ void run_feed_replay_tests()
     {
         FakeSink sink;
         FeedInputReplay replay(sink);
-        replay.input(1, Full, key(0x41, true));
-        replay.input(1, Full, button(1, true));
-        replay.input(2, Full, button(1, true));
-        replay.input(2, Full, key(0x42, true));
+        replay.input(1, Full, false, key(0x41, true));
+        replay.input(1, Full, false, button(1, true));
+        replay.input(2, Full, false, button(1, true));
+        replay.input(2, Full, false, key(0x42, true));
         replay.leave(1);
         CHECK_EQ(sink.count("keyup 65"), 1);
         CHECK_EQ(sink.count("buttonup 1"), 0); // still held by 2
@@ -169,15 +169,15 @@ void run_feed_replay_tests()
     {
         FakeSink sink;
         FeedInputReplay replay(sink);
-        replay.input(1, Full, key(0x57, true, true)); // W, held in gaming mode
-        replay.input(1, Full, key(0x41, true));
+        replay.input(1, Full, false, key(0x57, true, true)); // W, held in gaming mode
+        replay.input(1, Full, false, key(0x41, true));
         feed::InputRecord release = ofType(feed::InputType::Release);
         release.includeHold = false;
-        replay.input(1, Full, release);
+        replay.input(1, Full, false, release);
         CHECK_EQ(sink.count("keyup 65"), 1);
         CHECK_EQ(sink.count("keyup 87"), 0);
         release.includeHold = true;
-        replay.input(1, Full, release);
+        replay.input(1, Full, false, release);
         CHECK_EQ(sink.count("keyup 87"), 1);
         CHECK(!replay.holds(1));
     }
@@ -187,13 +187,13 @@ void run_feed_replay_tests()
         // What the feed does on FeedPublisher::rightsLowered.
         FakeSink sink;
         FeedInputReplay replay(sink);
-        replay.input(1, Full, key(0x41, true, true));
-        replay.input(1, Full, button(2, true));
+        replay.input(1, Full, false, key(0x41, true, true));
+        replay.input(1, Full, false, button(2, true));
         replay.release(1, true);
         CHECK_EQ(sink.count("keyup 65"), 1);
         CHECK_EQ(sink.count("buttonup 2"), 1);
         // Its page's late release, under its new rights: nothing more.
-        replay.input(1, Pad, key(0x41, false));
+        replay.input(1, Pad, false, key(0x41, false));
         CHECK_EQ(sink.count("keyup 65"), 1);
     }
 
@@ -207,7 +207,7 @@ void run_feed_replay_tests()
         for (feed::InputType kind : kinds) {
             FakeSink sink;
             FeedInputReplay replay(sink);
-            replay.input(1, Watch, ofType(kind));
+            replay.input(1, Watch, false, ofType(kind));
             CHECK(sink.calls.empty());
             CHECK_EQ(int(replay.refused()), 1);
         }
@@ -219,31 +219,31 @@ void run_feed_replay_tests()
                              kind == feed::InputType::PadRemoval;
             FakeSink sink;
             FeedInputReplay replay(sink);
-            replay.input(1, Pad, ofType(kind));
+            replay.input(1, Pad, false, ofType(kind));
             CHECK(sink.calls.empty());
             CHECK_EQ(int(replay.refused()), pad ? 0 : 1);
         }
         // The policy a class stands for.
-        CHECK(!FeedInputReplay::policyFor(Watch).gamepad);
-        CHECK(!FeedInputReplay::policyFor(Watch).keyboardMouse);
-        CHECK(FeedInputReplay::policyFor(Pad).gamepad);
-        CHECK(!FeedInputReplay::policyFor(Pad).keyboardMouse);
-        CHECK(FeedInputReplay::policyFor(Full).gamepad);
-        CHECK(FeedInputReplay::policyFor(Full).keyboardMouse);
-        CHECK(!FeedInputReplay::policyFor(Full).hid);
-        CHECK(!FeedInputReplay::policyFor(Full).plainHttp);
+        CHECK(!FeedInputReplay::policyFor(Watch, false).gamepad);
+        CHECK(!FeedInputReplay::policyFor(Watch, false).keyboardMouse);
+        CHECK(FeedInputReplay::policyFor(Pad, false).gamepad);
+        CHECK(!FeedInputReplay::policyFor(Pad, false).keyboardMouse);
+        CHECK(FeedInputReplay::policyFor(Full, false).gamepad);
+        CHECK(FeedInputReplay::policyFor(Full, false).keyboardMouse);
+        CHECK(!FeedInputReplay::policyFor(Full, false).hid);
+        CHECK(!FeedInputReplay::policyFor(Full, false).plainHttp);
     }
 
     SECTION("Feed replay — a full subscriber's input reaches the host");
     {
         FakeSink sink;
         FeedInputReplay replay(sink);
-        replay.input(1, Full, ofType(feed::InputType::MouseMove));
-        replay.input(1, Full, ofType(feed::InputType::MousePos));
-        replay.input(1, Full, ofType(feed::InputType::Scroll));
-        replay.input(1, Full, ofType(feed::InputType::HScroll));
-        replay.input(1, Full, ofType(feed::InputType::Text));
-        replay.input(1, Full, ofType(feed::InputType::LockKeys));
+        replay.input(1, Full, false, ofType(feed::InputType::MouseMove));
+        replay.input(1, Full, false, ofType(feed::InputType::MousePos));
+        replay.input(1, Full, false, ofType(feed::InputType::Scroll));
+        replay.input(1, Full, false, ofType(feed::InputType::HScroll));
+        replay.input(1, Full, false, ofType(feed::InputType::Text));
+        replay.input(1, Full, false, ofType(feed::InputType::LockKeys));
         CHECK_EQ(sink.count("move"), 1);
         CHECK_EQ(sink.count("position"), 1);
         CHECK_EQ(sink.count("scroll"), 1);
@@ -257,9 +257,9 @@ void run_feed_replay_tests()
     {
         FakeSink sink;
         FeedInputReplay replay(sink);
-        replay.input(1, Full, ofType(feed::InputType::PadArrival));
-        replay.input(1, Full, ofType(feed::InputType::PadState));
-        replay.input(1, Full, ofType(feed::InputType::PadRemoval));
+        replay.input(1, Full, false, ofType(feed::InputType::PadArrival));
+        replay.input(1, Full, false, ofType(feed::InputType::PadState));
+        replay.input(1, Full, false, ofType(feed::InputType::PadRemoval));
         CHECK(sink.calls.empty());
         CHECK_EQ(int(replay.padsDropped()), 3);
     }
@@ -268,9 +268,9 @@ void run_feed_replay_tests()
     {
         FakeSink sink;
         FeedInputReplay replay(sink);
-        replay.input(1, Full, pen(feed::kPenDown));
-        replay.input(2, Full, pen(feed::kPenMove));
-        replay.input(2, Full, pen(feed::kPenDown));
+        replay.input(1, Full, false, pen(feed::kPenDown));
+        replay.input(2, Full, false, pen(feed::kPenMove));
+        replay.input(2, Full, false, pen(feed::kPenDown));
         CHECK_EQ(sink.count("pen 3"), 0);
         CHECK_EQ(sink.count("pen 1"), 1);
         CHECK_EQ(int(replay.stray()), 2);
@@ -281,7 +281,7 @@ void run_feed_replay_tests()
         // Its subscriber goes: the pen is lifted, and the other's may come down.
         replay.leave(1);
         CHECK_EQ(sink.count("pen 2"), 1);
-        replay.input(2, Full, pen(feed::kPenDown));
+        replay.input(2, Full, false, pen(feed::kPenDown));
         CHECK_EQ(sink.count("pen 1"), 2);
     }
 
@@ -289,10 +289,10 @@ void run_feed_replay_tests()
     {
         FakeSink sink;
         FeedInputReplay replay(sink);
-        replay.input(1, Full, key(0x41, true, true));
-        replay.input(2, Full, key(0x41, true));
-        replay.input(2, Full, button(3, true));
-        replay.input(3, Full, pen(feed::kPenDown));
+        replay.input(1, Full, false, key(0x41, true, true));
+        replay.input(2, Full, false, key(0x41, true));
+        replay.input(2, Full, false, button(3, true));
+        replay.input(3, Full, false, pen(feed::kPenDown));
         replay.releaseAll();
         CHECK_EQ(sink.count("keyup 65"), 1);
         CHECK_EQ(sink.count("buttonup 3"), 1);
@@ -307,9 +307,9 @@ void run_feed_replay_tests()
     {
         FakeSink sink;
         FeedInputReplay replay(sink);
-        replay.input(1, Full, key(0x41, true, true));
-        replay.input(1, Full, button(1, true));
-        replay.input(2, Full, pen(feed::kPenDown));
+        replay.input(1, Full, false, key(0x41, true, true));
+        replay.input(1, Full, false, button(1, true));
+        replay.input(2, Full, false, pen(feed::kPenDown));
         const size_t before = sink.calls.size();
         replay.reset();
         CHECK_EQ(sink.calls.size(), before); // nothing said to a session that is gone
@@ -320,12 +320,108 @@ void run_feed_replay_tests()
         replay.leave(1);
         replay.releaseAll();
         CHECK_EQ(sink.calls.size(), before);
-        replay.input(1, Full, key(0x41, false));
+        replay.input(1, Full, false, key(0x41, false));
         CHECK_EQ(sink.count("keyup 65"), 0);
         CHECK_EQ(int(replay.stray()), 1);
         // Another subscriber's pen may come down at once.
-        replay.input(3, Full, pen(feed::kPenDown));
+        replay.input(3, Full, false, pen(feed::kPenDown));
         CHECK_EQ(sink.count("pen 1"), 2);
+    }
+
+    SECTION("Feed replay — a TV on plain HTTP: only its short list, whatever its rights");
+    {
+        CHECK(FeedInputReplay::policyFor(Full, true).plainHttp);
+        CHECK(!FeedInputReplay::policyFor(Full, true).unrestricted());
+        FakeSink sink;
+        FeedInputReplay replay(sink);
+        replay.input(1, Full, true, pen(feed::kPenDown));
+        CHECK_EQ(sink.count("pen 1"), 0);
+        CHECK_EQ(int(replay.refused()), 1);
+        CHECK(!replay.holds(1));
+        // What the list names still passes.
+        replay.input(1, Full, true, key(0x41, true));
+        replay.input(1, Full, true, ofType(feed::InputType::Text));
+        replay.input(1, Full, true, ofType(feed::InputType::MouseMove));
+        CHECK_EQ(sink.count("keydown 65"), 1);
+        CHECK_EQ(sink.count("text a"), 1);
+        CHECK_EQ(sink.count("move"), 1);
+        // Plain HTTP never widens: a watcher on it sends nothing.
+        replay.input(2, Watch, true, key(0x42, true));
+        CHECK_EQ(sink.count("keydown 66"), 0);
+        // Another subscriber, not on plain HTTP: its pen passes. The
+        // narrowing is the flag's alone.
+        replay.input(3, Full, false, pen(feed::kPenDown));
+        CHECK_EQ(sink.count("pen 1"), 1);
+    }
+
+    SECTION("Feed replay — a silent subscriber that holds something is let go of at 3 s");
+    {
+        FakeSink sink;
+        FeedInputReplay replay(sink);
+        int64_t now = 1000;
+        replay.setClock([&now]() { return now; });
+        replay.input(1, Full, false, key(0x57, true, true)); // held on purpose
+        replay.input(1, Full, false, button(1, true));
+        // Alive every 900 ms for 10 s: nothing let go of.
+        for (int i = 0; i < 12; ++i) {
+            now += 900;
+            replay.alive(1);
+            CHECK_EQ(replay.sweep(), 0);
+        }
+        CHECK(replay.holds(1));
+        CHECK_EQ(sink.count("keyup 87"), 0);
+        // Then silence: not before 3000 ms, at 3000 ms everything.
+        now += FeedInputReplay::kStaleHoldMs - 1;
+        CHECK_EQ(replay.sweep(), 0);
+        CHECK(replay.holds(1));
+        now += 1;
+        CHECK_EQ(replay.sweep(), 1);
+        CHECK(!replay.holds(1));
+        CHECK_EQ(sink.count("keyup 87"), 1);
+        CHECK_EQ(sink.count("buttonup 1"), 1);
+        CHECK_EQ(int(replay.staleReleased()), 1);
+        // Nothing held: a later sweep says nothing more to the host.
+        const size_t before = sink.calls.size();
+        now += 10000;
+        CHECK_EQ(replay.sweep(), 0);
+        CHECK_EQ(sink.calls.size(), before);
+    }
+
+    SECTION("Feed replay — alive alone sends nothing to the host and lets nothing be held");
+    {
+        FakeSink sink;
+        FeedInputReplay replay(sink);
+        int64_t now = 0;
+        replay.setClock([&now]() { return now; });
+        for (int i = 0; i < 50; ++i) {
+            now += 100;
+            replay.alive(7);
+            replay.sweep();
+        }
+        CHECK(sink.calls.empty());
+        CHECK(!replay.holds(7));
+        CHECK_EQ(int(replay.staleReleased()), 0);
+        // An input is a sign of life too: a key pressed and kept fresh by
+        // the subscriber's other inputs stays down.
+        replay.input(7, Full, false, key(0x41, true));
+        for (int i = 0; i < 10; ++i) {
+            now += 1000;
+            replay.input(7, Full, false, ofType(feed::InputType::MouseMove));
+            CHECK_EQ(replay.sweep(), 0);
+        }
+        CHECK(replay.holds(7));
+        // One subscriber's silence is its own: another, still alive, keeps
+        // what it holds.
+        replay.input(8, Full, false, key(0x42, true));
+        now += FeedInputReplay::kStaleHoldMs;
+        replay.alive(8);
+        CHECK_EQ(replay.sweep(), 1);
+        CHECK(!replay.holds(7));
+        CHECK(replay.holds(8));
+        // A subscriber that has gone is forgotten: nothing to sweep later.
+        replay.leave(8);
+        now += 2 * FeedInputReplay::kStaleHoldMs;
+        CHECK_EQ(replay.sweep(), 0);
     }
 
     SECTION("Feed on a GameStream host — the app is started or joined, never another");

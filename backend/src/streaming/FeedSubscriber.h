@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "mw/native/FeedInput.h"
 #include "mw/native/FeedWire.h"
 
 #include <QByteArray>
@@ -84,6 +85,9 @@ public:
 
     /// A control message to the feed (idr, link, bye). Any thread.
     void sendControl(const QJsonObject& message);
+    /// One input up the pipe, for a feed that plays it on its host (a
+    /// GameStream host's feed). Any thread; in the order given.
+    void sendInput(const mw::native::feed::InputRecord& input);
 
     bool isConnected() const { return m_Connected.load(std::memory_order_acquire); }
     /// Pictures received since start.

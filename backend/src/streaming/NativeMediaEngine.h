@@ -45,6 +45,7 @@ struct Header;
 
 class FeedPublisher;
 class FeedSubscriber;
+class FeedInputUplink;
 class InputWatchdog;
 
 /**
@@ -208,6 +209,11 @@ public:
         QByteArray feedToken;
         /// The guest's slot on the share board, for the feed's log.
         int feedSlot = -1;
+        /// A guest of a GameStream host's feed (the server's config says so,
+        /// never the pipe): no session on this machine, its input goes up the
+        /// pipe for the feed to play on that host (FeedInputUplink). The
+        /// feed's `info` must say the same, or the guest does not join.
+        bool feedInputUplink = false;
         /// SessionConfig::intraRefreshRequired and ::governorFloorPercent —
         /// the feed's own two.
         bool intraRefreshRequired = false;
@@ -681,6 +687,11 @@ private:
     FeedPublisher* m_Publisher = nullptr;
     /// A guest's end of the feed's pipe; null for every other engine.
     std::unique_ptr<FeedSubscriber> m_Subscriber;
+    /// A GameStream host's guest: its input, up the pipe. Set before the
+    /// session is said started and kept to the end (detached once the pipe
+    /// goes), so the relay's and the watchdog's threads may read it freely.
+    std::atomic<FeedInputUplink*> m_Uplink{nullptr};
+    std::unique_ptr<FeedInputUplink> m_UplinkOwned;
     /// StartParams::fpsLimit and bitrateLimitKbps.
     int m_FpsLimit = 0;
     int m_BitrateLimitKbps = 0;

@@ -19,6 +19,7 @@
 #include "common/PrivilegedPlace.h"
 #include "AudioPathLog.h"
 #include "FeedInfo.h"
+#include "FeedInputUplink.h"
 #include "FeedPublisher.h"
 #include "FeedSubscriber.h"
 #include "HidCollectionsJson.h"
@@ -261,7 +262,11 @@ NativeMediaEngine::NativeMediaEngine(QObject* parent)
         for (const PenEvent& e : m_Pen.lift())
             m_Session->sendInput(nativePenEvent(e));
     };
-    m_Watchdog = new InputWatchdog(std::move(sink), this);
+    // A GameStream host's guest lets go up the pipe instead (FeedInputUplink).
+    m_Watchdog = new InputWatchdog(
+        FeedInputUplink::routed(std::move(sink),
+                                [this]() { return m_Uplink.load(std::memory_order_acquire); }),
+        this);
 }
 
 NativeMediaEngine::~NativeMediaEngine()
@@ -584,6 +589,38 @@ void NativeMediaEngine::startSubscriber(const StartParams& params)
         emit connectionFailed(QStringLiteral("The shared stream is not answering: ") + why);
         return;
     }
+    // Where this guest's input goes is the server's word (its config): a feed
+    // that says otherwise is not joined, rather than followed.
+    if (feedinfo::isGameStream(info) != params.feedInputUplink) {
+        qWarning()
+            << "[NativeMediaEngine] the shared feed is not of the host this guest was sent to";
+        m_Subscriber->stop();
+        m_Subscriber.reset();
+        emit connectionFailed(QStringLiteral("The shared stream is not of this host"));
+        return;
+    }
+
+    if (params.feedInputUplink) {
+        // A GameStream host's guest: nothing of this machine is opened — no
+        // session, no injection, no virtual pad. Its input goes up the pipe.
+        FeedSubscriber* subscriber = m_Subscriber.get();
+        m_UplinkOwned = std::make_unique<FeedInputUplink>(
+            [subscriber](const mw::native::feed::InputRecord& input) {
+                subscriber->sendInput(input);
+            },
+            [subscriber]() {
+                subscriber->sendControl(
+                    QJsonObject{{QStringLiteral("type"), QStringLiteral("alive")}});
+            });
+        m_UplinkOwned->setPen(feedinfo::penOf(info));
+        m_Uplink.store(m_UplinkOwned.get(), std::memory_order_release);
+        m_Connected.store(true, std::memory_order_release);
+        qInfo().noquote() << "[NativeMediaEngine] streaming a GameStream host's shared feed"
+                          << "(slot" << params.feedSlot << "), its input sent up the pipe";
+        emit connectionStarted();
+        requestIdrFrame();
+        return;
+    }
 
     mw::native::SessionConfig config;
     config.videoSource = mw::native::VideoSource::External;
@@ -721,7 +758,17 @@ void NativeMediaEngine::onFeedControl(const QJsonObject& message)
     const QString type = message.value(QStringLiteral("type")).toString();
     if (type == QLatin1String("info")) {
         // The feed rebuilt: its frame, or the display's place on the desktop.
+        // Still of the host this guest was sent to, or the guest leaves it:
+        // where its input goes never changes under it.
+        FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire);
+        if (feedinfo::isGameStream(message) != (up != nullptr)) {
+            qWarning() << "[NativeMediaEngine] the shared feed came back as another host's";
+            m_Connected.store(false, std::memory_order_release);
+            emit connectionTerminated(-1);
+            return;
+        }
         if (!takeFeedInfo(message)) return;
+        if (up) up->setPen(feedinfo::penOf(message));
         mw::native::SessionInfo feed;
         {
             std::lock_guard<std::mutex> lock(m_FeedMutex);
@@ -952,6 +999,9 @@ void NativeMediaEngine::logStageSummary()
 void NativeMediaEngine::stopConnection()
 {
     // A guest's pipe first: no picture may reach the relay once this returns.
+    // A GameStream host's guest sends nothing more up it: the feed lets go of
+    // what it held as the pipe closes.
+    if (m_UplinkOwned) m_UplinkOwned->detach();
     if (m_Subscriber) {
         m_Subscriber->stop();
         m_Subscriber.reset();
@@ -1385,6 +1435,18 @@ QString NativeMediaEngine::describeEncoder() const
 void NativeMediaEngine::sendKeyEvent(short keyCode, bool down, char modifiers, char flags,
                                      bool hold)
 {
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
+        HeldKey k;
+        k.keyCode = keyCode;
+        k.modifiers = modifiers;
+        k.flags = flags;
+        k.hold = hold;
+        // A press of a key already down is the page's auto-repeat, which a
+        // GameStream host makes on its own: dropped, as MoonlightShim does.
+        if (m_Watchdog->noteKey(k, down)) return;
+        up->key(keyCode, down, modifiers, flags, hold);
+        return;
+    }
     if (!m_Session) return;
     mw::native::InputEvent event;
     event.type = down ? mw::native::InputEvent::Type::KeyDown : mw::native::InputEvent::Type::KeyUp;
@@ -1405,6 +1467,10 @@ void NativeMediaEngine::sendKeyEvent(short keyCode, bool down, char modifiers, c
 
 void NativeMediaEngine::sendSecureAttention()
 {
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
+        up->secureAttention();
+        return;
+    }
     if (!m_Session) return;
     mw::native::InputEvent event;
     event.type = mw::native::InputEvent::Type::SecureAttention;
@@ -1413,6 +1479,10 @@ void NativeMediaEngine::sendSecureAttention()
 
 void NativeMediaEngine::sendUtf8Text(const QString& text)
 {
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
+        up->text(text);
+        return;
+    }
     if (!m_Session) return;
     mw::native::InputEvent event;
     event.type = mw::native::InputEvent::Type::Utf8Text;
@@ -1423,6 +1493,11 @@ void NativeMediaEngine::sendUtf8Text(const QString& text)
 void NativeMediaEngine::sendKeyChar(const QString& ch, bool down, char modifiers,
                                     const CharKeyHints& hints)
 {
+    // GameStream's way: the text on the press, nothing held.
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
+        up->keyChar(ch, down);
+        return;
+    }
     if (!m_Session) return;
     // The one host where a character can stay a real key: the platform layer
     // resolves it in the machine's own layout and presses THAT key, so the
@@ -1448,6 +1523,10 @@ void NativeMediaEngine::sendKeyChar(const QString& ch, bool down, char modifiers
 
 void NativeMediaEngine::sendMouseMove(short deltaX, short deltaY)
 {
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
+        up->mouseMove(deltaX, deltaY);
+        return;
+    }
     if (!m_Session) return;
     mw::native::InputEvent event;
     event.type = mw::native::InputEvent::Type::MouseMoveRelative;
@@ -1459,6 +1538,10 @@ void NativeMediaEngine::sendMouseMove(short deltaX, short deltaY)
 void NativeMediaEngine::sendMousePosition(short x, short y, short referenceWidth,
                                           short referenceHeight)
 {
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
+        up->mousePosition(x, y, referenceWidth, referenceHeight);
+        return;
+    }
     if (!m_Session) return;
     mw::native::InputEvent event;
     event.type = mw::native::InputEvent::Type::MouseMoveAbsolute;
@@ -1471,6 +1554,11 @@ void NativeMediaEngine::sendMousePosition(short x, short y, short referenceWidth
 
 void NativeMediaEngine::sendMouseButton(bool down, int button, bool hold)
 {
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
+        m_Watchdog->noteButton(button, down, hold);
+        up->mouseButton(down, button, hold);
+        return;
+    }
     if (!m_Session) return;
     mw::native::InputEvent event;
     event.type = down ? mw::native::InputEvent::Type::MouseButtonDown
@@ -1483,6 +1571,10 @@ void NativeMediaEngine::sendMouseButton(bool down, int button, bool hold)
 
 void NativeMediaEngine::sendMouseScroll(short scrollAmount)
 {
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
+        up->scroll(scrollAmount);
+        return;
+    }
     if (!m_Session) return;
     mw::native::InputEvent event;
     event.type = mw::native::InputEvent::Type::MouseScrollVertical;
@@ -1492,6 +1584,10 @@ void NativeMediaEngine::sendMouseScroll(short scrollAmount)
 
 void NativeMediaEngine::sendMouseHScroll(short scrollAmount)
 {
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
+        up->hscroll(scrollAmount);
+        return;
+    }
     if (!m_Session) return;
     mw::native::InputEvent event;
     event.type = mw::native::InputEvent::Type::MouseScrollHorizontal;
@@ -1502,12 +1598,19 @@ void NativeMediaEngine::sendMouseHScroll(short scrollAmount)
 bool NativeMediaEngine::supportsPen() const
 {
     // The sink knows once the session has started, which is before the page's
-    // input channel opens and so before inputcaps is sent.
+    // input channel opens and so before inputcaps is sent. A GameStream
+    // host's guest: what the feed's `info` said of that host.
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire))
+        return m_Connected.load(std::memory_order_acquire) && up->pen();
     return m_Connected.load(std::memory_order_acquire) && m_Session && m_Session->takesPen();
 }
 
 void NativeMediaEngine::sendPen(const PenEvent& event)
 {
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
+        up->pen(event);
+        return;
+    }
     if (!m_Session) return;
     // The watchdog hears of it under the same lock as the events: its lift
     // takes this lock too, so a release can never fall between the two.
@@ -1537,6 +1640,11 @@ uint8_t padNumber(int controllerNumber)
 void NativeMediaEngine::sendControllerArrival(uint8_t controllerNumber, uint16_t activeGamepadMask,
                                               uint8_t type, bool hasRumble)
 {
+    // A GameStream host's guest: its pads wait for the feed to play them.
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
+        up->pad();
+        return;
+    }
     if (!m_Session) return;
     mw::native::InputEvent event;
     event.type = mw::native::InputEvent::Type::ControllerArrival;
@@ -1552,6 +1660,10 @@ void NativeMediaEngine::sendControllerState(short controllerNumber, short active
                                             unsigned char rightTrigger, short leftStickX,
                                             short leftStickY, short rightStickX, short rightStickY)
 {
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
+        up->pad();
+        return;
+    }
     if (!m_Session) return;
     mw::native::InputEvent event;
     event.type = mw::native::InputEvent::Type::ControllerState;
@@ -1575,6 +1687,10 @@ void NativeMediaEngine::sendControllerState(short controllerNumber, short active
 
 void NativeMediaEngine::sendControllerRemoval(uint8_t controllerNumber, uint16_t activeGamepadMask)
 {
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
+        up->pad();
+        return;
+    }
     if (!m_Session) return;
     // Just the removal: the engine zeroes the pad on its way out (see
     // VigemGamepad::remove), so sending a neutral state first would only plug in
@@ -1588,6 +1704,7 @@ void NativeMediaEngine::sendControllerRemoval(uint8_t controllerNumber, uint16_t
 
 QString NativeMediaEngine::hidUnavailableReason() const
 {
+    if (m_Uplink.load(std::memory_order_acquire)) return QStringLiteral("not on a shared stream");
     return QString::fromStdString(mw::native::HidPassthrough::unavailableReason());
 }
 
@@ -1686,6 +1803,10 @@ void NativeMediaEngine::hidDetach(int slot)
 
 void NativeMediaEngine::syncLockKeys(bool numLock, bool capsLock, bool scrollLock)
 {
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
+        up->lockKeys(numLock, capsLock, scrollLock);
+        return;
+    }
     if (!m_Session) return;
     mw::native::InputEvent event;
     event.type = mw::native::InputEvent::Type::LockKeySync;
@@ -1698,6 +1819,21 @@ void NativeMediaEngine::syncLockKeys(bool numLock, bool capsLock, bool scrollLoc
 void NativeMediaEngine::syncHeldInputs(const QVector<HeldKey>& keys, quint32 buttonMask,
                                        bool buttonsHold, qint64 clientMs)
 {
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
+        // The same difference, up the pipe as ordinary records: the feed
+        // checks each one again (rights, policy) before it plays it.
+        const InputWatchdog::SyncDiff diff =
+            m_Watchdog->sync(keys, buttonMask, buttonsHold, clientMs);
+        for (const HeldKey& key : diff.release)
+            up->key(key.keyCode, false, 0, key.flags, false);
+        for (const HeldKey& key : diff.press)
+            up->key(key.keyCode, true, key.modifiers, key.flags, key.hold);
+        for (int button : diff.buttonsUp)
+            up->mouseButton(false, button, false);
+        for (int button : diff.buttonsDown)
+            up->mouseButton(true, button, buttonsHold);
+        return;
+    }
     if (!m_Session) return;
 
     // Release what drifted, then re-press what the watchdog released but the
@@ -1754,5 +1890,12 @@ void NativeMediaEngine::releaseHeldInputs(bool includeHold)
 
 qint64 NativeMediaEngine::noteClientAlive()
 {
-    return m_Watchdog->noteClientAlive();
+    const qint64 result = m_Watchdog->noteClientAlive();
+    // The page beats: a GameStream host's feed hears of it (`alive`, at most
+    // once a second), and keeps holding what this guest holds.
+    if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire))
+        up->heartbeat(std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now().time_since_epoch())
+                          .count());
+    return result;
 }

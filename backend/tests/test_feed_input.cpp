@@ -10,7 +10,9 @@
 #include "test_framework.h"
 #include "mw/native/FeedInput.h"
 #include "mw/native/FeedWire.h"
+#include "streaming/FeedInputReplay.h"
 #include "streaming/FeedPublisher.h"
+#include "streaming/FeedSunshine.h"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -144,14 +146,32 @@ struct Pub
     std::vector<int> joinedIds;
     std::vector<int> lowered; ///< ids
     std::vector<QString> controls;
+    std::vector<bool> plain; ///< each input's plainHttp, in order
+    std::vector<int> left;   ///< ids
+    int alives = 0;
 
     Pub()
     {
         QObject::connect(
             &pub, &FeedPublisher::inputReceived, &pub,
-            [this](int, int slot, feed::Rights, const feed::InputRecord& input) {
+            [this](int, int slot, feed::Rights, bool plainHttp, const feed::InputRecord& input) {
                 std::lock_guard<std::mutex> lock(mutex);
                 inputs.emplace_back(slot, input);
+                plain.push_back(plainHttp);
+            },
+            Qt::DirectConnection);
+        QObject::connect(
+            &pub, &FeedPublisher::subscriberLeft, &pub,
+            [this](int id, int) {
+                std::lock_guard<std::mutex> lock(mutex);
+                left.push_back(id);
+            },
+            Qt::DirectConnection);
+        QObject::connect(
+            &pub, &FeedPublisher::subscriberAlive, &pub,
+            [this](int) {
+                std::lock_guard<std::mutex> lock(mutex);
+                ++alives;
             },
             Qt::DirectConnection);
         QObject::connect(
@@ -194,6 +214,78 @@ feed::InputRecord aKey()
     r.keyCode = 0x41;
     r.down = true;
     return r;
+}
+
+/// What a feed played on the host, one line per call, read from the test's
+/// thread while the pipe's thread plays.
+class LockedSink : public FeedInputReplay::Sink
+{
+public:
+    void key(short keyCode, bool down, char, char, bool) override
+    {
+        add((down ? "keydown " : "keyup ") + std::to_string(keyCode));
+    }
+    void mouseMove(short, short) override { add("move"); }
+    void mousePosition(short, short, short, short) override { add("position"); }
+    void mouseButton(bool down, int button, bool) override
+    {
+        add((down ? "buttondown " : "buttonup ") + std::to_string(button));
+    }
+    void scroll(short) override { add("scroll"); }
+    void hscroll(short) override { add("hscroll"); }
+    void text(const QString&) override { add("text"); }
+    void pen(const PenEvent&) override { add("pen"); }
+    void lockKeys(bool, bool, bool) override { add("locks"); }
+
+    int count(const std::string& call)
+    {
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        int n = 0;
+        for (const auto& c : m_Calls)
+            if (c == call) ++n;
+        return n;
+    }
+    size_t size()
+    {
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        return m_Calls.size();
+    }
+
+private:
+    void add(std::string call)
+    {
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        m_Calls.push_back(std::move(call));
+    }
+    std::mutex m_Mutex;
+    std::vector<std::string> m_Calls;
+};
+
+feed::InputRecord aButton(bool down)
+{
+    feed::InputRecord r = of(feed::InputType::MouseButton);
+    r.button = 1;
+    r.down = down;
+    return r;
+}
+
+/// A key and a button held by @p s, played on the host.
+bool holdKeyAndButton(RawSub& s, LockedSink& sink)
+{
+    const int keys = sink.count("keydown 65");
+    const int buttons = sink.count("buttondown 1");
+    s.input(aKey());
+    s.input(aButton(true));
+    return waitFor([&]() {
+        return sink.count("keydown 65") == keys + 1 && sink.count("buttondown 1") == buttons + 1;
+    });
+}
+
+/// Whether the key and the button @p s held were both let go of, once more.
+bool letGo(LockedSink& sink, int times)
+{
+    return waitFor(
+        [&]() { return sink.count("keyup 65") == times && sink.count("buttonup 1") == times; });
 }
 
 feed::InputRecord aPad()
@@ -535,7 +627,7 @@ void run_feed_input_tests()
     {
         Pub p;
         const QByteArray token = feedpipe::newToken();
-        p.pub.grant(2, token, feed::Rights::Full);
+        p.pub.grant(2, token, feed::Rights::Full, false);
         CHECK(p.pub.start());
         RawSub s;
         CHECK(s.open(p.name));
@@ -550,8 +642,8 @@ void run_feed_input_tests()
         Pub p;
         const QByteArray tokenA = feedpipe::newToken();
         const QByteArray tokenB = feedpipe::newToken();
-        p.pub.grant(1, tokenA, feed::Rights::Full);
-        p.pub.grant(2, tokenB, feed::Rights::Full);
+        p.pub.grant(1, tokenA, feed::Rights::Full, false);
+        p.pub.grant(2, tokenB, feed::Rights::Full, false);
         CHECK(p.pub.start());
         RawSub stays;
         CHECK(stays.open(p.name));
@@ -609,8 +701,8 @@ void run_feed_input_tests()
         const QByteArray pad = feedpipe::newToken();
         const QByteArray full = feedpipe::newToken();
         p.pub.grant(1, watch); // no rights named: a watcher
-        p.pub.grant(2, pad, feed::Rights::Pad);
-        p.pub.grant(3, full, feed::Rights::Full);
+        p.pub.grant(2, pad, feed::Rights::Pad, false);
+        p.pub.grant(3, full, feed::Rights::Full, false);
         CHECK(p.pub.start());
         RawSub w, g, f;
         CHECK(w.open(p.name));
@@ -649,7 +741,7 @@ void run_feed_input_tests()
     {
         Pub p;
         const QByteArray token = feedpipe::newToken();
-        p.pub.grant(4, token, feed::Rights::Full);
+        p.pub.grant(4, token, feed::Rights::Full, false);
         CHECK(p.pub.start());
         RawSub s;
         CHECK(s.open(p.name));
@@ -669,7 +761,7 @@ void run_feed_input_tests()
         CHECK(waitFor([&]() { return p.pub.inputsRefused() == 1; }));
 
         // Up again, by a grant of the same token: no "lowered", the key passes.
-        p.pub.grant(4, token, feed::Rights::Full);
+        p.pub.grant(4, token, feed::Rights::Full, false);
         settle(100);
         s.input(aKey());
         CHECK(waitFor([&]() { return p.inputCount() == 3; }));
@@ -688,8 +780,8 @@ void run_feed_input_tests()
         Pub p;
         const QByteArray tokenA = feedpipe::newToken();
         const QByteArray tokenB = feedpipe::newToken();
-        p.pub.grant(1, tokenA, feed::Rights::Full);
-        p.pub.grant(2, tokenB, feed::Rights::Full);
+        p.pub.grant(1, tokenA, feed::Rights::Full, false);
+        p.pub.grant(2, tokenB, feed::Rights::Full, false);
         CHECK(p.pub.start());
         RawSub flood, calm;
         CHECK(flood.open(p.name));
@@ -721,7 +813,7 @@ void run_feed_input_tests()
     {
         Pub p;
         const QByteArray token = feedpipe::newToken();
-        p.pub.grant(3, token, feed::Rights::Full);
+        p.pub.grant(3, token, feed::Rights::Full, false);
         CHECK(p.pub.start());
         RawSub first;
         CHECK(first.open(p.name));
@@ -748,8 +840,8 @@ void run_feed_input_tests()
         Pub p;
         const QByteArray tokenA = feedpipe::newToken();
         const QByteArray tokenB = feedpipe::newToken();
-        p.pub.grant(1, tokenA, feed::Rights::Pad);
-        p.pub.grant(2, tokenB, feed::Rights::Pad);
+        p.pub.grant(1, tokenA, feed::Rights::Pad, false);
+        p.pub.grant(2, tokenB, feed::Rights::Pad, false);
         CHECK(p.pub.start());
         RawSub a, b;
         CHECK(a.open(p.name));
@@ -771,6 +863,297 @@ void run_feed_input_tests()
         CHECK(!has(b));
         // A subscriber that has gone: nothing, and nothing breaks.
         p.pub.publishTo(9999, QJsonObject{{QStringLiteral("type"), QStringLiteral("rumble")}});
+        p.pub.stop();
+    }
+
+    SECTION("Feed grant — a bare token, or rights that say plain HTTP; anything less is refused");
+    {
+        QByteArray token;
+        feed::Rights rights = feed::Rights::Full;
+        bool plain = true;
+        CHECK(FeedPublisher::readGrant(QJsonValue(QStringLiteral("abc")), &token, &rights, &plain));
+        CHECK(token == "abc");
+        CHECK(rights == feed::Rights::Watch);
+        CHECK(!plain);
+        // The `grant` line of today's server: a token, no rights.
+        const QJsonObject line{{QStringLiteral("cmd"), QStringLiteral("grant")},
+                               {QStringLiteral("slot"), 2},
+                               {QStringLiteral("token"), QStringLiteral("t2")}};
+        bool known = true;
+        CHECK(FeedPublisher::readGrant(line, &token, &rights, &plain, &known));
+        CHECK(rights == feed::Rights::Watch);
+        CHECK(!plain);
+        CHECK(!known);
+        // Rights named: plain HTTP said as a boolean, either way.
+        CHECK(
+            FeedPublisher::readGrant(QJsonObject{{QStringLiteral("token"), QStringLiteral("t")},
+                                                 {QStringLiteral("rights"), QStringLiteral("full")},
+                                                 {QStringLiteral("plainHttp"), true}},
+                                     &token, &rights, &plain));
+        CHECK(rights == feed::Rights::Full);
+        CHECK(plain);
+        CHECK(
+            FeedPublisher::readGrant(QJsonObject{{QStringLiteral("token"), QStringLiteral("t")},
+                                                 {QStringLiteral("rights"), QStringLiteral("pad")},
+                                                 {QStringLiteral("plainHttp"), false}},
+                                     &token, &rights, &plain, &known));
+        CHECK(rights == feed::Rights::Pad);
+        CHECK(!plain);
+        CHECK(known);
+        // Refused: rights without plainHttp, plainHttp not a boolean, no token.
+        CHECK(!FeedPublisher::readGrant(
+            QJsonObject{{QStringLiteral("token"), QStringLiteral("t")},
+                        {QStringLiteral("rights"), QStringLiteral("full")}},
+            &token, &rights, &plain));
+        CHECK(!FeedPublisher::readGrant(
+            QJsonObject{{QStringLiteral("token"), QStringLiteral("t")},
+                        {QStringLiteral("rights"), QStringLiteral("full")},
+                        {QStringLiteral("plainHttp"), QStringLiteral("false")}},
+            &token, &rights, &plain));
+        CHECK(!FeedPublisher::readGrant(
+            QJsonObject{{QStringLiteral("rights"), QStringLiteral("full")},
+                        {QStringLiteral("plainHttp"), false}},
+            &token, &rights, &plain));
+        CHECK(!FeedPublisher::readGrant(QJsonValue(QString()), &token, &rights, &plain));
+        CHECK(!FeedPublisher::readGrant(QJsonValue(3), &token, &rights, &plain));
+    }
+
+    SECTION("Feed pipe — plain HTTP comes with the token, and the same token never lifts it");
+    {
+        Pub p;
+        const QByteArray tv = feedpipe::newToken();
+        p.pub.grant(1, tv, feed::Rights::Full, true);
+        CHECK(p.pub.start());
+        RawSub s;
+        CHECK(s.open(p.name));
+        s.hello(tv);
+        CHECK(waitFor([&]() { return p.pub.subscribers() == 1; }));
+        s.input(aKey());
+        CHECK(waitFor([&]() { return p.inputCount() == 1; }));
+        // Granted again without it: still a TV.
+        p.pub.grant(1, tv, feed::Rights::Full, false);
+        settle(50);
+        s.input(aKey());
+        CHECK(waitFor([&]() { return p.inputCount() == 2; }));
+        {
+            std::lock_guard<std::mutex> lock(p.mutex);
+            CHECK(p.plain.size() == 2 && p.plain[0] && p.plain[1]);
+        }
+        CHECK(!s.closed());
+        p.pub.stop();
+    }
+
+    SECTION("Feed pipe — a token whose plain HTTP was never said stays a watcher");
+    {
+        Pub p;
+        const QByteArray token = feedpipe::newToken();
+        p.pub.grant(6, token); // a bare token: plain HTTP never said
+        CHECK(p.pub.start());
+        RawSub s;
+        CHECK(s.open(p.name));
+        s.hello(token);
+        CHECK(waitFor([&]() { return p.pub.subscribers() == 1; }));
+        // Up by a rights line, or by the same token again without it: refused.
+        p.pub.setRights(6, feed::Rights::Full);
+        p.pub.grant(6, token, feed::Rights::Full);
+        CHECK_EQ(p.pub.rightsRefused(), int64_t(2));
+        settle(50);
+        s.input(aKey());
+        s.input(aPad());
+        CHECK(waitFor([&]() { return p.pub.inputsRefused() == 2; }));
+        CHECK_EQ(p.inputCount(), size_t(0));
+        // A new token with rights but no plain HTTP: a watcher too.
+        const QByteArray other = feedpipe::newToken();
+        p.pub.grant(7, other, feed::Rights::Pad);
+        CHECK_EQ(p.pub.rightsRefused(), int64_t(3));
+        // Said at last: the rights may go up.
+        p.pub.grant(6, token, feed::Rights::Full, false);
+        settle(50);
+        s.input(aKey());
+        CHECK(waitFor([&]() { return p.inputCount() == 1; }));
+        // Down is always allowed.
+        p.pub.setRights(6, feed::Rights::Watch);
+        CHECK(waitFor([&]() {
+            std::lock_guard<std::mutex> lock(p.mutex);
+            return p.lowered.size() == 1;
+        }));
+        CHECK_EQ(p.pub.rightsRefused(), int64_t(3));
+        CHECK(!s.closed());
+        p.pub.stop();
+    }
+
+    SECTION("Feed pipe — plain HTTP said later reaches the subscriber in, and lets go");
+    {
+        Pub p;
+        LockedSink sink;
+        auto replay = std::make_shared<FeedInputReplay>(sink);
+        feedsun::connectReplay(&p.pub, replay);
+        const QByteArray token = feedpipe::newToken();
+        p.pub.grant(8, token, feed::Rights::Full, false);
+        CHECK(p.pub.start());
+        RawSub s;
+        CHECK(s.open(p.name));
+        s.hello(token);
+        CHECK(waitFor([&]() { return p.pub.subscribers() == 1; }));
+        CHECK(holdKeyAndButton(s, sink));
+        // Granted again as a TV on plain HTTP: what it held goes at once.
+        p.pub.grant(8, token, feed::Rights::Full, true);
+        CHECK(letGo(sink, 1));
+        // A type off the short list is refused from now on; a key still passes.
+        const int64_t refused = replay->refused();
+        feed::InputRecord pen = of(feed::InputType::Pen);
+        pen.penEvent = feed::kPenMove;
+        pen.penX = 0.5f;
+        pen.penY = 0.5f;
+        s.input(pen);
+        CHECK(waitFor([&]() { return replay->refused() == refused + 1; }));
+        CHECK_EQ(sink.count("pen"), 0);
+        s.input(aKey());
+        CHECK(waitFor([&]() { return sink.count("keydown 65") == 2; }));
+        {
+            std::lock_guard<std::mutex> lock(p.mutex);
+            CHECK(!p.plain.empty() && p.plain.back());
+        }
+        CHECK(!s.closed());
+        p.pub.stop();
+    }
+
+    SECTION("Feed pipe — a subscriber that goes lets go of what it held: closed, or token taken");
+    {
+        Pub p;
+        LockedSink sink;
+        auto replay = std::make_shared<FeedInputReplay>(sink);
+        feedsun::connectReplay(&p.pub, replay);
+        const QByteArray tokenA = feedpipe::newToken();
+        const QByteArray tokenB = feedpipe::newToken();
+        p.pub.grant(1, tokenA, feed::Rights::Full, false);
+        p.pub.grant(2, tokenB, feed::Rights::Full, false);
+        CHECK(p.pub.start());
+        // Its pipe closes.
+        {
+            RawSub a;
+            CHECK(a.open(p.name));
+            a.hello(tokenA);
+            CHECK(waitFor([&]() { return p.pub.subscribers() == 1; }));
+            CHECK(holdKeyAndButton(a, sink));
+            CHECK_EQ(sink.count("keyup 65"), 0);
+            a.socket.abort();
+            CHECK(letGo(sink, 1));
+        }
+        // Its token is withdrawn while it is in.
+        RawSub b;
+        CHECK(b.open(p.name));
+        b.hello(tokenB);
+        CHECK(waitFor([&]() { return p.pub.subscribers() == 1; }));
+        CHECK(holdKeyAndButton(b, sink));
+        p.pub.revoke(2);
+        CHECK(waitFor([&]() { return b.closed(); }));
+        CHECK(letGo(sink, 2));
+        CHECK_EQ(replay->heldOnHost(), 0);
+        p.pub.stop();
+    }
+
+    SECTION("Feed pipe — rights that go down let go of what the subscriber held");
+    {
+        Pub p;
+        LockedSink sink;
+        auto replay = std::make_shared<FeedInputReplay>(sink);
+        feedsun::connectReplay(&p.pub, replay);
+        const QByteArray token = feedpipe::newToken();
+        p.pub.grant(5, token, feed::Rights::Full, false);
+        CHECK(p.pub.start());
+        RawSub s;
+        CHECK(s.open(p.name));
+        s.hello(token);
+        CHECK(waitFor([&]() { return p.pub.subscribers() == 1; }));
+        // Full → Pad.
+        CHECK(holdKeyAndButton(s, sink));
+        p.pub.setRights(5, feed::Rights::Pad);
+        CHECK(letGo(sink, 1));
+        // Back to Full, then Full → Watch.
+        p.pub.setRights(5, feed::Rights::Full);
+        settle(50);
+        CHECK(holdKeyAndButton(s, sink));
+        p.pub.setRights(5, feed::Rights::Watch);
+        CHECK(letGo(sink, 2));
+        // Pad → Watch: a pad player holds no key; its rights go down all the
+        // same, and nothing of anyone else's is let go of.
+        p.pub.setRights(5, feed::Rights::Pad);
+        settle(50);
+        p.pub.setRights(5, feed::Rights::Watch);
+        settle(100);
+        CHECK(letGo(sink, 2));
+        CHECK(!s.closed());
+        p.pub.stop();
+    }
+
+    SECTION("Feed pipe — alive is read as nothing: no field, no input, no command");
+    {
+        Pub p;
+        LockedSink sink;
+        auto replay = std::make_shared<FeedInputReplay>(sink);
+        feedsun::connectReplay(&p.pub, replay);
+        const QByteArray token = feedpipe::newToken();
+        p.pub.grant(1, token, feed::Rights::Full, false);
+        CHECK(p.pub.start());
+        RawSub s;
+        CHECK(s.open(p.name));
+        s.hello(token);
+        CHECK(waitFor([&]() { return p.pub.subscribers() == 1; }));
+        for (int i = 0; i < 20; ++i)
+            s.control(QJsonObject{{QStringLiteral("type"), QStringLiteral("alive")},
+                                  {QStringLiteral("cmd"), QStringLiteral("quit")},
+                                  {QStringLiteral("keyCode"), 65}});
+        CHECK(waitFor([&]() {
+            std::lock_guard<std::mutex> lock(p.mutex);
+            return p.alives == 20;
+        }));
+        CHECK_EQ(p.inputCount(), size_t(0));
+        {
+            std::lock_guard<std::mutex> lock(p.mutex);
+            CHECK(p.controls.empty());
+        }
+        CHECK_EQ(sink.size(), size_t(0));
+        CHECK(!s.closed());
+        p.pub.stop();
+    }
+
+    SECTION("Feed pipe — controls past the bucket cut their sender alone");
+    {
+        Pub p;
+        const QByteArray tokenA = feedpipe::newToken();
+        const QByteArray tokenB = feedpipe::newToken();
+        p.pub.grant(1, tokenA, feed::Rights::Full, false);
+        p.pub.grant(2, tokenB, feed::Rights::Full, false);
+        CHECK(p.pub.start());
+        RawSub flood, calm;
+        CHECK(flood.open(p.name));
+        CHECK(calm.open(p.name));
+        flood.hello(tokenA);
+        calm.hello(tokenB);
+        CHECK(waitFor([&]() { return p.pub.subscribers() == 2; }));
+        const QByteArray json =
+            QJsonDocument(QJsonObject{{QStringLiteral("type"), QStringLiteral("alive")}})
+                .toJson(QJsonDocument::Compact);
+        feed::Header h;
+        h.kind = feed::Kind::Control;
+        const std::vector<uint8_t> msg =
+            feed::message(h, reinterpret_cast<const uint8_t*>(json.constData()),
+                          static_cast<size_t>(json.size()));
+        std::vector<uint8_t> burst;
+        for (int i = 0; i < 4500; ++i)
+            burst.insert(burst.end(), msg.begin(), msg.end());
+        flood.sendBytes(burst);
+        CHECK(waitFor([&]() { return flood.closed(); }));
+        CHECK(waitFor([&]() { return p.pub.subscribers() == 1; }));
+        {
+            std::lock_guard<std::mutex> lock(p.mutex);
+            CHECK(p.alives < 4500); // cut before the burst was through
+            CHECK_EQ(p.left.size(), size_t(1));
+        }
+        const size_t before = p.inputCount();
+        calm.input(aKey());
+        CHECK(waitFor([&]() { return p.inputCount() == before + 1; }));
         p.pub.stop();
     }
 }

@@ -288,6 +288,7 @@ void InputWatchdog::release(bool includeHold, bool keepModifiers)
             m_Sink.neutralizePad(it.key(), it.value());
     }
     if (pen && m_Sink.liftPen) m_Sink.liftPen();
+    if (m_Sink.released) m_Sink.released(includeHold, keepModifiers);
 
     arm();
 }

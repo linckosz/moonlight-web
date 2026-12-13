@@ -17,6 +17,11 @@
 #pragma once
 
 #include "../backend/streambackend/IStreamBackend.h"
+#include "FeedInputReplay.h"
+#include "FeedPublisher.h"
+
+#include <QDebug>
+#include <QTimer>
 
 #include <functional>
 #include <memory>
@@ -110,5 +115,41 @@ inline bool otherVerb(Verb first, Verb& next)
 /// Sessions the feed opens in its life: the first, and one more after it
 /// drops; past that the feed ends and the server decides.
 constexpr int kMaxSessions = 2;
+
+/// How the feed's pipe drives @p replay: each input, played in its
+/// subscriber's order on the pipe's thread; a subscriber whose rights went
+/// down or that has gone lets go of everything it held; `alive` puts off the
+/// letting go of a subscriber that froze, which a sweep every 500 ms does
+/// (on @p publisher's thread, the replay taking its own lock).
+inline void connectReplay(FeedPublisher* publisher, std::shared_ptr<FeedInputReplay> replay)
+{
+    QObject::connect(
+        publisher, &FeedPublisher::inputReceived, publisher,
+        [replay](int id, int, mw::native::feed::Rights rights, bool plainHttp,
+                 const mw::native::feed::InputRecord& input) {
+            replay->input(id, rights, plainHttp, input);
+        },
+        Qt::DirectConnection);
+    QObject::connect(
+        publisher, &FeedPublisher::subscriberAlive, publisher,
+        [replay](int id) { replay->alive(id); }, Qt::DirectConnection);
+    QObject::connect(
+        publisher, &FeedPublisher::rightsLowered, publisher,
+        [replay](int id, int) { replay->release(id, true); }, Qt::DirectConnection);
+    // A TV on plain HTTP from now on: what it held outside the short list goes.
+    QObject::connect(
+        publisher, &FeedPublisher::plainHttpRaised, publisher,
+        [replay](int id, int) { replay->release(id, true); }, Qt::DirectConnection);
+    QObject::connect(
+        publisher, &FeedPublisher::subscriberLeft, publisher,
+        [replay](int id, int) { replay->leave(id); }, Qt::DirectConnection);
+    auto* staleTimer = new QTimer(publisher);
+    QObject::connect(staleTimer, &QTimer::timeout, staleTimer, [replay]() {
+        if (const int n = replay->sweep())
+            qInfo() << "[FeedSunshine]" << n << "silent subscriber(s) let go of, in all"
+                    << replay->staleReleased();
+    });
+    staleTimer->start(500);
+}
 
 } // namespace feedsun

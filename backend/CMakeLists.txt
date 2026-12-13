@@ -514,6 +514,7 @@ add_executable(mw-server
     src/streaming/FeedInfo.cpp
     src/streaming/FeedPublisher.cpp
     src/streaming/FeedInputReplay.cpp
+    src/streaming/FeedInputUplink.cpp
     src/streaming/FeedSubscriber.cpp
     src/streaming/SharedFeed.cpp
     src/streaming/NativeBench.cpp
