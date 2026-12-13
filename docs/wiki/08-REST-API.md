@@ -83,7 +83,7 @@ WebSocket upgrades are screened the same way on `Origin` (they bypass CORS entir
 
 ## 8.3b Session sharing (`ShareRoutes.cpp`)
 
-Owner routes need a normal session (any authenticated user — deliberately not admin-only). Player routes are exempt from the session gate and authenticate the device from the `mw_player` cookie the PIN buys. Everything answers **404** when `ShareManager::kSessionSharingEnabled` is false.
+Owner routes need a normal session (any authenticated user — deliberately not admin-only). A session that joined a host's stream below the `full` level ([Security §6.4d](06-Security.md#64d-several-devices-on-one-stream)) writes nothing on that host's board: `link-address` and the `slots/:n` writes (`activate`, `credentials`, `permissions`, `ttl`, `name`, `deactivate`) answer **403** `joined_level` before anything is written or handed out; a row bound to no host yet counts for every host it joined. Player routes are exempt from the session gate and authenticate the device from the `mw_player` cookie the PIN buys. Everything answers **404** when `ShareManager::kSessionSharingEnabled` is false.
 
 | Method & path | Access | Description |
 |---|---|---|

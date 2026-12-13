@@ -11,6 +11,7 @@
 #include "server/MultiSessionPin.h"
 #include "server/OwnerProof.h"
 #include "server/RestRouter.h"
+#include "server/SessionGate.h"
 #include "server/ShareManager.h"
 #include "server/routes/JoinRoutes.h"
 
@@ -333,6 +334,118 @@ void testRoomFull()
     CHECK(errorOf(r) == QStringLiteral("room_full"));
 }
 
+void testTheBoardOfAJoinedDevice()
+{
+    SECTION("join: a seat below full writes nothing on that host's sharing board");
+    for (const char* level : {"viewer", "gamer", "desktop"}) {
+        Server s;
+        const Browser sam = newBrowser();
+        s.keys.insert(QStringLiteral("sam"), sam.spki);
+        s.level = QString::fromLatin1(level);
+        const HttpResponse r = s.join(sam, QStringLiteral("sam"));
+        CHECK_EQ(r.statusCode, 200);
+        const int slot = bodyOf(r).value(QStringLiteral("slot")).toInt(-1);
+
+        // That host, or a row bound to no host yet: refused, and said so.
+        for (const QString& host : {kHost, QString()}) {
+            const std::optional<HttpResponse> refused =
+                joinedLevelRefusal(*s.share, QStringLiteral("sam"), host);
+            CHECK(refused.has_value());
+            if (!refused) continue;
+            CHECK_EQ(refused->statusCode, 403);
+            CHECK(errorOf(*refused) == QStringLiteral("joined_level"));
+            CHECK(refused->headers.value(QStringLiteral("Cache-Control")) ==
+                  QStringLiteral("no-store"));
+        }
+        // Another host's board, another session, no session at all: not this rule.
+        CHECK(!joinedLevelRefusal(*s.share, QStringLiteral("sam"), QStringLiteral("host-uuid-B")));
+        CHECK(!joinedLevelRefusal(*s.share, QStringLiteral("alex"), kHost));
+        CHECK(!joinedLevelRefusal(*s.share, QString(), kHost));
+
+        // Read from the seats each time: the seat gone, the rule goes with it.
+        s.share->deactivate(slot, ShareManager::EndReason::GuestLeft);
+        CHECK(!joinedLevelRefusal(*s.share, QStringLiteral("sam"), kHost));
+    }
+
+    SECTION("join: a full seat shares like its owner");
+    {
+        Server s;
+        const Browser sam = newBrowser();
+        s.keys.insert(QStringLiteral("sam"), sam.spki);
+        CHECK_EQ(s.join(sam, QStringLiteral("sam")).statusCode, 200);
+        CHECK(!joinedLevelRefusal(*s.share, QStringLiteral("sam"), kHost));
+        CHECK(!joinedLevelRefusal(*s.share, QStringLiteral("sam"), QString()));
+    }
+
+    SECTION("join: of a session's seats, the most restrictive decides");
+    {
+        Server s;
+        const QString holder = multiSessionHolderOf(QStringLiteral("sam"));
+        ShareManager::Permissions full;
+        full.gamepad = true;
+        full.keyboardMouse = true;
+        QString link;
+        QString cookie;
+        CHECK(s.share->activateBound(ShareManager::kLastSlot, kHost, 7, full, QStringLiteral("PC"),
+                                     QStringLiteral("ua"), link, cookie));
+        s.share->markHolder(ShareManager::kLastSlot, holder);
+        CHECK(s.share->activateBound(ShareManager::kLastSlot - 1, kHost, 7,
+                                     ShareManager::Permissions{}, QStringLiteral("PC"),
+                                     QStringLiteral("ua"), link, cookie));
+        s.share->markHolder(ShareManager::kLastSlot - 1, holder);
+        CHECK(joinedLevelRefusal(*s.share, QStringLiteral("sam"), kHost).has_value());
+        CHECK(joinedLevelRefusal(*s.share, QStringLiteral("sam"), QString()).has_value());
+    }
+
+    SECTION("board: a session with a key and no seat proves it, a join's proof never stands");
+    {
+        Server s;
+        const Browser sam = newBrowser();
+        for (const char* action : {"activate", "credentials"}) {
+            const QString what = QString::fromLatin1(action);
+            CHECK(s.proofs.check(QStringLiteral("sam"), sam.spki, kHostKeyId, what, 2,
+                                 QJsonObject(), kNow) == OwnerProof::Result::Missing);
+            // Signed for a join of that host: not a proof for the board.
+            CHECK(s.proofs.check(QStringLiteral("sam"), sam.spki, kHostKeyId, what, 2,
+                                 s.proof(sam, QStringLiteral("sam")),
+                                 kNow) == OwnerProof::Result::Refused);
+        }
+    }
+}
+
+void testOnlyTheGuestRoutesWithoutASession()
+{
+    SECTION("session gate: a guest's cookie opens /api/share/player/ and nothing else");
+    // The sharing board, as ShareRoutes registers it.
+    RestRouter router;
+    const auto none = [](const HttpRequest&) { return HttpResponse::json(QJsonObject()); };
+    router.get(QStringLiteral("/api/share/status"), none);
+    for (const char* path :
+         {"/api/share/owner-proof", "/api/share/link-address", "/api/share/slots/:n/activate",
+          "/api/share/slots/:n/credentials", "/api/share/slots/:n/permissions",
+          "/api/share/slots/:n/ttl", "/api/share/slots/:n/name", "/api/share/slots/:n/deactivate"})
+        router.post(QString::fromLatin1(path), none);
+
+    for (const char* path :
+         {"/api/share/status", "/api/share/owner-proof", "/api/share/link-address",
+          "/api/share/slots/2/activate", "/api/share/slots/2/credentials",
+          "/api/share/slots/2/permissions", "/api/share/slots/2/ttl", "/api/share/slots/2/name",
+          "/api/share/slots/2/deactivate", "/api/share/player", "/api/shareplayer/x"})
+        CHECK(!SessionGate::openWithoutSession(QString::fromLatin1(path)));
+    CHECK(SessionGate::openWithoutSession(QStringLiteral("/api/share/player/pin")));
+
+    // A path the gate lets through never reaches the board's routes, however
+    // it is spelled.
+    for (const char* path :
+         {"/api/share/player/../slots/2/activate", "/api/share/player/..%2Fslots/2/credentials",
+          "/api/share/player//../../share/status", "/api/share/player/../link-address"}) {
+        const QString p = QString::fromLatin1(path);
+        CHECK(SessionGate::openWithoutSession(p));
+        CHECK(!router.hasRoute(QStringLiteral("GET"), p));
+        CHECK(!router.hasRoute(QStringLiteral("POST"), p));
+    }
+}
+
 } // namespace
 
 void run_join_routes_tests()
@@ -343,4 +456,6 @@ void run_join_routes_tests()
     testAJoinAndItsSeat();
     testThePin();
     testRoomFull();
+    testTheBoardOfAJoinedDevice();
+    testOnlyTheGuestRoutesWithoutASession();
 }

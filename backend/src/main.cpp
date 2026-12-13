@@ -73,6 +73,7 @@
 #include <array>
 #include <clocale>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -9054,11 +9055,15 @@ int main(int argc, char* argv[])
                     streamingOwnerSlot(hostUuid, captureKeyFor(host->backendType, appId), appId);
                 // The administrator's ceilings hold it too, after its own.
                 const AppSettings::StreamLimits limits = appSettings.streamLimits();
+                // In kb/s, counted wide and kept to an int whatever the file held.
+                const qint64 maxKbps =
+                    std::clamp<qint64>(static_cast<qint64>(limits.bitrateMbps) * 1000, 0,
+                                       std::numeric_limits<int>::max());
                 feedSpec.base = SharedStream::withLimits(
                     owner >= 0 ? SharedStream::ownerBase(g_Pool.at(owner).videoHeight,
                                                          g_Pool.at(owner).videoWidth)
                                : SharedStream::ownerBase(0, 0),
-                    limits.height, limits.width, limits.fps, limits.bitrateMbps * 1000);
+                    limits.height, limits.width, limits.fps, static_cast<int>(maxKbps));
                 feedSpec.lan = AuthManager::fromThisLan(req);
             }
         }

@@ -120,6 +120,42 @@ describe('booth mode and Share', () => {
         expect(booth._shareMenu).toBeNull();
     });
 
+    // A device that joined shares the host it joined at the full level only:
+    // below it the host refuses it the board. An invitation's guest never.
+    it('a joined device at the full level offers Share, below it and a guest do not', async () => {
+        await authStatus({ authenticated: true, multi_session: true });
+        const joined = (gamepad, mouse) => ({
+            ...view(),
+            _playerMode: true,
+            _joined: true,
+            _guestUi: false,
+            _gamepadAllowed: gamepad,
+            _mouseAllowed: mouse,
+        });
+        const full = joined(true, true);
+        mount(full);
+        expect(full._shareMenu).not.toBeNull();
+        for (const [gamepad, mouse] of [
+            [true, false],
+            [false, true],
+            [false, false],
+        ]) {
+            const below = joined(gamepad, mouse);
+            mount(below);
+            expect(below._shareMenu).toBeNull();
+        }
+        const guest = {
+            ...view(),
+            _playerMode: true,
+            _joined: false,
+            _guestUi: true,
+            _gamepadAllowed: true,
+            _mouseAllowed: true,
+        };
+        mount(guest);
+        expect(guest._shareMenu).toBeNull();
+    });
+
     // A machine's name in an exit notice comes from somebody else's device:
     // whatever it says is drawn as text.
     it("draws a forced exit's words as text, never as markup", () => {

@@ -105,6 +105,15 @@ QString multiSessionHolderOf(const QString& sessionToken)
             .toHex());
 }
 
+std::optional<HttpResponse> joinedLevelRefusal(ShareManager& share, const QString& sessionToken,
+                                               const QString& hostUuid)
+{
+    // A seat below "full" shares nothing: no invitation, no link address.
+    if (!share.holdsSeatBelowFull(hostUuid, multiSessionHolderOf(sessionToken)))
+        return std::nullopt;
+    return refusal(QStringLiteral("joined_level"), 403);
+}
+
 void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin& pins,
                         OwnerProof& proofs, JoinRoutesDeps deps)
 {

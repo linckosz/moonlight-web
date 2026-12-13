@@ -25,6 +25,7 @@
 #include <QString>
 
 #include <functional>
+#include <optional>
 
 class MultiSessionPin;
 class OwnerProof;
@@ -73,6 +74,14 @@ struct JoinRoutesDeps
 ShareManager::Permissions multiSessionPermissionsFor(const QString& level);
 /// The opaque digest a joined seat's holder goes by: never the session's token.
 QString multiSessionHolderOf(const QString& sessionToken);
+
+/// What the sharing board's writes answer a session that joined the stream on
+/// @p hostUuid below the "full" level: 403 {error:"joined_level"}. On any
+/// host's seat when @p hostUuid is empty (a row bound to no host yet).
+/// nullopt otherwise, a session without a joined seat included. Read from
+/// @p share on every request.
+std::optional<HttpResponse> joinedLevelRefusal(ShareManager& share, const QString& sessionToken,
+                                               const QString& hostUuid);
 
 /// POST /api/hosts/:id/join — {app_id?, pin?, owner_proof} (issue #68): a
 /// device already signed in joins the stream someone else is watching on that

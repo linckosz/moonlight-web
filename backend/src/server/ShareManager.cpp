@@ -389,6 +389,20 @@ int ShareManager::boothSeatOf(const QString& hostUuid, const QString& holder)
     return -1;
 }
 
+bool ShareManager::holdsSeatBelowFull(const QString& hostUuid, const QString& holder)
+{
+    if (holder.isEmpty()) return false;
+    pruneExpired();
+    // Every seat, not the first one found: the most restrictive decides.
+    for (int slot = kFirstSlot; slot <= kLastSlot; ++slot) {
+        const Activation& a = m_Slots[slot].activation;
+        if (!a.live() || !a.booth || !constantTimeEquals(a.holder, holder)) continue;
+        if (!hostUuid.isEmpty() && a.hostUuid != hostUuid) continue;
+        if (a.permissions.accessLevel() != QLatin1String("full")) return true;
+    }
+    return false;
+}
+
 bool ShareManager::reissueBound(int slot, QString& outToken, QString& outCookie)
 {
     pruneExpired();

@@ -28,6 +28,7 @@
 #include "server/LanHttp.h"
 #include "server/LocalChannel.h"
 #include "server/OwnerHandoff.h"
+#include "server/SessionGate.h"
 #include "common/Edition.h"
 #include "common/Logger.h"
 #include "common/PairingCrypto.h"
@@ -1649,9 +1650,8 @@ void HttpServer::serveRequest(HttpRequest req, Arrival arrival, ResponseCallback
     // own failures.
     const bool hostnameWithoutSession = req.path == QLatin1String("/api/server/hostname") &&
                                         AuthManager::mayKnowMachineName(req, false);
-    if (m_AuthManager && !localPrivilege && req.path != "/api/health" && !hostnameWithoutSession &&
-        !req.path.startsWith("/api/auth/") && !req.path.startsWith("/api/share/player/") &&
-        !isAuthenticated(req)) {
+    if (m_AuthManager && !localPrivilege && !SessionGate::openWithoutSession(req.path) &&
+        !hostnameWithoutSession && !isAuthenticated(req)) {
         // Unauthenticated remote API hit = credential scanning; feed the guard
         // so repeated failures ban the source IP.
         m_ConnGuard.reportAuthFailure(req.clientAddress);
