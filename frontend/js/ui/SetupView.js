@@ -127,7 +127,7 @@ export class SetupView {
      * this instance has claimed it, the legacy sub-domain otherwise. Same order
      * as the admin page and the share links, and for the same reason — two live
      * addresses for one machine is an invitation to hand out the one that stops
-     * working in February 2027. Empty when neither is known, which is what
+     * renewing in January 2027. Empty when neither is known, which is what
      * `internetActiveLan` is worded for.
      */
     _publicAddress() {

@@ -29,6 +29,12 @@
 export function detectPlatform() {
     const ua = navigator.userAgent || '';
     const low = ua.toLowerCase();
+    const uad = /** @type {any} */ (navigator).userAgentData;
+    const uadAndroid = !!(
+        uad &&
+        typeof uad.platform === 'string' &&
+        /^android$/i.test(uad.platform)
+    );
 
     // --- Tablet detection (must come before mobile) ---
 
@@ -48,8 +54,26 @@ export function detectPlatform() {
         /ipad/i.test(ua) ||
         (!isIphone && /mac/i.test(ua) && 'ontouchend' in document && navigator.maxTouchPoints > 1);
 
-    // Android tablet: "Android" + no "Mobile" in UA
-    const isAndroidTablet = /android/.test(low) && !/mobile/.test(low);
+    // Large Android tablets in Chrome send a Linux desktop UA by default; Client Hints or
+    // coarse-only touch pointer media queries distinguish them from real Linux laptops.
+    const isLinuxDesktopUa = /linux/.test(low) && !/android/.test(low) && !/cros/.test(low);
+    let isCoarseTouchLinuxTablet = false;
+    if (isLinuxDesktopUa && navigator.maxTouchPoints > 1) {
+        try {
+            if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+                isCoarseTouchLinuxTablet =
+                    window.matchMedia('(pointer: coarse)').matches &&
+                    !window.matchMedia('(hover: hover)').matches;
+            }
+        } catch (e) {}
+    }
+
+    // Android tablet: "Android" + no "Mobile" in UA, Client Hints Android non-mobile, or desktop-UA tablet
+    const isAndroidTablet =
+        (/android/.test(low) && !/mobile/.test(low)) ||
+        // A TV box can report Android non-mobile too: it has no touch screen.
+        (uadAndroid && uad.mobile === false && navigator.maxTouchPoints > 0) ||
+        isCoarseTouchLinuxTablet;
 
     // Kindle Fire / Silk tablet
     const isKindle = /kindle|silk/i.test(ua);
@@ -66,7 +90,8 @@ export function detectPlatform() {
 
     // --- Mobile detection ---
 
-    const isAndroidPhone = /android/.test(low) && /mobile/.test(low);
+    const isAndroidPhone =
+        (/android/.test(low) && /mobile/.test(low)) || (uadAndroid && uad.mobile === true);
     const isWindowsPhone = /windows phone|iemobile/i.test(ua);
     const isBlackberry = /blackberry|bb10/i.test(ua);
 
@@ -276,8 +301,26 @@ export const IS_IOS = (() => {
     );
 })();
 
-/** True when the user agent is Android (phone or tablet). */
-export const IS_ANDROID = /android/i.test(navigator.userAgent || '');
+/**
+ * True on Android (phone or tablet): the user agent says so or, for a tablet
+ * whose Chrome sends a desktop agent, the Client Hints platform does.
+ * @param {Navigator} [nav]
+ */
+export function detectAndroid(nav) {
+    const n = nav || (typeof navigator !== 'undefined' ? navigator : null);
+    if (!n) return false;
+    if (/android/i.test(n.userAgent || '')) return true;
+    try {
+        const uad = /** @type {any} */ (n).userAgentData;
+        const platform = uad ? uad.platform : undefined;
+        return typeof platform === 'string' && /^android$/i.test(platform);
+    } catch (e) {
+        return false;
+    }
+}
+
+/** True on Android (see detectAndroid). */
+export const IS_ANDROID = detectAndroid();
 
 /**
  * True on an Apple platform — macOS, iOS or iPadOS. Every one of them runs AWDL
@@ -824,6 +867,18 @@ export function takeLockFreeLookFromAddress() {
     } catch (e) {}
 }
 takeLockFreeLookFromAddress();
+
+/**
+ * Whether each frame is drawn the moment it is decoded rather than on the
+ * page's next animation frame: a canvas that tears, a TV's <video> sink (its
+ * compositor paces the element on its own vsync), and Android phones and
+ * tablets. A TV stays as it was, even when it runs Android.
+ * @param {{ tearing: boolean, tvSink: boolean, android: boolean, tv: boolean }} s
+ * @returns {boolean}
+ */
+export function drawsOnDecode({ tearing, tvSink, android, tv }) {
+    return tearing || tvSink || (android && !tv);
+}
 
 /**
  * Lab key, no UI: localStorage.mw_mwsr_map = '1' asks the native host, at

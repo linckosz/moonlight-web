@@ -82,6 +82,50 @@ for (const file of walk(JS)) {
     }
 }
 
+// --- host.*: the server's own words (backend/src/HostTranslator.cpp) ---
+// The server shows a translation only if it passes these same rules, else the
+// English: checked here so a faulty one fails the build instead of quietly
+// showing English on the tray.
+const get = (cat, key) =>
+    key.split('.').reduce((n, p) => (n && typeof n === 'object' ? n[p] : undefined), cat);
+const placeholders = (s) => [...new Set(s.match(/%\d+/g) || [])].sort().join(',');
+// Control characters, and the ones that turn text around or hide in it.
+const unusual =
+    // eslint-disable-next-line no-control-regex
+    /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g;
+// The & of a menu's letter: each one not doubled, and whether one is followed
+// by nothing or a space.
+const mnemonics = (s) => {
+    const singles = s.replace(/&&/g, '').match(/&(.|$)/gsu) || [];
+    return {
+        count: singles.length,
+        wellFormed: singles.every((m) => m.length > 1 && !/\s/u.test(m.slice(1))),
+    };
+};
+const doubled = (s) => (s.match(/&&/g) || []).length;
+const hostProblem = (source, text) => {
+    if (typeof text !== 'string' || !text.trim()) return 'empty';
+    // UTF-16 units, as the server counts them (QString::size).
+    if (text.length > Math.min(512, 4 * source.length)) return 'longer than 4× the English or 512';
+    if (placeholders(text) !== placeholders(source))
+        return `placeholders ${placeholders(text)} ≠ ${placeholders(source)}`;
+    const extra = (text.match(unusual) || []).filter((c) => !source.includes(c));
+    if (extra.length) return 'a control or direction character the English has not';
+    if (doubled(text) !== doubled(source)) return '&& differs from the English';
+    const want = mnemonics(source).count;
+    const got = mnemonics(text);
+    if (want === 0 && got.count) return 'a & the English has not';
+    if (want && (got.count !== 1 || !got.wellFormed)) return 'needs exactly one & before a letter';
+    return null;
+};
+const hostKeys = [...enKeys].filter((k) => k.startsWith('host.'));
+for (const [f, cat] of Object.entries(catalogs)) {
+    for (const key of hostKeys) {
+        const problem = hostProblem(get(catalogs['en.json'], key), get(cat, key));
+        if (problem) fail(`${f} ${key}: ${problem}`);
+    }
+}
+
 if (failed) process.exit(1);
 console.log(
     `✓ i18n OK — ${enKeys.size} keys, ${localeFiles.length} locale(s): ${localeFiles.join(', ')}`,

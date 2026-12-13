@@ -1286,7 +1286,9 @@ export class HostListView {
                                     : ''
                             }
                             ${
-                                booth
+                                // This PC's own host stays while the native host
+                                // is enabled: the server refuses to remove it.
+                                booth || host.backendType === 'native'
                                     ? ''
                                     : `<button class="host-menu-item btn-remove" data-uuid="${host.uuid}">${t('common.remove')}</button>`
                             }
@@ -2274,7 +2276,7 @@ export class HostListView {
                     <h3>${this.esc(t('hosts.addManually'))}</h3>
                     <p class="pairing-instruction">${this.esc(t('hosts.promptManual'))}</p>
                     <input type="text" class="settings-input manual-add-input"
-                           placeholder="192.168.1.5" autocomplete="off"
+                           placeholder="${this.esc(t('hosts.manualPlaceholder'))}" autocomplete="off"
                            autocapitalize="none" autocorrect="off" spellcheck="false" />
                     <div class="pairing-actions">
                         <button class="btn btn-secondary manual-add-cancel">${t('common.cancel')}</button>

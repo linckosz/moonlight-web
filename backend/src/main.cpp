@@ -78,6 +78,7 @@
 #include <optional>
 #include <utility>
 #include "server/AppSettings.h"
+#include "HostTranslator.h"
 #include "common/DetachedProcess.h"
 #include "common/OpenInBrowser.h"
 #include "common/PrivilegedPlace.h"
@@ -730,18 +731,21 @@ static QString notRunningText(quint16 persistedPort)
 // audit log records the exact words that were shown — same contract as the
 // wizard's checkbox text (frontend/js/ui/SetupView.js).
 static const char* kCliInternetConsent =
-    "MoonlightWeb will make this machine reachable from outside your local "
-    "network. While the link is on, your router is asked (UPnP) to open a "
-    "streaming port during each session, and whoever connects reaches this "
-    "machine directly - each side of a peer-to-peer connection sees the "
-    "other's public IP address. A future update will add an outgoing "
-    "connection to the MoonlightWeb introduction server, which then sees this "
-    "machine's public IP address and when it is online. No public DNS record "
-    "is created, no certificate is issued for this machine, and ports 80/443 "
-    "are not opened. You can turn the link off at any time from the Admin "
-    "page. (An instance that already holds a moonlightweb.top sub-domain "
-    "keeps it, and its existing behaviour, until the announced shutdown of "
-    "the DNS service in February 2027.)";
+    "By enabling Internet Access, you allow MoonlightWeb to stream from outside "
+    "your local network, in a highly secure way. Streaming is direct, from this "
+    "PC to the browser you invited. Your router is asked (UPnP) to open the "
+    "streaming ports: one or two that every stream shares, and TCP 443 only "
+    "while a browser on a network that lets nothing else out needs it. They "
+    "carry nothing but the encrypted stream, and every connection on them has "
+    "to authenticate first. A rendezvous server introduces the two sides, so "
+    "nothing about this PC is published. No public DNS record, no certificate "
+    "for this machine, and port 80 stays closed. Your public IP address is "
+    "listed nowhere: only that server and whoever holds the link you sent ever "
+    "see it. To learn its own public address, this PC asks a MoonlightWeb STUN "
+    "server, or a public one (Google, Cloudflare) as a fallback. You can turn "
+    "this off at any time from the Admin page. Sub-domains registered by "
+    "v0.2.x are not cut off before January 2027. After that, each one keeps "
+    "working until its current certificate expires.";
 
 // stdin is a terminal — i.e. there is a human who can answer a prompt.
 static bool stdinIsInteractive()
@@ -1273,7 +1277,7 @@ static int runEnableInternetCommand(quint16 persistedHttpsPort, bool assumeYes)
                      : ".\n                 No UPnP gateway answered: remote streams will need a "
                        "manual port forward.\n");
         out << "  Web interface  stays on the LAN address (no sub-domain is registered,\n"
-            << "                 no certificate is issued, ports 80/443 stay closed).\n";
+            << "                 no certificate is issued, port 80 stays closed).\n";
     } else {
         out << "\n  Public URL     https://" << domain << extSuffix << "\n";
 
@@ -2371,6 +2375,10 @@ int main(int argc, char* argv[])
     // user (empty when no place could be had: no handler then).
     if (!removesHostData)
         CrashHandler::install(workerCrashDir.isEmpty() ? mw::place::crashDir() : workerCrashDir);
+
+    // The tray's words and notices in this desktop's language, before any is
+    // made; the line says which catalog, never a text.
+    qInfo().noquote() << HostTranslator::install(mw::edition::devFlag());
 
     // Load .env file before anything reads environment variables, then fall back
     // to any values baked in at build time (CI secrets) for vars still unset.
@@ -5429,6 +5437,12 @@ int main(int argc, char* argv[])
             qInfo() << "[Session] Reconnecting after a worker crash (host" << uuid << ", slot"
                     << lost.slot << ")";
         }
+        // Back after a crash that the checks above accepted: a Linux native
+        // host encodes this one stream on the CPU, in case the GPU's encoder
+        // is what crashed. The next stream tries the GPU again. Never on
+        // standby, whose reconnectOf is always empty.
+        const bool cpuAfterCrash = !reconnectOf.isEmpty();
+        Q_ASSERT(!standby || !cpuAfterCrash);
 
         // ── Take-over: this backend streams ONE session at a time ──────────────
         // moonlight-common-c is a process-global singleton and the signaling port
@@ -6213,6 +6227,7 @@ int main(int argc, char* argv[])
             }
             // The admin's picture chain for a native Windows session.
             s->setNativeVideoPipeline(appSettings.nativeVideoPipeline());
+            s->setCpuAfterCrash(cpuAfterCrash);
             // The bench's knobs, when someone added them to the settings file.
             s->setNativeTuning(nativeTuningSpec);
             s->setRtpVideo(rtpVideoSpec);
@@ -6432,6 +6447,8 @@ int main(int argc, char* argv[])
             }
             // The admin's picture chain for a native Windows session.
             cfg["nativeVideoPipeline"] = appSettings.nativeVideoPipeline();
+            // Back after a crash: this one stream on the CPU (Linux).
+            cfg["cpuAfterCrash"] = cpuAfterCrash;
             // The bench's knobs, read here: a SYSTEM worker's own AppData is
             // systemprofile's, where this settings file is not.
             cfg["nativeTuning"] = nativeTuningSpec;
@@ -8722,7 +8739,7 @@ int main(int argc, char* argv[])
     // It used to be the public sub-domain, and a legacy instance still has one.
     // It is not offered here any more, for the reason the entry points below
     // give at length: two live addresses for one machine is an invitation to
-    // hand out the one that stops working in February 2027 — and a share link is
+    // hand out the one that stops renewing in January 2027 — and a share link is
     // precisely the address that leaves this machine and lives in somebody
     // else's chat window for weeks.
     //
@@ -9872,7 +9889,7 @@ int main(int argc, char* argv[])
     // machine should use the same address as everyone else. That reasoning is
     // gone: everyone else now arrives through the rendezvous, which deliberately
     // grants no local privilege (see HttpServer's Arrival::Tunnel), and the
-    // sub-domain is a legacy path being retired in February 2027. Sending the
+    // sub-domain is a legacy path that stops renewing in January 2027. Sending the
     // owner to a dying address — with the host key in the query string, and
     // therefore in browser history — to reach a page that is one hop away is
     // three costs for no benefit. The rendezvous address is what the exceptions

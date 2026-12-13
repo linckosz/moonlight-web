@@ -462,7 +462,7 @@ void run_viewer_notices_tests()
         }
         const QString counted = ViewerNotices::tooltip("MoonlightWeb", many);
         CHECK(counted.size() <= 127);
-        CHECK(counted.endsWith(QStringLiteral("6 devices are streaming over plain HTTP")));
+        CHECK(counted.endsWith(QStringLiteral("devices streaming over plain HTTP: 6")));
     }
 
     SECTION("StreamActivity: one id per stream, an address the tray may show");

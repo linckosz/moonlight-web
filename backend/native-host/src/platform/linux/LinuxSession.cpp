@@ -2087,6 +2087,11 @@ private:
         f.portal = m_Target.capture == CaptureApi::PipeWire;
         f.sharedMemory = sharedMemory;
         f.vaapiUnusable = m_GpuEncoderUnusable;
+        // Back after a crash: the CPU, which encodes H.264 only — so only for
+        // a client that decodes it. One that does not keeps the GPU's route.
+        f.afterCrash = m_Config.cpuAfterCrash &&
+                       std::find(m_Config.clientCodecs.begin(), m_Config.clientCodecs.end(),
+                                 Codec::H264) != m_Config.clientCodecs.end();
 #if defined(MW_NATIVE_LINUX_VULKAN)
         f.vulkanConvertBuilt = true;
         f.vulkanEncoderBuilt = true;

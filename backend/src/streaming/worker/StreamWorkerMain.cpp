@@ -1414,6 +1414,8 @@ int runStreamWorker(QCoreApplication& app)
     session->setVirtualPrimary(cfg["virtualPrimary"].toBool(false));
     session->setGamescopeApp(cfg["gamescopeApp"].toString(), cfg["gamescopeCommand"].toString());
     session->setNativeVideoPipeline(cfg["nativeVideoPipeline"].toString());
+    // Absent (an older parent) → false: the stream's usual encoder.
+    session->setCpuAfterCrash(cfg["cpuAfterCrash"].toBool(false));
     // Absent (an older parent, or no knob) → empty: the engine's own settings.
     session->setNativeTuning(cfg["nativeTuning"].toString());
     session->setRtpVideo(cfg["rtpVideo"].toString());

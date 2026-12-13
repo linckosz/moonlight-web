@@ -366,7 +366,7 @@ QString ViewerNotices::tooltip(const QString& product, const QList<StreamViewer>
     }
     const QString counted =
         head + QLatin1Char('\n') +
-        tr("Security notice: %1 devices are streaming over plain HTTP").arg(named.size());
+        tr("Security notice: devices streaming over plain HTTP: %1").arg(named.size());
     return counted.left(kMax);
 }
 

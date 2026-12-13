@@ -17,6 +17,7 @@
 
 #include "ComputerManager.h"
 #include "backend/CloseWhenDoneNam.h"
+#include "backend/HostAddressInput.h"
 #include "backend/ManualHostMerge.h"
 
 #include "streambackend/BackendProbe.h"
@@ -1256,19 +1257,11 @@ void ComputerManager::handleScanRequest(bool admin)
 std::pair<int, QJsonObject> ComputerManager::handleAddManualHost(const QString& address,
                                                                  bool mayMoveHost)
 {
-    // Parse address: "IP" or "IP:port"
-    QString addrStr = address.trimmed();
-    quint16 port = MW_HTTP_PORT;
-
-    int colonIdx = addrStr.lastIndexOf(':');
-    if (colonIdx > 0) {
-        bool ok;
-        quint16 parsed = addrStr.mid(colonIdx + 1).toUShort(&ok);
-        if (ok) {
-            port = parsed;
-            addrStr = addrStr.left(colonIdx);
-        }
-    }
+    // "host", "host:port", a bare IPv6 address, "[IPv6]" or "[IPv6]:port".
+    const HostAddressInput input = parseHostAddressInput(address, MW_HTTP_PORT);
+    if (!input.ok) return {400, {{"status", "error"}, {"message", "Invalid address"}}};
+    const QString addrStr = input.host;
+    const quint16 port = input.port;
 
     QHostAddress hostAddr(addrStr);
     if (hostAddr.isNull()) {
@@ -1342,6 +1335,15 @@ std::pair<int, QJsonObject> ComputerManager::handleDeleteHost(const QString& uui
 {
     NvComputer* host = findHostByUuid(uuid);
     if (!host) return {404, {{"status", "error"}, {"message", "Host not found"}}};
+
+    // This PC's own host is not a remembered machine: it is there while the
+    // native host is enabled, and server.json is where that is decided.
+    if (uuid == NativeHostBackend::hostUuid()) {
+        return {409,
+                {{"status", "error"},
+                 {"message", "This PC's own host cannot be removed. To hide it, set "
+                             "native_host_enabled to false in server.json."}}};
+    }
 
     QString name = host->name;
     m_Hosts.remove(uuid);

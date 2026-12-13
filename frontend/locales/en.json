@@ -124,7 +124,8 @@
         "statusCertificateChanged": "Certificate changed",
         "wakeBtn": "Wake",
         "wakeTitle": "Wake On LAN",
-        "promptManual": "Enter host IP address (e.g., 192.168.1.5):",
+        "promptManual": "Enter the host's IP address or name. Add :port if it does not use the default port 47989. For IPv6 with a port, write [address]:port.",
+        "manualPlaceholder": "192.168.1.42 or 192.168.1.42:47989",
         "wolSent": "Wake-on-LAN sent to \"{{name}}\"",
         "addedSuccess": "\"{{name}}\" added successfully",
         "alreadyInList": "\"{{name}}\" already in list",
@@ -894,7 +895,7 @@
         "portMappingDest": "Destination",
         "portMappingEnterIp": "Enter the LAN IP address of this server (e.g. 192.168.1.x) as the destination.",
         "portMappingDomain": "For your own domain:",
-        "portMappingNoWebPort": "Nothing else to open: ports 80 and 443 stay closed.",
+        "portMappingNoWebPort": "Nothing else to open: port 80 stays closed.",
         "localAccess": "Local Access",
         "localAccessHint": "Access this server from other devices on your local network.",
         "localAccessMulti": "The first address is the one on your shared network; the others belong to virtual adapters and only reach their own virtual machines.",
@@ -1523,5 +1524,46 @@
     },
     "handoff": {
         "reopen": "This link has already been used or has expired. Open MoonlightWeb again from the taskbar."
+    },
+    "host": {
+        "tray": {
+            "serviceHeader": "Server runs as a system service",
+            "streaming": "Streaming",
+            "streamingCount": "Streaming (%1)",
+            "open": "&Open",
+            "serverSettings": "&Server Settings",
+            "startAtLogin": "Start at &login",
+            "restart": "&Restart",
+            "restartServer": "&Restart Server",
+            "quit": "&Quit",
+            "quitServer": "&Quit Server",
+            "autostartOnFailed": "Could not enable start at login",
+            "autostartOffFailed": "Could not disable start at login",
+            "restarting": "Restarting the server…",
+            "pairedDevice": "a paired device",
+            "letIn": "Browser at %1 let in by %2 until %3, over unencrypted HTTP. You can revoke it in Active sessions."
+        },
+        "notice": {
+            "thisComputer": "This computer",
+            "someone": "Someone",
+            "stopped": "%1 stopped streaming this screen",
+            "streamed": "%1 streamed this screen from %2 to %3",
+            "httpSince": "Security notice: %1 has been streaming this screen over plain HTTP since %2",
+            "httpStarted": "Security notice: %1 started streaming this screen over plain HTTP",
+            "since": "%1 has been streaming this screen since %2",
+            "started": "%1 started streaming this screen",
+            "disconnect": "Disconnect %1",
+            "disconnectHttpAddress": "Disconnect %1 (%2, plain HTTP)",
+            "disconnectHttp": "Disconnect %1 (plain HTTP)",
+            "httpOne": "Security notice: %1 is streaming over plain HTTP",
+            "httpMany": "Security notice: %1 are streaming over plain HTTP",
+            "httpCount": "Security notice: devices streaming over plain HTTP: %1",
+            "viewerSpan": "%1, %2 to %3",
+            "viewerSince": "%1, since %2"
+        },
+        "launch": {
+            "refused": "MoonlightWeb did not start: another program holds its local channel. Restart this PC; if it happens again, tell its administrator.",
+            "gate": "MoonlightWeb runs as a service on this PC; ask its administrator."
+        }
     }
 }

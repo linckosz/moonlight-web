@@ -124,7 +124,8 @@
         "statusCertificateChanged": "Certificat changé",
         "wakeBtn": "Réveiller",
         "wakeTitle": "Wake On LAN",
-        "promptManual": "Saisissez l'adresse IP de l'hôte (ex. : 192.168.1.5) :",
+        "promptManual": "Saisissez l'adresse IP ou le nom de l'hôte. Ajoutez :port s'il n'utilise pas le port par défaut 47989. En IPv6 avec un port, écrivez [adresse]:port.",
+        "manualPlaceholder": "192.168.1.42 ou 192.168.1.42:47989",
         "wolSent": "Wake-on-LAN envoyé à « {{name}} »",
         "addedSuccess": "« {{name}} » ajouté avec succès",
         "alreadyInList": "« {{name}} » déjà dans la liste",
@@ -894,7 +895,7 @@
         "portMappingDest": "Destination",
         "portMappingEnterIp": "Saisissez l'adresse IP LAN de ce serveur (ex. 192.168.1.x) comme destination.",
         "portMappingDomain": "Pour votre propre domaine :",
-        "portMappingNoWebPort": "Rien d'autre à ouvrir : les ports 80 et 443 restent fermés.",
+        "portMappingNoWebPort": "Rien d'autre à ouvrir : le port 80 reste fermé.",
         "localAccess": "Accès local",
         "localAccessHint": "Accédez à ce serveur depuis d'autres appareils de votre réseau local.",
         "localAccessMulti": "La première adresse est celle de votre réseau partagé ; les suivantes appartiennent à des cartes virtuelles et ne sont joignables que depuis leurs machines virtuelles.",
@@ -1523,5 +1524,46 @@
     },
     "handoff": {
         "reopen": "Ce lien a déjà servi ou a expiré. Rouvrez MoonlightWeb depuis la barre des tâches."
+    },
+    "host": {
+        "tray": {
+            "serviceHeader": "Le serveur tourne en tant que service système",
+            "streaming": "Streams en cours",
+            "streamingCount": "Streams en cours (%1)",
+            "open": "&Ouvrir",
+            "serverSettings": "&Paramètres serveur",
+            "startAtLogin": "Lancer à l'ouverture de &session",
+            "restart": "&Redémarrer",
+            "restartServer": "&Redémarrer le serveur",
+            "quit": "&Quitter",
+            "quitServer": "&Quitter le serveur",
+            "autostartOnFailed": "Impossible d'activer le lancement à l'ouverture de session",
+            "autostartOffFailed": "Impossible de désactiver le lancement à l'ouverture de session",
+            "restarting": "Redémarrage du serveur…",
+            "pairedDevice": "un appareil appairé",
+            "letIn": "Navigateur à l'adresse %1 admis par %2 jusqu'à %3, en HTTP non chiffré. Vous pouvez le révoquer dans Sessions actives."
+        },
+        "notice": {
+            "thisComputer": "Cet ordinateur",
+            "someone": "Quelqu'un",
+            "stopped": "%1 a arrêté de streamer cet écran",
+            "streamed": "%1 a streamé cet écran de %2 à %3",
+            "httpSince": "Avis de sécurité : %1 streame cet écran en HTTP non chiffré depuis %2",
+            "httpStarted": "Avis de sécurité : %1 a commencé à streamer cet écran en HTTP non chiffré",
+            "since": "%1 streame cet écran depuis %2",
+            "started": "%1 a commencé à streamer cet écran",
+            "disconnect": "Déconnecter %1",
+            "disconnectHttpAddress": "Déconnecter %1 (%2, HTTP non chiffré)",
+            "disconnectHttp": "Déconnecter %1 (HTTP non chiffré)",
+            "httpOne": "Avis de sécurité : %1 streame en HTTP non chiffré",
+            "httpMany": "Avis de sécurité : %1 streament en HTTP non chiffré",
+            "httpCount": "Avis de sécurité : appareils qui streament en HTTP non chiffré : %1",
+            "viewerSpan": "%1, de %2 à %3",
+            "viewerSince": "%1, depuis %2"
+        },
+        "launch": {
+            "refused": "MoonlightWeb n'a pas démarré : un autre programme occupe son canal local. Redémarrez ce PC ; si cela se reproduit, prévenez son administrateur.",
+            "gate": "MoonlightWeb tourne en tant que service sur ce PC ; demandez à son administrateur."
+        }
     }
 }

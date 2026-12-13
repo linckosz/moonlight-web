@@ -124,7 +124,8 @@
         "statusCertificateChanged": "证书已更改",
         "wakeBtn": "唤醒",
         "wakeTitle": "网络唤醒",
-        "promptManual": "输入主机 IP 地址（例如 192.168.1.5）：",
+        "promptManual": "输入主机的 IP 地址或名称。如果它不使用默认端口 47989，请加上 :port。IPv6 带端口时，请写成 [地址]:port。",
+        "manualPlaceholder": "192.168.1.42 或 192.168.1.42:47989",
         "wolSent": "已向“{{name}}”发送网络唤醒",
         "addedSuccess": "“{{name}}”添加成功",
         "alreadyInList": "“{{name}}”已在列表中",
@@ -894,7 +895,7 @@
         "portMappingDest": "目标",
         "portMappingEnterIp": "输入此服务器的局域网 IP 地址（例如 192.168.1.x）作为目标。",
         "portMappingDomain": "用于你自己的域名：",
-        "portMappingNoWebPort": "无需开放其他端口：80 和 443 端口保持关闭。",
+        "portMappingNoWebPort": "无需开放其他端口：80 端口保持关闭。",
         "localAccess": "本地访问",
         "localAccessHint": "从本地网络上的其他设备访问此服务器。",
         "localAccessMulti": "第一个地址属于你的共享网络；其余地址属于虚拟网卡，只能从对应的虚拟机访问。",
@@ -1523,5 +1524,46 @@
     },
     "handoff": {
         "reopen": "此链接已被使用或已过期。请从任务栏重新打开 MoonlightWeb。"
+    },
+    "host": {
+        "tray": {
+            "serviceHeader": "服务器作为系统服务运行",
+            "streaming": "正在串流",
+            "streamingCount": "正在串流（%1）",
+            "open": "打开(&O)",
+            "serverSettings": "服务器设置(&S)",
+            "startAtLogin": "登录时启动(&L)",
+            "restart": "重新启动(&R)",
+            "restartServer": "重新启动服务器(&R)",
+            "quit": "退出(&Q)",
+            "quitServer": "退出服务器(&Q)",
+            "autostartOnFailed": "无法启用登录时启动",
+            "autostartOffFailed": "无法停用登录时启动",
+            "restarting": "正在重新启动服务器…",
+            "pairedDevice": "一台已配对的设备",
+            "letIn": "位于 %1 的浏览器已由 %2 准许进入，有效至 %3，使用未加密的 HTTP。你可以在“活动会话”中撤销。"
+        },
+        "notice": {
+            "thisComputer": "这台电脑",
+            "someone": "有人",
+            "stopped": "%1 已停止串流此屏幕",
+            "streamed": "%1 在 %2 至 %3 期间串流了此屏幕",
+            "httpSince": "安全提示：%1 自 %2 起通过未加密的 HTTP 串流此屏幕",
+            "httpStarted": "安全提示：%1 已开始通过未加密的 HTTP 串流此屏幕",
+            "since": "%1 自 %2 起一直在串流此屏幕",
+            "started": "%1 已开始串流此屏幕",
+            "disconnect": "断开 %1",
+            "disconnectHttpAddress": "断开 %1（%2，未加密的 HTTP）",
+            "disconnectHttp": "断开 %1（未加密的 HTTP）",
+            "httpOne": "安全提示：%1 正在通过未加密的 HTTP 串流",
+            "httpMany": "安全提示：%1 正在通过未加密的 HTTP 串流",
+            "httpCount": "安全提示：通过未加密的 HTTP 串流的设备：%1",
+            "viewerSpan": "%1，%2 至 %3",
+            "viewerSince": "%1，自 %2 起"
+        },
+        "launch": {
+            "refused": "MoonlightWeb 未能启动：另一个程序占用了它的本地通道。请重新启动这台电脑；如果再次发生，请告知其管理员。",
+            "gate": "MoonlightWeb 在这台电脑上作为服务运行；请询问其管理员。"
+        }
     }
 }

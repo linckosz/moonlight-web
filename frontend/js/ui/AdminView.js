@@ -20,7 +20,7 @@
  *
  * Server administration functions (localhost only):
  *   - Internet Access consent (legacy instances keep their DNS sub-domain and
- *     its propagation check until the announced shutdown, February 2027)
+ *     its propagation check until the announced shutdown, January 2027)
  *   - HTTPS port configuration
  *   - Transport mode
  *   - Access PIN display with copy-to-clipboard
@@ -1205,7 +1205,7 @@ export class AdminView {
         // It used to appear alongside the rendezvous link on a legacy instance,
         // on the reasoning that the sunset notice below promised a replacement
         // and this was it. Wrong call: two live addresses for one machine is an
-        // invitation to hand out the one that dies in February 2027 — and it is
+        // invitation to hand out the one that stops renewing in January 2027 — and it is
         // the one that puts a home IP address in public DNS and the machine's
         // existence in Certificate Transparency. Once the replacement is here,
         // it IS the address; the notice below explains what happened to the old

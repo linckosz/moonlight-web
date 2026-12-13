@@ -87,6 +87,7 @@ import {
     IS_MOBILE_OR_TABLET,
     IS_LOW_MEMORY,
     IS_TV,
+    IS_ANDROID,
     IS_APPLE,
     IS_GECKO,
     IS_IOS,
@@ -109,6 +110,7 @@ import {
     supportsDisplayHdr,
     supportsGamingMode,
     lockFreeLookWanted,
+    drawsOnDecode,
 } from '../util/BrowserDetect.js';
 import { Av1Watch, noteAv1Failed, noteAv1Proven, noteHevcFailed } from '../util/CodecAuto.js';
 import { hasVideoDecoder } from '../util/NoWebCodecs.js';
@@ -5565,7 +5567,15 @@ export class StreamView {
         // A TV's <video> sink is fed on decode too: the compositor paces the
         // element on its own vsync, so nothing tears, and the page's rAF —
         // ~35 a second on a Freebox under a 50 fps stream — no longer caps it.
-        this._immediateRender = this._tearing || this._tvSink === true;
+        //
+        // Android phones and tablets draw on decode as well; an Android TV
+        // keeps the rule above.
+        this._immediateRender = drawsOnDecode({
+            tearing: this._tearing,
+            tvSink: this._tvSink === true,
+            android: IS_ANDROID,
+            tv: IS_TV,
+        });
 
         const loop = (now) => {
             if (!this.renderRunning) return;
@@ -8997,7 +9007,10 @@ export class StreamView {
         this._hostPresentsFps = cadence.presents > 0 ? cadence.presents : 0;
         if (!this._stepper) {
             if (!this._autostep || this._standby || this._quitting || !this._nativeHost) return;
-            if (!this._immediateRender || this._useWorker || this._framePacer) return;
+            // A canvas that tears or a TV's sink, as before: not a device that
+            // draws on decode only because it runs Android.
+            const onDecode = this._immediateRender && (this._tearing || this._tvSink === true);
+            if (!onDecode || this._useWorker || this._framePacer) return;
             this._stepper = new CadenceStepper({
                 baseFps: this._streamFps,
                 send: (msg) => {
