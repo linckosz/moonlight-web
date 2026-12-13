@@ -87,3 +87,51 @@ describe('Internet consent text', () => {
         }
     });
 });
+
+// The macOS installer pane and the Linux install script are English only and
+// cannot be checked word for word against the catalogue: the pane is shorter,
+// to fit its window, and the script wraps for a terminal. What they can share
+// is every fact about the ports and the parties, so these phrases are pinned in
+// all three, and a change to the ports has to touch them together.
+describe('Internet consent on the macOS pane and the Linux script', () => {
+    // The pane's body, with its string literals joined back into one text.
+    function macBody() {
+        const src = readFileSync(
+            join(REPO, 'backend', 'installer', 'macos', 'plugin', 'MWCommon.h'),
+            'utf8',
+        );
+        const start = src.indexOf('MWInternetConsentBody(void)');
+        const end = src.indexOf('}', start);
+        if (start < 0 || end < 0) throw new Error('MWInternetConsentBody not found');
+        return [...src.slice(start, end).matchAll(/@"([^"]*)"/g)].map((m) => m[1]).join('');
+    }
+
+    // The script's question, with its `say` lines joined back into one text.
+    function shellPrompt() {
+        const src = readFileSync(join(REPO, 'website', 'install.sh'), 'utf8');
+        const start = src.indexOf('ask_internet() {');
+        const end = src.indexOf('Skip decides nothing', start);
+        if (start < 0 || end < 0) throw new Error('ask_internet prompt not found');
+        return [...src.slice(start, end).matchAll(/say " {2}([^"$]+)"/g)]
+            .map((m) => m[1].trim())
+            .join(' ');
+    }
+
+    const SURFACES = {
+        'macOS pane': macBody,
+        'install.sh': shellPrompt,
+        'admin page': () => locale('en').admin.internetInfo1,
+    };
+
+    const FACTS = ['every stream shares', 'TCP 443', 'port 80 stays closed', 'Google, Cloudflare'];
+
+    it.each(Object.keys(SURFACES))('%s names the ports and the parties', (name) => {
+        const text = SURFACES[name]();
+        for (const phrase of FACTS) expect(text).toContain(phrase);
+    });
+
+    it.each(Object.keys(SURFACES))('%s no longer describes one port per session', (name) => {
+        const text = SURFACES[name]();
+        expect(text).not.toMatch(/single port|per session|80\/443/);
+    });
+});
