@@ -749,6 +749,8 @@ void StreamSession::onLaunchResult(bool ok, const BackendError& err, const Media
         // does not know leaves Auto in place rather than guessing.
         mw::native::parseVideoPipeline(m_NativeVideoPipeline.toStdString(),
                                        nativeParams.videoPipeline);
+        // Back after a crash: this one stream on the CPU (Linux).
+        nativeParams.cpuAfterCrash = m_CpuAfterCrash;
         // The bench's knobs from the settings file, when someone added them.
         nativeParams.tuningSpec = m_NativeTuning;
         // A guest on the shared feed: the pictures come down its pipe.

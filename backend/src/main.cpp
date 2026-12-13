@@ -5250,6 +5250,12 @@ int main(int argc, char* argv[])
             qInfo() << "[Session] Reconnecting after a worker crash (host" << uuid << ", slot"
                     << lost.slot << ")";
         }
+        // Back after a crash that the checks above accepted: a Linux native
+        // host encodes this one stream on the CPU, in case the GPU's encoder
+        // is what crashed. The next stream tries the GPU again. Never on
+        // standby, whose reconnectOf is always empty.
+        const bool cpuAfterCrash = !reconnectOf.isEmpty();
+        Q_ASSERT(!standby || !cpuAfterCrash);
 
         // ── Take-over: this backend streams ONE session at a time ──────────────
         // moonlight-common-c is a process-global singleton and the signaling port
@@ -6096,6 +6102,7 @@ int main(int argc, char* argv[])
             }
             // The admin's picture chain for a native Windows session.
             s->setNativeVideoPipeline(appSettings.nativeVideoPipeline());
+            s->setCpuAfterCrash(cpuAfterCrash);
             // The bench's knobs, when someone added them to the settings file.
             s->setNativeTuning(nativeTuningSpec);
             s->setRtpVideo(rtpVideoSpec);
@@ -6315,6 +6322,8 @@ int main(int argc, char* argv[])
             }
             // The admin's picture chain for a native Windows session.
             cfg["nativeVideoPipeline"] = appSettings.nativeVideoPipeline();
+            // Back after a crash: this one stream on the CPU (Linux).
+            cfg["cpuAfterCrash"] = cpuAfterCrash;
             // The bench's knobs, read here: a SYSTEM worker's own AppData is
             // systemprofile's, where this settings file is not.
             cfg["nativeTuning"] = nativeTuningSpec;

@@ -75,6 +75,10 @@ struct LinuxRouteFacts
     /// VA-API encodes but writes no parameter sets (VaapiEncoder::
     /// kNoParameterSets), learned by an earlier build of this session.
     bool vaapiUnusable = false;
+    /// The stream starts again after a crash, and the client decodes H.264
+    /// (SessionConfig::cpuAfterCrash): the CPU encodes it, unless the bench key
+    /// names a chain.
+    bool afterCrash = false;
 
     /// The Vulkan conversion is compiled in (MW_NATIVE_LINUX_VULKAN), and why
     /// it was given up on for this session — its device lost, an import
@@ -226,6 +230,15 @@ inline bool linuxVulkanOnlyCodec(Codec codec)
 inline LinuxRoute chooseLinuxRoute(const LinuxRouteFacts& f)
 {
     using namespace linuxroute_detail;
+
+    // ── Back after a crash ──
+    // Whatever crashed may be the GPU's encoder, and the CPU pair always
+    // runs: this one stream takes it, the next tries the GPU again. The bench
+    // key, set by hand on a test machine, still wins.
+    if (f.afterCrash && linuxValue(f.benchKey) == VideoPipeline::Auto)
+        return cpuRoute("the stream started again after a crash: the CPU encodes it, "
+                        "the GPU the next stream",
+                        false);
 
     // ── The encoder ──
     VideoPipeline wanted = VideoPipeline::Auto;

@@ -185,6 +185,9 @@ public:
         /// chose it (Advanced) — see SessionConfig::videoPipeline. Auto unless
         /// a choice was made; ignored off Windows.
         mw::native::VideoPipeline videoPipeline = mw::native::VideoPipeline::Auto;
+        /// This stream starts again after a crash — see SessionConfig::
+        /// cpuAfterCrash. False unless the server says so.
+        bool cpuAfterCrash = false;
         /// The bench's keys from the settings file, as the server read them at
         /// /start (AppSettings::nativeTuning): the way to a session the
         /// environment cannot reach. Taken only when MW_NATIVE_TUNING is absent

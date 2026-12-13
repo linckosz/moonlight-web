@@ -245,6 +245,10 @@ public:
     /// "d3d12". Only the native engine acts on it; empty or unknown is auto.
     void setNativeVideoPipeline(const QString& pipeline) { m_NativeVideoPipeline = pipeline; }
 
+    /// This stream starts again after a crash of the one it replaces: a Linux
+    /// native session encodes it on the CPU (SessionConfig::cpuAfterCrash).
+    void setCpuAfterCrash(bool cpuAfterCrash) { m_CpuAfterCrash = cpuAfterCrash; }
+
     /// The bench's engine knobs from the settings file (AppSettings::
     /// nativeTuning), read by the server, which owns that file: a SYSTEM
     /// worker's own AppData is systemprofile's. Only the native engine acts on
@@ -666,6 +670,8 @@ private:
     /// See setNativeVideoPipeline. Empty — a parent that predates the setting —
     /// is auto, the engine's own table.
     QString m_NativeVideoPipeline;
+    /// See setCpuAfterCrash.
+    bool m_CpuAfterCrash = false;
 
     /// See setNativeTuning. Empty — a parent that predates it, or no knob.
     QString m_NativeTuning;

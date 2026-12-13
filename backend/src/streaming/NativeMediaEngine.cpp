@@ -335,6 +335,7 @@ void NativeMediaEngine::startCapture(const StartParams& params)
     // The picture chain the admin chose. A bench's MW_NATIVE_TUNING below
     // still wins over it with its pipeline= key (VideoPipelineChoice.h).
     config.videoPipeline = params.videoPipeline;
+    config.cpuAfterCrash = params.cpuAfterCrash;
     // The client's screen: what /start carried, unless a `clientrefresh`
     // message already said otherwise (a session that starts after the
     // client's window moved).
