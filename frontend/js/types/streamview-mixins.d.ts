@@ -2,6 +2,7 @@ import { StreamViewKeyboard } from '../ui/StreamViewKeyboard.js';
 import { StreamViewTouch } from '../ui/StreamViewTouch.js';
 import { StreamViewTouchPad } from '../ui/StreamViewTouchPad.js';
 import { StreamViewPen } from '../ui/StreamViewPen.js';
+import { StreamViewNativeTouch } from '../ui/StreamViewNativeTouch.js';
 import { StreamViewFullscreen } from '../ui/StreamViewFullscreen.js';
 import { PenStroke } from '../stream/PenInput.js';
 
@@ -23,6 +24,7 @@ declare module '../ui/StreamView.js' {
             StreamViewTouch,
             StreamViewTouchPad,
             StreamViewPen,
+            StreamViewNativeTouch,
             StreamViewFullscreen {
         /**
          * Latched toolbar modifiers on the mobile soft keyboard. The index

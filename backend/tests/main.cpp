@@ -100,6 +100,7 @@ void run_us_scancode_tests();
 void run_input_watchdog_tests();
 void run_clipboard_sensitivity_tests();
 void run_input_pen_tests();
+void run_input_touch_tests();
 void run_hid_collections_json_tests();
 void run_hid_parked_json_tests();
 void run_keyboard_layout_tests();
@@ -316,6 +317,7 @@ int main(int argc, char** argv)
     run_input_watchdog_tests();
     run_clipboard_sensitivity_tests();
     run_input_pen_tests();
+    run_input_touch_tests();
     run_hid_collections_json_tests();
     run_hid_parked_json_tests();
     run_keyboard_layout_tests();

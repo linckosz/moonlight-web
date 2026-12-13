@@ -194,6 +194,7 @@ import { StreamViewKeyboard } from './StreamViewKeyboard.js';
 import { StreamViewTouch } from './StreamViewTouch.js';
 import { StreamViewTouchPad } from './StreamViewTouchPad.js';
 import { StreamViewPen } from './StreamViewPen.js';
+import { StreamViewNativeTouch } from './StreamViewNativeTouch.js';
 import { StreamViewFullscreen } from './StreamViewFullscreen.js';
 import { flushClientLog, refreshClientLog, serverDiag } from '../util/ClientLog.js';
 import { scheduleErrorTrail } from '../util/ErrorTrail.js';
@@ -709,6 +710,13 @@ export class StreamView {
         // There the finger is the pointer, and the host's is hidden (issue
         // #61). Not on a TV: its remote steers the host's pointer and needs it.
         this._touchScreenPointer = new TouchScreenPointer(this._touchScreen && !IS_TV);
+        // Native touch (issue #70): the fingers go to the host as touch, once
+        // it says it takes touch (StreamViewNativeTouch.js). Touch Screen Mode
+        // above stays on under it, for a host that takes none. Never on a TV.
+        this._nativeTouch = opts.nativeTouch === true && !IS_TV;
+        this._touchSupported = false;
+        /** @type {import('../stream/TouchInput.js').NativeTouches | null} */
+        this._nativeTouches = null;
         // iOS/iPadOS never grants the pointer lock: there a refusal is final,
         // and the mouse turns to relative look (A23). Elsewhere a refusal is
         // a moment (Chrome right after Escape), and the next click asks again.
@@ -1902,6 +1910,7 @@ export class StreamView {
             this._stopEdgeTurn();
             this._releaseAllPhysKeys();
             this._penLift();
+            this._nativeTouchCancel();
         };
         // Regaining window focus (Alt-Tab back from another app) may leave the
         // pointer over the streamed picture without a mousemove — re-apply the
@@ -1919,16 +1928,21 @@ export class StreamView {
         // ── Touch event handlers (mobile) ─────────────────────────────────
         // Without the pen's touches either, when the pen goes to the host as a
         // pen: an event that was the pen's alone never reaches them.
+        // The pen's touches first, then native touch's fingers (#70): what is
+        // left is the gestures'.
         this._onTouchStart = (e) => {
-            const t = this._touchesBesidePen(e);
+            const p = this._touchesBesidePen(e);
+            const t = p && this._touchesBesideNative(p);
             if (t) this.handleTouchStart(this._touchesBesidePad(t));
         };
         this._onTouchMove = (e) => {
-            const t = this._touchesBesidePen(e);
+            const p = this._touchesBesidePen(e);
+            const t = p && this._touchesBesideNative(p);
             if (t) this.handleTouchMove(this._touchesBesidePad(t));
         };
         this._onTouchEnd = (e) => {
-            const t = this._touchesBesidePen(e);
+            const p = this._touchesBesidePen(e);
+            const t = p && this._touchesBesideNative(p);
             if (t) this.handleTouchEnd(this._touchesBesidePad(t));
         };
 
@@ -2113,6 +2127,7 @@ export class StreamView {
                 this._stopEdgeTurn();
                 this._releaseAllPhysKeys();
                 this._penLift();
+                this._nativeTouchCancel();
                 this._touchPadLetGo();
                 this._noteHiddenAfterError(performance.now());
             }
@@ -2161,6 +2176,7 @@ export class StreamView {
         // freeze, so a restored page would resume in a dead state anyway.
         this._onPageHide = () => {
             this._stopEdgeTurn();
+            this._nativeTouchCancel();
             this._onBeforeUnload();
         };
 
@@ -4660,8 +4676,9 @@ export class StreamView {
             this._revealStreamControls();
             // After the reveal: the controls it adds can change the bar's height.
             this._positionStatsOverlay();
-            // Show keyboard shortcuts slide (5s auto-hide)
-            this._showShortcutsSlide();
+            // Show keyboard shortcuts slide (5s auto-hide). Not over native
+            // touch (#70): its fingers are the host's, with no gesture to learn.
+            if (!this._nativeTouch) this._showShortcutsSlide();
             if (first) this._maybeShowMultiSeatInputNotice();
         }
         // The picture's real size is only known now, and the host's pointer is
@@ -8734,6 +8751,9 @@ export class StreamView {
             // Whether the host takes a pen as a pen (issue #50). Absent from
             // an older relay's: the pen stays the mouse, or a finger.
             this._setPenSupported(msg.pen === true);
+            // Whether it takes fingers as touch (#70): false as well for a
+            // viewer without the mouse. Absent from an older relay's.
+            this._setTouchSupported(msg.touch === true);
             return;
         }
         if (msg.type === 'micoff') {
@@ -9826,6 +9846,7 @@ export class StreamView {
         this._bindPointerRaw();
         // After the raw path: the pen takes its raw reports by the same switch.
         this._bindPen();
+        this._bindNativeTouch();
         this.streamEl.addEventListener('contextmenu', this._onContextMenu);
         // Touch events (mobile): bound to the WHOLE overlay so the entire
         // screen acts as a laptop trackpad, not just the canvas rectangle.
@@ -11433,6 +11454,8 @@ export class StreamView {
             }
             // A stroke still open is lifted on the host before the pen goes.
             this._unbindPen();
+            // So are the contacts still down, native touch's (#70).
+            this._unbindNativeTouch();
             if (this._onPointerRaw) {
                 this.inputEl.removeEventListener('pointerrawupdate', this._onPointerRaw);
                 this._onPointerRaw = null;
@@ -13435,7 +13458,9 @@ export class StreamView {
         // A pen held still on the glass sends nothing either: the beat keeps
         // the host from lifting it (StreamViewPen.js).
         const penDown = !!(this._penStroke && this._penStroke.contact);
-        const hasState = held.size > 0 || buttonsHeld.size > 0 || padActive || penDown;
+        // Nor does a finger held still on native touch (#70).
+        const touchDown = !!(this._nativeTouches && this._nativeTouches.anyDown);
+        const hasState = held.size > 0 || buttonsHeld.size > 0 || padActive || penDown || touchDown;
         if (!force && !hasState && !this._lastBeatHadState) return;
         this._lastBeatHadState = hasState;
 
@@ -14203,6 +14228,7 @@ export class StreamView {
             touch,
             touchScreen: this._touchScreen,
             touchPad: this._touchPadAvailable(),
+            nativeTouch: this._nativeTouch,
             isMac: /Mac/.test(navigator.platform),
             remote: RemoteNav.isActive(),
         };
@@ -15735,6 +15761,7 @@ for (const Mixin of [
     StreamViewTouch,
     StreamViewTouchPad,
     StreamViewPen,
+    StreamViewNativeTouch,
     StreamViewFullscreen,
 ]) {
     for (const name of Object.getOwnPropertyNames(Mixin.prototype)) {

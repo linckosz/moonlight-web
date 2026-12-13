@@ -92,10 +92,11 @@ void run_input_policy_tests()
 
     SECTION("InputActivity — somebody using the stream, for the idle timeout");
 
-    // A person: keys, the mouse (a finger comes as the mouse), a pad.
-    for (const char* t :
-         {"keydown", "keyup", "textinput", "secureattention", "clipboardpaste", "mousemove",
-          "mousedown", "mouseup", "mousewheel", "mousehwheel", "gamepad", "gamepadconnect"})
+    // A person: keys, the mouse (a finger comes as the mouse), a pen as a pen,
+    // fingers as touch contacts, a pad.
+    for (const char* t : {"keydown", "keyup", "textinput", "secureattention", "clipboardpaste",
+                          "mousemove", "mousedown", "mouseup", "mousewheel", "mousehwheel", "pen",
+                          "touch", "gamepad", "gamepadconnect"})
         CHECK(InputActivity::isActivity(QString::fromLatin1(t)));
     // What a page sends on its own, and the held-input state it repeats while
     // something is down: never somebody using the stream.

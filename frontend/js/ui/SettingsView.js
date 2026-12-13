@@ -71,6 +71,7 @@ import {
     supportsGamingMode,
 } from '../util/BrowserDetect.js';
 import { touchPadSettings } from '../stream/TouchPadState.js';
+import { TOUCH_MODES, touchModeOf } from '../stream/TouchInput.js';
 import { wheelSourceSupport } from '../stream/WheelSource.js';
 import { TouchPadLayoutEditor } from './TouchPadLayoutEditor.js';
 import { applyViewMode, mountViewModeSwitch, readViewMode, writeViewMode } from './viewMode.js';
@@ -194,6 +195,24 @@ const MIC_OFF = 'off';
 const MIC_SYSTEM = 'system';
 const MIC_PICK = 'pick';
 const MIC_DEVICE_PREFIX = 'device:';
+
+/**
+ * Touch input's choices (issue #70), named and explained. Whole keys, so the
+ * i18n check sees each one.
+ * @param {'trackpad' | 'screen' | 'native'} mode
+ */
+function touchModeLabel(mode) {
+    if (mode === 'native') return t('settings.touchModeNative');
+    if (mode === 'screen') return t('settings.touchModeScreen');
+    return t('settings.touchModeTrackpad');
+}
+
+/** @param {'trackpad' | 'screen' | 'native'} mode */
+function touchModeDesc(mode) {
+    if (mode === 'native') return t('settings.touchModeNativeDesc');
+    if (mode === 'screen') return t('settings.touchScreenDesc');
+    return t('settings.touchModeTrackpadDesc');
+}
 
 /** Why PyroWave is greyed out, by pyrowaveBlocker()'s answer. */
 const PYROWAVE_REASON_KEYS = {
@@ -319,9 +338,11 @@ export class SettingsView {
         // shows the experimental Keyboard Mapping button (util/KeyMapping.js).
         this._keyboardMapping = false;
         this._touchPad = touchPadSettings();
-        // Mobile only: direct touch-screen input (absolute) instead of the
-        // relative trackpad model. Off by default.
-        this._touchScreen = false;
+        // What a finger does on the host (Touch input, issue #70): the relative
+        // trackpad model (the default), Touch Screen Mode's absolute mouse, or
+        // native touch — the host's own touch screen, on a host that takes it.
+        /** @type {'trackpad' | 'screen' | 'native'} */
+        this._touchMode = 'trackpad';
         // Allow tearing (default ON = present on decode). Only meaningful on
         // Chromium desktop (desynchronized canvas); forced off elsewhere, where
         // the render loop keeps its VSync pacing.
@@ -858,7 +879,8 @@ export class SettingsView {
         this._invertWheel = data.invert_wheel === true;
         this._cmdCtrlSwap = data.cmd_ctrl_swap === true;
         this._fullscreenAllKeys = data.fullscreen_all_keys === true;
-        this._touchScreen = data.touch_screen === true;
+        // A save from before the list holds only the old box, touch_screen.
+        this._touchMode = touchModeOf(data);
         this._touchPad = touchPadSettings(data);
         // Allow tearing (default on): resolveTearing() owns the default, the
         // legacy keys and the "cannot tear anyway" gate — see BrowserDetect.
@@ -1320,7 +1342,10 @@ export class SettingsView {
             touch_sensitivity: this._touchSensitivity,
             // Per device: it answers this device's mouse.
             mouse_sensitivity: this._mouseSensitivity,
-            touch_screen: this._touchScreen,
+            touch_mode: this._touchMode,
+            // Still written, for a page from before the list: native touch is
+            // Touch Screen Mode on a host that takes no touch.
+            touch_screen: this._touchMode !== 'trackpad',
             tearing_enabled: this._tearing,
             // Marks the value above as a real choice rather than the old OFF
             // default (see resolveTearing). Only a browser that can actually
@@ -1912,9 +1937,12 @@ export class SettingsView {
             const invertWheel =
                 this.container.querySelector('#settings-invert-wheel')?.checked ??
                 this._invertWheel;
-            const touchScreen =
-                this.container.querySelector('#settings-touch-screen')?.checked ??
-                this._touchScreen;
+            const touchModeField = /** @type {HTMLSelectElement | null} */ (
+                this.container.querySelector('#settings-touch-mode')
+            );
+            const touchMode = touchModeField
+                ? touchModeOf({ touch_mode: touchModeField.value })
+                : this._touchMode;
             const cmdCtrlSwap =
                 this.container.querySelector('#settings-cmd-ctrl-swap')?.checked ??
                 this._cmdCtrlSwap;
@@ -1960,7 +1988,7 @@ export class SettingsView {
             this._invertWheel = invertWheel;
             this._cmdCtrlSwap = cmdCtrlSwap;
             this._fullscreenAllKeys = fullscreenAllKeys;
-            this._touchScreen = touchScreen;
+            this._touchMode = touchMode;
             this._tearing = tearing;
             this._videoWorker = videoWorker;
             this._videoEnhancement = videoEnhancement;
@@ -2008,7 +2036,7 @@ export class SettingsView {
         this._invertWheel = false;
         this._cmdCtrlSwap = false;
         this._fullscreenAllKeys = false;
-        this._touchScreen = false;
+        this._touchMode = 'trackpad';
         this._touchPad = touchPadSettings();
         this._tearing = SUPPORTS_CANVAS_TEARING;
         this._videoWorker = 'auto';
@@ -3012,14 +3040,14 @@ export class SettingsView {
                         IS_TOUCH_DEVICE
                             ? `
                     <div class="settings-field">
-                        <label class="settings-checkbox-label">
-                            <input type="checkbox" id="settings-touch-screen"
-                                ${this._touchScreen ? 'checked' : ''} />
-                            <span class="settings-checkbox-text">
-                                <strong>${t('settings.touchScreen')}</strong>
-                            </span>
-                        </label>
-                        <span class="setting-desc">${t('settings.touchScreenDesc')}</span>
+                        <label class="settings-label" for="settings-touch-mode">${t('settings.touchMode')}</label>
+                        <select id="settings-touch-mode" class="settings-select">
+                            ${TOUCH_MODES.map(
+                                (mode) =>
+                                    `<option value="${mode}" ${mode === this._touchMode ? 'selected' : ''}>${touchModeLabel(mode)}</option>`,
+                            ).join('')}
+                        </select>
+                        <span class="setting-desc" id="settings-touch-mode-desc">${touchModeDesc(this._touchMode)}</span>
                     </div>
 
                     <div class="settings-field">
@@ -3257,7 +3285,9 @@ export class SettingsView {
     _helpOpts() {
         return {
             touch: IS_TOUCH_DEVICE,
-            touchScreen: this._touchScreen,
+            // Native touch falls back to Touch Screen Mode: its gestures stay listed.
+            touchScreen: this._touchMode !== 'trackpad',
+            nativeTouch: this._touchMode === 'native',
             touchPad: touchEnabled() && this._touchPad.mode !== 'never',
             isMac: /Mac/.test(navigator.platform),
             remote: RemoteNav.isActive(),
@@ -3412,7 +3442,7 @@ export class SettingsView {
         if (!field('mode')) return;
         field('mode').addEventListener('change', () => {
             this._autoSave();
-            // Debounced like the touch-screen switch: the help below must not wait.
+            // Debounced like the touch input list: the help below must not wait.
             this._touchPad = { ...this._touchPad, mode: field('mode').value };
             this._refreshShortcutsSection();
         });
@@ -3704,17 +3734,21 @@ export class SettingsView {
         const gamingCheck = this.container.querySelector('#settings-gaming-mode');
         if (gamingCheck) gamingCheck.addEventListener('change', () => this._autoSave());
 
-        const touchScreenCheck = this.container.querySelector('#settings-touch-screen');
-        if (touchScreenCheck)
-            touchScreenCheck.addEventListener('change', () => {
+        const touchModeSelect = /** @type {HTMLSelectElement | null} */ (
+            this.container.querySelector('#settings-touch-mode')
+        );
+        if (touchModeSelect)
+            touchModeSelect.addEventListener('change', () => {
                 this._autoSave();
-                // Touch-screen mode changes what one finger does, so the
-                // gesture list below is no longer the right one. The field is
-                // set here because _autoSave is debounced — it would still hold
-                // the old value. Refreshed in place rather than through
-                // render(), which would throw the page back to the top
-                // mid-scroll.
-                this._touchScreen = touchScreenCheck.checked;
+                // The touch input changes what a finger does, so the gesture
+                // list below is no longer the right one, nor the description
+                // under the list. The field is set here because _autoSave is
+                // debounced — it would still hold the old value. Refreshed in
+                // place rather than through render(), which would throw the
+                // page back to the top mid-scroll.
+                this._touchMode = touchModeOf({ touch_mode: touchModeSelect.value });
+                const desc = this.container.querySelector('#settings-touch-mode-desc');
+                if (desc) desc.textContent = touchModeDesc(this._touchMode);
                 this._refreshShortcutsSection();
             });
 

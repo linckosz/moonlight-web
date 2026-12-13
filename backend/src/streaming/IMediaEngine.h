@@ -27,6 +27,7 @@
 #include <memory>
 
 #include "PenInput.h"
+#include "TouchInput.h"
 #include "mw/native/HostKeyboardLayout.h"
 
 class FrameSentSink;
@@ -243,6 +244,17 @@ public:
     /// One pen event, already bounded (InputMsg::readPen). Ignored by an
     /// engine that does not support a pen.
     virtual void sendPen(const PenEvent& event) { Q_UNUSED(event); }
+
+    /// Whether this host takes fingers as touch contacts (issue #70): a
+    /// GameStream host with Sunshine's touch extension (the pen's own flag,
+    /// LI_FF_PEN_TOUCH_EVENTS), or the native host where its platform can make
+    /// a touch screen (IInputSink::takesTouch). Told to the page in inputcaps
+    /// as `touch`; until then, and on any other host, the page's fingers stay
+    /// its mouse gestures.
+    virtual bool supportsTouch() const { return false; }
+    /// One page touch message, already bounded (InputMsg::readTouch). Ignored
+    /// by an engine that does not support touch.
+    virtual void sendTouch(const TouchMessage& message) { Q_UNUSED(message); }
 
     virtual void sendControllerArrival(uint8_t controllerNumber, uint16_t activeGamepadMask,
                                        uint8_t type, bool hasRumble) = 0;

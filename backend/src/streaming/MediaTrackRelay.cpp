@@ -927,6 +927,9 @@ void MediaTrackRelay::onInputMessage(const std::string& message)
     } else if (type == "pen") {
         // As DataChannelRelay: to a host that takes a pen, under the mouse's rights.
         InputMsg::sendPen(*m_Shim, msg);
+    } else if (type == "touch") {
+        // As DataChannelRelay: to a host that takes touch, under the mouse's rights.
+        InputMsg::sendTouch(*m_Shim, msg);
     } else if (type == "secureattention") {
         // Ctrl+Alt+Suppr: the one combination a browser can never deliver — the
         // OS running the viewer eats it first — so it arrives as a message of

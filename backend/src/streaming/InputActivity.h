@@ -63,6 +63,8 @@ inline bool isActivity(const QString& type)
         "keydown", "keyup", "textinput", "secureattention", "clipboardpaste",
         // mouse, and touch, which the page sends as the mouse
         "mousemove", "mousedown", "mouseup", "mousewheel", "mousehwheel",
+        // a pen as a pen (#50), fingers as touch contacts (#70)
+        "pen", "touch",
         // a pad's state, sent when it changes (and repeated while held away from rest)
         "gamepad", "gamepadconnect"};
     for (const char* t : kTypes)

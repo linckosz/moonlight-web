@@ -107,4 +107,12 @@ inline bool penCaps(const Policy& p, bool hostTakesPen)
     return hostTakesPen && allowed(QStringLiteral("pen"), p);
 }
 
+/// inputcaps' `touch`: whether this player's fingers reach the host as touch
+/// contacts (issue #70) — under the mouse's rights like the pen, never on the
+/// plain-HTTP path, and on a host that takes touch.
+inline bool touchCaps(const Policy& p, bool hostTakesTouch)
+{
+    return hostTakesTouch && allowed(QStringLiteral("touch"), p);
+}
+
 } // namespace InputMsg

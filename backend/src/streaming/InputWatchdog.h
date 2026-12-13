@@ -66,6 +66,9 @@ class QTimer;
 /// nothing but the heartbeat. Through a dead link, three seconds is all it
 /// stays down.
 ///
+/// Touch contacts held down get the long one too (issue #70), for the same
+/// reason: a finger held still on a host's touch screen sends nothing either.
+///
 /// ── Why it is its own class ─────────────────────────────────────────────────
 ///
 /// A key held through a link stall sticks down just the same whether the host
@@ -104,6 +107,9 @@ public:
         /// Lift the pen where it last was, if the host holds it down. Called
         /// at every release of everything, so it must be a no-op otherwise.
         std::function<void()> liftPen;
+        /// Cancel every touch contact the host holds down (issue #70). Called
+        /// at every release of everything, so it must be a no-op otherwise.
+        std::function<void()> cancelTouch;
     };
 
     static constexpr int kTickMs = 100;
@@ -132,6 +138,11 @@ public:
     /// Whether the host now holds the pen down (IMediaEngine::sendPen). Only
     /// the long grace period, and a release of everything, lift it.
     void notePen(bool down);
+    /// Whether the host now holds any touch contact down
+    /// (IMediaEngine::sendTouch). Like the pen: only the long grace period, and
+    /// a release of everything, cancel them — a finger held still sends nothing
+    /// but the heartbeat.
+    void noteTouch(bool anyDown);
     /// A character the native host holds down on a key of its own layout
     /// (IMediaEngine::sendKeyChar). Released like a key, on a silent link and
     /// by release() — a guest whose keyboard is taken away can no longer send
@@ -247,10 +258,11 @@ private:
     qint64 m_LastClientMs = -1;
     static constexpr qint64 kOffsetCreepMs = 1; // per heartbeat: a drifting clock
     bool m_PenDown = false;
+    bool m_TouchDown = false;
 
     bool anythingHeldLocked() const
     {
         return !m_HeldKeys.isEmpty() || m_HeldButtons != 0 || !m_ActivePads.isEmpty() ||
-               !m_HeldChars.isEmpty() || m_PenDown;
+               !m_HeldChars.isEmpty() || m_PenDown || m_TouchDown;
     }
 };

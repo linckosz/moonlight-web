@@ -67,8 +67,12 @@ export function keyboardShortcutRows(isMac) {
  * to a direct, absolute touch — and the drag that follows scrolls the content
  * instead of moving the cursor. The on-screen controller's row is there only
  * where a tap of four fingers does bring it (`touchPad`).
+ *
+ * Native touch (issue #70) puts its own line first: there the fingers are the
+ * host's, and the rows below hold only on a host that takes no touch, where
+ * Touch Screen Mode applies instead (`touchScreen` is set with it).
  */
-export function gestureRows(touchScreen, touchPad = false) {
+export function gestureRows(touchScreen, touchPad = false, nativeTouch = false) {
     const rows = touchScreen
         ? [
               [t('stream.tcMoveCursor'), t('stream.tsMoveCursorVal')],
@@ -95,6 +99,7 @@ export function gestureRows(touchScreen, touchPad = false) {
               [t('stream.tcControls'), t('stream.tcControlsVal')],
           ];
     if (touchPad) rows.push([t('stream.tcTouchPad'), t('stream.tcTouchPadVal')]);
+    if (nativeTouch) rows.unshift([t('stream.tcNativeTouch'), t('stream.tcNativeTouchVal')]);
     return rows;
 }
 
@@ -128,6 +133,7 @@ export function shortcutsTitle({ touch, touchScreen, remote = false }) {
  * @param {boolean} opts.touch      device has touch → gestures instead of keys
  * @param {boolean} [opts.touchScreen] touch-screen mode rather than trackpad
  * @param {boolean} [opts.touchPad] four fingers bring the on-screen controller
+ * @param {boolean} [opts.nativeTouch] native touch chosen: its line first
  * @param {boolean} [opts.isMac]    Mac keyboard labels (ignored when `touch`)
  * @param {boolean} [opts.remote]   a TV remote (RemoteNav) → its rows, first of all
  */
@@ -135,6 +141,7 @@ export function shortcutsGridHtml({
     touch,
     touchScreen = false,
     touchPad = false,
+    nativeTouch = false,
     isMac = false,
     remote = false,
 }) {
@@ -142,7 +149,7 @@ export function shortcutsGridHtml({
     if (remote || touch) {
         for (const [action, gesture] of remote
             ? remoteRows()
-            : gestureRows(touchScreen, touchPad)) {
+            : gestureRows(touchScreen, touchPad, nativeTouch)) {
             html += '<div class="shortcut-row">';
             html += '<span class="shortcut-action">' + escapeHtml(action) + '</span>';
             html +=

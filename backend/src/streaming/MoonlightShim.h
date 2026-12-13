@@ -132,6 +132,11 @@ public:
     // Through m_Pen, so a pen the watchdog lifted in a stall goes down again
     // with the next move, and the watchdog knows when one is down.
     void sendPen(const PenEvent& event) override;
+    // The touch packet — the same extension and the same flag as the pen.
+    bool supportsTouch() const override;
+    // Through m_Touch: a contact the watchdog cancelled in a stall stays gone
+    // until the page lifts its finger, and the watchdog knows when one is down.
+    void sendTouch(const TouchMessage& message) override;
     // Quantize scroll to whole notches, for a host that throws sub-notch
     // amounts away (Linux — see HostOsProbe.h). On by default because that is
     // the safe way to be wrong: a host that keeps the leftovers only scrolls
@@ -373,6 +378,10 @@ private:
     /// watchdog's lift from slipping between the packets of one event.
     QMutex m_PenMutex;
     PenHostState m_Pen;
+    /// The touch contacts as the host was told about them, under their own
+    /// lock for the same reason (issue #70).
+    QMutex m_TouchMutex;
+    TouchHostState m_Touch;
     QTimer* m_EncoderWakeTimer = nullptr;
     /// Offset applied to every controller number this session sends, so
     /// concurrent sessions do not collapse onto the host's controller 0.
