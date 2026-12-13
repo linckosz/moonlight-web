@@ -22,7 +22,8 @@ import { BackendClient } from '../js/api/BackendClient.js';
  * which stream to watch — the one encode its guests watch, or an encoder of
  * its own — and the page switches the way it switches quality, with no cut.
  * A switch that fails keeps the live stream as it is, and says nothing of the
- * host's two sessions.
+ * host's two sessions. On a host that takes one session, the host's order
+ * says cut: the stream ends first and starts again onto the feed.
  */
 
 function view(extra = {}) {
@@ -46,12 +47,15 @@ beforeEach(() => {
         _lastStreamingSettings: MoonlightApp._lastStreamingSettings,
         _activeSlot: MoonlightApp._activeSlot,
         _liveQuality: MoonlightApp._liveQuality,
+        _relaunching: MoonlightApp._relaunching,
+        _transportChain: MoonlightApp._transportChain,
     };
     MoonlightApp._standbyView = null;
     MoonlightApp._standbyLaunching = false;
     MoonlightApp._dualSupported = true;
     MoonlightApp._plainHttpTv = false;
     MoonlightApp._transportIndex = 0;
+    MoonlightApp._relaunching = false;
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -112,6 +116,75 @@ describe("the host's word on the owner's stream", () => {
         expect(standby._fedLeg).toBe(true);
         clearTimeout(MoonlightApp._standbyTimer);
         MoonlightApp._standbyTimer = null;
+    });
+});
+
+describe('the cut, on a host that takes one session', () => {
+    it('relaunches the stream onto the feed, where the host keeps one session', () => {
+        const relaunch = vi.spyOn(MoonlightApp, '_relaunchTransport').mockImplementation(() => {});
+        const seamless = vi.spyOn(MoonlightApp, '_seamlessRelaunch').mockImplementation(() => {});
+        MoonlightApp.streamView = view();
+        MoonlightApp._dualSupported = false;
+        MoonlightApp._transportIndex = 2;
+        MoonlightApp._onFeedMode(true, true);
+        expect(relaunch).toHaveBeenCalledWith(2);
+        expect(seamless).not.toHaveBeenCalled();
+    });
+
+    it('takes the seamless switch when the order has no cut', () => {
+        const relaunch = vi.spyOn(MoonlightApp, '_relaunchTransport').mockImplementation(() => {});
+        const seamless = vi.spyOn(MoonlightApp, '_seamlessRelaunch').mockImplementation(() => {});
+        MoonlightApp.streamView = view();
+        MoonlightApp._onFeedMode(true, false);
+        expect(seamless).toHaveBeenCalledWith(0, { feedSwitch: true });
+        expect(relaunch).not.toHaveBeenCalled();
+    });
+
+    it('does nothing on a TV on plain HTTP, cut or not', () => {
+        const relaunch = vi.spyOn(MoonlightApp, '_relaunchTransport').mockImplementation(() => {});
+        const seamless = vi.spyOn(MoonlightApp, '_seamlessRelaunch').mockImplementation(() => {});
+        MoonlightApp.streamView = view();
+        MoonlightApp._plainHttpTv = true;
+        MoonlightApp._onFeedMode(true, true);
+        MoonlightApp._onFeedMode(true, false);
+        expect(relaunch).not.toHaveBeenCalled();
+        expect(seamless).not.toHaveBeenCalled();
+    });
+
+    it('never cuts back to an encoder of its own', () => {
+        const relaunch = vi.spyOn(MoonlightApp, '_relaunchTransport').mockImplementation(() => {});
+        const seamless = vi.spyOn(MoonlightApp, '_seamlessRelaunch').mockImplementation(() => {});
+        MoonlightApp.streamView = view({ _fedLeg: true });
+        MoonlightApp._onFeedMode(false, true);
+        expect(relaunch).not.toHaveBeenCalled();
+        expect(seamless).not.toHaveBeenCalled();
+    });
+
+    it('does nothing before the first picture, during a relaunch, or on the feed already', () => {
+        const relaunch = vi.spyOn(MoonlightApp, '_relaunchTransport').mockImplementation(() => {});
+        MoonlightApp.streamView = view({ _firstFrameRendered: false });
+        MoonlightApp._onFeedMode(true, true);
+        MoonlightApp.streamView = view();
+        MoonlightApp._relaunching = true;
+        MoonlightApp._onFeedMode(true, true);
+        MoonlightApp._relaunching = false;
+        MoonlightApp.streamView = view({ _fedLeg: true });
+        MoonlightApp._onFeedMode(true, true);
+        expect(relaunch).not.toHaveBeenCalled();
+    });
+
+    it('knows the relaunched stream rides the feed from the host answer', () => {
+        const started = view();
+        vi.spyOn(MoonlightApp, '_createStreamView').mockReturnValue(started);
+        vi.spyOn(MoonlightApp, '_wireLiveView').mockImplementation(() => {});
+        vi.spyOn(MoonlightApp, '_armUpgradeTimer').mockImplementation(() => {});
+        vi.spyOn(MoonlightApp, '_adoptNativeFormat').mockImplementation(() => {});
+        vi.spyOn(MoonlightApp, '_startAspectProbe').mockImplementation(() => {});
+        const host = { uuid: 'h' };
+        MoonlightApp._startStreamView({ status: 'streaming', slot: 0, fed: true }, host, {}, true);
+        expect(started._fedLeg).toBe(true);
+        MoonlightApp._startStreamView({ status: 'streaming', slot: 0, fed: 'yes' }, host, {}, true);
+        expect(started._fedLeg).toBe(false);
     });
 });
 

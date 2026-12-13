@@ -32,7 +32,8 @@ const VIEW_MESSAGES = new Set([
     'displayformat',
     // Native host, a guest on the shared feed: the feed changes codec.
     'feedcodec',
-    // Native host, the owner while its app is shared: which stream to watch.
+    // The owner while its app is shared: which stream to watch, and whether
+    // its stream ends first (a GameStream host of one session).
     'feedmode',
     // Native host: its answer to a step of Auto's detection.
     'fpsstep',

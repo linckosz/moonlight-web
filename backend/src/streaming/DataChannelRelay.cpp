@@ -702,12 +702,13 @@ DataChannelRelay::DataChannelRelay(IMediaEngine* engine, QObject* parent)
     });
 
     // The owner's page is told which stream to watch (server/OwnerFeed.h): the
-    // boolean only.
-    connect(m_Shim, &IMediaEngine::feedModeOrdered, this, [this](bool feed) {
+    // two booleans only.
+    connect(m_Shim, &IMediaEngine::feedModeOrdered, this, [this](bool feed, bool cut) {
         if (m_Stopping.load() || !m_InputDc) return;
         const QByteArray j =
             QJsonDocument(QJsonObject{{QStringLiteral("type"), QStringLiteral("feedmode")},
-                                      {QStringLiteral("feed"), feed}})
+                                      {QStringLiteral("feed"), feed},
+                                      {QStringLiteral("cut"), cut}})
                 .toJson(QJsonDocument::Compact);
         try {
             m_InputDc->send(std::string(j.constData(), j.size()));

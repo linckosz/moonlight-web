@@ -109,6 +109,15 @@ public:
         /// themselves.
         QString rights = QStringLiteral("watch");
         bool plainHttp = false;
+        /// A GameStream host of one session, where the owner's direct stream
+        /// can ride the feed once cut (OwnerFeed::holdsForCut): a new feed is
+        /// held — no session opened there — until that stream is gone
+        /// (ownerCut).
+        bool holdForCut = false;
+        /// A GameStream host offered a second session, beside such a stream
+        /// of the owner: a new feed whose session the host refuses is held
+        /// the same way instead of counted as a death (refusedBeside).
+        bool beside = false;
 
         /// In Auto, every guest of the display shares the feed whatever its
         /// own height; on a rung, those at that height do. And only those who
@@ -136,6 +145,12 @@ public:
     static constexpr int kMaxFailures = 3;
     /// A feed that ran this long before it died starts the count again.
     static constexpr qint64 kHealthyMs = 60000;
+    /// A feed held for the owner's cut waits this long from its hold; past
+    /// it, the feed is given up on for this share (its owner's stream stays).
+    static constexpr int kHoldMs = 12000;
+    /// Once the owner's stream is gone, the host's moment to let its session
+    /// go before the feed asks for one.
+    static constexpr int kCutSettleMs = 500;
 
     /// @p edition names the pipes (feedpipe::newName): an instance's feed
     /// never meets another instance's.
@@ -178,6 +193,21 @@ public:
     bool join(const QString& hostUuid, int appId, int slot, Ticket& out, bool h264 = false,
               bool plainHttp = false);
 
+    /**
+     * The owner's start on @p slot after its stream was cut, on a GameStream
+     * host of one session — only once its ticket was taken
+     * (OwnerFeed::Relaunch::takes): as join, onto that app's feed running,
+     * held for this cut, or on its way back under the same pipe. The one way
+     * onto a held feed (sharedfeedrules::joinable).
+     */
+    bool joinAfterCut(const QString& hostUuid, int appId, int slot, Ticket& out,
+                      bool plainHttp = false);
+
+    /// No direct stream of the owner is left on the feed's host and app, its
+    /// worker gone: a feed held for that cut opens its session on the host
+    /// kCutSettleMs later.
+    void ownerCut();
+
     /// The guest or rider of @p slot is gone (or never made it in): its token
     /// is withdrawn. The last one leaving stops the feed after kIdleStopMs.
     void release(int slot);
@@ -203,8 +233,19 @@ public:
     const QString& backendType() const { return m_Spec.backendType; }
     int guestCount() const { return static_cast<int>(m_Guests.size()); }
     bool isRider(int slot) const { return m_Riders.contains(slot); }
+    /// Held for the owner's cut: guests on it, no session opened yet.
+    bool held() const { return m_Held; }
+    /// How long the GameStream host's session of the running feed has been up,
+    /// -1 with none.
+    qint64 sessionUpForMs() const { return m_SessionUp.isValid() ? m_SessionUp.elapsed() : -1; }
 
 signals:
+    /// The host refused the feed's first session beside the owner's own
+    /// stream (Spec::beside): it takes one session. The feed is held for the
+    /// owner's cut, and nothing was counted as a death.
+    void refusedBeside();
+    /// A GameStream host's feed has its session there (sessionUpForMs).
+    void sessionUp();
     /// The feed died kMaxFailures times in a row: the guests of @p guestSlots must
     /// leave and rejoin, each on an encoder of its own.
     void failedForGood(const QSet<int>& guestSlots);
@@ -217,8 +258,22 @@ private:
     /// one ran, when it is a relaunch its guests are waiting for.
     bool launch(bool relaunch);
     /// A relaunch under the same pipe is on its way (a death's, or a new
-    /// height's): the guests on the feed are waiting for it.
-    bool relaunchDue() const { return m_RestartTimer.isActive() || m_Resizing; }
+    /// height's), or the feed is held for the owner's cut: the guests on the
+    /// feed are waiting for it.
+    bool relaunchDue() const { return m_RestartTimer.isActive() || m_Resizing || m_Held; }
+    /// join and joinAfterCut: who joins, and how.
+    bool joinAs(sharedfeedrules::JoinBy by, const QString& hostUuid, int appId, int slot,
+                Ticket& out, bool h264, bool plainHttp);
+    /// Hold the new feed for the owner's cut: no worker, kHoldMs at most.
+    void hold(const char* why);
+    /// The held feed opens its session, once the owner's stream is gone and
+    /// any worker the host refused has left the pipe.
+    void launchHeld();
+    /// Nobody waits for the held feed any more: it goes back to idle.
+    void unhold();
+    /// The feed is given up on for this share: its guests take their own way,
+    /// its riders' streams end with it.
+    void giveUp(const char* why);
     void stopWorker();
     /// The feed switches codec: its worker tells its guests (their pages
     /// rejoin the way a codec fallback does) and ends itself.
@@ -262,11 +317,7 @@ private:
     QHash<int, QByteArray> m_SlotTokens;
     /// slot → what it may send and whether it is on plain HTTP, said with
     /// its token to a GameStream host's feed.
-    struct Grant
-    {
-        QString rights = QStringLiteral("watch");
-        bool plainHttp = false;
-    };
+    using Grant = sharedfeedrules::Grant;
     QHash<int, Grant> m_SlotGrants;
     QPointer<StreamWorkerHost> m_Worker;
     StreamWorkerHost::Launch m_Launch = StreamWorkerHost::Launch::Plain;
@@ -289,6 +340,19 @@ private:
     /// Given up on for this share: its guests encode on their own until the
     /// owner stops (reset()).
     bool m_Failed = false;
+    /// Held for the owner's cut (Spec::holdForCut, refusedBeside): its pipe
+    /// named, its guests' tokens drawn, no worker. m_HoldTimer bounds the
+    /// wait; m_CutTimer is the host's moment once the owner's stream is gone
+    /// (m_CutDue after it).
+    bool m_Held = false;
+    bool m_CutDue = false;
+    QTimer m_HoldTimer;
+    QTimer m_CutTimer;
+    /// A worker whose session the host refused beside the owner's stream: the
+    /// pipe is its name until it is gone.
+    QPointer<StreamWorkerHost> m_Leaving;
+    /// Since when the running GameStream host's feed has its session there.
+    QElapsedTimer m_SessionUp;
     /// Several devices on one stream: whether one is on the Internet, the
     /// rebuilds that follows (one per window), and the network the running
     /// feed was started for. m_NetTimer asks again when either is due.

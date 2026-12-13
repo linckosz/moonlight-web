@@ -5,7 +5,8 @@
  * open only with the bench's switch, MW_SHARED_FEED_SUNSHINE=1 exactly, and
  * never for Wolf or MultiSeat; what each guest may send always said with its
  * token; a worker's arguments carry nothing of its config; a guest of such a
- * feed never ends a session on the host.
+ * feed never ends a session on the host; a feed held for the owner's cut is
+ * joined only on a ticket, and opens with exactly the tokens drawn.
  */
 #include "test_framework.h"
 #include "streaming/FeedPublisher.h"
@@ -201,5 +202,89 @@ void run_shared_feed_sunshine_tests()
         // The native host: as before (it has no /cancel anyway).
         CHECK(guestCancelsHost(true, QStringLiteral("native")));
         CHECK(guestCancelsHost(false, QStringLiteral("native")));
+    }
+
+    SECTION("Shared feed on GameStream hosts — a feed held for the owner's cut is joined only "
+            "by the start its ticket let through");
+    {
+        using sharedfeedrules::joinable;
+        using sharedfeedrules::JoinBy;
+        sharedfeedrules::JoinState held;
+        held.held = true;
+        held.shared = true;
+        held.hostFeed = true;
+        held.sameApp = true;
+        // The switch's ordinary join: never onto a held feed.
+        CHECK(!joinable(held, JoinBy::Switch));
+        CHECK(joinable(held, JoinBy::Cut));
+        // Running: both; on its way back under the same pipe: the cut only.
+        sharedfeedrules::JoinState running = held;
+        running.held = false;
+        running.running = true;
+        CHECK(joinable(running, JoinBy::Switch));
+        CHECK(joinable(running, JoinBy::Cut));
+        sharedfeedrules::JoinState back = running;
+        back.running = false;
+        back.relaunching = true;
+        CHECK(!joinable(back, JoinBy::Switch));
+        CHECK(joinable(back, JoinBy::Cut));
+        // Idle: neither.
+        sharedfeedrules::JoinState idle = running;
+        idle.running = false;
+        CHECK(!joinable(idle, JoinBy::Switch));
+        CHECK(!joinable(idle, JoinBy::Cut));
+        // Given up on, another app, not shared, or a guest's slot: neither.
+        for (int i = 0; i < 4; ++i) {
+            sharedfeedrules::JoinState s = held;
+            if (i == 0) s.failed = true;
+            if (i == 1) s.sameApp = false;
+            if (i == 2) s.shared = false;
+            if (i == 3) s.guestSlot = true;
+            CHECK(!joinable(s, JoinBy::Cut));
+            s.held = false;
+            s.running = true;
+            CHECK(!joinable(s, JoinBy::Switch));
+        }
+        // A native feed is never joined on a ticket.
+        sharedfeedrules::JoinState native = held;
+        native.hostFeed = false;
+        CHECK(!joinable(native, JoinBy::Cut));
+    }
+
+    SECTION("Shared feed on GameStream hosts — the feed opens with exactly the tokens drawn: its "
+            "guests with their rights, the owner only once it joined");
+    {
+        QHash<int, QByteArray> tokens{{2, QByteArrayLiteral("tok-2")},
+                                      {3, QByteArrayLiteral("tok-3")}};
+        QHash<int, sharedfeedrules::Grant> grants{{2, {QStringLiteral("desk"), false}},
+                                                  {3, {QStringLiteral("watch"), true}}};
+        const QJsonObject held = sharedfeedrules::tokensLine(tokens, grants, true);
+        CHECK(held.size() == 2);
+        CHECK(!held.contains(QStringLiteral("0")));
+        CHECK(!held.contains(QStringLiteral("1")));
+        CHECK_EQ(
+            held.value(QStringLiteral("2")).toObject().value(QStringLiteral("rights")).toString(),
+            QStringLiteral("desk"));
+        CHECK(
+            held.value(QStringLiteral("3")).toObject().value(QStringLiteral("plainHttp")).toBool());
+        // The owner's start, accepted on its ticket: "full", on its own slot.
+        tokens.insert(0, QByteArrayLiteral("tok-0"));
+        grants.insert(0, {QStringLiteral("full"), false});
+        const QJsonObject withOwner = sharedfeedrules::tokensLine(tokens, grants, true);
+        CHECK(withOwner.size() == 3);
+        CHECK_EQ(withOwner.value(QStringLiteral("0"))
+                     .toObject()
+                     .value(QStringLiteral("rights"))
+                     .toString(),
+                 QStringLiteral("full"));
+        // A slot with no grant said is "watch".
+        tokens.insert(4, QByteArrayLiteral("tok-4"));
+        const QJsonObject unsaid = sharedfeedrules::tokensLine(tokens, grants, true);
+        CHECK_EQ(
+            unsaid.value(QStringLiteral("4")).toObject().value(QStringLiteral("rights")).toString(),
+            QStringLiteral("watch"));
+        // A native feed's line: the bare tokens.
+        const QJsonObject native = sharedfeedrules::tokensLine(tokens, grants, false);
+        CHECK(native.value(QStringLiteral("2")).isString());
     }
 }

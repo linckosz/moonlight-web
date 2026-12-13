@@ -17,6 +17,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QHash>
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QString>
@@ -81,6 +82,64 @@ inline QJsonValue grantFor(const QByteArray& token, bool hostFeed, const QString
     return QJsonObject{{QStringLiteral("token"), QString::fromLatin1(token)},
                        {QStringLiteral("rights"), rights},
                        {QStringLiteral("plainHttp"), plainHttp}};
+}
+
+/// What a slot on a feed may send up a GameStream host's feed, and whether it
+/// is a TV on plain HTTP: said with its token (grantFor).
+struct Grant
+{
+    QString rights = QStringLiteral("watch");
+    bool plainHttp = false;
+};
+
+/// The tokens on a feed's configuration line: exactly the slots that hold one,
+/// each with its grant — a guest with its rights, an owner's slot only once it
+/// joined the feed, then "full".
+inline QJsonObject tokensLine(const QHash<int, QByteArray>& tokens, const QHash<int, Grant>& grants,
+                              bool hostFeed)
+{
+    QJsonObject line;
+    for (auto it = tokens.cbegin(); it != tokens.cend(); ++it) {
+        const Grant grant = grants.value(it.key());
+        line[QString::number(it.key())] =
+            grantFor(it.value(), hostFeed, grant.rights, grant.plainHttp);
+    }
+    return line;
+}
+
+/// How an owner's stream joins the feed.
+enum class JoinBy
+{
+    /// The owner's switch (OwnerFeed::mayRide): onto a running feed only.
+    Switch,
+    /// The owner's start a ticket lets ride after its cut, on a host of one
+    /// session (OwnerFeed::Relaunch::takes): onto a GameStream host's feed,
+    /// held for that cut or on its way back under the same pipe too.
+    Cut,
+};
+
+/// The feed as a join weighs it.
+struct JoinState
+{
+    bool running = false;     ///< its worker runs
+    bool held = false;        ///< held for the owner's cut: no worker yet
+    bool relaunching = false; ///< a death's relaunch or a rebuild on its way
+    bool failed = false;      ///< given up on for this share
+    bool shared = false;      ///< several devices on one stream
+    bool hostFeed = false;    ///< a GameStream host's feed
+    bool sameApp = false;     ///< the very host (named) and app asked for
+    bool guestSlot = false;   ///< the slot is one of its guests'
+};
+
+/// Whether an owner's stream joins the feed: the shared feed of that very app,
+/// not given up on, never on a guest's slot. By the switch, a running feed not
+/// between two workers; by a cut's ticket, a GameStream host's feed, running,
+/// held for that cut, or on its way back. Nothing else joins a held feed.
+inline bool joinable(const JoinState& s, JoinBy by)
+{
+    if (s.failed || !s.shared || !s.sameApp || s.guestSlot) return false;
+    if (by == JoinBy::Cut) return s.hostFeed && (s.running || s.held || s.relaunching);
+    return s.running && !s.held && !s.relaunching;
 }
 
 /// The host's fields of a guest worker's @p config: exactly what that worker

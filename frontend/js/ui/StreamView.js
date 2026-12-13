@@ -8829,8 +8829,10 @@ export class StreamView {
         }
         if (msg.type === 'feedmode') {
             // The owner's stream, its app shared: watch the shared feed or an
-            // encoder of its own. A boolean, or nothing.
-            if (typeof msg.feed === 'boolean' && this.onFeedMode) this.onFeedMode(msg.feed);
+            // encoder of its own. A boolean, or nothing; with cut, the host
+            // takes one session and this stream must end first.
+            if (typeof msg.feed === 'boolean' && this.onFeedMode)
+                this.onFeedMode(msg.feed, msg.cut === true);
             return;
         }
         if (msg.type === 'cursor') {

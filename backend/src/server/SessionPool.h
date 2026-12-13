@@ -79,6 +79,13 @@ public:
         // The screen this stream captures, as its start found it (captureKey
         // in main.cpp): empty where the host runs one app at a time.
         QString screenKey;
+        // Whether the request that started this stream came from this network
+        // (AuthManager::fromThisLan, from its peer's address, never a header),
+        // and was a TV on plain HTTP: written at each start of the slot,
+        // false when free. Whether an owner's stream can ride its app's feed
+        // after a cut (OwnerFeed::ridesAfterCut).
+        bool fromThisLan = false;
+        bool lanHttp = false;
 
         // Multi-backend routing. Unused by the GameStream path; filled once
         // seats come from MultiSeat or Wolf.

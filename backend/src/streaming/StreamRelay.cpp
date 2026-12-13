@@ -122,11 +122,12 @@ StreamRelay::StreamRelay(IMediaEngine* engine, quint16 wsPort, const QSslConfigu
     });
 
     // The owner's page is told which stream to watch — see DataChannelRelay.
-    connect(m_Shim, &IMediaEngine::feedModeOrdered, this, [this](bool feed) {
+    connect(m_Shim, &IMediaEngine::feedModeOrdered, this, [this](bool feed, bool cut) {
         if (!m_WsClient || m_WsClient->state() != QAbstractSocket::ConnectedState) return;
         m_WsClient->sendTextMessage(QString::fromUtf8(
             QJsonDocument(QJsonObject{{QStringLiteral("type"), QStringLiteral("feedmode")},
-                                      {QStringLiteral("feed"), feed}})
+                                      {QStringLiteral("feed"), feed},
+                                      {QStringLiteral("cut"), cut}})
                 .toJson(QJsonDocument::Compact)));
     });
 

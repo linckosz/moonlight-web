@@ -245,17 +245,19 @@ void applyPolicyToLiveGraph(const InputMsg::Policy& policy)
 }
 
 /// The server's order to the owner's page (server/OwnerFeed.h): watch the
-/// app's shared feed, or an encoder of its own. Through the relay, which
-/// outlives the session (see applyPolicyToLiveGraph), on its own thread.
-void orderFeedModeToLiveGraph(bool feed)
+/// app's shared feed, or an encoder of its own, and whether this stream ends
+/// first (@p cut). Through the relay, which outlives the session (see
+/// applyPolicyToLiveGraph), on its own thread.
+void orderFeedModeToLiveGraph(bool feed, bool cut)
 {
     if (!g_State) return;
-    auto push = [feed](auto* relay) {
+    auto push = [feed, cut](auto* relay) {
         if (!relay) return;
         QMetaObject::invokeMethod(
             relay,
-            [relay, feed]() {
-                if (IMediaEngine* engine = relay->mediaEngine()) emit engine->feedModeOrdered(feed);
+            [relay, feed, cut]() {
+                if (IMediaEngine* engine = relay->mediaEngine())
+                    emit engine->feedModeOrdered(feed, cut);
             },
             Qt::QueuedConnection);
     };
@@ -1622,12 +1624,13 @@ int runStreamWorker(QCoreApplication& app)
                 MicUplink::applyHostState(allowed);
             } else if (cmd == QLatin1String("feedMode")) {
                 // The owner's stream: which one its page should watch
-                // (server/OwnerFeed.h). A boolean or nothing — any other
-                // value is dropped unread.
-                if (const std::optional<bool> feed = OwnerFeed::orderOf(msg)) {
+                // (server/OwnerFeed.h), and whether this stream ends first.
+                // Booleans or nothing — any other value is dropped unread.
+                if (const std::optional<OwnerFeed::FeedOrder> order = OwnerFeed::orderOf(msg)) {
                     qInfo() << "[StreamWorker] the page is told to watch"
-                            << (*feed ? "the shared feed" : "its own encoder");
-                    orderFeedModeToLiveGraph(*feed);
+                            << (order->feed ? "the shared feed" : "its own encoder")
+                            << (order->cut ? "after a cut" : "");
+                    orderFeedModeToLiveGraph(order->feed, order->cut);
                 }
             } else if (cmd == QLatin1String("iceMuxTcp")) {
                 // A TCP connection the server took for this stream on a

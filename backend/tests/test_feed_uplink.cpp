@@ -5,7 +5,8 @@
  * goes up the feed's pipe as records the feed reads whole, never one it would
  * cut the guest for; its watchdog's releases go up too, the long one whole
  * (Release); `alive` at most once a second while its page beats; the feed's
- * `info` says which host it streams, and a guest of the other kind is told.
+ * `info` says which host it streams, and a guest of the other kind is told;
+ * a GameStream host's feed is first waited for longer.
  */
 #include "test_framework.h"
 
@@ -125,6 +126,14 @@ void run_feed_uplink_tests()
         const QJsonObject native = feedinfo::toJson(n, VIDEO_FORMAT_H264, QString(), QString());
         CHECK(!feedinfo::isGameStream(native));
         CHECK(!feedinfo::penOf(native));
+    }
+
+    SECTION("Feed subscriber — a GameStream host's feed is first waited for longer (the owner's "
+            "cut, then its session), both under the page's 25 s");
+    {
+        CHECK_EQ(FeedSubscriber::firstInfoMs(false), 8000);
+        CHECK_EQ(FeedSubscriber::firstInfoMs(true), 20000);
+        CHECK(FeedSubscriber::firstInfoMs(true) < 25000);
     }
 
     SECTION("Feed uplink — each input goes up as the record GameStream's wire would carry");

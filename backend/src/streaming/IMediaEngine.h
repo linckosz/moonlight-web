@@ -559,9 +559,10 @@ signals:
     void sharedFeedCodecChanged(QString codec);
 
     /// The server's order to the owner's page (server/OwnerFeed.h): watch the
-    /// app's shared feed (@p feed true) or an encoder of its own. A boolean and
+    /// app's shared feed (@p feed true) or an encoder of its own; with @p cut,
+    /// this stream ends first (the host takes one session). Two booleans and
     /// nothing else; the page switches the way it switches quality.
-    void feedModeOrdered(bool feed);
+    void feedModeOrdered(bool feed, bool cut);
 
 protected:
     /// Written once by the session thread at stream start, read on every

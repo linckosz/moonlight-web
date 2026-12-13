@@ -4149,6 +4149,9 @@ export const MoonlightApp = {
         // Suppress it on transport relaunches (congestion degradation / fallback
         // chain / codec fallback) so it doesn't re-pop on every degrade step.
         this.streamView._suppressShortcutsSlide = suppressShortcuts;
+        // Which stream it shows, as the host answered (a boolean): the shared
+        // feed after a cut, or its own encoder.
+        this.streamView._fedLeg = result.fed === true;
 
         this._wireLiveView(this.streamView);
         this._armUpgradeTimer();
@@ -4859,7 +4862,7 @@ export const MoonlightApp = {
         sv.onLinkStall = () => this._onLiveLinkStall(sv);
         // onFeedMode: the host's word, while this app is shared, on which
         // stream to watch (_onFeedMode).
-        sv.onFeedMode = (feed) => this._onFeedMode(feed);
+        sv.onFeedMode = (feed, cut) => this._onFeedMode(feed, cut);
         // onCongestion: sustained congestion detected mid-stream → relaunch with
         // a degraded session-only profile (bitrate −30% steps, resolution rungs,
         // media transport, 60 fps cap). See _onStreamCongested().
@@ -5946,14 +5949,27 @@ export const MoonlightApp = {
      * switch, with no cut: the new leg takes over on its first picture. Not a
      * quality change, so a share does not pin it; and one that fails leaves
      * the live stream as it is — the host asks again later.
+     *
+     * With @p cut, the host takes one session: this stream ends first, and the
+     * same app starts again the way a quality change does there (the relaunch
+     * under its loader and frozen picture), onto the shared feed. Only ever
+     * toward the feed: the owner stays on it until it stops.
      * @param {boolean} feed
+     * @param {boolean} [cut]
      */
-    _onFeedMode(feed) {
+    _onFeedMode(feed, cut = false) {
         const live = this.streamView;
         if (!live || !live._firstFrameRendered) return;
         if (feed === (live._fedLeg === true)) return;
         if (this._standbyView || this._standbyLaunching) return;
-        if (this._plainHttpTv || this._dualSupported === false) return;
+        if (this._plainHttpTv) return;
+        if (cut === true) {
+            if (!feed || this._relaunching) return;
+            console.log('[MW] The host asks for the shared feed, after a cut');
+            this._relaunchTransport(this._transportIndex || 0);
+            return;
+        }
+        if (this._dualSupported === false) return;
         console.log('[MW] The host asks for the', feed ? 'shared feed' : 'own encoder');
         this._seamlessRelaunch(this._transportIndex || 0, { feedSwitch: true });
     },

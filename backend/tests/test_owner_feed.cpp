@@ -5,8 +5,11 @@
  * at once with a guest, back on its own encoder 30 s after the last, one
  * switch per 2 minutes; a standby rides the feed only as the owner's own
  * seamless successor, on this network — on a GameStream host, only where it
- * takes a second session, onto that app's feed there; the order is a
- * boolean, to the owner's live slot only.
+ * takes a second session, onto that app's feed there; the order is two
+ * booleans, to the owner's live slot only. On a GameStream host of one
+ * session, the owner's stream is cut, only toward the feed and only one that
+ * can ride after it; its next start rides the feed on a ticket only its own
+ * owner and device can use, once, within 12 s.
  */
 #include "test_framework.h"
 #include "server/IdleSweep.h"
@@ -283,24 +286,227 @@ void testTheOrderGoesToTheOwnerSlotOnly()
     CHECK(OwnerFeed::liveLeg(fed, kHost, 7) == std::optional<Leg>(Leg::Feed));
 }
 
-void testTheOrderIsABoolean()
+void testTheOrderIsTwoBooleans()
 {
-    SECTION("owner feed: the order line carries the boolean and nothing else; the worker reads "
-            "a boolean or nothing");
+    SECTION("owner feed: the order line carries the two booleans and nothing else; the worker "
+            "reads booleans or nothing, cut false when absent");
+    using Order = OwnerFeed::FeedOrder;
     const QJsonObject on = OwnerFeed::order(true);
-    CHECK(on.size() == 2);
+    CHECK(on.size() == 3);
     CHECK_EQ(on.value(QStringLiteral("cmd")).toString(), QStringLiteral("feedMode"));
     CHECK(on.value(QStringLiteral("feed")).isBool());
-    CHECK(OwnerFeed::orderOf(on) == std::optional<bool>(true));
-    CHECK(OwnerFeed::orderOf(OwnerFeed::order(false)) == std::optional<bool>(false));
+    CHECK(on.value(QStringLiteral("cut")).isBool());
+    CHECK(OwnerFeed::orderOf(on) == std::optional<Order>(Order{true, false}));
+    CHECK(OwnerFeed::orderOf(OwnerFeed::order(false)) == std::optional<Order>(Order{false, false}));
+    const QJsonObject cut = OwnerFeed::order(true, true);
+    CHECK(cut.size() == 3);
+    CHECK(OwnerFeed::orderOf(cut) == std::optional<Order>(Order{true, true}));
     const auto line = [](const char* json) {
         return QJsonDocument::fromJson(QByteArray(json)).object();
     };
+    // An older server's line: no cut.
+    CHECK(OwnerFeed::orderOf(line(R"({"cmd":"feedMode","feed":true})")) ==
+          std::optional<Order>(Order{true, false}));
     CHECK(!OwnerFeed::orderOf(line(R"({"cmd":"feedMode","feed":"true"})")).has_value());
     CHECK(!OwnerFeed::orderOf(line(R"({"cmd":"feedMode","feed":1})")).has_value());
     CHECK(!OwnerFeed::orderOf(line(R"({"cmd":"feedMode"})")).has_value());
     CHECK(!OwnerFeed::orderOf(line(R"({"cmd":"feedmode","feed":true})")).has_value());
     CHECK(!OwnerFeed::orderOf(line(R"({"cmd":"quit","feed":true})")).has_value());
+    CHECK(!OwnerFeed::orderOf(line(R"({"cmd":"feedMode","feed":true,"cut":"true"})")).has_value());
+    CHECK(!OwnerFeed::orderOf(line(R"({"cmd":"feedMode","feed":true,"cut":1})")).has_value());
+    CHECK(!OwnerFeed::orderOf(line(R"({"cmd":"feedMode","feed":true,"cut":null})")).has_value());
+}
+
+void testTheCutGoesToTheFeedOnly()
+{
+    SECTION("owner feed: on a host of one session the cut goes to the feed only, once per "
+            "window, and the way back is never ordered nor spends the window");
+    OwnerFeed::Switch sw;
+    // No guest: nothing.
+    CHECK(!sw.dueToFeed(0, Leg::Direct).has_value());
+    sw.guests(1, 10 * kSecond);
+    CHECK(sw.dueToFeed(10 * kSecond, Leg::Direct) == std::optional<Leg>(Leg::Feed));
+    // Told once.
+    CHECK(!sw.dueToFeed(11 * kSecond, Leg::Direct).has_value());
+    // Between two legs, or no owner stream: nothing.
+    CHECK(!sw.dueToFeed(12 * kSecond, std::nullopt).has_value());
+    // On the feed, the last guest gone long ago: it stays there.
+    sw.guests(0, 150 * kSecond);
+    CHECK(sw.wanted(181 * kSecond) == Leg::Direct);
+    CHECK(!sw.dueToFeed(181 * kSecond, Leg::Feed).has_value());
+    // The owner back on its own encoder (a start after the ticket's time), a
+    // guest again past the first order's window but within 2 minutes of the
+    // way back: cut at once — the way back spent nothing.
+    sw.guests(1, 200 * kSecond);
+    CHECK(!sw.dueToFeed(200 * kSecond, Leg::Feed).has_value());
+    CHECK(sw.dueToFeed(200 * kSecond, Leg::Direct) == std::optional<Leg>(Leg::Feed));
+    // Within the window of that order: held back until its end.
+    OwnerFeed::Switch soon;
+    soon.guests(1, 0);
+    CHECK(soon.dueToFeed(0, Leg::Direct).has_value());
+    CHECK(!soon.dueToFeed(60 * kSecond, Leg::Direct).has_value());
+    CHECK(soon.dueToFeed(SharedStream::kRestartWindowMs, Leg::Direct) ==
+          std::optional<Leg>(Leg::Feed));
+}
+
+void testTheFeedWaitsForACutThatCanRide()
+{
+    SECTION("owner feed: the feed waits for the owner's cut only on a host of one session, and "
+            "only for a stream that can ride after it");
+    using OwnerFeed::DirectLeg;
+    using OwnerFeed::Way;
+    const DirectLeg rides{true, true, false};
+    const DirectLeg internet{true, false, false};
+    const DirectLeg tv{true, true, true};
+    const DirectLeg gone{false, false, false};
+    CHECK(OwnerFeed::ridesAfterCut(rides));
+    CHECK(!OwnerFeed::ridesAfterCut(internet));
+    CHECK(!OwnerFeed::ridesAfterCut(tv));
+    CHECK(!OwnerFeed::ridesAfterCut(gone));
+    CHECK(OwnerFeed::holdsForCut(Way::Cut, {rides}));
+    // Two sessions, or no feed at all: never held.
+    CHECK(!OwnerFeed::holdsForCut(Way::Seamless, {rides}));
+    CHECK(!OwnerFeed::holdsForCut(Way::None, {rides}));
+    // The slot's network unknown or elsewhere, or a TV: no hold, and no cut.
+    CHECK(!OwnerFeed::holdsForCut(Way::Cut, {internet}));
+    CHECK(!OwnerFeed::holdsForCut(Way::Cut, {tv}));
+    CHECK(!OwnerFeed::holdsForCut(Way::Cut, {rides, tv}));
+    CHECK(!OwnerFeed::holdsForCut(Way::Cut, {DirectLeg{}}));
+    // No owner stream: nothing to wait for.
+    CHECK(!OwnerFeed::holdsForCut(Way::Cut, {}));
+    CHECK(!OwnerFeed::holdsForCut(Way::Cut, {gone}));
+    // A stream on its way out holds the host's session until its worker goes.
+    CHECK(OwnerFeed::holdsForCut(Way::Cut, {}, 1));
+    CHECK(!OwnerFeed::holdsForCut(Way::Cut, {tv}, 1));
+    CHECK(!OwnerFeed::holdsForCut(Way::Seamless, {}, 1));
+}
+
+/// The owner's start after its cut, on slot 0, from the device that ran on
+/// slot 1 (its twin).
+OwnerFeed::RelaunchAsk relaunchAsk()
+{
+    return {true, true, false, 0, session("alice"), kDevice0, kHost, 7, QStringLiteral("dev-a")};
+}
+
+void testTheTicketIsTheOwnersOnly()
+{
+    SECTION("owner feed: a ticket rides only the same owner, from the same authenticated device "
+            "and page, on this network, through the gate, before it lapses, once");
+    const qint64 t0 = 1000 * kSecond;
+    const auto ticket = [t0]() {
+        OwnerFeed::Relaunch r;
+        r.left(1, session("alice"), QStringLiteral("dev-a"), kDevice1, kHost, 7, t0);
+        return r;
+    };
+    {
+        OwnerFeed::Relaunch r = ticket();
+        CHECK_EQ(r.usable(t0), 1);
+        // Its own page's id for slot 0: the twin of slot 1's.
+        CHECK(r.takes(relaunchAsk(), t0 + 2 * kSecond));
+        // Used once: a second start goes direct.
+        CHECK(!r.takes(relaunchAsk(), t0 + 3 * kSecond));
+        CHECK_EQ(r.usable(t0 + 3 * kSecond), 0);
+    }
+    {
+        // The very device id of the leg that ended.
+        OwnerFeed::Relaunch r = ticket();
+        OwnerFeed::RelaunchAsk same = relaunchAsk();
+        same.slot = 1;
+        same.device = kDevice1;
+        CHECK(r.takes(same, t0));
+    }
+    const auto refused = [&](const OwnerFeed::RelaunchAsk& a, qint64 at) {
+        OwnerFeed::Relaunch r = ticket();
+        return !r.takes(a, at);
+    };
+    OwnerFeed::RelaunchAsk a = relaunchAsk();
+    a.sessionToken = QStringLiteral("dev-b");
+    CHECK(refused(a, t0)); // another authenticated device
+    a = relaunchAsk();
+    a.sessionToken.clear();
+    CHECK(refused(a, t0)); // localhost: no device to match
+    a = relaunchAsk();
+    a.device = QStringLiteral("FEDCBA9876543210");
+    CHECK(refused(a, t0)); // another page of the same account
+    a = relaunchAsk();
+    a.device.clear();
+    CHECK(refused(a, t0));
+    a = relaunchAsk();
+    a.requester = session("mallory");
+    CHECK(refused(a, t0)); // another owner
+    a.requester = StreamOwner{};
+    CHECK(refused(a, t0)); // nobody known
+    a = relaunchAsk();
+    a.hostUuid = QStringLiteral("host-2");
+    CHECK(refused(a, t0));
+    a = relaunchAsk();
+    a.appId = 8;
+    CHECK(refused(a, t0));
+    a = relaunchAsk();
+    a.slot = 2;
+    CHECK(refused(a, t0)); // a guest's seat
+    a.slot = -1;
+    CHECK(refused(a, t0));
+    a = relaunchAsk();
+    a.fromThisLan = false;
+    CHECK(refused(a, t0)); // from the Internet
+    a = relaunchAsk();
+    a.passedGate = false;
+    CHECK(refused(a, t0)); // the gate did not let it through
+    a = relaunchAsk();
+    a.plainHttp = true;
+    CHECK(refused(a, t0)); // a TV on plain HTTP
+    // Lapsed: 12 s after the end.
+    CHECK(refused(relaunchAsk(), t0 + OwnerFeed::Relaunch::kTicketMs));
+    CHECK(!refused(relaunchAsk(), t0 + OwnerFeed::Relaunch::kTicketMs - 1));
+}
+
+void testTheTicketsLifecycle()
+{
+    SECTION("owner feed: one ticket per owner slot, host and app, the newer replacing; none for "
+            "a guest's seat or localhost; all gone with the share or the owner's stop");
+    const qint64 t0 = 1000 * kSecond;
+    OwnerFeed::Relaunch r;
+    // Nothing for a guest's seat, no device, or no authenticated device.
+    r.left(2, session("alice"), QStringLiteral("dev-a"), kDevice0, kHost, 7, t0);
+    r.left(0, session("alice"), QString(), kDevice0, kHost, 7, t0);
+    r.left(0, session("alice"), QStringLiteral("dev-a"), QString(), kHost, 7, t0);
+    r.left(0, session("alice"), QStringLiteral("dev-a"), kDevice0, QString(), 7, t0);
+    CHECK_EQ(r.usable(t0), 0);
+    // The newer replaces the older on the same slot, host and app: one, from
+    // the newer end.
+    r.left(0, session("alice"), QStringLiteral("dev-a"), kDevice0, kHost, 7, t0);
+    r.left(0, session("alice"), QStringLiteral("dev-a"), kDevice0, kHost, 7, t0 + 10 * kSecond);
+    CHECK_EQ(r.usable(t0 + 10 * kSecond), 1);
+    CHECK_EQ(r.usable(t0 + OwnerFeed::Relaunch::kTicketMs + 5 * kSecond), 1);
+    // Another slot is its own.
+    r.left(1, session("alice"), QStringLiteral("dev-a"), kDevice1, kHost, 7, t0 + 10 * kSecond);
+    CHECK_EQ(r.usable(t0 + 10 * kSecond), 2);
+    // Each ticket rides one start; the next start goes direct.
+    CHECK(r.takes(relaunchAsk(), t0 + 11 * kSecond));
+    CHECK(r.takes(relaunchAsk(), t0 + 11 * kSecond));
+    CHECK(!r.takes(relaunchAsk(), t0 + 11 * kSecond));
+    // The share reset, or the owner's stop: every ticket goes.
+    r.left(0, session("alice"), QStringLiteral("dev-a"), kDevice0, kHost, 7, t0 + 20 * kSecond);
+    CHECK_EQ(r.usable(t0 + 20 * kSecond), 1);
+    r.clear();
+    CHECK_EQ(r.usable(t0 + 20 * kSecond), 0);
+    CHECK(!r.takes(relaunchAsk(), t0 + 20 * kSecond));
+}
+
+void testTheFeedTookThePlace()
+{
+    SECTION("owner feed: an owner's direct stream ending within 3 s of its app's feed session "
+            "coming up keeps the host to one session; nothing else does");
+    CHECK(OwnerFeed::feedTookThePlace(false, 0, 0));
+    CHECK(OwnerFeed::feedTookThePlace(false, 1, 2999));
+    CHECK(!OwnerFeed::feedTookThePlace(false, 0, OwnerFeed::kTakeOverWindowMs));
+    // No feed session up.
+    CHECK(!OwnerFeed::feedTookThePlace(false, 0, -1));
+    // A leg on the feed, or a guest's seat.
+    CHECK(!OwnerFeed::feedTookThePlace(true, 0, 500));
+    CHECK(!OwnerFeed::feedTookThePlace(false, 2, 500));
+    CHECK(!OwnerFeed::feedTookThePlace(false, -1, 500));
 }
 
 void testOwnerGoneGuestsIdleEnd()
@@ -415,7 +621,12 @@ void run_owner_feed_tests()
     testMayRideOnAGameStreamHost();
     testPairedDevice();
     testTheOrderGoesToTheOwnerSlotOnly();
-    testTheOrderIsABoolean();
+    testTheOrderIsTwoBooleans();
+    testTheCutGoesToTheFeedOnly();
+    testTheFeedWaitsForACutThatCanRide();
+    testTheTicketIsTheOwnersOnly();
+    testTheTicketsLifecycle();
+    testTheFeedTookThePlace();
     testOwnerGoneGuestsIdleEnd();
     testOwnerGoneGuestsIdleEndOnAGameStreamHost();
     testRidersGiveTheirPlaceBack();

@@ -582,8 +582,10 @@ void NativeMediaEngine::startSubscriber(const StartParams& params)
     QJsonObject info;
     QString why;
     // The feed may be starting at this very moment (the first guest's join is
-    // what launches it): its pipe gets a few seconds to answer.
-    if (!m_Subscriber->start(8000, &info, &why) || !takeFeedInfo(info)) {
+    // what launches it): its pipe gets a few seconds to answer, a GameStream
+    // host's longer (FeedSubscriber::firstInfoMs).
+    if (!m_Subscriber->start(FeedSubscriber::firstInfoMs(params.feedInputUplink), &info, &why) ||
+        !takeFeedInfo(info)) {
         if (why.isEmpty()) why = QStringLiteral("the feed described no session");
         qWarning() << "[NativeMediaEngine] cannot join the guests' shared feed:" << why;
         m_Subscriber.reset();
