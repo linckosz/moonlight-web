@@ -1538,9 +1538,9 @@
             "someone": "Biri",
             "stopped": "%1 bu ekranın yayınını durdurdu",
             "streamed": "%1 bu ekranı saat %2 ile %3 arasında yayınladı",
-            "httpSince": "Güvenlik uyarısı: %1, %2 saatinden beri bu ekranı şifresiz HTTP üzerinden yayınlıyor",
+            "httpSince": "Güvenlik uyarısı: %1, %2 itibarıyla bu ekranı şifresiz HTTP üzerinden yayınlıyor",
             "httpStarted": "Güvenlik uyarısı: %1, bu ekranı şifresiz HTTP üzerinden yayınlamaya başladı",
-            "since": "%1, %2 saatinden beri bu ekranı yayınlıyor",
+            "since": "%1, %2 itibarıyla bu ekranı yayınlıyor",
             "started": "%1 bu ekranı yayınlamaya başladı",
             "disconnect": "%1 bağlantısını kes",
             "disconnectHttpAddress": "%1 bağlantısını kes (%2, şifresiz HTTP)",
@@ -1549,7 +1549,7 @@
             "httpMany": "Güvenlik uyarısı: %1 şifresiz HTTP üzerinden yayın yapıyor",
             "httpCount": "Güvenlik uyarısı: şifresiz HTTP üzerinden yayın yapan cihazlar: %1",
             "viewerSpan": "%1, saat %2 ile %3 arası",
-            "viewerSince": "%1, %2 saatinden beri"
+            "viewerSince": "%1, %2 itibarıyla"
         },
         "launch": {
             "refused": "MoonlightWeb başlamadı: başka bir program yerel kanalını tutuyor. Bu bilgisayarı yeniden başlatın; tekrar olursa yöneticisine bildirin.",

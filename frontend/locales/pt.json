@@ -1538,9 +1538,9 @@
             "someone": "Alguém",
             "stopped": "%1 parou de transmitir esta tela",
             "streamed": "%1 transmitiu esta tela das %2 às %3",
-            "httpSince": "Aviso de segurança: %1 está transmitindo esta tela por HTTP sem criptografia desde as %2",
+            "httpSince": "Aviso de segurança: %1 está transmitindo esta tela por HTTP sem criptografia desde %2",
             "httpStarted": "Aviso de segurança: %1 começou a transmitir esta tela por HTTP sem criptografia",
-            "since": "%1 está transmitindo esta tela desde as %2",
+            "since": "%1 está transmitindo esta tela desde %2",
             "started": "%1 começou a transmitir esta tela",
             "disconnect": "Desconectar %1",
             "disconnectHttpAddress": "Desconectar %1 (%2, HTTP sem criptografia)",
@@ -1549,7 +1549,7 @@
             "httpMany": "Aviso de segurança: %1 estão transmitindo por HTTP sem criptografia",
             "httpCount": "Aviso de segurança: dispositivos transmitindo por HTTP sem criptografia: %1",
             "viewerSpan": "%1, das %2 às %3",
-            "viewerSince": "%1, desde as %2"
+            "viewerSince": "%1, desde %2"
         },
         "launch": {
             "refused": "O MoonlightWeb não foi iniciado: outro programa está ocupando o canal local dele. Reinicie este PC; se acontecer de novo, avise o administrador dele.",
