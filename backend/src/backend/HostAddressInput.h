@@ -29,8 +29,7 @@ struct HostAddressInput
     quint16 port = 0;
 };
 
-namespace HostAddressInputDetail
-{
+namespace HostAddressInputDetail {
 // 1 to 5 ASCII digits, 1 to 65535. No sign, no space.
 inline bool parsePort(const QString& text, quint16& port)
 {
@@ -66,8 +65,8 @@ inline HostAddressInput parseHostAddressInput(const QString& input, quint16 defa
     if (text.isEmpty() || text.size() > 255) return result;
     for (const QChar c : text) {
         if (c.isSpace() || c.category() == QChar::Other_Control ||
-            c.category() == QChar::Other_Format || c == QLatin1Char('/') ||
-            c == QLatin1Char('@') || c == QLatin1Char('?') || c == QLatin1Char('#')) {
+            c.category() == QChar::Other_Format || c == QLatin1Char('/') || c == QLatin1Char('@') ||
+            c == QLatin1Char('?') || c == QLatin1Char('#')) {
             return result;
         }
     }

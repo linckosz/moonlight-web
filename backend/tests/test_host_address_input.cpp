@@ -11,8 +11,7 @@
 
 #include "../src/backend/HostAddressInput.h"
 
-namespace
-{
+namespace {
 bool parsesTo(const QString& text, const QString& host, quint16 port)
 {
     const HostAddressInput r = parseHostAddressInput(text, 47989);
