@@ -887,6 +887,10 @@ if(MW_BUILD_TESTS)
         tests/test_multi_session_end.cpp
         tests/test_shared_stream.cpp
         tests/test_owner_feed.cpp
+        # A subscriber's input on the feed's pipe: read whole, within its
+        # ranges and its rights, or its sender closed alone.
+        tests/test_feed_input.cpp
+        src/streaming/FeedPublisher.cpp
         tests/test_idle_sweep.cpp
         # The guard on the ViGEmBus install notice: header-only pure logic, so
         # it verifies here without a driver, a network or the native module.
@@ -956,7 +960,7 @@ if(MW_BUILD_TESTS)
         src/common/PrivilegedPlace.cpp
     )
     set_target_properties(mw-security-tests PROPERTIES AUTOMOC ON)
-    target_include_directories(mw-security-tests PRIVATE src tests)
+    target_include_directories(mw-security-tests PRIVATE src tests native-host/include)
     # The driver packages the installer bundles, re-hashed against their pins.
     target_compile_definitions(mw-security-tests PRIVATE
         MW_INSTALLER_DRIVERS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/installer/drivers")

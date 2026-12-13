@@ -22,6 +22,8 @@
 #include <QObject>
 #include <QString>
 
+#include "mw/native/FeedInput.h"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -68,7 +70,17 @@ bool sameToken(const QByteArray& a, const QByteArray& b);
  * tokens are never logged. The pipe is also created for this user only
  * (QLocalServer::UserAccessOption): the subscribers are launched in the same
  * context as the feed — the service's SYSTEM, an elevated task, or a plain
- * child — precisely so that this holds.
+ * child — precisely so that this holds. A token lets in one subscriber at a
+ * time: a hello with a token whose subscriber is still in is refused too.
+ *
+ * ── What a subscriber may send ──────────────────────────────────────────────
+ *
+ * Its hello; then the controls idr, link and bye, of at most
+ * kMaxControlFromSubscriber bytes; and, as its rights allow, its inputs
+ * (Kind::Input, FeedInput.h). Any picture, sound, other control or malformed
+ * input closes it, and it alone. Its inputs are held to an InputBucket: past
+ * it, it is closed too. An input its rights do not allow is dropped and
+ * counted, and it stays.
  *
  * ── Never waiting for a guest ───────────────────────────────────────────────
  *
@@ -139,7 +151,17 @@ public:
     /// The slot @p slot may come in with @p token (feedpipe::newToken()). A
     /// slot holds one token: a new one replaces the old, and whoever came in
     /// with the old is closed. Any thread, before start() too.
-    void grant(int slot, const QByteArray& token);
+    ///
+    /// @p rights is what its subscriber may send up the pipe (FeedInput.h):
+    /// given here, by the server, and never by the subscriber. Watch by
+    /// default: a subscriber whose own worker presses its input sends none.
+    /// The same token with other rights changes only the rights (setRights).
+    void grant(int slot, const QByteArray& token,
+               mw::native::feed::Rights rights = mw::native::feed::Rights::Watch);
+    /// What the subscriber of @p slot may send from now on. Lower than before:
+    /// rightsLowered() is emitted for it, for the feed to let go of what it
+    /// holds for it. Any thread; a slot with no token is ignored.
+    void setRights(int slot, mw::native::feed::Rights rights);
     /// The slot @p slot leaves: its token lets nobody in any more, and the
     /// subscribers that came in with it are closed. Any thread.
     void revoke(int slot);
@@ -148,6 +170,18 @@ public:
     int subscribers() const { return m_Subscribers.load(std::memory_order_acquire); }
     /// Pictures dropped for subscribers whose pipe fell behind, since start.
     int64_t dropped() const { return m_Dropped.load(std::memory_order_relaxed); }
+    /// Inputs dropped because their subscriber's rights do not allow them.
+    int64_t inputsRefused() const { return m_InputsRefused.load(std::memory_order_relaxed); }
+
+    /// A control message for the subscriber @p id alone (what its own pad
+    /// is told: rumble and the like). Any thread; never dropped; ignored once
+    /// that subscriber has gone.
+    void publishTo(int id, const QJsonObject& message);
+
+    /// The largest control message a subscriber may send (idr, link, bye are
+    /// a few dozen bytes); a header announcing more cuts it at once, before
+    /// its payload is read.
+    static constexpr uint32_t kMaxControlFromSubscriber = 4096;
 
 signals:
     /// A subscriber is in. @p slot is its token's (the guest's slot on the
@@ -157,6 +191,14 @@ signals:
     void subscriberLeft(int id, int slot);
     /// A control message from a subscriber that is in: idr, link, bye.
     void controlReceived(int id, const QJsonObject& message);
+    /// An input from a subscriber that is in, read whole and within its ranges,
+    /// and allowed by its rights. Emitted on the pipe's own thread, and meant
+    /// for a direct connection: the order of a subscriber's inputs is theirs.
+    /// @p slot is its token's.
+    void inputReceived(int id, int slot, const mw::native::feed::InputRecord& input);
+    /// The rights of subscriber @p id went down: what the feed holds for it
+    /// (keys, buttons, pads) is to be let go of. Emitted on the pipe's thread.
+    void rightsLowered(int id, int slot);
 
 private:
     class Server;
@@ -164,14 +206,23 @@ private:
 
     /// The slot whose token @p token is, or -1. Every token held is compared,
     /// in constant time and to the end, whichever matches.
-    int slotOf(const QByteArray& token) const;
+    int slotOf(const QByteArray& token, mw::native::feed::Rights* rights = nullptr) const;
+
+    struct Grant
+    {
+        QByteArray token;
+        mw::native::feed::Rights rights = mw::native::feed::Rights::Watch;
+    };
 
     QString m_Name;
     /// slot → its token, under m_TokenMutex.
     mutable std::mutex m_TokenMutex;
-    std::map<int, QByteArray> m_Tokens;
+    std::map<int, Grant> m_Tokens;
     QThread* m_Thread = nullptr;
     Server* m_Server = nullptr; ///< lives on m_Thread
     std::atomic<int> m_Subscribers{0};
     std::atomic<int64_t> m_Dropped{0};
+    std::atomic<int64_t> m_InputsRefused{0};
 };
+
+Q_DECLARE_METATYPE(mw::native::feed::InputRecord)

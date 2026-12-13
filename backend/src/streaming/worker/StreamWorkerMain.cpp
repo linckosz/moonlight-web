@@ -401,6 +401,15 @@ void teardownAndExit(int notify /*0=none, 1=takenOver, 2=revoked, 3=sessionEnded
                    });
 }
 
+/// A slot's rights on the feed's pipe, as the server writes them: "pad" or
+/// "full"; anything else, a missing word included, is "watch".
+mw::native::feed::Rights feedRights(const QString& word)
+{
+    if (word == QLatin1String("full")) return mw::native::feed::Rights::Full;
+    if (word == QLatin1String("pad")) return mw::native::feed::Rights::Pad;
+    return mw::native::feed::Rights::Watch;
+}
+
 /// The guests' shared feed (plan « flux commun des invités »): a worker with no
 /// browser of its own. It captures the owner's display once, encodes it once
 /// for every guest of this native host, and publishes each frame on a local
@@ -422,11 +431,21 @@ int runFeedWorker(const QJsonObject& cfg)
     auto* publisher = new FeedPublisher(cfg["feedPipe"].toString(), qApp);
     // The slots on the feed as it starts, each with its own token; later ones
     // come and go on stdin (grant, revoke). Never logged.
+    // A slot's token is a string (it sends no input up the pipe), or
+    // {token, rights} with what it may send (feedRights). The rights come from
+    // the server alone: never from what a subscriber says.
     const QJsonObject tokens = cfg["feedTokens"].toObject();
     for (auto it = tokens.begin(); it != tokens.end(); ++it) {
         bool ok = false;
         const int slot = it.key().toInt(&ok);
-        if (ok) publisher->grant(slot, it.value().toString().toLatin1());
+        if (!ok) continue;
+        if (it.value().isObject()) {
+            const QJsonObject grant = it.value().toObject();
+            publisher->grant(slot, grant["token"].toString().toLatin1(),
+                             feedRights(grant["rights"].toString()));
+        } else {
+            publisher->grant(slot, it.value().toString().toLatin1());
+        }
     }
     if (!publisher->start(&why)) {
         emitEvent({{QStringLiteral("event"), QStringLiteral("response")},
@@ -573,14 +592,23 @@ int runFeedWorker(const QJsonObject& cfg)
                 const int slot = msg["slot"].toInt(-1);
                 const QByteArray token = msg["token"].toString().toLatin1();
                 const bool grant = cmd == QLatin1String("grant");
+                const mw::native::feed::Rights rights = feedRights(msg["rights"].toString());
                 QMetaObject::invokeMethod(
                     qApp,
-                    [publisher, slot, token, grant]() {
+                    [publisher, slot, token, grant, rights]() {
                         if (grant)
-                            publisher->grant(slot, token);
+                            publisher->grant(slot, token, rights);
                         else
                             publisher->revoke(slot);
                     },
+                    Qt::QueuedConnection);
+            } else if (cmd == QLatin1String("rights")) {
+                // What a slot's subscriber may send from now on (its level
+                // on the share board changed).
+                const int slot = msg["slot"].toInt(-1);
+                const mw::native::feed::Rights rights = feedRights(msg["rights"].toString());
+                QMetaObject::invokeMethod(
+                    qApp, [publisher, slot, rights]() { publisher->setRights(slot, rights); },
                     Qt::QueuedConnection);
             } else if (cmd == QLatin1String("codec")) {
                 // A guest arrived whose browser decodes no HEVC: the feed goes

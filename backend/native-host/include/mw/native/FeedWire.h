@@ -33,7 +33,8 @@
 //  its own (the "feed"); each guest's worker only carries it to its browser. The
 //  feed reaches them over a local pipe (a named pipe on Windows, a Unix socket
 //  elsewhere), and this is what travels on it: a fixed header, then a payload —
-//  the encoder's bitstream, or a control message in JSON.
+//  the encoder's bitstream, a control message in JSON, or (the other way) a
+//  subscriber's input (FeedInput.h).
 //
 //  The header keeps the frame's own stamps (EncodedFrame: present, capture,
 //  conversion, encode), so a guest's per-frame latency and its overlay's stages
@@ -47,7 +48,7 @@ namespace mw::native::feed {
 
 /// "MWF1", read as a little-endian word.
 constexpr uint32_t kMagic = 0x3146574Du;
-constexpr uint16_t kVersion = 2;
+constexpr uint16_t kVersion = 3;
 
 /// Fixed, and a multiple of 8 so the stamps sit aligned in a copy.
 constexpr size_t kHeaderSize = 64;
@@ -77,7 +78,14 @@ enum class Kind : uint8_t
     /// One Opus packet of the host's sound, the same for every guest of the
     /// feed: 1 to kMaxAudioPayload bytes, its frame size in the header.
     Audio = 3,
+    /// One input of a subscriber, for the feed to replay in its session with
+    /// the host (FeedInput.h): 1 to kMaxInputPayload bytes. Only ever from a
+    /// subscriber to the feed.
+    Input = 4,
 };
+
+/// The largest Input payload either end accepts (FeedInput.h's own bound).
+constexpr uint32_t kMaxInputWirePayload = 65;
 
 struct Header
 {
@@ -184,7 +192,7 @@ inline Parse decodeHeader(const uint8_t* data, size_t size, Header& out, std::st
     if (get16(data + 4) != kVersion) return bad("another version of the feed's wire");
     const uint8_t kind = data[6];
     if (kind != static_cast<uint8_t>(Kind::Frame) && kind != static_cast<uint8_t>(Kind::Control) &&
-        kind != static_cast<uint8_t>(Kind::Audio))
+        kind != static_cast<uint8_t>(Kind::Audio) && kind != static_cast<uint8_t>(Kind::Input))
         return bad("an unknown kind of message");
     if (data[7] & ~1u) return bad("unknown flags");
     const uint32_t size32 = get32(data + 8);
@@ -199,6 +207,10 @@ inline Parse decodeHeader(const uint8_t* data, size_t size, Header& out, std::st
         if (h.keyframe) return bad("an audio packet marked keyframe");
         if (size32 == 0 || size32 > kMaxAudioPayload) return bad("an audio packet of no Opus size");
         if (!isAudioFrameSamples(h.frameNumber)) return bad("an audio frame of no known size");
+    }
+    if (h.kind == Kind::Input) {
+        if (h.keyframe) return bad("an input marked keyframe");
+        if (size32 == 0 || size32 > kMaxInputWirePayload) return bad("an input of no input size");
     }
     h.presentUs = get64(data + 16);
     h.capturedUs = get64(data + 24);

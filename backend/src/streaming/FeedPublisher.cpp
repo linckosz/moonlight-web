@@ -35,6 +35,9 @@
 
 namespace feed = mw::native::feed;
 
+static_assert(feed::kMaxInputPayload == feed::kMaxInputWirePayload,
+              "the wire's bound on an input is the codec's own");
+
 namespace {
 
 int64_t steadyNowUs()
@@ -162,6 +165,9 @@ private:
         QPointer<QLocalSocket> socket;
         bool in = false;
         int slot = -1;
+        /// Its token's, as the server gave them; never its own word.
+        feed::Rights rights = feed::Rights::Watch;
+        feed::InputBucket bucket;
         QByteArray inbox;
     };
 
@@ -207,12 +213,29 @@ private:
                 drop(id, QStringLiteral("unreadable message: ") + QString::fromStdString(why));
                 return;
             }
+            // Pictures and sound only ever go the other way; before its hello,
+            // a subscriber sends nothing but that hello. Refused on the header
+            // alone, before a payload is waited for.
+            if (h.kind == feed::Kind::Frame || h.kind == feed::Kind::Audio) {
+                drop(id, QStringLiteral("a subscriber sent a picture or sound"));
+                return;
+            }
+            if (h.kind == feed::Kind::Input && !it->second.in) {
+                drop(id, QStringLiteral("refused: no valid hello"));
+                return;
+            }
+            if (h.kind == feed::Kind::Control && h.payloadSize > kMaxControlFromSubscriber) {
+                drop(id, QStringLiteral("a control message larger than any it may send"));
+                return;
+            }
             const qsizetype whole = static_cast<qsizetype>(feed::kHeaderSize + h.payloadSize);
             if (inbox.size() < whole) return;
-            // Pictures only ever go the other way.
-            if (h.kind != feed::Kind::Control) {
-                drop(id, QStringLiteral("a subscriber sent a picture"));
-                return;
+            if (h.kind == feed::Kind::Input) {
+                const QByteArray payload = inbox.mid(static_cast<qsizetype>(feed::kHeaderSize),
+                                                     static_cast<qsizetype>(h.payloadSize));
+                inbox.remove(0, whole);
+                if (!handleInput(id, payload)) return;
+                continue;
             }
             const QJsonObject msg =
                 QJsonDocument::fromJson(inbox.mid(static_cast<qsizetype>(feed::kHeaderSize),
@@ -229,17 +252,29 @@ private:
         Sub& sub = m_Subs[id];
         const QString type = msg.value(QStringLiteral("type")).toString();
         if (!sub.in) {
+            feed::Rights rights = feed::Rights::Watch;
             const int slot =
                 type == QLatin1String("hello")
-                    ? m_Owner->slotOf(msg.value(QStringLiteral("token")).toString().toLatin1())
+                    ? m_Owner->slotOf(msg.value(QStringLiteral("token")).toString().toLatin1(),
+                                      &rights)
                     : -1;
             if (slot < 0) {
                 drop(id, QStringLiteral("refused: no valid hello"));
                 return false;
             }
+            // One subscriber per token: a second one with it, while the
+            // first is in, is refused.
+            for (const auto& [other, s] : m_Subs) {
+                if (other != id && s.in && s.slot == slot) {
+                    drop(id, QStringLiteral("refused: its token is already in use"));
+                    return false;
+                }
+            }
             sub.in = true;
-            // Its token's slot: the one it names is not taken on its word.
+            // Its token's slot and rights: the slot it names is not taken on
+            // its word, and it names no rights at all.
             sub.slot = slot;
+            sub.rights = rights;
             {
                 std::lock_guard<std::mutex> lock(m_Mutex);
                 feed::FreshestQueue& q = m_Queues[id];
@@ -252,7 +287,40 @@ private:
             flush();
             return true;
         }
+        // No command over the session: quitting, relaunching, its size or its
+        // rate stay the server's.
+        if (type != QLatin1String("idr") && type != QLatin1String("link") &&
+            type != QLatin1String("bye")) {
+            drop(id, QStringLiteral("a control message a subscriber may not send"));
+            return false;
+        }
         emit m_Owner->controlReceived(id, msg);
+        return true;
+    }
+
+    /// One input of a subscriber that is in. False when it was dropped for it.
+    bool handleInput(int id, const QByteArray& payload)
+    {
+        Sub& sub = m_Subs[id];
+        // Counted before it is even read: a flood of malformed or refused
+        // inputs costs its sender just the same.
+        if (!sub.bucket.take(steadyNowUs())) {
+            drop(id, QStringLiteral("input faster than anyone sends it"));
+            return false;
+        }
+        feed::InputRecord input;
+        std::string why;
+        if (!feed::decodeInput(reinterpret_cast<const uint8_t*>(payload.constData()),
+                               static_cast<size_t>(payload.size()), input, &why)) {
+            // The reason names the rule broken, never what was sent.
+            drop(id, QStringLiteral("malformed input: ") + QString::fromStdString(why));
+            return false;
+        }
+        if (!feed::allowed(sub.rights, input.type)) {
+            m_Owner->m_InputsRefused.fetch_add(1, std::memory_order_relaxed);
+            return true;
+        }
+        emit m_Owner->inputReceived(id, sub.slot, input);
         return true;
     }
 
@@ -297,6 +365,21 @@ public:
             drop(id, QStringLiteral("its slot's token was withdrawn"));
     }
 
+    /// The subscriber of @p slot may send @p rights from now on; told to let
+    /// go of what it held when they went down.
+    void applyRights(int slot, feed::Rights rights)
+    {
+        std::vector<int> lowered;
+        for (auto& [id, sub] : m_Subs) {
+            if (!sub.in || sub.slot != slot) continue;
+            if (static_cast<uint8_t>(rights) < static_cast<uint8_t>(sub.rights))
+                lowered.push_back(id);
+            sub.rights = rights;
+        }
+        for (const int id : lowered)
+            emit m_Owner->rightsLowered(id, slot);
+    }
+
 private:
     void flush()
     {
@@ -338,16 +421,26 @@ FeedPublisher::FeedPublisher(QString name, QObject* parent)
     , m_Name(std::move(name))
 {}
 
-void FeedPublisher::grant(int slot, const QByteArray& token)
+void FeedPublisher::grant(int slot, const QByteArray& token, feed::Rights rights)
 {
     if (slot < 0 || token.isEmpty()) return;
     bool replaced = false;
     {
         std::lock_guard<std::mutex> lock(m_TokenMutex);
         auto it = m_Tokens.find(slot);
-        if (it != m_Tokens.end() && feedpipe::sameToken(it->second, token)) return;
+        if (it != m_Tokens.end() && feedpipe::sameToken(it->second.token, token)) {
+            // The same token: its subscriber stays, with the rights given now.
+            if (it->second.rights != rights) {
+                it->second.rights = rights;
+                if (Server* server = m_Server)
+                    QMetaObject::invokeMethod(
+                        server, [server, slot, rights]() { server->applyRights(slot, rights); },
+                        Qt::QueuedConnection);
+            }
+            return;
+        }
         replaced = it != m_Tokens.end();
-        m_Tokens[slot] = token;
+        m_Tokens[slot] = Grant{token, rights};
     }
     // Whoever came in with the old token holds nothing any more.
     if (Server* server = m_Server; replaced && server)
@@ -368,16 +461,49 @@ void FeedPublisher::revoke(int slot)
             server, [server, slot]() { server->dropSlot(slot); }, Qt::QueuedConnection);
 }
 
-int FeedPublisher::slotOf(const QByteArray& token) const
+void FeedPublisher::setRights(int slot, feed::Rights rights)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_TokenMutex);
+        auto it = m_Tokens.find(slot);
+        if (it == m_Tokens.end() || it->second.rights == rights) return;
+        it->second.rights = rights;
+    }
+    // Queued behind any hello already read: that subscriber is in by then,
+    // and gets the new rights with the rest.
+    if (Server* server = m_Server)
+        QMetaObject::invokeMethod(
+            server, [server, slot, rights]() { server->applyRights(slot, rights); },
+            Qt::QueuedConnection);
+}
+
+int FeedPublisher::slotOf(const QByteArray& token, feed::Rights* rights) const
 {
     std::lock_guard<std::mutex> lock(m_TokenMutex);
     int match = -1;
+    uint8_t matchRights = static_cast<uint8_t>(feed::Rights::Watch);
     // Every token is compared, whichever matches, with no early way out.
     for (const auto& [slot, held] : m_Tokens) {
-        const int same = feedpipe::sameToken(token, held) ? 1 : 0;
+        const int same = feedpipe::sameToken(token, held.token) ? 1 : 0;
         match = same * slot + (1 - same) * match;
+        matchRights = static_cast<uint8_t>(same * static_cast<int>(held.rights) +
+                                           (1 - same) * static_cast<int>(matchRights));
     }
+    if (rights) *rights = static_cast<feed::Rights>(matchRights);
     return match;
+}
+
+void FeedPublisher::publishTo(int id, const QJsonObject& message)
+{
+    if (!m_Server) return;
+    std::vector<uint8_t> bytes = controlBytes(message);
+    {
+        std::lock_guard<std::mutex> lock(m_Server->m_Mutex);
+        auto q = m_Server->m_Queues.find(id);
+        if (q == m_Server->m_Queues.end()) return;
+        q->second.pushControl(std::move(bytes));
+    }
+    m_Server->scheduleFlush();
 }
 
 FeedPublisher::~FeedPublisher()
