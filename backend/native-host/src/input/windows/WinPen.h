@@ -27,7 +27,7 @@
 // No driver and no service: the device belongs to this process and goes with
 // it. The three functions are looked up at run time, so an older Windows
 // simply has no pen and the page keeps its pen as a finger or the mouse. The
-// device and its repeat are the touch screen's too (WinSyntheticPointer.h).
+// repeat is the touch screen's too (WinSyntheticPointer.h).
 
 #include "WinSyntheticPointer.h"
 

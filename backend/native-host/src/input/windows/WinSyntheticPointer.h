@@ -18,11 +18,16 @@
 #pragma once
 
 // What the host's pen (WinPen.h, issue #50) and its touch screen (WinTouch.h,
-// issue #70) share: a synthetic pointer device (CreateSyntheticPointerDevice,
-// Windows 10 1809 and later) and the repeat that keeps it alive.
+// issue #70) share: the repeat that keeps a contact alive, and the way each
+// reaches Windows, its Api:
 //
-// No driver and no service: the device belongs to this process and goes with
-// it. The three functions are looked up at run time, so an older Windows
+//  - the pen: a synthetic pointer device (CreateSyntheticPointerDevice,
+//    Windows 10 1809 and later), SyntheticPointerApi below;
+//  - the touch screen: the touch injection of the process (InjectTouchInput,
+//    Windows 8 and later), TouchInjectionApi in WinTouch.h.
+//
+// No driver and no service: what each makes belongs to this process and goes
+// with it. The functions are looked up at run time, so an older Windows
 // simply has no such device and the page keeps its pen or its fingers as it
 // had them.
 
@@ -42,16 +47,120 @@
 
 namespace mw::native::input {
 
-/// One kind of synthetic pointer device, and the repeat that keeps it alive:
-/// on a thread of this object's own, or, for a SYSTEM worker following the
-/// desktop, on its follower thread (repeatIfDue), since a frame goes to the
-/// desktop of the thread that sends it.
+/// The calling thread per-monitor aware (v2) while this lives. The frames,
+/// and the window a gate looks for under a contact, are in physical pixels
+/// of the virtual desktop, as the capture reports the display: a thread that
+/// is not per-monitor aware would have Windows scale them once more on a
+/// screen above 100 %. Nothing on a Windows without the call (before 1607).
+class ScopedPerMonitorDpi
+{
+    using DpiFn = DPI_AWARENESS_CONTEXT(WINAPI*)(DPI_AWARENESS_CONTEXT);
+
+public:
+    ScopedPerMonitorDpi()
+    {
+        static const DpiFn set = lookup();
+        m_Set = set;
+        if (m_Set) m_Before = m_Set(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+    ~ScopedPerMonitorDpi()
+    {
+        if (m_Set && m_Before) m_Set(m_Before);
+    }
+    ScopedPerMonitorDpi(const ScopedPerMonitorDpi&) = delete;
+    ScopedPerMonitorDpi& operator=(const ScopedPerMonitorDpi&) = delete;
+
+private:
+    static DpiFn lookup()
+    {
+        HMODULE user32 = ::GetModuleHandleW(L"user32.dll");
+        return user32 ? reinterpret_cast<DpiFn>(
+                            ::GetProcAddress(user32, "SetThreadDpiAwarenessContext"))
+                      : nullptr;
+    }
+
+    DpiFn m_Set = nullptr;
+    DPI_AWARENESS_CONTEXT m_Before = nullptr;
+};
+
+/// The pen's way to Windows: a synthetic pointer device of its own
+/// (CreateSyntheticPointerDevice), destroyed by close(). A frame is what
+/// syntheticFrames() and syntheticCount() make of it.
+class SyntheticPointerApi
+{
+public:
+    SyntheticPointerApi() = default;
+    SyntheticPointerApi(const SyntheticPointerApi&) = delete;
+    SyntheticPointerApi& operator=(const SyntheticPointerApi&) = delete;
+
+    /// Look the functions up and make the device: @p pointerType PT_PEN or
+    /// PT_TOUCH, @p contacts at once, Windows' own feedback. False with
+    /// @p why, which names the device as @p what, when Windows has no
+    /// synthetic pointer (before 1809) or refused one; nothing is left
+    /// behind then.
+    bool open(HMODULE user32, DWORD pointerType, ULONG contacts, const char* what, std::string& why)
+    {
+        m_Create =
+            reinterpret_cast<CreateFn>(::GetProcAddress(user32, "CreateSyntheticPointerDevice"));
+        m_Inject =
+            reinterpret_cast<InjectFn>(::GetProcAddress(user32, "InjectSyntheticPointerInput"));
+        m_Destroy =
+            reinterpret_cast<DestroyFn>(::GetProcAddress(user32, "DestroySyntheticPointerDevice"));
+        if (!m_Create || !m_Inject || !m_Destroy) {
+            m_Create = nullptr;
+            m_Inject = nullptr;
+            m_Destroy = nullptr;
+            why = std::string("this Windows has no synthetic ") + what +
+                  " (Windows 10 1809 or later)";
+            return false;
+        }
+        // POINTER_FEEDBACK_DEFAULT: Windows' own feedback for that pointer.
+        HANDLE device = m_Create(pointerType, contacts, 1);
+        if (!device) {
+            why = std::string("Windows refused a synthetic ") + what + " (error " +
+                  std::to_string(::GetLastError()) + ")";
+            return false;
+        }
+        m_Device.store(device, std::memory_order_release);
+        return true;
+    }
+
+    template <class Frame> bool inject(const Frame& frame)
+    {
+        HANDLE device = m_Device.load(std::memory_order_acquire);
+        return device && m_Inject(device, syntheticFrames(frame), syntheticCount(frame)) != FALSE;
+    }
+
+    void close()
+    {
+        HANDLE device = m_Device.exchange(nullptr, std::memory_order_acq_rel);
+        if (device && m_Destroy) m_Destroy(device);
+    }
+
+    bool isOpen() const { return m_Device.load(std::memory_order_acquire) != nullptr; }
+
+private:
+    using CreateFn = HANDLE(WINAPI*)(DWORD, ULONG, DWORD);
+    using InjectFn = BOOL(WINAPI*)(HANDLE, const void*, UINT32);
+    using DestroyFn = void(WINAPI*)(HANDLE);
+
+    CreateFn m_Create = nullptr;
+    InjectFn m_Inject = nullptr;
+    DestroyFn m_Destroy = nullptr;
+    /// Written under the device's mutex, read by isOpen() from any thread.
+    std::atomic<HANDLE> m_Device{nullptr};
+};
+
+/// One kind of device, the way it reaches Windows (@p Api), and the repeat
+/// that keeps it alive: on a thread of this object's own, or, for a SYSTEM
+/// worker following the desktop, on its follower thread (repeatIfDue), since
+/// a frame goes to the desktop of the thread that sends it.
 ///
 /// @p Repeat says what is kept alive and how (WinPenRepeat, WinTouchRepeat):
-/// its Frame, which syntheticFrames() and syntheticCount() turn into what one
-/// InjectSyntheticPointerInput call takes; its GateCheck; and sent(), tick(),
-/// wait(), repeating() and halt().
-template <class Repeat> class WinSyntheticDevice
+/// its Frame, which syntheticCount() counts and @p Api injects; its
+/// GateCheck; and sent(), tick(), wait(), repeating() and halt().
+/// @p Api has open(), inject(), close() and isOpen(), as SyntheticPointerApi.
+template <class Repeat, class Api = SyntheticPointerApi> class WinSyntheticDevice
 {
 public:
     using Frame = typename Repeat::Frame;
@@ -63,9 +172,8 @@ public:
     WinSyntheticDevice(const WinSyntheticDevice&) = delete;
     WinSyntheticDevice& operator=(const WinSyntheticDevice&) = delete;
 
-    /// The repeat stopped and the device destroyed. Lift or cancel what it
-    /// holds first: a device that goes away leaves nothing pressed, but the
-    /// frame sent before it says where the contact ended.
+    /// The repeat stopped and the device let go. Lift or cancel what it
+    /// holds first: the frame sent before says where the contact ended.
     void close()
     {
         {
@@ -76,12 +184,11 @@ public:
         m_Wake.notify_all();
         if (m_Thread.joinable()) m_Thread.join();
         std::lock_guard<std::mutex> lock(m_Mutex);
-        HANDLE device = m_Device.exchange(nullptr, std::memory_order_acq_rel);
-        if (device && m_Destroy) m_Destroy(device);
+        m_Api.close();
         m_Gate = nullptr;
     }
 
-    bool isOpen() const { return m_Device.load(std::memory_order_acquire) != nullptr; }
+    bool isOpen() const { return m_Api.isOpen(); }
 
     /// Inject one frame the page's events made. False when Windows refused
     /// it (counted). A frame with nothing in it is not sent.
@@ -101,6 +208,17 @@ public:
         return ok;
     }
 
+    /// Cancels what the repeat holds, where Windows last had it, and stops
+    /// the repeat: for a frame of the page's that could not be placed. Only
+    /// for a @p Repeat that has cancelFrame().
+    void cancelHeld()
+    {
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        const Frame cancel = m_Repeat.cancelFrame();
+        m_Repeat.halt();
+        if (syntheticCount(cancel) > 0) injectLocked(cancel);
+    }
+
     /// The repeat, on the caller's thread (a SYSTEM worker's follower).
     /// Returns how long until the next one may be due, for its wait.
     std::chrono::milliseconds repeatIfDue()
@@ -118,13 +236,10 @@ public:
     uint64_t refused() const { return m_Refused.load(std::memory_order_relaxed); }
 
 protected:
-    /// Look the functions up and make the device: @p pointerType PT_PEN or
-    /// PT_TOUCH, @p contacts at once, Windows' own feedback. False with
-    /// @p why, which names the device as @p what, when Windows has no
-    /// synthetic pointer (before 1809) or refused one; nothing is left behind
-    /// then. @p ownRepeat: repeat on a thread of this object's own, else the
-    /// caller calls repeatIfDue(). @p gate is read by the repeat, on its
-    /// thread: it must be safe there.
+    /// Open the device through @p Api (its open() says what each argument
+    /// is to it, and @p why when it cannot). @p ownRepeat: repeat on a
+    /// thread of this object's own, else the caller calls repeatIfDue().
+    /// @p gate is read by the repeat, on its thread: it must be safe there.
     bool openDevice(DWORD pointerType, ULONG contacts, const char* what, bool ownRepeat,
                     GateCheck gate, std::string& why)
     {
@@ -134,36 +249,12 @@ protected:
             why = "user32 is not loaded";
             return false;
         }
-        m_Create =
-            reinterpret_cast<CreateFn>(::GetProcAddress(user32, "CreateSyntheticPointerDevice"));
-        m_Inject =
-            reinterpret_cast<InjectFn>(::GetProcAddress(user32, "InjectSyntheticPointerInput"));
-        m_Destroy =
-            reinterpret_cast<DestroyFn>(::GetProcAddress(user32, "DestroySyntheticPointerDevice"));
-        m_SetThreadDpi =
-            reinterpret_cast<DpiFn>(::GetProcAddress(user32, "SetThreadDpiAwarenessContext"));
-        if (!m_Create || !m_Inject || !m_Destroy) {
-            m_Create = nullptr;
-            m_Inject = nullptr;
-            m_Destroy = nullptr;
-            m_SetThreadDpi = nullptr;
-            why = std::string("this Windows has no synthetic ") + what +
-                  " (Windows 10 1809 or later)";
-            return false;
-        }
-        // POINTER_FEEDBACK_DEFAULT: Windows' own feedback for that pointer.
-        HANDLE device = m_Create(pointerType, contacts, 1);
-        if (!device) {
-            why = std::string("Windows refused a synthetic ") + what + " (error " +
-                  std::to_string(::GetLastError()) + ")";
-            return false;
-        }
         {
             std::lock_guard<std::mutex> lock(m_Mutex);
+            if (!m_Api.open(user32, pointerType, contacts, what, why)) return false;
             m_Gate = std::move(gate);
             m_Repeat = Repeat{};
             m_Quit = false;
-            m_Device.store(device, std::memory_order_release);
         }
         if (ownRepeat) m_Thread = std::thread([this] { runRepeat(); });
         return true;
@@ -172,22 +263,18 @@ protected:
 private:
     bool injectLocked(const Frame& frame)
     {
-        HANDLE device = m_Device.load(std::memory_order_acquire);
-        if (!device) return false;
-        // The frame is in physical pixels of the virtual desktop, as the
-        // capture reports the display; a thread that is not per-monitor aware
-        // would have Windows scale it once more on a screen above 100 %.
-        DPI_AWARENESS_CONTEXT before = nullptr;
-        if (m_SetThreadDpi) before = m_SetThreadDpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        const BOOL ok = m_Inject(device, syntheticFrames(frame), syntheticCount(frame));
-        if (m_SetThreadDpi && before) m_SetThreadDpi(before);
+        if (!m_Api.isOpen()) return false;
+        const ScopedPerMonitorDpi dpi;
+        const bool ok = m_Api.inject(frame);
         if (!ok) m_Refused.fetch_add(1, std::memory_order_relaxed);
-        return ok != FALSE;
+        return ok;
     }
 
     /// One tick of the repeat, under m_Mutex.
     void tickLocked()
     {
+        // The gate's look under each contact in the frames' own space.
+        const ScopedPerMonitorDpi dpi;
         bool lifted = false;
         for (const Frame& f : m_Repeat.tick(Clock::now(), m_Gate, lifted)) {
             if (!injectLocked(f)) {
@@ -215,17 +302,7 @@ private:
         }
     }
 
-    using CreateFn = HANDLE(WINAPI*)(DWORD, ULONG, DWORD);
-    using InjectFn = BOOL(WINAPI*)(HANDLE, const void*, UINT32);
-    using DestroyFn = void(WINAPI*)(HANDLE);
-    using DpiFn = DPI_AWARENESS_CONTEXT(WINAPI*)(DPI_AWARENESS_CONTEXT);
-
-    CreateFn m_Create = nullptr;
-    InjectFn m_Inject = nullptr;
-    DestroyFn m_Destroy = nullptr;
-    DpiFn m_SetThreadDpi = nullptr;
-    /// Written under m_Mutex, read by isOpen() from any thread.
-    std::atomic<HANDLE> m_Device{nullptr};
+    Api m_Api;
 
     std::mutex m_Mutex;
     Repeat m_Repeat;

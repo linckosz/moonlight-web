@@ -119,8 +119,8 @@ public:
     /// later, out of the sign-in screen.
     bool takesPen() override;
 
-    /// Whether start() made the host's touch screen (WinTouch.h): Windows 10
-    /// 1809 and later, out of the sign-in screen.
+    /// Whether start() made the host's touch screen (WinTouch.h): Windows 8
+    /// and later, out of the sign-in screen.
     bool takesTouch() override;
 
 private:
@@ -199,13 +199,14 @@ private:
 
     // ── The host's touch screen ─────────────────────────────────────────────
     //
-    // A synthetic touch screen (WinTouch.h, issue #70), made in start() and
-    // destroyed in stop(), as the pen. A touch event goes through TouchTrack
+    // The process's touch injection (WinTouch.h, issue #70), opened in start()
+    // and let go in stop(), as the pen. A touch event goes through TouchTrack
     // (../TouchTrack.h): refused whole out of range, then gated like a click
     // at every event, for each finger that goes down or moves, on the window
-    // under it. One finger over an elevated window this viewer may not reach,
-    // or a desktop other than the user's, cancels every contact, and each
-    // stays dead until the page lifts it.
+    // at the pixel it is injected at. One finger over an elevated window this
+    // viewer may not reach, or a desktop other than the user's, cancels every
+    // contact, and each stays dead until the page lifts it. A finger with no
+    // pixel on the display is dropped, never moved to an edge.
 
     /// One touch event: the gate, then the frame TouchTrack lets through.
     void injectTouch(const InputEvent& event);
@@ -220,6 +221,9 @@ private:
     TouchTrack m_TouchTrack;
     /// Set by cancelTouchForDisplay() for the follower, which takes it.
     std::atomic<bool> m_TouchCancelDue{false};
+    /// Fingers and frames dropped for want of a pixel on the display, for
+    /// the let-go line.
+    std::atomic<uint64_t> m_TouchDropped{0};
 
     // ── The host's own mouse ────────────────────────────────────────────────
     //
