@@ -827,7 +827,12 @@ int runSunshineFeed(const QJsonObject& cfg)
             // Pictures and sound as the host sends them, from its threads.
             QObject::connect(
                 shim, &IMediaEngine::videoFrameReady, publisher,
-                [publisher](QByteArray data, int frameType, int frameNumber, qint64 ptsUs) {
+                [shim, publisher](QByteArray data, int frameType, int frameNumber, qint64 ptsUs) {
+                    // The shim counts every picture it hands out and drops
+                    // deltas once 12 are unclaimed: this is the one consumer
+                    // here, and publishFrame() only queues, so the picture is
+                    // claimed the moment it arrives.
+                    shim->videoFrameDelivered();
                     FeedPublisher::Stamps stamps;
                     stamps.frameNumber = static_cast<uint32_t>(frameNumber);
                     stamps.presentUs = ptsUs;
