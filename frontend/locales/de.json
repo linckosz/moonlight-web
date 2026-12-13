@@ -1514,5 +1514,46 @@
     },
     "handoff": {
         "reopen": "Dieser Link wurde bereits verwendet oder ist abgelaufen. Öffne MoonlightWeb erneut über die Taskleiste."
+    },
+    "host": {
+        "tray": {
+            "serviceHeader": "Der Server läuft als Systemdienst",
+            "streaming": "Laufende Streams",
+            "streamingCount": "Laufende Streams (%1)",
+            "open": "Ö&ffnen",
+            "serverSettings": "&Servereinstellungen",
+            "startAtLogin": "Bei &Anmeldung starten",
+            "restart": "Neu &starten",
+            "restartServer": "Server neu &starten",
+            "quit": "&Beenden",
+            "quitServer": "Server &beenden",
+            "autostartOnFailed": "Start bei Anmeldung konnte nicht aktiviert werden",
+            "autostartOffFailed": "Start bei Anmeldung konnte nicht deaktiviert werden",
+            "restarting": "Server wird neu gestartet…",
+            "pairedDevice": "ein gekoppeltes Gerät",
+            "letIn": "Browser unter %1, zugelassen von %2 bis %3, über unverschlüsseltes HTTP. Du kannst ihn unter Aktive Sitzungen widerrufen."
+        },
+        "notice": {
+            "thisComputer": "Dieser Computer",
+            "someone": "Jemand",
+            "stopped": "%1 hat das Streamen dieses Bildschirms beendet",
+            "streamed": "%1 hat diesen Bildschirm von %2 bis %3 gestreamt",
+            "httpSince": "Sicherheitshinweis: %1 streamt diesen Bildschirm seit %2 über unverschlüsseltes HTTP",
+            "httpStarted": "Sicherheitshinweis: %1 hat begonnen, diesen Bildschirm über unverschlüsseltes HTTP zu streamen",
+            "since": "%1 streamt diesen Bildschirm seit %2",
+            "started": "%1 hat begonnen, diesen Bildschirm zu streamen",
+            "disconnect": "%1 trennen",
+            "disconnectHttpAddress": "%1 trennen (%2, unverschlüsseltes HTTP)",
+            "disconnectHttp": "%1 trennen (unverschlüsseltes HTTP)",
+            "httpOne": "Sicherheitshinweis: %1 streamt über unverschlüsseltes HTTP",
+            "httpMany": "Sicherheitshinweis: %1 streamen über unverschlüsseltes HTTP",
+            "httpCount": "Sicherheitshinweis: Geräte, die über unverschlüsseltes HTTP streamen: %1",
+            "viewerSpan": "%1, %2 bis %3",
+            "viewerSince": "%1, seit %2"
+        },
+        "launch": {
+            "refused": "MoonlightWeb wurde nicht gestartet: Ein anderes Programm belegt seinen lokalen Kanal. Starte diesen PC neu; wenn es wieder passiert, sag seinem Administrator Bescheid.",
+            "gate": "MoonlightWeb läuft auf diesem PC als Dienst; frag seinen Administrator."
+        }
     }
 }

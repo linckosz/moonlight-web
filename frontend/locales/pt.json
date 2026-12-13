@@ -1514,5 +1514,46 @@
     },
     "handoff": {
         "reopen": "Este link já foi usado ou expirou. Abra o MoonlightWeb de novo pela barra de tarefas."
+    },
+    "host": {
+        "tray": {
+            "serviceHeader": "O servidor é executado como serviço do sistema",
+            "streaming": "Transmissões em andamento",
+            "streamingCount": "Transmissões em andamento (%1)",
+            "open": "&Abrir",
+            "serverSettings": "&Configurações do servidor",
+            "startAtLogin": "Iniciar no &login",
+            "restart": "&Reiniciar",
+            "restartServer": "&Reiniciar o servidor",
+            "quit": "Sai&r",
+            "quitServer": "&Encerrar o servidor",
+            "autostartOnFailed": "Não foi possível ativar o início no login",
+            "autostartOffFailed": "Não foi possível desativar o início no login",
+            "restarting": "Reiniciando o servidor…",
+            "pairedDevice": "um dispositivo pareado",
+            "letIn": "Navegador em %1 autorizado por %2 até %3, por HTTP sem criptografia. Você pode revogá-lo em Sessões ativas."
+        },
+        "notice": {
+            "thisComputer": "Este computador",
+            "someone": "Alguém",
+            "stopped": "%1 parou de transmitir esta tela",
+            "streamed": "%1 transmitiu esta tela das %2 às %3",
+            "httpSince": "Aviso de segurança: %1 está transmitindo esta tela por HTTP sem criptografia desde as %2",
+            "httpStarted": "Aviso de segurança: %1 começou a transmitir esta tela por HTTP sem criptografia",
+            "since": "%1 está transmitindo esta tela desde as %2",
+            "started": "%1 começou a transmitir esta tela",
+            "disconnect": "Desconectar %1",
+            "disconnectHttpAddress": "Desconectar %1 (%2, HTTP sem criptografia)",
+            "disconnectHttp": "Desconectar %1 (HTTP sem criptografia)",
+            "httpOne": "Aviso de segurança: %1 está transmitindo por HTTP sem criptografia",
+            "httpMany": "Aviso de segurança: %1 estão transmitindo por HTTP sem criptografia",
+            "httpCount": "Aviso de segurança: dispositivos transmitindo por HTTP sem criptografia: %1",
+            "viewerSpan": "%1, das %2 às %3",
+            "viewerSince": "%1, desde as %2"
+        },
+        "launch": {
+            "refused": "O MoonlightWeb não foi iniciado: outro programa está ocupando o canal local dele. Reinicie este PC; se acontecer de novo, avise o administrador dele.",
+            "gate": "O MoonlightWeb é executado como serviço neste PC; peça ao administrador dele."
+        }
     }
 }

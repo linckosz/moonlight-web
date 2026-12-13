@@ -1514,5 +1514,46 @@
     },
     "handoff": {
         "reopen": "このリンクはすでに使用されたか、期限切れです。タスクバーから MoonlightWeb を開き直してください。"
+    },
+    "host": {
+        "tray": {
+            "serviceHeader": "サーバーはシステムサービスとして動作しています",
+            "streaming": "ストリーミング中",
+            "streamingCount": "ストリーミング中（%1）",
+            "open": "開く(&O)",
+            "serverSettings": "サーバー設定(&S)",
+            "startAtLogin": "ログイン時に起動(&L)",
+            "restart": "再起動(&R)",
+            "restartServer": "サーバーを再起動(&R)",
+            "quit": "終了(&Q)",
+            "quitServer": "サーバーを終了(&Q)",
+            "autostartOnFailed": "ログイン時の起動を有効にできませんでした",
+            "autostartOffFailed": "ログイン時の起動を無効にできませんでした",
+            "restarting": "サーバーを再起動しています…",
+            "pairedDevice": "ペアリング済みのデバイス",
+            "letIn": "%1 のブラウザーは %2 によって %3 まで、暗号化なしの HTTP で許可されています。「アクティブなセッション」で取り消せます。"
+        },
+        "notice": {
+            "thisComputer": "このコンピューター",
+            "someone": "誰か",
+            "stopped": "%1 がこの画面のストリーミングを停止しました",
+            "streamed": "%1 が %2 から %3 までこの画面をストリーミングしました",
+            "httpSince": "セキュリティ通知: %1 が %2 から暗号化なしの HTTP でこの画面をストリーミングしています",
+            "httpStarted": "セキュリティ通知: %1 が暗号化なしの HTTP でこの画面のストリーミングを開始しました",
+            "since": "%1 が %2 からこの画面をストリーミングしています",
+            "started": "%1 がこの画面のストリーミングを開始しました",
+            "disconnect": "%1 を切断",
+            "disconnectHttpAddress": "%1 を切断（%2、暗号化なしの HTTP）",
+            "disconnectHttp": "%1 を切断（暗号化なしの HTTP）",
+            "httpOne": "セキュリティ通知: %1 が暗号化なしの HTTP でストリーミングしています",
+            "httpMany": "セキュリティ通知: %1 が暗号化なしの HTTP でストリーミングしています",
+            "httpCount": "セキュリティ通知: 暗号化なしの HTTP でストリーミングしているデバイス: %1",
+            "viewerSpan": "%1、%2〜%3",
+            "viewerSince": "%1、%2 から"
+        },
+        "launch": {
+            "refused": "MoonlightWeb は起動しませんでした: 別のプログラムがローカルチャネルを使用しています。この PC を再起動してください。再発する場合は、この PC の管理者に伝えてください。",
+            "gate": "MoonlightWeb はこの PC でサービスとして動作しています。この PC の管理者に問い合わせてください。"
+        }
     }
 }
