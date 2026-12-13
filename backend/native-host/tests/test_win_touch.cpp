@@ -8,9 +8,49 @@
 #include "input/windows/WinTouch.h"
 
 #include <chrono>
+#include <cstring>
 #include <initializer_list>
 #include <limits>
+#include <string>
 #include <vector>
+
+namespace {
+
+// A touch injection that refuses every frame with the error it is given, as
+// Windows would: the device keeps the first refusal's step and error.
+class RefusingApi
+{
+public:
+    static inline DWORD s_Error = 0;
+    bool open(HMODULE, DWORD, ULONG, const char*, std::string&)
+    {
+        m_Open = true;
+        return true;
+    }
+    bool inject(const mw::native::input::WinTouchFrame&)
+    {
+        ::SetLastError(s_Error);
+        return false;
+    }
+    void close() { m_Open = false; }
+    bool isOpen() const { return m_Open; }
+
+private:
+    bool m_Open = false;
+};
+
+class RefusingTouch
+    : public mw::native::input::WinSyntheticDevice<mw::native::input::WinTouchRepeat, RefusingApi>
+{
+public:
+    bool open()
+    {
+        std::string why;
+        return openDevice(PT_TOUCH, 10, "touch screen", false, nullptr, why);
+    }
+};
+
+} // namespace
 #endif
 
 // The host's touch screen on Windows (issue #70): the pixel each finger is
@@ -324,6 +364,53 @@ void run_win_touch_tests()
         CHECK_EQ(out.size(), size_t(1));
         CHECK_EQ(out[0].count, UINT32(10));
         CHECK(sizeof(WinTouchFrame) < 2048);
+    }
+
+    SECTION("Windows touch — the step of a frame: DOWN, UPDATE, UP");
+    {
+        CHECK(std::strcmp(syntheticStep(placeOn(frameOf({contactAt(Edge::Down, 0, 0.5f, 0.5f)}),
+                                                0, 0, 1000, 1000)),
+                          "DOWN") == 0);
+        CHECK(std::strcmp(syntheticStep(placeOn(frameOf({contactAt(Edge::Move, 0, 0.5f, 0.5f)}),
+                                                0, 0, 1000, 1000)),
+                          "UPDATE") == 0);
+        CHECK(std::strcmp(syntheticStep(placeOn(frameOf({contactAt(Edge::Up, 0, 0.5f, 0.5f)}),
+                                                0, 0, 1000, 1000)),
+                          "UP") == 0);
+        CHECK(std::strcmp(syntheticStep(placeOn(
+                              frameOf({contactAt(Edge::Cancel, 0, 0.5f, 0.5f)}), 0, 0, 1000, 1000)),
+                          "UP") == 0);
+        // One finger comes down while another moves: the frame is a down.
+        CHECK(std::strcmp(syntheticStep(placeOn(frameOf({contactAt(Edge::Move, 0, 0.2f, 0.5f),
+                                                         contactAt(Edge::Down, 1, 0.8f, 0.5f)}),
+                                                0, 0, 1000, 1000)),
+                          "DOWN") == 0);
+    }
+
+    SECTION("Windows touch — a refused frame: the first one's step and error, kept once");
+    {
+        RefusingTouch touch;
+        CHECK(touch.open());
+        CHECK(touch.refusedNote().empty());
+        CHECK(touch.firstRefusedStep() == nullptr);
+
+        RefusingApi::s_Error = 87;
+        CHECK(!touch.send(
+            placeOn(frameOf({contactAt(Edge::Down, 0, 0.5f, 0.5f)}), 0, 0, 1000, 1000)));
+        // A later refusal, with another error, leaves the first one as it was.
+        RefusingApi::s_Error = 5;
+        CHECK(!touch.send(
+            placeOn(frameOf({contactAt(Edge::Move, 0, 0.6f, 0.5f)}), 0, 0, 1000, 1000)));
+        CHECK_EQ(touch.refused(), uint64_t(2));
+        CHECK(touch.firstRefusedStep() != nullptr &&
+              std::strcmp(touch.firstRefusedStep(), "DOWN") == 0);
+        CHECK_EQ(touch.firstRefusedError(), DWORD(87));
+        // The count, the step and one number: nothing of where the finger was.
+        CHECK_EQ(touch.refusedNote(),
+                 std::string(", 2 frame(s) refused by Windows (the first at DOWN, error 87)"));
+        touch.close();
+        CHECK(touch.refusedNote() ==
+              std::string(", 2 frame(s) refused by Windows (the first at DOWN, error 87)"));
     }
 #endif
 }

@@ -1015,25 +1015,21 @@ void Win32Input::stop()
     }
     // After the release above, which lifted it: no pen left on the host.
     if (m_Pen) {
-        const uint64_t refused = m_Pen->refused();
         m_Pen->close();
+        const std::string refused = m_Pen->refusedNote();
         m_Pen.reset();
-        log::info("[native] input: our pen let go of" +
-                  (refused ? ", " + std::to_string(refused) + " frame(s) refused by Windows"
-                           : std::string()) +
+        log::info("[native] input: our pen let go of" + refused +
                   (m_PenTrack.rejected()
                        ? ", " + std::to_string(m_PenTrack.rejected()) + " pen event(s) refused"
                        : std::string()));
     }
     // After the release above, which cancelled them: no contact left either.
     if (m_Touch) {
-        const uint64_t refused = m_Touch->refused();
         const uint64_t dropped = m_TouchDropped.load(std::memory_order_relaxed);
         m_Touch->close();
+        const std::string refused = m_Touch->refusedNote();
         m_Touch.reset();
-        log::info("[native] input: our touch screen let go of" +
-                  (refused ? ", " + std::to_string(refused) + " frame(s) refused by Windows"
-                           : std::string()) +
+        log::info("[native] input: our touch screen let go of" + refused +
                   (m_TouchTrack.rejected()
                        ? ", " + std::to_string(m_TouchTrack.rejected()) + " touch event(s) refused"
                        : std::string()) +

@@ -78,6 +78,11 @@ inline const void* syntheticFrames(const WinPenFrame& frame)
 {
     return &frame;
 }
+/// The step of a pen frame, for the let-go line (pointerStep).
+inline const char* syntheticStep(const WinPenFrame& frame)
+{
+    return pointerStep(frame.pen.pointerInfo.pointerFlags);
+}
 inline UINT32 syntheticCount(const WinPenFrame&)
 {
     return 1;

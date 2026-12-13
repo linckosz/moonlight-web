@@ -83,6 +83,16 @@ private:
     DPI_AWARENESS_CONTEXT m_Before = nullptr;
 };
 
+/// The step of a contact with @p flags: DOWN, UP (a cancel too) or UPDATE.
+/// What the let-go line names of the first frame Windows refused: the step,
+/// never where the contact was.
+inline const char* pointerStep(POINTER_FLAGS flags)
+{
+    if (flags & POINTER_FLAG_DOWN) return "DOWN";
+    if (flags & POINTER_FLAG_UP) return "UP";
+    return "UPDATE";
+}
+
 /// The pen's way to Windows: a synthetic pointer device of its own
 /// (CreateSyntheticPointerDevice), destroyed by close(). A frame is what
 /// syntheticFrames() and syntheticCount() make of it.
@@ -235,6 +245,24 @@ public:
 
     uint64_t refused() const { return m_Refused.load(std::memory_order_relaxed); }
 
+    /// The step (pointerStep) of the first frame Windows refused, null when
+    /// it refused none; firstRefusedError() is the error it gave then.
+    const char* firstRefusedStep() const { return m_FirstStep.load(std::memory_order_acquire); }
+    DWORD firstRefusedError() const { return m_FirstError.load(std::memory_order_relaxed); }
+
+    /// For the let-go line: how many frames Windows refused, then the step
+    /// and the error of the first one, a number only. Empty when none was.
+    std::string refusedNote() const
+    {
+        const uint64_t count = refused();
+        if (count == 0) return {};
+        std::string note = ", " + std::to_string(count) + " frame(s) refused by Windows";
+        if (const char* step = firstRefusedStep())
+            note += std::string(" (the first at ") + step + ", error " +
+                    std::to_string(firstRefusedError()) + ")";
+        return note;
+    }
+
 protected:
     /// Open the device through @p Api (its open() says what each argument
     /// is to it, and @p why when it cannot). @p ownRepeat: repeat on a
@@ -266,7 +294,16 @@ private:
         if (!m_Api.isOpen()) return false;
         const ScopedPerMonitorDpi dpi;
         const bool ok = m_Api.inject(frame);
-        if (!ok) m_Refused.fetch_add(1, std::memory_order_relaxed);
+        if (!ok) {
+            // Read at once, before any other call can change it.
+            const DWORD error = ::GetLastError();
+            // The first refusal of the device is kept, once: its error and
+            // its step, for the let-go line.
+            if (m_Refused.fetch_add(1, std::memory_order_relaxed) == 0) {
+                m_FirstError.store(error, std::memory_order_relaxed);
+                m_FirstStep.store(syntheticStep(frame), std::memory_order_release);
+            }
+        }
         return ok;
     }
 
@@ -309,6 +346,8 @@ private:
     GateCheck m_Gate;
     std::atomic<bool> m_GateLift{false};
     std::atomic<uint64_t> m_Refused{0};
+    std::atomic<DWORD> m_FirstError{0};
+    std::atomic<const char*> m_FirstStep{nullptr};
 
     std::thread m_Thread;
     std::condition_variable m_Wake;

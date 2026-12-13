@@ -62,6 +62,16 @@ inline UINT32 syntheticCount(const WinTouchFrame& frame)
     return frame.count;
 }
 
+/// The step of a touch frame, for the let-go line (pointerStep): DOWN when
+/// a contact comes down in it, else UP when one leaves, else UPDATE.
+inline const char* syntheticStep(const WinTouchFrame& frame)
+{
+    POINTER_FLAGS all = 0;
+    for (UINT32 i = 0; i < frame.count && i < frame.contacts.size(); ++i)
+        all |= frame.contacts[i].pointerInfo.pointerFlags;
+    return pointerStep(all);
+}
+
 /// The pixel a finger at (@p fx, @p fy) of the display lands on, the display
 /// being (@p left, @p top, @p right, @p bottom) in physical pixels of the
 /// virtual desktop, its origin maybe negative: 0 is the first pixel of each
