@@ -88,6 +88,7 @@ add_executable(run_tests
     test_viewer_notices.cpp
     test_host_translator.cpp
     test_host_os_probe.cpp
+    test_host_address_input.cpp
     test_send_backlog.cpp
     test_relay_frame_log.cpp
     test_ice_priority.cpp
