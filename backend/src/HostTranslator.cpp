@@ -95,6 +95,9 @@ QStringList HostTranslator::catalogRoots(bool devFlag, const QString& exe)
     }
 #ifdef FRONTEND_DIR
     // The source tree: what a --dev instance run from its build folder serves.
+    // FRONTEND_DIR is a string set by CMake; cppcheck, checking this #ifdef
+    // branch, gives the macro the value 1 and reads QStringLiteral's sizeof.
+    // cppcheck-suppress sizeofwithnumericparameter
     if (devFlag) roots.append(QStringLiteral(FRONTEND_DIR));
 #else
     Q_UNUSED(devFlag);
