@@ -1514,5 +1514,46 @@
     },
     "handoff": {
         "reopen": "Bu bağlantı zaten kullanıldı veya süresi doldu. MoonlightWeb'i görev çubuğundan yeniden açın."
+    },
+    "host": {
+        "tray": {
+            "serviceHeader": "Sunucu bir sistem hizmeti olarak çalışıyor",
+            "streaming": "Süren yayınlar",
+            "streamingCount": "Süren yayınlar (%1)",
+            "open": "&Aç",
+            "serverSettings": "&Sunucu Ayarları",
+            "startAtLogin": "Oturum açılışında &başlat",
+            "restart": "&Yeniden başlat",
+            "restartServer": "Sunucuyu &yeniden başlat",
+            "quit": "Çı&k",
+            "quitServer": "Sunucuyu &kapat",
+            "autostartOnFailed": "Oturum açılışında başlatma etkinleştirilemedi",
+            "autostartOffFailed": "Oturum açılışında başlatma devre dışı bırakılamadı",
+            "restarting": "Sunucu yeniden başlatılıyor…",
+            "pairedDevice": "eşleştirilmiş bir cihaz",
+            "letIn": "%1 adresindeki tarayıcıya %2 tarafından %3 saatine kadar şifresiz HTTP üzerinden izin verildi. Bunu Etkin Oturumlar bölümünden iptal edebilirsiniz."
+        },
+        "notice": {
+            "thisComputer": "Bu bilgisayar",
+            "someone": "Biri",
+            "stopped": "%1 bu ekranın yayınını durdurdu",
+            "streamed": "%1 bu ekranı saat %2 ile %3 arasında yayınladı",
+            "httpSince": "Güvenlik uyarısı: %1, %2 saatinden beri bu ekranı şifresiz HTTP üzerinden yayınlıyor",
+            "httpStarted": "Güvenlik uyarısı: %1, bu ekranı şifresiz HTTP üzerinden yayınlamaya başladı",
+            "since": "%1, %2 saatinden beri bu ekranı yayınlıyor",
+            "started": "%1 bu ekranı yayınlamaya başladı",
+            "disconnect": "%1 bağlantısını kes",
+            "disconnectHttpAddress": "%1 bağlantısını kes (%2, şifresiz HTTP)",
+            "disconnectHttp": "%1 bağlantısını kes (şifresiz HTTP)",
+            "httpOne": "Güvenlik uyarısı: %1 şifresiz HTTP üzerinden yayın yapıyor",
+            "httpMany": "Güvenlik uyarısı: %1 şifresiz HTTP üzerinden yayın yapıyor",
+            "httpCount": "Güvenlik uyarısı: şifresiz HTTP üzerinden yayın yapan cihazlar: %1",
+            "viewerSpan": "%1, saat %2 ile %3 arası",
+            "viewerSince": "%1, %2 saatinden beri"
+        },
+        "launch": {
+            "refused": "MoonlightWeb başlamadı: başka bir program yerel kanalını tutuyor. Bu bilgisayarı yeniden başlatın; tekrar olursa yöneticisine bildirin.",
+            "gate": "MoonlightWeb bu bilgisayarda bir hizmet olarak çalışıyor; yöneticisine sorun."
+        }
     }
 }

@@ -77,6 +77,7 @@
 #include <optional>
 #include <utility>
 #include "server/AppSettings.h"
+#include "HostTranslator.h"
 #include "common/DetachedProcess.h"
 #include "common/OpenInBrowser.h"
 #include "common/PrivilegedPlace.h"
@@ -2368,6 +2369,10 @@ int main(int argc, char* argv[])
     // user (empty when no place could be had: no handler then).
     if (!removesHostData)
         CrashHandler::install(workerCrashDir.isEmpty() ? mw::place::crashDir() : workerCrashDir);
+
+    // The tray's words and notices in this desktop's language, before any is
+    // made; the line says which catalog, never a text.
+    qInfo().noquote() << HostTranslator::install(mw::edition::devFlag());
 
     // Load .env file before anything reads environment variables, then fall back
     // to any values baked in at build time (CI secrets) for vars still unset.

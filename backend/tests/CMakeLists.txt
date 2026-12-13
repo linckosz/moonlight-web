@@ -86,6 +86,7 @@ add_executable(run_tests
     test_backend_probe.cpp
     test_close_when_done_nam.cpp
     test_viewer_notices.cpp
+    test_host_translator.cpp
     test_host_os_probe.cpp
     test_send_backlog.cpp
     test_relay_frame_log.cpp
@@ -233,6 +234,8 @@ add_executable(run_tests
     # What the tray says about who watches this screen (A137): held notices,
     # the red dot, the recent viewers. QtCore only, without the tray itself.
     ${_src}/src/ViewerNotices.cpp
+    # Its words in the desktop's language: the catalog and what it may hold.
+    ${_src}/src/HostTranslator.cpp
     # The rules of "a session left by Remote Desktop goes back to the screen".
     ${_src}/src/streaming/RemoteDesktopReturnPolicy.cpp
     ${_src}/src/network/MdnsAdvertiser.cpp
