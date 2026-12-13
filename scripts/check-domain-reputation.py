@@ -359,6 +359,9 @@ def check_feeds(domain, ips):
         except Exception as e:
             report("UNKNOWN", name, str(e))
             continue
+        if not nets:
+            report("UNKNOWN", name, "no address range in the feed")
+            continue
         hits = sorted({f"{a} in {n}" for a in addrs for n in nets if a.version == n.version and a in n})
         report("FAIL" if hits else "OK", name, ", ".join(hits))
 
