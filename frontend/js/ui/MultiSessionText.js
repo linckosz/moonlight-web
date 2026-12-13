@@ -60,6 +60,8 @@ export function joinErrorText(err) {
             return { text: t('multiSession.roomFull'), lockoutSeconds: 0 };
         case 'no_stream':
             return { text: t('multiSession.streamEnded'), lockoutSeconds: 0 };
+        case 'session_required':
+            return { text: t('multiSession.signInFirst'), lockoutSeconds: 0 };
         case 'pairing_key_required':
         case 'owner_proof_required':
         case 'owner_proof_refused':

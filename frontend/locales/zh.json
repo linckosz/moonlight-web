@@ -1367,6 +1367,7 @@
         "refused": "另一台设备（{{device}}）在 {{time}} 用正确的 PIN 打开了此链接，已被拒绝。",
         "appLabel": "要共享的应用",
         "appHint": "当前没有运行任何内容，第一位输入 PIN 的访客将启动此应用。",
+        "startTarget": "共享内容：{{app}}",
         "noApps": "此主机暂无可共享的应用。",
         "unavailable": "此服务器不支持会话共享。",
         "openFailed": "无法开启此邀请。"
@@ -1377,6 +1378,7 @@
         "inUseTitle": "{{host}} 正在使用中",
         "inUsePlaying": "{{owner}} 正在玩 {{app}}。加入其串流即可一起玩。",
         "inUsePin": "{{owner}} 正在玩 {{app}}。要加入，请输入此 MoonlightWeb 管理者提供给你的 PIN。",
+        "inUseSignIn": "{{owner}} 正在玩 {{app}}。要从这台电脑加入其串流，请先在这台电脑上登录。",
         "pin": "PIN",
         "join": "加入其串流",
         "someone": "某人",
@@ -1385,6 +1387,7 @@
         "tooManyTries": "尝试次数过多。请 {{s}} 秒后重试。",
         "roomFull": "此串流已有 8 台设备。",
         "streamEnded": "其串流刚刚结束：你可以开始自己的串流。",
+        "signInFirst": "请先登录，再加入串流。",
         "needsPairing": "此设备需要重新配对才能加入串流。",
         "notYourStream": "只有正在串流此电脑的设备才能结束其串流。",
         "stopSessionRefused": "已有设备加入此串流：只有管理员可以为所有人结束它。",

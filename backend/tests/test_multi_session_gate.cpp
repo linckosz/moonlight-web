@@ -346,6 +346,16 @@ void testTheStreamADeviceJoins()
     CHECK_EQ(MultiSessionGate::joinableStream(onScreen, 3, display1), 0);
 }
 
+void testAJoinIsOfferedOnlyWithASession()
+{
+    SECTION("multi-session gate: a Join is offered only to a caller with a session");
+    // No session cookie, this machine's own page included: the join route
+    // would answer session_required, so the page is offered none.
+    CHECK(!MultiSessionGate::joinOffered(QString()));
+    CHECK(!MultiSessionGate::joinOffered(QLatin1String("")));
+    CHECK(MultiSessionGate::joinOffered(QStringLiteral("a-session")));
+}
+
 void testHeldStreamsByScreen()
 {
     SECTION("multi-session gate: the notes of streams left to guests, screen by screen");
@@ -529,6 +539,7 @@ void run_multi_session_gate_tests()
     testOneScreenTwoApps();
     testAQuitNeverReachesAGuest();
     testTheStreamADeviceJoins();
+    testAJoinIsOfferedOnlyWithASession();
     testHeldStreamsByScreen();
     testTheKeyOff();
     testTheGatesLines();

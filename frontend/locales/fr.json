@@ -1367,6 +1367,7 @@
         "refused": "Un autre appareil ({{device}}) a ouvert ce lien avec le bon PIN à {{time}}, et a été refusé.",
         "appLabel": "Application à partager",
         "appHint": "Rien ne tourne : c'est le premier invité à saisir son PIN qui lancera cette application.",
+        "startTarget": "Partage : {{app}}",
         "noApps": "Cet hôte n'a encore aucune application à partager.",
         "unavailable": "Le partage de session n'est pas disponible sur ce serveur.",
         "openFailed": "Impossible d'ouvrir cette invitation."
@@ -1377,6 +1378,7 @@
         "inUseTitle": "{{host}} est occupé",
         "inUsePlaying": "{{owner}} joue à {{app}}. Rejoignez son stream pour jouer ensemble.",
         "inUsePin": "{{owner}} joue à {{app}}. Pour rejoindre, saisissez le PIN donné par la personne qui gère ce MoonlightWeb.",
+        "inUseSignIn": "{{owner}} joue à {{app}}. Pour rejoindre son stream depuis ce PC, connectez-vous d'abord sur ce PC.",
         "pin": "PIN",
         "join": "Rejoindre son stream",
         "someone": "Quelqu'un",
@@ -1385,6 +1387,7 @@
         "tooManyTries": "Trop d'essais. Réessayez dans {{s}} s.",
         "roomFull": "Ce stream a déjà ses 8 appareils.",
         "streamEnded": "Son stream vient de se terminer : vous pouvez lancer le vôtre.",
+        "signInFirst": "Connectez-vous d'abord pour rejoindre un stream.",
         "needsPairing": "Cet appareil doit être appairé de nouveau pour rejoindre un stream.",
         "notYourStream": "Seul l'appareil qui streame ce PC peut arrêter son stream.",
         "stopSessionRefused": "Un appareil a rejoint ce stream : seul l'administrateur peut l'arrêter pour tout le monde.",

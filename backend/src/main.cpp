@@ -4693,6 +4693,9 @@ int main(int argc, char* argv[])
         QString ownerName;
         /// The streams the decision weighed (MultiSessionGate::collectInReach).
         QList<MultiSessionGate::Stream> inReach;
+        /// Whether the caller could join the stream in its way: it has a
+        /// session for the join route to hold a seat by.
+        bool joinOffered = false;
     };
     // The backend a host runs, for captureKeyFor: empty for a host not listed.
     const auto backendTypeOf = [&computerManager](const QString& hostUuid) -> QString {
@@ -4823,6 +4826,8 @@ int main(int argc, char* argv[])
 
             call.decision = MultiSessionGate::decide(in);
             call.inReach = in.inReach;
+            call.joinOffered =
+                MultiSessionGate::joinOffered(HttpServer::sessionTokenFromRequest(req));
             if (call.decision.firstOther >= 0)
                 call.ownerName = streamOwnerName(in.inReach.at(call.decision.firstOther).owner);
             int unwritten = 0;
@@ -4841,6 +4846,8 @@ int main(int argc, char* argv[])
         if (call.decision.verdict == MultiSessionGate::Verdict::Join) {
             obj[QStringLiteral("owner")] = call.ownerName;
             obj[QStringLiteral("app_id")] = call.decision.appId;
+            // false: the page offers no Join the join route would turn down.
+            obj[QStringLiteral("join_offered")] = call.joinOffered;
         }
         return HttpResponse::json(obj, call.decision.status());
     };

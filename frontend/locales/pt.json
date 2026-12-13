@@ -1367,6 +1367,7 @@
         "refused": "Outro dispositivo ({{device}}) abriu este link com o PIN correto às {{time}} e foi recusado.",
         "appLabel": "App a compartilhar",
         "appHint": "Nada está em execução, então é o primeiro convidado a digitar o PIN que inicia este app.",
+        "startTarget": "Compartilha: {{app}}",
         "noApps": "Este host ainda não tem apps para compartilhar.",
         "unavailable": "O compartilhamento de sessão não está disponível neste servidor.",
         "openFailed": "Não foi possível abrir este convite."
@@ -1377,6 +1378,7 @@
         "inUseTitle": "{{host}} está em uso",
         "inUsePlaying": "{{owner}} está jogando {{app}}. Entre nessa transmissão para jogar junto.",
         "inUsePin": "{{owner}} está jogando {{app}}. Para entrar, digite o PIN que a pessoa que administra este MoonlightWeb deu a você.",
+        "inUseSignIn": "{{owner}} está jogando {{app}}. Para entrar nessa transmissão a partir deste PC, inicie a sessão neste PC primeiro.",
         "pin": "PIN",
         "join": "Entrar nessa transmissão",
         "someone": "Alguém",
@@ -1385,6 +1387,7 @@
         "tooManyTries": "Tentativas demais. Tente de novo em {{s}} s.",
         "roomFull": "Esta transmissão já tem seus 8 dispositivos.",
         "streamEnded": "Essa transmissão acabou de terminar: você pode iniciar a sua.",
+        "signInFirst": "Inicie a sessão primeiro para entrar em uma transmissão.",
         "needsPairing": "Este dispositivo precisa ser pareado de novo antes de poder entrar em uma transmissão.",
         "notYourStream": "Somente o dispositivo que está transmitindo este PC pode encerrar a transmissão dele.",
         "stopSessionRefused": "Um dispositivo entrou nesta transmissão: somente o administrador pode encerrá-la para todos.",

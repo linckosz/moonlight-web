@@ -3589,7 +3589,7 @@ export const MoonlightApp = {
      * info's device streams this host. This one may join their stream, with
      * the server's PIN when it asks for one; nothing here ends theirs.
      * @param {object} host
-     * @param {{owner?: string, app_id?: number}} info what the host said of their stream
+     * @param {{owner?: string, app_id?: number, join_offered?: boolean}} info what the host said of their stream
      */
     _showJoinPrompt(host, info) {
         if (document.querySelector('.ms-join-overlay')) return;
@@ -3606,6 +3606,8 @@ export const MoonlightApp = {
                 (info && typeof info.owner === 'string' && info.owner) || t('multiSession.someone'),
             theirApp: theirs ? theirs.name : t('appRunning.unknownApp'),
             pinRequired: BackendClient.multiSessionPinRequired === true,
+            // The server's word: no session on this PC, no Join it would take.
+            joinOffered: !(info && info.join_offered === false),
             onJoin: async (pin) => {
                 // This click is the last gesture before the stream, as the
                 // owner's launch click: the sound and the fullscreen are

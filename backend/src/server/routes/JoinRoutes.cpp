@@ -19,6 +19,7 @@
 
 #include "common/Logger.h"
 #include "server/JoinedLevels.h"
+#include "server/MultiSessionGate.h"
 #include "server/MultiSessionPin.h"
 #include "server/OwnerProof.h"
 #include "server/QuitRefusal.h"
@@ -227,8 +228,10 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
 
         const QString token = deps.sessionToken ? deps.sessionToken(req) : QString();
         // A seat is held by a session: this machine without one, or a
-        // caller with none, has nothing to hold it by.
-        if (token.isEmpty()) return refusal(QStringLiteral("session_required"), 403);
+        // caller with none, has nothing to hold it by. The gate's answer
+        // offers a Join by the same test (MultiSessionGate::joinOffered).
+        if (!MultiSessionGate::joinOffered(token))
+            return refusal(QStringLiteral("session_required"), 403);
         const StreamOwner caller = StreamOwner::of(req.isThisMachine, token);
         if (stream.owner.sameAs(caller)) return refusal(QStringLiteral("own_stream"), 409);
 

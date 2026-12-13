@@ -145,6 +145,12 @@ bool sameScreen(int appA, const QString& screenA, int appB, const QString& scree
 /// there is none.
 int joinableStream(const QList<Candidate>& streams, int appId, const QString& screen = QString());
 
+/// Whether a caller whose start found somebody else's stream can join it: the
+/// join route holds a seat by the caller's session (its @p sessionToken, the
+/// session cookie), so with none, this machine's included, there is no Join
+/// to offer.
+bool joinOffered(const QString& sessionToken);
+
 /// The owner of the stream a guest's seat shows, the first known of: the
 /// owner streaming that screen now, the owner who left it to its guests
 /// (HeldStreams), the seat's own (the creator of an invitation, the owner of

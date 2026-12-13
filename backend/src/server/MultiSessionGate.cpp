@@ -67,6 +67,13 @@ bool sameScreen(int appA, const QString& screenA, int appB, const QString& scree
     return !screenA.isEmpty() && screenA == screenB;
 }
 
+bool joinOffered(const QString& sessionToken)
+{
+    // The join route's own test (JoinRoutes.cpp, session_required), so the
+    // page never offers a Join that route turns down.
+    return !sessionToken.isEmpty();
+}
+
 int joinableStream(const QList<Candidate>& streams, int appId, const QString& screen)
 {
     for (const Reach wanted : {Reach::OwnerSlot, Reach::GuestSlot}) {

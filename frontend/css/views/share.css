@@ -441,6 +441,16 @@
     justify-self: end;
 }
 
+/* What Start shares, above it: the app or screen the next Start sends. */
+.share-start-target {
+    display: block;
+    margin-bottom: 3px;
+    font-size: var(--fs-xs);
+    color: var(--text-2);
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
 .share-toggle-btn {
     width: 100%;
     padding: 7px 10px;

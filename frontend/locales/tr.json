@@ -1367,6 +1367,7 @@
         "refused": "Başka bir cihaz ({{device}}) bu bağlantıyı doğru PIN ile {{time}} tarihinde açtı ve geri çevrildi.",
         "appLabel": "Paylaşılacak uygulama",
         "appHint": "Hiçbir şey çalışmıyor, bu yüzden PIN'ini ilk giren konuk bu uygulamayı başlatır.",
+        "startTarget": "Paylaşılan: {{app}}",
         "noApps": "Bu ana bilgisayarda henüz paylaşılacak uygulama yok.",
         "unavailable": "Oturum paylaşımı bu sunucuda kullanılamıyor.",
         "openFailed": "Bu davet açılamadı."
@@ -1377,6 +1378,7 @@
         "inUseTitle": "{{host}} kullanımda",
         "inUsePlaying": "{{owner}} şu an {{app}} oynuyor. Birlikte oynamak için yayınına katılın.",
         "inUsePin": "{{owner}} şu an {{app}} oynuyor. Katılmak için bu MoonlightWeb'i yöneten kişinin verdiği PIN'i girin.",
+        "inUseSignIn": "{{owner}} şu an {{app}} oynuyor. Yayınına bu bilgisayardan katılmak için önce bu bilgisayarda oturum açın.",
         "pin": "PIN",
         "join": "Yayınına katıl",
         "someone": "Biri",
@@ -1385,6 +1387,7 @@
         "tooManyTries": "Çok fazla deneme. {{s}} sn sonra tekrar deneyin.",
         "roomFull": "Bu yayında zaten 8 cihaz var.",
         "streamEnded": "Yayını az önce sona erdi: kendi yayınınızı başlatabilirsiniz.",
+        "signInFirst": "Bir yayına katılmak için önce oturum açın.",
         "needsPairing": "Bu cihazın bir yayına katılabilmesi için yeniden eşleştirilmesi gerekiyor.",
         "notYourStream": "Bu bilgisayarın yayınını yalnızca onu yayınlayan cihaz sonlandırabilir.",
         "stopSessionRefused": "Bu yayına bir cihaz katıldı: yayını herkes için yalnızca yönetici sonlandırabilir.",

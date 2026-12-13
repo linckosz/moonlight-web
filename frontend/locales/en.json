@@ -1367,6 +1367,7 @@
         "refused": "Another device ({{device}}) opened this link with the right PIN at {{time}}, and was turned away.",
         "appLabel": "App to share",
         "appHint": "Nothing is running, so the first guest to enter their PIN is what starts this app.",
+        "startTarget": "Shares: {{app}}",
         "noApps": "This host has no apps to share yet.",
         "unavailable": "Session sharing is not available on this server.",
         "openFailed": "Could not open this invitation."
@@ -1377,6 +1378,7 @@
         "inUseTitle": "{{host}} is in use",
         "inUsePlaying": "{{owner}} is playing {{app}}. Join their stream to play along.",
         "inUsePin": "{{owner}} is playing {{app}}. To join, enter the PIN the person who runs this MoonlightWeb gave you.",
+        "inUseSignIn": "{{owner}} is playing {{app}}. To join their stream from this PC, sign in on this PC first.",
         "pin": "PIN",
         "join": "Join their stream",
         "someone": "Someone",
@@ -1385,6 +1387,7 @@
         "tooManyTries": "Too many tries. Try again in {{s}} s.",
         "roomFull": "This stream already has its 8 devices.",
         "streamEnded": "Their stream has just ended: you can start yours.",
+        "signInFirst": "Sign in first to join a stream.",
         "needsPairing": "This device has to be paired again before it can join a stream.",
         "notYourStream": "Only the device streaming this PC can end its stream.",
         "stopSessionRefused": "A device joined this stream: only the administrator can end it for everyone.",

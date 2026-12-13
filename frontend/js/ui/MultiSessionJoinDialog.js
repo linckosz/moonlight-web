@@ -42,6 +42,8 @@ function shown(digits) {
  * @param {string} o.ownerName    the machine streaming it
  * @param {string} o.theirApp     what they stream
  * @param {boolean} o.pinRequired the server asks whoever joins for its PIN
+ * @param {boolean} [o.joinOffered] false: this caller cannot join (no session
+ *   on this PC), so the window says so and offers no Join, no PIN
  * @param {(pin: string) => Promise<void>} o.onJoin  joins; throws what the server refused
  * @param {() => void} [o.onCancel]
  * @param {{text: string, lockoutSeconds: number}} [o.initial] a refusal to show at once
@@ -60,12 +62,18 @@ export function showMultiSessionJoinDialog(o) {
 
     // "LAPTOP-SAM is playing <b>Elden Ring</b>. …": built from text nodes, the
     // app's name set apart where the sentence has it.
+    const offered = o.joinOffered !== false;
+    const askPin = offered && o.pinRequired;
     const body = document.createElement('p');
     body.className = 'pairing-instruction';
-    const sentence = t(o.pinRequired ? 'multiSession.inUsePin' : 'multiSession.inUsePlaying', {
-        owner: o.ownerName,
-        app: o.theirApp,
-    });
+    const sentence = t(
+        !offered
+            ? 'multiSession.inUseSignIn'
+            : askPin
+              ? 'multiSession.inUsePin'
+              : 'multiSession.inUsePlaying',
+        { owner: o.ownerName, app: o.theirApp },
+    );
     const at = o.theirApp ? sentence.lastIndexOf(o.theirApp) : -1;
     if (at >= 0) {
         const b = document.createElement('b');
@@ -85,7 +93,7 @@ export function showMultiSessionJoinDialog(o) {
     input.maxLength = DIGITS + 1;
     input.placeholder = '______';
     input.setAttribute('aria-label', t('multiSession.pin'));
-    if (o.pinRequired) form.append(input);
+    if (askPin) form.append(input);
 
     const msg = document.createElement('div');
     msg.className = 'ms-join-msg';
@@ -100,11 +108,12 @@ export function showMultiSessionJoinDialog(o) {
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
     cancelBtn.className = 'btn btn-secondary ms-join-cancel';
-    cancelBtn.textContent = t('common.cancel');
-    actions.append(joinBtn, cancelBtn);
+    cancelBtn.textContent = t(offered ? 'common.cancel' : 'common.close');
+    if (offered) actions.append(joinBtn);
+    actions.append(cancelBtn);
 
     dialog.append(title, body);
-    if (o.pinRequired) dialog.append(form);
+    if (askPin) dialog.append(form);
     dialog.append(msg, actions);
     overlay.append(dialog);
 
@@ -113,7 +122,7 @@ export function showMultiSessionJoinDialog(o) {
     let tick = null;
     const digits = () => input.value.replace(/\D/g, '').slice(0, DIGITS);
     const ready = () =>
-        !busy && Date.now() >= shutUntil && (!o.pinRequired || digits().length === DIGITS);
+        offered && !busy && Date.now() >= shutUntil && (!askPin || digits().length === DIGITS);
     const paint = () => {
         const shut = Date.now() < shutUntil;
         input.disabled = busy || shut;
@@ -167,7 +176,7 @@ export function showMultiSessionJoinDialog(o) {
     });
     const join = async () => {
         if (!ready()) return;
-        const pin = o.pinRequired ? digits() : '';
+        const pin = askPin ? digits() : '';
         busy = true;
         say('', false);
         paint();
@@ -193,6 +202,6 @@ export function showMultiSessionJoinDialog(o) {
     document.body.appendChild(overlay);
     if (o.initial && o.initial.text) refused(o.initial);
     else paint();
-    (o.pinRequired ? input : joinBtn).focus();
+    (askPin ? input : offered ? joinBtn : cancelBtn).focus();
     return { el: overlay, close };
 }

@@ -1367,6 +1367,7 @@
         "refused": "Ein anderes Gerät ({{device}}) hat diesen Link um {{time}} mit der richtigen PIN geöffnet und wurde abgewiesen.",
         "appLabel": "Zu teilende App",
         "appHint": "Es läuft nichts, daher startet der erste Gast, der seine PIN eingibt, diese App.",
+        "startTarget": "Teilt: {{app}}",
         "noApps": "Dieser Host hat noch keine Apps zum Teilen.",
         "unavailable": "Das Teilen von Sitzungen ist auf diesem Server nicht verfügbar.",
         "openFailed": "Diese Einladung konnte nicht geöffnet werden."
@@ -1377,6 +1378,7 @@
         "inUseTitle": "{{host}} wird verwendet",
         "inUsePlaying": "{{owner}} spielt {{app}}. Tritt dem Stream bei, um mitzuspielen.",
         "inUsePin": "{{owner}} spielt {{app}}. Gib zum Beitreten die PIN ein, die dir die Person gegeben hat, die dieses MoonlightWeb betreibt.",
+        "inUseSignIn": "{{owner}} spielt {{app}}. Um von diesem PC aus dem Stream beizutreten, melde dich zuerst an diesem PC an.",
         "pin": "PIN",
         "join": "Dem Stream beitreten",
         "someone": "Jemand",
@@ -1385,6 +1387,7 @@
         "tooManyTries": "Zu viele Versuche. Versuche es in {{s}} s erneut.",
         "roomFull": "Dieser Stream hat bereits seine 8 Geräte.",
         "streamEnded": "Dieser Stream wurde gerade beendet: Du kannst deinen starten.",
+        "signInFirst": "Melde dich zuerst an, um einem Stream beizutreten.",
         "needsPairing": "Dieses Gerät muss erneut gekoppelt werden, bevor es einem Stream beitreten kann.",
         "notYourStream": "Nur das Gerät, das diesen PC streamt, kann seinen Stream beenden.",
         "stopSessionRefused": "Ein Gerät ist diesem Stream beigetreten: Nur der Administrator kann ihn für alle beenden.",

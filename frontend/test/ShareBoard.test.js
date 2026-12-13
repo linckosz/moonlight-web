@@ -385,6 +385,62 @@ describe('ShareBoard', () => {
         });
     });
 
+    describe('says what Start shares, next to it', () => {
+        const NASTY = '<b>Screen & "Two"</b>';
+        const said = (name) => 'sharing.startTarget ' + JSON.stringify({ app: name });
+        const targetOf = (n) => rowFor(n).querySelector('.share-start-target');
+
+        const openCold = async () => {
+            BackendClient.getAppList.mockResolvedValueOnce({
+                apps: [
+                    { id: 3, name: 'Display 1' },
+                    { id: 8, name: NASTY },
+                ],
+            });
+            await openBoard([slot(2), slot(3, { state: 'open' })], {
+                streaming: false,
+                hostUuid: 'host-A',
+                hostName: 'bench-mini',
+            });
+        };
+
+        it('names the picked screen, the one Start then sends', async () => {
+            await openCold();
+            expect(targetOf(2).textContent).toBe(said('Display 1'));
+            // A row already open shares what it was opened with: no target.
+            expect(targetOf(3)).toBeNull();
+
+            const select = /** @type {HTMLSelectElement} */ (
+                document.getElementById('share-app-select')
+            );
+            select.value = '8';
+            select.dispatchEvent(new Event('change'));
+            // Shown as text, every character as it is, never as markup.
+            expect(targetOf(2).textContent).toBe(said(NASTY));
+            expect(targetOf(2).querySelector('b')).toBeNull();
+
+            rowFor(2).querySelector('.share-toggle-btn').click();
+            await vi.waitFor(() => expect(BackendClient.shareActivate).toHaveBeenCalled());
+            expect(BackendClient.shareActivate).toHaveBeenCalledWith(2, {
+                ttl_secs: 28800,
+                host_uuid: 'host-A',
+                app_id: 8,
+            });
+        });
+
+        it('paints a cold board whose first screen has a nasty name as text', async () => {
+            BackendClient.getAppList.mockResolvedValueOnce({ apps: [{ id: 8, name: NASTY }] });
+            await openBoard([slot(2)], { streaming: false, hostUuid: 'host-A', hostName: 'x' });
+            expect(targetOf(2).textContent).toBe(said(NASTY));
+            expect(targetOf(2).querySelector('b')).toBeNull();
+        });
+
+        it('says nothing there while a stream runs: the stream decides', async () => {
+            await openBoard([slot(2)]);
+            expect(targetOf(2)).toBeNull();
+        });
+    });
+
     it('names its host but leaves the app to the stream that decides it', async () => {
         // The host tells the backend which of this device's streams the guest
         // joins, when the owner streams more than one machine.

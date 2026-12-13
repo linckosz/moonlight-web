@@ -427,6 +427,22 @@ export class ShareBoard {
     }
 
     /**
+     * What Start shares, next to it, on a cold board: the picker's current
+     * app, the very one _openRow sends (this.appId). Nothing with a stream
+     * running, where the context line already names it.
+     */
+    _startTargetText() {
+        if (this.ctx.streaming || !this.ctx.hostUuid) return '';
+        const name = this._appLabel();
+        return name ? t('sharing.startTarget', { app: name }) : '';
+    }
+
+    _startTargetHtml() {
+        const text = this._startTargetText();
+        return text ? `<span class="share-start-target">${escapeHtml(text)}</span>` : '';
+    }
+
+    /**
      * Only on a cold board. With a stream running the app is not a choice —
      * a guest joins what the owner is already playing.
      */
@@ -570,6 +586,7 @@ export class ShareBoard {
                     t(`sharing.access.${level}`),
                 )}</span>
                 <span class="share-brow-action">
+                    ${live ? '' : this._startTargetHtml()}
                     <button class="btn ${live ? 'btn-secondary' : 'btn-primary'} share-toggle-btn"
                             type="button" ${busy ? 'disabled' : ''}>
                         ${escapeHtml(busy ? t('sharing.working') : live ? t('sharing.stop') : t('sharing.start'))}
@@ -848,6 +865,12 @@ export class ShareBoard {
                     .filter(Boolean)
                     .join(' · ');
             }
+            // Every Start says the new target at once: what is shown is what
+            // the next Start sends.
+            const text = this._startTargetText();
+            this.board.querySelectorAll('.share-start-target').forEach((el) => {
+                el.textContent = text;
+            });
         });
     }
 

@@ -66,6 +66,10 @@ describe('what a refused join says', () => {
         expect(joinErrorText(refusal(409, { error: 'no_stream' })).text).toBe(
             'multiSession.streamEnded',
         );
+        expect(joinErrorText(refusal(403, { error: 'session_required' }))).toEqual({
+            text: 'multiSession.signInFirst',
+            lockoutSeconds: 0,
+        });
         for (const code of ['pairing_key_required', 'owner_proof_required', 'owner_proof_refused'])
             expect(joinErrorText(refusal(403, { error: code })).text).toBe(
                 'multiSession.needsPairing',
@@ -187,6 +191,24 @@ describe('the join window', () => {
         open({ ownerName: '<img src=x onerror="alert(1)">', theirApp: '<i>x</i>' });
         expect(document.querySelector('.ms-join img')).toBeNull();
         expect(document.querySelector('.ms-join .pairing-instruction i')).toBeNull();
+    });
+
+    it('offers no Join and no PIN to a PC with no session, and says why', () => {
+        // The server's join_offered false: its join route would answer
+        // session_required, so there is nothing to press.
+        const el = open({ joinOffered: false, pinRequired: true });
+        expect(q('.ms-join .pairing-instruction').textContent).toBe(
+            'multiSession.inUseSignIn {"owner":"LAPTOP-SAM","app":"Elden Ring"}',
+        );
+        expect(el.querySelector('.ms-join-btn')).toBeNull();
+        expect(el.querySelector('.player-pin-input')).toBeNull();
+        expect([...el.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+            'common.close',
+        ]);
+        q('.ms-join-cancel').click();
+        expect(onCancel).toHaveBeenCalled();
+        expect(onJoin).not.toHaveBeenCalled();
+        expect(document.querySelector('.ms-join-overlay')).toBeNull();
     });
 
     it('joins without a PIN where the server asks for none', async () => {
