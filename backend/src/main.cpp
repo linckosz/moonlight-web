@@ -170,6 +170,7 @@
 #include "streaming/TransportPriorities.h"
 #include "streaming/ConsoleSession.h"
 #include "streaming/RemoteDesktopReturn.h"
+#include "streaming/FeedSubscriberCount.h"
 #include "streaming/SharedFeed.h"
 #include "streaming/StreamEnds.h"
 #include "streaming/StreamWorkerHost.h"
@@ -3181,6 +3182,8 @@ int main(int argc, char* argv[])
     // ports from a second base, signaling then relay (see planSlotPorts).
     static constexpr int kOwnerSlots = 2; // 0 = primary, 1 = standby
     static constexpr int kTotalSlots = kOwnerSlots + ShareManager::kSlotCount;
+    // A feed's worker counts the devices on its pipe up to one per slot.
+    static_assert(feedcount::kMaxCount == kTotalSlots, "FeedSubscriberCount.h: one per slot");
     // Slots up to kTotalSlots are addressed directly by index: 0/1 by the owner
     // paths, 2..5 by ShareManager when a player joins. Above that, acquire()
     // hands out slots to devices streaming a DIFFERENT host, which is what lets

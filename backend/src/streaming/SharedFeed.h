@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "FeedSubscriberCount.h"
 #include "SharedFeedRules.h"
 #include "StreamWorkerHost.h"
 #include "../server/SharedStream.h"
@@ -49,6 +50,9 @@
  * nothing), relaunched under the same pipe name when it dies — its guests
  * wait for it (FeedSubscriber::kRejoinMs) — and given up after kMaxFailures
  * deaths in a row: its guests then rejoin on encoders of their own.
+ * Whatever the slots say, it also stops when no device has been on its pipe
+ * for feedcount::kEmptyStopMs, as its worker counts them, and is not launched
+ * again when it dies with none on it (FeedSubscriberCount.h).
  *
  * Main thread only.
  */
@@ -279,6 +283,8 @@ private:
     /// rejoin the way a codec fallback does) and ends itself.
     void retireForCodec(const QString& codec);
     void onEnded(StreamWorkerHost* worker);
+    /// What a count of the devices on the pipe does to m_EmptyTimer.
+    void onPipe(feedcount::Act act);
     /// Rebuild a feed with guests on it at m_Spec (already set) under the same
     /// pipe; an idle one stops. @p why is the log's.
     void rebuild(const char* why);
@@ -331,6 +337,10 @@ private:
     QElapsedTimer m_LastAutoRebuild;
     QTimer m_AutoTimer;
     QTimer m_IdleTimer;
+    /// The devices on the pipe, as the running worker said last, and the stop
+    /// it arms when there are none.
+    feedcount::Watch m_OnPipe;
+    QTimer m_EmptyTimer;
     QTimer m_RestartTimer;
     QElapsedTimer m_RunningFor;
     int m_Failures = 0;

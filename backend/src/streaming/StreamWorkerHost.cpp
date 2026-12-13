@@ -18,6 +18,7 @@
 #include "StreamWorkerHost.h"
 #include "CaptureKey.h"
 #include "ConsoleSession.h"
+#include "FeedSubscriberCount.h"
 #include "HidParkingTransfer.h"
 #include "IceMuxHandles.h"
 #include "MuxRefuse.h"
@@ -803,6 +804,11 @@ void StreamWorkerHost::onStdoutData(const QByteArray& data)
         } else if (type == QLatin1String("mouseKeys")) {
             m_MouseKeysHeld = event["on"].toBool();
             m_MouseKeysSaved = m_MouseKeysHeld ? event["saved"].toObject() : QJsonObject();
+        } else if (type == QLatin1String("feedSubscribers")) {
+            // Exactly {event, count}, held to the slots there are; any other
+            // line is not heard (FeedSubscriberCount.h).
+            if (const std::optional<int> count = feedcount::readReport(event))
+                emit feedSubscribers(*count);
         } else if (!line.trimmed().isEmpty()) {
             qWarning() << "[StreamWorkerHost] Unknown worker event:" << line.constData();
         }

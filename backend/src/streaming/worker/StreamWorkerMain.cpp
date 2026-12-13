@@ -37,6 +37,7 @@
 #include "../FeedPublisher.h"
 #include "../FeedInfo.h"
 #include "../FeedInputReplay.h"
+#include "../FeedSubscriberCount.h"
 #include "../FeedSunshine.h"
 #include "../MoonlightShim.h"
 #include "../StreamConfig.h"
@@ -470,10 +471,28 @@ WorkerHost buildWorkerHost(const QJsonObject& cfg, QObject* parent)
 
 /// A shared feed's pipe, with the slots on it as it starts, each with its own
 /// token; later ones come and go on stdin (readFeedCommands). Null once the
-/// server has been told why it could not be opened.
-FeedPublisher* openFeedPipe(const QJsonObject& cfg)
+/// server has been told why it could not be opened. The devices on the pipe
+/// are counted in @p tally, and the server told of a change at most every
+/// feedcount::kReportGapMs: never once the feed is finishing (Tally::stop).
+FeedPublisher* openFeedPipe(const QJsonObject& cfg, const std::shared_ptr<feedcount::Tally>& tally)
 {
     auto* publisher = new FeedPublisher(cfg["feedPipe"].toString(), qApp);
+    auto* report = new QTimer(qApp);
+    report->setSingleShot(true);
+    QObject::connect(report, &QTimer::timeout, qApp, [tally]() {
+        if (const std::optional<int> count = tally->due()) emitEvent(feedcount::reportLine(*count));
+    });
+    const auto changed = [report]() {
+        if (!report->isActive()) report->start(feedcount::kReportGapMs);
+    };
+    QObject::connect(publisher, &FeedPublisher::subscriberJoined, qApp, [tally, changed](int, int) {
+        tally->joined();
+        changed();
+    });
+    QObject::connect(publisher, &FeedPublisher::subscriberLeft, qApp, [tally, changed](int, int) {
+        tally->left();
+        changed();
+    });
     // Never logged.
     // A slot's token is a string (it sends no input up the pipe), or
     // {token, rights, plainHttp} with what it may send (FeedPublisher::
@@ -702,7 +721,8 @@ int runSunshineFeed(const QJsonObject& cfg)
     auto launcher =
         std::make_shared<BackendFeedLauncher>(workerHost.backend, workerHost.host->uuid, feedId);
 
-    FeedPublisher* publisher = openFeedPipe(cfg);
+    auto tally = std::make_shared<feedcount::Tally>();
+    FeedPublisher* publisher = openFeedPipe(cfg, tally);
     if (!publisher) return 1;
 
     auto sink = std::make_shared<ShimInputSink>();
@@ -722,9 +742,11 @@ int runSunshineFeed(const QJsonObject& cfg)
     };
     auto state = std::make_shared<State>();
 
-    auto finish = [state, sink, replay, publisher]() {
+    auto finish = [state, sink, replay, publisher, tally]() {
         if (state->ended) return;
         state->ended = true;
+        // The devices it closes are not counted to the server.
+        tally->stop();
         // What anyone holds, let go of on the host while the session is up;
         // then the connection closes. Never the app: it is the owner's.
         replay->releaseAll();
@@ -975,14 +997,17 @@ int runFeedWorker(const QJsonObject& cfg)
         return 1;
     }
 
-    FeedPublisher* publisher = openFeedPipe(cfg);
+    auto tally = std::make_shared<feedcount::Tally>();
+    FeedPublisher* publisher = openFeedPipe(cfg, tally);
     if (!publisher) return 1;
 
     auto* engine = new NativeMediaEngine(qApp);
     auto ended = std::make_shared<bool>(false);
-    auto finish = [engine, publisher, ended]() {
+    auto finish = [engine, publisher, ended, tally]() {
         if (*ended) return;
         *ended = true;
+        // The devices it closes are not counted to the server.
+        tally->stop();
         engine->stopConnection();
         publisher->stop();
         emitEvent({{QStringLiteral("event"), QStringLiteral("ended")}});

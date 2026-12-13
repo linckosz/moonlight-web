@@ -289,6 +289,10 @@ signals:
     /// The child process fully exited (ports are certainly free) — exactly
     /// once, always after ended(). Serialization barrier for slot reuse.
     void exited();
+    /// A shared feed's worker counted @p count devices on its pipe, held to
+    /// [0, feedcount::kMaxCount] (FeedSubscriberCount.h). Heard by its
+    /// SharedFeed alone, and only from the worker it runs.
+    void feedSubscribers(int count);
     /// A stream the server counted on its shared ports ("iceMuxShared" in its
     /// config) is on a socket of its own after all: the server could not make
     /// the share, or the worker refused it ({"event":"iceMux","op":"refused"}).

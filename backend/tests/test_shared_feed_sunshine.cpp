@@ -6,17 +6,23 @@
  * never for Wolf or MultiSeat; what each guest may send always said with its
  * token; a worker's arguments carry nothing of its config; a guest of such a
  * feed never ends a session on the host; a feed held for the owner's cut is
- * joined only on a ticket, and opens with exactly the tokens drawn.
+ * joined only on a ticket, and opens with exactly the tokens drawn. A feed
+ * stops when no device has been on its pipe for a while
+ * (streaming/FeedSubscriberCount.h).
  */
 #include "test_framework.h"
 #include "streaming/FeedPublisher.h"
+#include "streaming/FeedSubscriberCount.h"
 #include "streaming/SharedFeedRules.h"
 
 #include <QByteArray>
 #include <QHash>
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QSet>
 #include <QStringList>
+
+#include <optional>
 
 namespace feed = mw::native::feed;
 
@@ -339,5 +345,94 @@ void run_shared_feed_sunshine_tests()
         // The last one gone: nobody watches.
         CHECK(!releasePlace(tokens, guests, riders, 2).watchedAfter);
         CHECK(!releasePlace(tokens, guests, riders, 0).watchedAfter);
+    }
+
+    SECTION("Shared feed — the devices on its pipe: counted by its worker and said once per "
+            "change, never once it finishes; heard exactly, from its own worker only; a feed "
+            "with none stops, and is not launched again");
+    {
+        using feedcount::Act;
+        // The worker's count: a change is said once; none at first.
+        feedcount::Tally tally;
+        CHECK(!tally.due().has_value());
+        tally.joined();
+        tally.joined();
+        CHECK(tally.due() == std::optional<int>(2));
+        CHECK(!tally.due().has_value());
+        // In and out between two reports: nothing new to say.
+        tally.joined();
+        tally.left();
+        CHECK(!tally.due().has_value());
+        tally.left();
+        tally.left();
+        tally.left(); // never below none
+        CHECK(tally.count() == 0);
+        CHECK(tally.due() == std::optional<int>(0));
+        // Finishing: what it closes is not said.
+        tally.joined();
+        tally.stop();
+        tally.left();
+        CHECK(!tally.due().has_value());
+        tally.joined();
+        CHECK(!tally.due().has_value());
+
+        // The server reads exactly the worker's line, held to the slots.
+        CHECK(feedcount::readReport(feedcount::reportLine(3)) == std::optional<int>(3));
+        CHECK(feedcount::readReport(feedcount::reportLine(0)) == std::optional<int>(0));
+        CHECK(feedcount::readReport(feedcount::reportLine(40)) ==
+              std::optional<int>(feedcount::kMaxCount));
+        CHECK(feedcount::readReport(feedcount::reportLine(-2)) == std::optional<int>(0));
+        QJsonObject extra = feedcount::reportLine(1);
+        extra.insert(QStringLiteral("slot"), 2);
+        CHECK(!feedcount::readReport(extra).has_value());
+        QJsonObject other = feedcount::reportLine(1);
+        other.insert(QStringLiteral("event"), QStringLiteral("feedSubscriber"));
+        CHECK(!feedcount::readReport(other).has_value());
+        const auto withCount = [](const QJsonValue& count) {
+            return QJsonObject{{QStringLiteral("event"), QStringLiteral("feedSubscribers")},
+                               {QStringLiteral("count"), count}};
+        };
+        CHECK(!feedcount::readReport(withCount(1.5)).has_value());
+        CHECK(!feedcount::readReport(withCount(QStringLiteral("1"))).has_value());
+        CHECK(!feedcount::readReport(withCount(true)).has_value());
+        CHECK(!feedcount::readReport(withCount(QJsonValue())).has_value());
+        CHECK(!feedcount::readReport(
+                   QJsonObject{{QStringLiteral("event"), QStringLiteral("feedSubscribers")}})
+                   .has_value());
+
+        // The server's side. Two workers: the feed's, and one it no longer runs.
+        int feedWorker = 0;
+        int oldWorker = 0;
+        feedcount::Watch watch;
+        watch.launched();
+        // Up before anyone said anything: the stop is armed.
+        CHECK(watch.up() == Act::ArmStop);
+        // Nothing heard yet: a death is launched again while the slots watch.
+        CHECK(watch.relaunch(true));
+        CHECK(!watch.relaunch(false));
+        CHECK(watch.report(&feedWorker, &feedWorker, 2) == Act::CancelStop);
+        CHECK(watch.up() == Act::Nothing);
+        // Another worker's count is not heard, whatever it says.
+        CHECK(watch.report(&oldWorker, &feedWorker, 0) == Act::Nothing);
+        CHECK(watch.count() == 2);
+        CHECK(watch.report(&feedWorker, nullptr, 0) == Act::Nothing);
+        CHECK(watch.report(nullptr, nullptr, 0) == Act::Nothing);
+        CHECK(watch.count() == 2);
+        CHECK(watch.relaunch(true));
+        // None on its pipe: it stops, and a death then is not launched again,
+        // even with slots that still say they watch.
+        CHECK(watch.report(&feedWorker, &feedWorker, 0) == Act::ArmStop);
+        CHECK(!watch.relaunch(true));
+        // A count past the slots is held to them.
+        CHECK(watch.report(&feedWorker, &feedWorker, 99) == Act::CancelStop);
+        CHECK(watch.count() == feedcount::kMaxCount);
+        // Relaunched: nothing heard from the new worker yet; its devices come
+        // back on its pipe, then leave it.
+        watch.launched();
+        CHECK(watch.count() == feedcount::Watch::kUnknown);
+        CHECK(watch.up() == Act::ArmStop);
+        CHECK(watch.report(&feedWorker, &feedWorker, 1) == Act::CancelStop);
+        CHECK(watch.report(&feedWorker, &feedWorker, 0) == Act::ArmStop);
+        CHECK(!watch.relaunch(true));
     }
 }

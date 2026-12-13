@@ -37,6 +37,13 @@ SharedFeed::SharedFeed(QString edition, QObject* parent)
         qInfo() << "[SharedFeed] no guest for" << kIdleStopMs / 1000 << "s — the feed stops";
         stopWorker();
     });
+    m_EmptyTimer.setSingleShot(true);
+    connect(&m_EmptyTimer, &QTimer::timeout, this, [this]() {
+        if (!m_Worker) return;
+        qInfo() << "[SharedFeed] no device on the feed's pipe for" << feedcount::kEmptyStopMs / 1000
+                << "s — the feed stops";
+        stopWorker();
+    });
     m_RestartTimer.setSingleShot(true);
     connect(&m_RestartTimer, &QTimer::timeout, this, [this]() {
         if (!watched() || m_Worker) return;
@@ -462,6 +469,7 @@ bool SharedFeed::launch(bool relaunch)
                 if (code == 200) {
                     qInfo().noquote()
                         << "[SharedFeed] feed up:" << body.value(QStringLiteral("feed")).toString();
+                    onPipe(m_OnPipe.up());
                     if (hostFeed()) {
                         m_SessionUp.start();
                         emit sessionUp();
@@ -476,6 +484,7 @@ bool SharedFeed::launch(bool relaunch)
                 // under the same pipe once this worker has left it.
                 disconnect(worker, &StreamWorkerHost::ended, this, nullptr);
                 m_Worker.clear();
+                m_EmptyTimer.stop();
                 m_Leaving = worker;
                 connect(worker, &StreamWorkerHost::exited, this, [this, worker]() {
                     if (m_Leaving != worker) return;
@@ -488,6 +497,9 @@ bool SharedFeed::launch(bool relaunch)
                 emit guestsChanged();
             });
     connect(worker, &StreamWorkerHost::ended, this, [this, worker]() { onEnded(worker); });
+    // The devices on its pipe, from this worker while it is the feed's alone.
+    connect(worker, &StreamWorkerHost::feedSubscribers, this,
+            [this, worker](int count) { onPipe(m_OnPipe.report(worker, m_Worker.data(), count)); });
     // A relaunch runs exactly as the feed its guests are waiting for did: the
     // pipe answers to that user only.
     const bool started = relaunch ? worker->startAs(cfg, m_Launch) : worker->start(cfg);
@@ -497,6 +509,8 @@ bool SharedFeed::launch(bool relaunch)
         return false;
     }
     m_Worker = worker;
+    m_OnPipe.launched();
+    m_EmptyTimer.stop();
     m_Launch = worker->launch();
     m_RunningFor.start();
     m_SessionUp.invalidate();
@@ -604,6 +618,7 @@ void SharedFeed::rebuild(const char* why)
     StreamWorkerHost* worker = m_Worker.data();
     m_Worker.clear();
     m_IdleTimer.stop();
+    m_EmptyTimer.stop();
     // Its end is asked for: not a death to count.
     disconnect(worker, &StreamWorkerHost::ended, this, nullptr);
     m_Resizing = true;
@@ -620,6 +635,7 @@ void SharedFeed::retireForCodec(const QString& codec)
     StreamWorkerHost* worker = m_Worker.data();
     m_Worker.clear();
     m_IdleTimer.stop();
+    m_EmptyTimer.stop();
     m_RestartTimer.stop();
     // Its guests leave it; they come back to the new feed, one by one. Its
     // riders' streams end with it: those pages come back on encoders of
@@ -643,6 +659,7 @@ void SharedFeed::retireForCodec(const QString& codec)
 void SharedFeed::stopWorker()
 {
     m_IdleTimer.stop();
+    m_EmptyTimer.stop();
     m_RestartTimer.stop();
     // A rebuild waiting for its minute dies with the feed.
     m_AutoTimer.stop();
@@ -659,8 +676,14 @@ void SharedFeed::onEnded(StreamWorkerHost* worker)
 {
     if (worker != m_Worker) return;
     m_Worker.clear();
+    m_EmptyTimer.stop();
     m_SessionUp.invalidate();
-    if (!watched()) return;
+    if (!m_OnPipe.relaunch(watched())) {
+        if (watched())
+            qInfo()
+                << "[SharedFeed] the feed ended with no device on its pipe — not launched again";
+        return;
+    }
     // A feed that ran a good while before it died starts the count again: it
     // is a crash, not a feed that cannot run.
     if (m_RunningFor.isValid() && m_RunningFor.elapsed() >= kHealthyMs) m_Failures = 0;
@@ -680,4 +703,16 @@ void SharedFeed::onEnded(StreamWorkerHost* worker)
     qWarning() << "[SharedFeed] the feed died (" << m_Failures << "of" << kMaxFailures
                << ") — relaunched in" << delayMs << "ms under the same pipe";
     m_RestartTimer.start(delayMs);
+}
+
+void SharedFeed::onPipe(feedcount::Act act)
+{
+    switch (act) {
+    case feedcount::Act::ArmStop:
+        // Never put off by a count: armed once, it runs out.
+        if (m_Worker && !m_EmptyTimer.isActive()) m_EmptyTimer.start(feedcount::kEmptyStopMs);
+        break;
+    case feedcount::Act::CancelStop: m_EmptyTimer.stop(); break;
+    case feedcount::Act::Nothing: break;
+    }
 }
