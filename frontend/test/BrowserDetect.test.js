@@ -13,7 +13,8 @@ import {
     hdrExtTonemapRoute,
     hdrFramesOpaque,
     hdrLaunchCodec,
-    immediateRenderWanted,
+    detectAndroid,
+    drawsOnDecode,
     isLowMemory,
     isIphone,
     noteDecoderCannotRideOut,
@@ -23,7 +24,6 @@ import {
     physicalScreenSize,
     pickAutoEnhancer,
     PLATFORM_TYPE,
-    takeImmediateRenderFromAddress,
     touchEnabled,
     watchTouchEnabled,
 } from '../js/util/BrowserDetect.js';
@@ -887,33 +887,56 @@ describe('touchEnabled', () => {
     });
 });
 
-describe('BrowserDetect.immediateRenderWanted', () => {
-    beforeEach(() => {
-        localStorage.removeItem('mw_immediate');
-        window.history.replaceState({}, '', '/');
-        takeImmediateRenderFromAddress();
+describe('BrowserDetect Android', () => {
+    const LINUX_CHROME =
+        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36';
+    const hints = (platform) => ({ userAgent: LINUX_CHROME, userAgentData: { platform } });
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('knows Android by its agent or, for a desktop agent, by Client Hints', () => {
+        expect(detectAndroid({ userAgent: UA.androidPhone })).toBe(true);
+        expect(detectAndroid({ userAgent: UA.androidTablet })).toBe(true);
+        expect(detectAndroid(hints('Android'))).toBe(true);
+        expect(detectAndroid(hints('android'))).toBe(true);
+        expect(detectAndroid(hints('Linux'))).toBe(false);
+        expect(detectAndroid(hints(7))).toBe(false);
+        expect(detectAndroid({ userAgent: UA.desktop })).toBe(false);
     });
-    afterEach(() => {
-        localStorage.removeItem('mw_immediate');
-        window.history.replaceState({}, '', '/');
-        takeImmediateRenderFromAddress();
+
+    it('takes Client Hints that throw for not Android', () => {
+        const nav = { userAgent: LINUX_CHROME };
+        Object.defineProperty(nav, 'userAgentData', {
+            get() {
+                throw new Error('blocked');
+            },
+        });
+        expect(detectAndroid(nav)).toBe(false);
     });
 
-    it('returns null by default and honours ?mw_immediate=1|0 and localStorage', () => {
-        expect(immediateRenderWanted()).toBe(null);
+    it('keeps a box with no touch screen out of the tablets', () => {
+        withNavigator({
+            userAgent: LINUX_CHROME,
+            maxTouchPoints: 0,
+            userAgentData: { platform: 'Android', mobile: false },
+        });
+        expect(detectPlatform().type).toBe('desktop');
+    });
+});
 
-        window.history.replaceState({}, '', '/?mw_immediate=1');
-        takeImmediateRenderFromAddress();
-        expect(immediateRenderWanted()).toBe(true);
-        expect(localStorage.getItem('mw_immediate')).toBe('1');
+describe('BrowserDetect.drawsOnDecode', () => {
+    const NONE = { tearing: false, tvSink: false, android: false, tv: false };
+    const at = (o) => drawsOnDecode({ ...NONE, ...o });
 
-        window.history.replaceState({}, '', '/');
-        takeImmediateRenderFromAddress();
-        expect(immediateRenderWanted()).toBe(true);
+    it('draws on decode on Android phones and tablets, not on an Android TV', () => {
+        expect(at({ android: true })).toBe(true);
+        expect(at({ android: true, tv: true })).toBe(false);
+        expect(at({})).toBe(false);
+    });
 
-        window.history.replaceState({}, '', '/?mw_immediate=0');
-        takeImmediateRenderFromAddress();
-        expect(immediateRenderWanted()).toBe(false);
-        expect(localStorage.getItem('mw_immediate')).toBe('0');
+    it('keeps a canvas that tears and a TV sink on decode', () => {
+        expect(at({ tearing: true })).toBe(true);
+        expect(at({ tv: true, tvSink: true })).toBe(true);
+        expect(at({ android: true, tv: true, tvSink: true })).toBe(true);
     });
 });

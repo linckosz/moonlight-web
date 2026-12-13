@@ -71,7 +71,8 @@ export function detectPlatform() {
     // Android tablet: "Android" + no "Mobile" in UA, Client Hints Android non-mobile, or desktop-UA tablet
     const isAndroidTablet =
         (/android/.test(low) && !/mobile/.test(low)) ||
-        (uadAndroid && uad.mobile === false) ||
+        // A TV box can report Android non-mobile too: it has no touch screen.
+        (uadAndroid && uad.mobile === false && navigator.maxTouchPoints > 0) ||
         isCoarseTouchLinuxTablet;
 
     // Kindle Fire / Silk tablet
@@ -300,8 +301,26 @@ export const IS_IOS = (() => {
     );
 })();
 
-/** True when the user agent is Android (phone or tablet). */
-export const IS_ANDROID = /android/i.test(navigator.userAgent || '');
+/**
+ * True on Android (phone or tablet): the user agent says so or, for a tablet
+ * whose Chrome sends a desktop agent, the Client Hints platform does.
+ * @param {Navigator} [nav]
+ */
+export function detectAndroid(nav) {
+    const n = nav || (typeof navigator !== 'undefined' ? navigator : null);
+    if (!n) return false;
+    if (/android/i.test(n.userAgent || '')) return true;
+    try {
+        const uad = /** @type {any} */ (n).userAgentData;
+        const platform = uad ? uad.platform : undefined;
+        return typeof platform === 'string' && /^android$/i.test(platform);
+    } catch (e) {
+        return false;
+    }
+}
+
+/** True on Android (see detectAndroid). */
+export const IS_ANDROID = detectAndroid();
 
 /**
  * True on an Apple platform — macOS, iOS or iPadOS. Every one of them runs AWDL
@@ -849,36 +868,16 @@ export function takeLockFreeLookFromAddress() {
 }
 takeLockFreeLookFromAddress();
 
-/** ?mw_immediate= as the page was opened ('1', '0' or null). */
-let immediateRenderAsked = null;
-
-/** Takes ?mw_immediate=1|0 from the address into the lab key. */
-export function takeImmediateRenderFromAddress() {
-    try {
-        immediateRenderAsked = new URLSearchParams(location.search).get('mw_immediate');
-    } catch (e) {}
-    try {
-        if (immediateRenderAsked === '1' || immediateRenderAsked === '0') {
-            localStorage.setItem('mw_immediate', immediateRenderAsked);
-        }
-    } catch (e) {}
-}
-takeImmediateRenderFromAddress();
-
 /**
- * Lab override for decode-driven immediate rendering (bypassing rAF wait without toggling tearing).
- * @returns {boolean|null} true/false when explicitly set via ?mw_immediate or localStorage, else null.
+ * Whether each frame is drawn the moment it is decoded rather than on the
+ * page's next animation frame: a canvas that tears, a TV's <video> sink (its
+ * compositor paces the element on its own vsync), and Android phones and
+ * tablets. A TV stays as it was, even when it runs Android.
+ * @param {{ tearing: boolean, tvSink: boolean, android: boolean, tv: boolean }} s
+ * @returns {boolean}
  */
-export function immediateRenderWanted() {
-    let key = immediateRenderAsked;
-    if (key !== '1' && key !== '0') {
-        try {
-            key = localStorage.getItem('mw_immediate');
-        } catch (e) {}
-    }
-    if (key === '1') return true;
-    if (key === '0') return false;
-    return null;
+export function drawsOnDecode({ tearing, tvSink, android, tv }) {
+    return tearing || tvSink || (android && !tv);
 }
 
 /**
