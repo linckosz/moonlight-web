@@ -23,6 +23,7 @@
 
 #include <QDebug>
 #include <QJsonObject>
+#include <QRandomGenerator>
 
 SharedFeed::SharedFeed(QString edition, QObject* parent)
     : QObject(parent)
@@ -63,9 +64,30 @@ bool SharedFeed::enabled(bool setting)
 #endif
 }
 
+bool SharedFeed::hostFeed() const
+{
+    return m_Spec.backendType != NativeHostBackend::typeName();
+}
+
+void SharedFeed::setRights(int slot, bool gamepad, bool keyboardMouse)
+{
+    auto it = m_SlotGrants.find(slot);
+    if (it == m_SlotGrants.end()) return;
+    const QString rights = sharedfeedrules::rightsFor(gamepad, keyboardMouse);
+    if (it->rights == rights) return;
+    it->rights = rights;
+    // A feed launched later has them on its configuration line.
+    if (m_Worker && hostFeed() && m_SlotTokens.contains(slot))
+        m_Worker->sendControl(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("rights")},
+                                          {QStringLiteral("slot"), slot},
+                                          {QStringLiteral("rights"), rights}});
+}
+
 bool SharedFeed::acquire(const Spec& spec, int slot, Ticket& out)
 {
     if (m_Failed) return false;
+    // What it may send, before its token is drawn or said to the feed.
+    m_SlotGrants.insert(slot, Grant{spec.rights, spec.plainHttp});
     // Its wish, not yet weighed: only once its browser has the stream (G1).
     // On the shared stream its network is read once, by the request that
     // opened its stream: a later rung of the same slot does not change it.
@@ -172,8 +194,11 @@ bool SharedFeed::join(const QString& hostUuid, int appId, int slot, Ticket& out,
 {
     // A running shared feed of that very app, not given up on, and not between
     // two workers: anything else, the owner keeps its own encoder.
-    if (!m_Worker || m_Failed || relaunchDue() || !m_Spec.shared || hostUuid.isEmpty() ||
-        m_Spec.hostUuid != hostUuid || m_Spec.appId != appId || m_Guests.contains(slot))
+    // The owner rides a native host's feed only: on a GameStream host its
+    // stream is a session of its own.
+    if (!m_Worker || m_Failed || relaunchDue() || !m_Spec.shared || hostFeed() ||
+        hostUuid.isEmpty() || m_Spec.hostUuid != hostUuid || m_Spec.appId != appId ||
+        m_Guests.contains(slot))
         return false;
     // An owner whose browser decodes no HEVC: the feed goes H.264 as it does
     // for such a guest (acquire) — its guests come back into the new one —
@@ -196,6 +221,7 @@ bool SharedFeed::join(const QString& hostUuid, int appId, int slot, Ticket& out,
 void SharedFeed::release(int slot)
 {
     // Its token lets nobody in any more, and closes whoever came in with it.
+    m_SlotGrants.remove(slot);
     if (m_SlotTokens.remove(slot) && m_Worker)
         m_Worker->sendControl(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("revoke")},
                                           {QStringLiteral("slot"), slot}});
@@ -230,10 +256,17 @@ QByteArray SharedFeed::tokenFor(int slot)
     token = feedpipe::newToken();
     // A running feed learns it now; a feed (re)launched later has it on its
     // configuration line. Never logged.
-    if (m_Worker)
-        m_Worker->sendControl(QJsonObject{{QStringLiteral("cmd"), QStringLiteral("grant")},
-                                          {QStringLiteral("slot"), slot},
-                                          {QStringLiteral("token"), QString::fromLatin1(token)}});
+    // On a GameStream host's feed, what it may send goes with it, always said.
+    if (m_Worker) {
+        const Grant grant = m_SlotGrants.value(slot);
+        QJsonObject line =
+            hostFeed()
+                ? sharedfeedrules::grantFor(token, true, grant.rights, grant.plainHttp).toObject()
+                : QJsonObject{{QStringLiteral("token"), QString::fromLatin1(token)}};
+        line.insert(QStringLiteral("cmd"), QStringLiteral("grant"));
+        line.insert(QStringLiteral("slot"), slot);
+        m_Worker->sendControl(line);
+    }
     return token;
 }
 
@@ -248,6 +281,7 @@ void SharedFeed::guestConnected(int slot)
 void SharedFeed::reset()
 {
     m_SlotTokens.clear();
+    m_SlotGrants.clear();
     m_Guests.clear();
     m_Riders.clear();
     m_Wants.clear();
@@ -266,17 +300,28 @@ void SharedFeed::reset()
 
 bool SharedFeed::launch(bool relaunch)
 {
-    QJsonObject cfg;
+    const bool onHost = hostFeed();
+    // A GameStream host's feed reaches it as a guest's worker does, with
+    // the same fields: on the configuration line alone, never logged.
+    QJsonObject cfg = onHost ? m_Spec.hostFields : QJsonObject();
     cfg[QStringLiteral("role")] = QStringLiteral("feed");
-    cfg[QStringLiteral("backendType")] = QStringLiteral("native");
+    cfg[QStringLiteral("backendType")] = m_Spec.backendType;
     cfg[QStringLiteral("hostUuid")] = m_Spec.hostUuid;
     cfg[QStringLiteral("appId")] = m_Spec.appId;
-    // The display by its key, resolved here: the worker does not read the
-    // settings file the display cards are numbered in.
-    QString why;
-    cfg[QStringLiteral("displayKey")] = NativeHostBackend::displayKeyForApp(m_Spec.appId, &why);
-    if (!why.isEmpty())
-        qWarning() << "[SharedFeed] no display for app" << m_Spec.appId << ":" << why;
+    if (onHost) {
+        // The feed's own client id on the host, new at each launch: nothing
+        // ties two launches together. Never logged, never given to a page.
+        QByteArray id(16, Qt::Uninitialized);
+        QRandomGenerator::system()->fillRange(reinterpret_cast<quint32*>(id.data()), 4);
+        cfg[QStringLiteral("feedUniqueId")] = QString::fromLatin1(id.toHex());
+    } else {
+        // The display by its key, resolved here: the worker does not read the
+        // settings file the display cards are numbered in.
+        QString why;
+        cfg[QStringLiteral("displayKey")] = NativeHostBackend::displayKeyForApp(m_Spec.appId, &why);
+        if (!why.isEmpty())
+            qWarning() << "[SharedFeed] no display for app" << m_Spec.appId << ":" << why;
+    }
     // 60 frames a second, or the administrator's rate on the shared stream
     // (its base; any other feed's holds no limit).
     SharedStream::FeedPicture picture;
@@ -290,12 +335,16 @@ bool SharedFeed::launch(bool relaunch)
     // Each slot's own token (never logged); later ones go by grant/revoke.
     QJsonObject tokens;
     for (auto it = m_SlotTokens.cbegin(); it != m_SlotTokens.cend(); ++it)
-        tokens[QString::number(it.key())] = QString::fromLatin1(it.value());
+        tokens[QString::number(it.key())] =
+            sharedfeedrules::grantFor(it.value(), onHost, m_SlotGrants.value(it.key()).rights,
+                                      m_SlotGrants.value(it.key()).plainHttp);
     cfg[QStringLiteral("feedTokens")] = tokens;
-    cfg[QStringLiteral("nativeVideoPipeline")] = m_Spec.videoPipeline;
-    cfg[QStringLiteral("nativeTuning")] = m_Spec.tuning;
-    cfg[QStringLiteral("portalRestoreToken")] = m_Spec.portalToken;
-    cfg[QStringLiteral("audioSource")] = m_Spec.audioSource;
+    if (!onHost) {
+        cfg[QStringLiteral("nativeVideoPipeline")] = m_Spec.videoPipeline;
+        cfg[QStringLiteral("nativeTuning")] = m_Spec.tuning;
+        cfg[QStringLiteral("portalRestoreToken")] = m_Spec.portalToken;
+        cfg[QStringLiteral("audioSource")] = m_Spec.audioSource;
+    }
 
     auto* worker = new StreamWorkerHost(this);
     connect(worker, &StreamWorkerHost::exited, worker, &QObject::deleteLater);

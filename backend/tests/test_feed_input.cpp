@@ -13,6 +13,7 @@
 #include "streaming/FeedInputReplay.h"
 #include "streaming/FeedPublisher.h"
 #include "streaming/FeedSunshine.h"
+#include "streaming/SharedFeedRules.h"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -1154,6 +1155,47 @@ void run_feed_input_tests()
         const size_t before = p.inputCount();
         calm.input(aKey());
         CHECK(waitFor([&]() { return p.inputCount() == before + 1; }));
+        p.pub.stop();
+    }
+
+    SECTION("Feed pipe — a guest taken off a GameStream host's feed: its token lets nobody in");
+    {
+        Pub p;
+        const QByteArray token = feedpipe::newToken();
+        // The grant line the server writes for a GameStream host's feed.
+        QJsonObject line =
+            sharedfeedrules::grantFor(token, true, sharedfeedrules::rightsFor(true, true), false)
+                .toObject();
+        line.insert(QStringLiteral("cmd"), QStringLiteral("grant"));
+        line.insert(QStringLiteral("slot"), 3);
+        QByteArray read;
+        feed::Rights rights = feed::Rights::Watch;
+        bool plainHttp = true;
+        bool known = false;
+        CHECK(FeedPublisher::readGrant(line, &read, &rights, &plainHttp, &known));
+        CHECK(known);
+        CHECK(rights == feed::Rights::Full);
+        CHECK(!plainHttp);
+        CHECK(read == token);
+        p.pub.grant(3, read, rights, known ? std::optional<bool>(plainHttp) : std::nullopt);
+        CHECK(p.pub.start());
+        RawSub in;
+        CHECK(in.open(p.name));
+        in.hello(token);
+        CHECK(waitFor([&]() { return p.pub.subscribers() == 1; }));
+        in.input(aKey());
+        CHECK(waitFor([&]() { return p.inputCount() == 1; }));
+        // Taken off (removed, its share ended): the server's revoke.
+        p.pub.revoke(3);
+        CHECK(waitFor([&]() { return in.closed(); }));
+        CHECK(waitFor([&]() { return p.pub.subscribers() == 0; }));
+        // The same token again: refused.
+        RawSub again;
+        CHECK(again.open(p.name));
+        again.hello(token);
+        CHECK(waitFor([&]() { return again.closed(); }));
+        CHECK_EQ(p.pub.subscribers(), 0);
+        CHECK_EQ(p.inputCount(), size_t(1));
         p.pub.stop();
     }
 }

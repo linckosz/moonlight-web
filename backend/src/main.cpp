@@ -3685,6 +3685,9 @@ int main(int argc, char* argv[])
     // meet on a pipe.
     SharedFeed sharedFeed(mw::edition::productName() +
                           (mw::edition::devFlag() ? QStringLiteral("-dev") : QString()));
+    // The bench's switch, said once when it is on; never what the variable held.
+    if (sharedfeedrules::sunshineSwitch())
+        qInfo() << "[SharedFeed] shared feed on GameStream hosts: on (bench switch)";
 
     // ── The owner on the shared stream (server/OwnerFeed.h, issue #68) ─────
     //
@@ -3710,7 +3713,9 @@ int main(int argc, char* argv[])
     };
     const auto syncOwnerSwitch = [&g_Pool, &sharedFeed, &ownerSwitch, &ownerSwitchHost,
                                   &ownerSwitchApp, &ownerSwitchTimer, ownerSlotsNow]() {
-        if (!sharedFeed.shared() || sharedFeed.hostUuid().isEmpty()) {
+        // A GameStream host's feed: the owner's stream stays its own session
+        // there (its page is never told to switch).
+        if (!sharedFeed.shared() || sharedFeed.hostUuid().isEmpty() || sharedFeed.hostFeed()) {
             ownerSwitchTimer.stop();
             return;
         }
@@ -3886,9 +3891,12 @@ int main(int argc, char* argv[])
     // The share manager decided a player's stream must end (the eight hours ran
     // out, or too many wrong PINs). It knows nothing about workers — this does.
     QObject::connect(&shareManager, &ShareManager::playerMustDisconnect, qApp,
-                     [&g_Pool, &detachWorkerSlot](int slot, int) {
-                         if (slot >= kOwnerSlots && slot < kTotalSlots && g_Pool.at(slot).worker)
-                             detachWorkerSlot(slot, false, true);
+                     [&g_Pool, &detachWorkerSlot, &sharedFeed](int slot, int) {
+                         if (slot < kOwnerSlots || slot >= kTotalSlots) return;
+                         // Its token on the feed goes at once: its subscriber
+                         // is closed there, whatever its worker does next.
+                         sharedFeed.release(slot);
+                         if (g_Pool.at(slot).worker) detachWorkerSlot(slot, false, true);
                      });
 
     // The owner moved a player's inputs on the board. The worker swaps the
@@ -3896,10 +3904,14 @@ int main(int argc, char* argv[])
     // picture, and a promotion must not cost them a reconnect. A slot with no
     // worker needs nothing: the policy travels in its config when it starts.
     QObject::connect(&shareManager, &ShareManager::permissionsChanged, qApp,
-                     [&g_Pool](int slot, bool gamepad, bool keyboardMouse, bool hid) {
+                     [&g_Pool, &sharedFeed](int slot, bool gamepad, bool keyboardMouse, bool hid) {
                          if (slot < kOwnerSlots || slot >= kTotalSlots) return;
                          if (auto* worker = g_Pool.workerAs<StreamWorkerHost>(slot))
                              worker->setInputPolicy(gamepad, keyboardMouse, hid);
+                         // A GameStream host's feed plays this guest's input:
+                         // it is told too, and lets go of what a lower level
+                         // no longer allows.
+                         sharedFeed.setRights(slot, gamepad, keyboardMouse);
                      });
 
     // The host's word on viewers' microphones (issue #69): this process's
@@ -8421,8 +8433,12 @@ int main(int argc, char* argv[])
     shareDeps.guestPicture = [&computerManager, &appSettings](const QString& hostUuid) {
         ShareRoutesDeps::GuestPicture picture;
         NvComputer* host = computerManager.getHost(hostUuid);
-        if (host && host->backendType == NativeHostBackend::typeName()) {
-            picture.shared = SharedFeed::enabled(appSettings.sharedFeedEnabled());
+        // The hosts whose guests share one feed (a GameStream host only with
+        // the bench's switch).
+        if (host && sharedfeedrules::opensFor(host->backendType,
+                                              SharedFeed::enabled(appSettings.sharedFeedEnabled()),
+                                              sharedfeedrules::sunshineSwitch())) {
+            picture.shared = true;
             // One feed, one height: the owner's. Without it each guest has an
             // encoder of their own and picks, as on every other host (issue
             // #67); the engine never upscales a guest's rung past its display.
@@ -8602,6 +8618,9 @@ int main(int argc, char* argv[])
                                   &g_PlayerUids, &reapCoopSession, &cancelGuestHostSessionSoon,
                                   &sharedFeed](int slot, bool notifyEnded) {
         if (slot < kOwnerSlots || slot >= kTotalSlots) return;
+        // Read before its token goes: a guest on a GameStream host's feed has
+        // no session there to end.
+        const bool cancelsHost = sharedFeed.guestCancelsHost(slot);
         sharedFeed.release(slot);
         if (!g_Pool.at(slot).worker) return;
         // Read before the detach clears the slot. Leaving by this door skips
@@ -8613,7 +8632,7 @@ int main(int argc, char* argv[])
         g_Pool.at(slot).coopSessionId.clear();
         g_PlayerRetiring.insert(slot, detachWorkerSlot(slot, false, notifyEnded));
         reapCoopSession(boundHost, coopSessionId);
-        cancelGuestHostSessionSoon(slot, boundHost, g_PlayerUids.value(slot));
+        if (cancelsHost) cancelGuestHostSessionSoon(slot, boundHost, g_PlayerUids.value(slot));
         // detachWorkerSlot severs the worker's ended() handlers, so the state
         // has to be settled here: without it a player who left would stay
         // "streaming" forever and never be able to rejoin their own slot.
@@ -8841,8 +8860,11 @@ int main(int argc, char* argv[])
         // together (SharedFeed, issue #67 step 2): this is this guest's part of it.
         const bool guestOnLan = clientKind == NetClassify::Kind::Loopback ||
                                 clientKind == NetClassify::Kind::Private || clientSameNetwork;
-        const bool onSharedFeed = host->backendType == NativeHostBackend::typeName() &&
-                                  SharedFeed::enabled(appSettings.sharedFeedEnabled());
+        const bool onSharedFeed =
+            !req.lanHttp &&
+            sharedfeedrules::opensFor(host->backendType,
+                                      SharedFeed::enabled(appSettings.sharedFeedEnabled()),
+                                      sharedfeedrules::sunshineSwitch());
         int bitrateKbps = mw::guestprofile::autoBitrateKbps(height, aspectRatio, guestOnLan);
         // The guest's congestion ladder (issue #67, step 2): the picture at
         // each step from this one, worked out here and sent to the page, which
@@ -9052,8 +9074,11 @@ int main(int argc, char* argv[])
         // other host, and a switch turned off, keeps the encoder per guest
         // exactly as it was. Joined once the display is there (below): the
         // feed's worker looks for it as it starts.
-        const bool feedWanted = host->backendType == NativeHostBackend::typeName() &&
-                                SharedFeed::enabled(appSettings.sharedFeedEnabled());
+        // A plain GameStream host's guests share one only with the bench's
+        // switch (sharedfeedrules::sunshineSwitch); a TV on plain HTTP never
+        // rides one, decided here rather than left to its worker's refusal
+        // (onSharedFeed, above).
+        const bool feedWanted = onSharedFeed;
         if (!feedWanted) {
             // Each guest here encodes its own stream: said once it is many.
             int encodes = 1; // this guest
@@ -9067,6 +9092,16 @@ int main(int argc, char* argv[])
         if (feedWanted) {
             feedSpec.hostUuid = hostUuid;
             feedSpec.appId = appId;
+            feedSpec.backendType = host->backendType;
+            // What this guest may send up a GameStream host's feed: what its
+            // own worker would let through (cfg["inputPolicy"]).
+            feedSpec.rights = sharedfeedrules::rightsFor(perms.gamepad, perms.keyboardMouse);
+            feedSpec.plainHttp = req.lanHttp;
+            if (host->backendType != NativeHostBackend::typeName()) {
+                // The host as this guest's worker reaches it. Its feed is H.264
+                // (feedSpec.h264 below).
+                feedSpec.hostFields = sharedfeedrules::hostFieldsOf(cfg);
+            }
             feedSpec.height = height;
             feedSpec.width = width;
             feedSpec.bitrateKbps = bitrateKbps;
@@ -9077,7 +9112,7 @@ int main(int argc, char* argv[])
             feedSpec.aspectRatio = aspectRatio;
             feedSpec.lan = guestOnLan;
             feedSpec.hostScreenHeight = hostScreenHeight;
-            feedSpec.h264 = h264;
+            feedSpec.h264 = h264 || host->backendType != NativeHostBackend::typeName();
             feedSpec.videoPipeline = appSettings.nativeVideoPipeline();
             feedSpec.tuning = appSettings.nativeTuning();
             feedSpec.portalToken = appSettings.portalRestoreToken(portalVirtual);
@@ -9157,8 +9192,8 @@ int main(int argc, char* argv[])
         QObject::connect(
             worker, &StreamWorkerHost::responseReady, qApp,
             [respond, &g_LiveSunshineUids, &g_StreamEnds, &shareManager, &sessionMetrics,
-             sessionFacts, sessionStartedAt, slot, uid, hostUuid, streamId, historyLine,
-             &historyBegin, guestLadder](int code, QJsonObject bodyObj) {
+             &sharedFeed, sessionFacts, sessionStartedAt, slot, uid, hostUuid, streamId,
+             historyLine, &historyBegin, guestLadder](int code, QJsonObject bodyObj) {
                 const bool ok =
                     code == 200 && bodyObj["status"].toString() == QLatin1String("streaming");
                 sessionFacts->codec = bodyObj["videoCodec"].toString();
@@ -9177,7 +9212,9 @@ int main(int argc, char* argv[])
                     bodyObj["guest_ladder"] = guestLadder;
                     g_StreamEnds.begin(streamId, hostUuid, slot, uid, QString(),
                                        QDateTime::currentMSecsSinceEpoch());
-                    g_LiveSunshineUids.insert(uid);
+                    // A guest on a GameStream host's feed has no session of its
+                    // own there to end later.
+                    if (sharedFeed.guestCancelsHost(slot)) g_LiveSunshineUids.insert(uid);
                     shareManager.setStreaming(slot, true);
                     if (hostUuid == NativeHostBackend::hostUuid())
                         historyBegin(streamId, historyLine, QString(), shareManager.name(slot));
@@ -9220,9 +9257,11 @@ int main(int argc, char* argv[])
                 // it cannot disturb whoever else is on the lobby.
                 reapCoopSession(host->uuid, *coopSessionId);
                 // Same rule as the owner slots, and as Leave: see
-                // cancelGuestHostSessionSoon.
-                cancelGuestHostSessionSoon(slot, host->uuid, uid,
-                                           comesBack ? kCrashGraceMs : kHostCancelGraceMs);
+                // cancelGuestHostSessionSoon. Never for a guest on a GameStream
+                // host's feed: it has no session there, and the app is the owner's.
+                if (sharedFeed.guestCancelsHost(slot))
+                    cancelGuestHostSessionSoon(slot, host->uuid, uid,
+                                               comesBack ? kCrashGraceMs : kHostCancelGraceMs);
                 SessionPool::Slot& sl = g_Pool.at(slot);
                 const bool onVirtualDisplay = host->backendType == NativeHostBackend::typeName() &&
                                               NativeHostBackend::usesVirtualDisplay(sl.appId);

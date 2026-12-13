@@ -17,12 +17,15 @@
 
 #pragma once
 
+#include "SharedFeedRules.h"
 #include "StreamWorkerHost.h"
 #include "../server/SharedStream.h"
 
 #include <QByteArray>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QObject>
 #include <QPointer>
 #include <QSet>
@@ -93,6 +96,19 @@ public:
         /// The owner's stream on that screen as it started (its size;
         /// SharedStream::ownerBase), the host's own when none streams.
         SharedStream::Base base;
+        /// The host's provider: this machine's native host, or a GameStream
+        /// host (sharedfeedrules::opensFor), whose feed holds one session on it and plays its
+        /// guests' input there.
+        QString backendType = QStringLiteral("native");
+        /// A GameStream host's fields, as a guest's worker gets them
+        /// (sharedfeedrules::hostFieldsOf): on the feed's configuration line only.
+        QJsonObject hostFields;
+        /// What this guest may send up the feed's pipe (sharedfeedrules::rightsFor), and
+        /// whether it is a TV on plain HTTP. Said to a GameStream host's feed
+        /// with its token; a native feed's guests press their input
+        /// themselves.
+        QString rights = QStringLiteral("watch");
+        bool plainHttp = false;
 
         /// In Auto, every guest of the display shares the feed whatever its
         /// own height; on a rung, those at that height do. And only those who
@@ -132,6 +148,16 @@ public:
     /// as before.
     static bool enabled(bool setting);
 
+    /// Whether the guest of @p slot leaving asks the host to end its session,
+    /// as the feed stands now (sharedfeedrules::guestCancelsHost).
+    bool guestCancelsHost(int slot) const
+    {
+        return sharedfeedrules::guestCancelsHost(m_Guests.contains(slot), m_Spec.backendType);
+    }
+    /// The owner moved the guest of @p slot on the board: a GameStream
+    /// host's feed is told what it may send from now on.
+    void setRights(int slot, bool gamepad, bool keyboardMouse);
+
     /// The feed for @p spec, for the guest of @p slot, launched now when none
     /// runs. False: this guest encodes on its own — another display's feed
     /// has guests on it, or this share's feed failed for good.
@@ -166,6 +192,9 @@ public:
     int appId() const { return m_Spec.appId; }
     /// The feed is the app's one stream of several devices (Spec::shared).
     bool shared() const { return m_Spec.shared; }
+    /// The feed is a GameStream host's (Spec::backendType): its owner keeps
+    /// a session of its own, and never rides it (join).
+    bool hostFeed() const;
     int guestCount() const { return static_cast<int>(m_Guests.size()); }
     bool isRider(int slot) const { return m_Riders.contains(slot); }
 
@@ -225,6 +254,14 @@ private:
     /// at its acquire, withdrawn at its release. Only ever given to the
     /// workers: never to a page, an API answer or a log.
     QHash<int, QByteArray> m_SlotTokens;
+    /// slot → what it may send and whether it is on plain HTTP, said with
+    /// its token to a GameStream host's feed.
+    struct Grant
+    {
+        QString rights = QStringLiteral("watch");
+        bool plainHttp = false;
+    };
+    QHash<int, Grant> m_SlotGrants;
     QPointer<StreamWorkerHost> m_Worker;
     StreamWorkerHost::Launch m_Launch = StreamWorkerHost::Launch::Plain;
     QSet<int> m_Guests;
