@@ -1547,7 +1547,7 @@
             "disconnectHttp": "Disconnect %1 (plain HTTP)",
             "httpOne": "Security notice: %1 is streaming over plain HTTP",
             "httpMany": "Security notice: %1 are streaming over plain HTTP",
-            "httpCount": "Security notice: %1 devices are streaming over plain HTTP",
+            "httpCount": "Security notice: devices streaming over plain HTTP: %1",
             "viewerSpan": "%1, %2 to %3",
             "viewerSince": "%1, since %2"
         },

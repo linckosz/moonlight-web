@@ -66,7 +66,7 @@ const QList<HostTranslator::Text>& HostTranslator::texts()
         {"Disconnect %1 (plain HTTP)", "notice.disconnectHttp"},
         {"Security notice: %1 is streaming over plain HTTP", "notice.httpOne"},
         {"Security notice: %1 are streaming over plain HTTP", "notice.httpMany"},
-        {"Security notice: %1 devices are streaming over plain HTTP", "notice.httpCount"},
+        {"Security notice: devices streaming over plain HTTP: %1", "notice.httpCount"},
         {"%1, %2 to %3", "notice.viewerSpan"},
         {"%1, since %2", "notice.viewerSince"},
         // A launch that starts nothing (server/LocalChannel.cpp).
