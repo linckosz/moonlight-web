@@ -177,9 +177,10 @@ public:
     static bool readGrant(const QJsonValue& entry, QByteArray* token,
                           mw::native::feed::Rights* rights, bool* plainHttp,
                           bool* plainKnown = nullptr);
-    /// "full", "pad"; anything else is Watch.
+    /// "full", "pad", "desk"; anything else is Watch.
     static mw::native::feed::Rights rightsOf(const QString& word);
-    /// What the subscriber of @p slot may send from now on. Lower than before:
+    /// What the subscriber of @p slot may send from now on. Taking anything
+    /// away (feed::lowers, Full to Desk included):
     /// rightsLowered() is emitted for it, for the feed to let go of what it
     /// holds for it. Higher than Watch for a token whose plainHttp was never
     /// said: refused, the rights stay Watch. Any thread; a slot with no token
@@ -230,9 +231,10 @@ signals:
     /// second): what it holds may stay held. Nothing in it is read. On the
     /// pipe's thread.
     void subscriberAlive(int id);
-    /// The rights of subscriber @p id went down: what the feed holds for it
-    /// (keys, buttons, pads) is to be let go of. Emitted on the pipe's thread.
-    void rightsLowered(int id, int slot);
+    /// The rights of subscriber @p id went down, to @p rights: what the feed
+    /// holds for it (keys, buttons, pads) is to be let go of, and its pads
+    /// taken off if @p rights allow none. Emitted on the pipe's thread.
+    void rightsLowered(int id, int slot, mw::native::feed::Rights rights);
     /// Subscriber @p id is a TV on plain HTTP from now on: what the feed holds
     /// for it outside the short list is to be let go of. On the pipe's thread.
     void plainHttpRaised(int id, int slot);

@@ -83,10 +83,14 @@ void run_shared_feed_sunshine_tests()
     {
         using sharedfeedrules::rightsFor;
         CHECK(rightsFor(true, true) == QStringLiteral("full"));
-        CHECK(rightsFor(false, true) == QStringLiteral("full"));
+        // Keyboard and mouse without a pad: never a pad on the feed.
+        CHECK(rightsFor(false, true) == QStringLiteral("desk"));
         CHECK(rightsFor(true, false) == QStringLiteral("pad"));
         CHECK(rightsFor(false, false) == QStringLiteral("watch"));
         CHECK(FeedPublisher::rightsOf(rightsFor(true, true)) == feed::Rights::Full);
+        CHECK(FeedPublisher::rightsOf(rightsFor(false, true)) == feed::Rights::Desk);
+        CHECK(!feed::allowed(FeedPublisher::rightsOf(rightsFor(false, true)),
+                             feed::InputType::PadState));
         CHECK(FeedPublisher::rightsOf(rightsFor(true, false)) == feed::Rights::Pad);
         CHECK(FeedPublisher::rightsOf(rightsFor(false, false)) == feed::Rights::Watch);
 

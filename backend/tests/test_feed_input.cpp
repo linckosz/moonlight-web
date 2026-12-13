@@ -237,6 +237,16 @@ public:
     void text(const QString&) override { add("text"); }
     void pen(const PenEvent&) override { add("pen"); }
     void lockKeys(bool, bool, bool) override { add("locks"); }
+    void padArrival(int number, uint16_t, uint8_t, bool) override
+    {
+        add("padon " + std::to_string(number));
+    }
+    void padState(int number, uint16_t, uint32_t, uint8_t, uint8_t, int16_t, int16_t, int16_t,
+                  int16_t) override
+    {
+        add("padstate " + std::to_string(number));
+    }
+    void padRemoval(int number, uint16_t) override { add("padoff " + std::to_string(number)); }
 
     int count(const std::string& call)
     {
@@ -574,7 +584,27 @@ void run_feed_input_tests()
                 type == feed::InputType::PadArrival || type == feed::InputType::PadState ||
                 type == feed::InputType::PadRemoval || type == feed::InputType::Release;
             CHECK_EQ(feed::allowed(feed::Rights::Pad, type), pad);
+            // Keyboard and mouse without pads: everything but a pad's records.
+            CHECK_EQ(feed::allowed(feed::Rights::Desk, type), !feed::isPad(type));
         }
+        // What a change of class takes away; the numbers say nothing of it.
+        using R = feed::Rights;
+        CHECK(feed::lowers(R::Full, R::Desk));
+        CHECK(feed::lowers(R::Full, R::Pad));
+        CHECK(feed::lowers(R::Full, R::Watch));
+        CHECK(feed::lowers(R::Desk, R::Pad));
+        CHECK(feed::lowers(R::Pad, R::Desk));
+        CHECK(feed::lowers(R::Desk, R::Watch));
+        CHECK(feed::lowers(R::Pad, R::Watch));
+        CHECK(!feed::lowers(R::Desk, R::Full));
+        CHECK(!feed::lowers(R::Pad, R::Full));
+        CHECK(!feed::lowers(R::Watch, R::Desk));
+        CHECK(!feed::lowers(R::Full, R::Full));
+        CHECK(!feed::lowers(R::Desk, R::Desk));
+        // The words: "desk" is known; anything else is a watcher.
+        CHECK(FeedPublisher::rightsOf(QStringLiteral("desk")) == R::Desk);
+        CHECK(FeedPublisher::rightsOf(QStringLiteral("Desk")) == R::Watch);
+        CHECK(FeedPublisher::rightsOf(QStringLiteral("keyboard")) == R::Watch);
     }
 
     SECTION("Feed input — the bucket: 4000 at once, then 2000 a second, never more held");
@@ -807,6 +837,69 @@ void run_feed_input_tests()
         CHECK(before < size_t(4500)); // cut before the burst was through
         calm.input(aKey());
         CHECK(waitFor([&]() { return p.inputCount() == before + 1; }));
+        p.pub.stop();
+    }
+
+    SECTION("Feed pipe — a flood of pad states is the same bucket's: its sender alone is cut");
+    {
+        Pub p;
+        const QByteArray tokenA = feedpipe::newToken();
+        const QByteArray tokenB = feedpipe::newToken();
+        p.pub.grant(1, tokenA, feed::Rights::Pad, false);
+        p.pub.grant(2, tokenB, feed::Rights::Full, false);
+        CHECK(p.pub.start());
+        RawSub flood, calm;
+        CHECK(flood.open(p.name));
+        CHECK(calm.open(p.name));
+        flood.hello(tokenA);
+        calm.hello(tokenB);
+        CHECK(waitFor([&]() { return p.pub.subscribers() == 2; }));
+        std::vector<uint8_t> burst;
+        feed::Header h;
+        h.kind = feed::Kind::Input;
+        const std::vector<uint8_t> one = feed::encodeInput(aPad());
+        const std::vector<uint8_t> msg = feed::message(h, one.data(), one.size());
+        for (int i = 0; i < 4500; ++i)
+            burst.insert(burst.end(), msg.begin(), msg.end());
+        flood.sendBytes(burst);
+        CHECK(waitFor([&]() { return flood.closed(); }));
+        CHECK(waitFor([&]() { return p.pub.subscribers() == 1; }));
+        const size_t before = p.inputCount();
+        CHECK(before < size_t(4500));
+        calm.input(aPad());
+        CHECK(waitFor([&]() { return p.inputCount() == before + 1; }));
+        p.pub.stop();
+    }
+
+    SECTION("Feed pipe — desk: keys pass, pads do not; Full to Desk is told as lowered");
+    {
+        Pub p;
+        const QByteArray token = feedpipe::newToken();
+        p.pub.grant(5, token, feed::Rights::Desk, false);
+        CHECK(p.pub.start());
+        RawSub s;
+        CHECK(s.open(p.name));
+        s.hello(token);
+        CHECK(waitFor([&]() { return p.pub.subscribers() == 1; }));
+        s.input(aPad());
+        s.input(aKey());
+        CHECK(waitFor([&]() { return p.inputCount() == 1; }));
+        CHECK(waitFor([&]() { return p.pub.inputsRefused() == 1; }));
+        // Up to Full, then down to Desk: a pad's class taken away is lowered.
+        p.pub.setRights(5, feed::Rights::Full);
+        settle(100);
+        {
+            std::lock_guard<std::mutex> lock(p.mutex);
+            CHECK(p.lowered.empty());
+        }
+        p.pub.setRights(5, feed::Rights::Desk);
+        CHECK(waitFor([&]() {
+            std::lock_guard<std::mutex> lock(p.mutex);
+            return p.lowered.size() == 1;
+        }));
+        s.input(aPad());
+        CHECK(waitFor([&]() { return p.pub.inputsRefused() == 2; }));
+        CHECK(!s.closed());
         p.pub.stop();
     }
 
@@ -1084,6 +1177,43 @@ void run_feed_input_tests()
         p.pub.setRights(5, feed::Rights::Watch);
         settle(100);
         CHECK(letGo(sink, 2));
+        CHECK(!s.closed());
+        p.pub.stop();
+    }
+
+    SECTION(
+        "Feed pipe — Full to Desk with a pad held: taken off, then a pad state reaches nothing");
+    {
+        Pub p;
+        LockedSink sink;
+        auto replay = std::make_shared<FeedInputReplay>(sink);
+        feedsun::connectReplay(&p.pub, replay);
+        const QByteArray token = feedpipe::newToken();
+        p.pub.grant(6, token, feed::Rights::Full, false);
+        CHECK(p.pub.start());
+        RawSub s;
+        CHECK(s.open(p.name));
+        s.hello(token);
+        CHECK(waitFor([&]() { return p.pub.subscribers() == 1; }));
+        feed::InputRecord arrival = of(feed::InputType::PadArrival);
+        arrival.pad = 1;
+        s.input(arrival);
+        s.input(aPad()); // its pad 1, a button down
+        CHECK(waitFor([&]() { return sink.count("padstate 0") == 1; }));
+        CHECK_EQ(sink.count("padon 0"), 1);
+        CHECK_EQ(replay->padsOnHost(), 1);
+        // The server re-grants it below pads: at rest, then off the host.
+        p.pub.grant(6, token, feed::Rights::Desk, false);
+        CHECK(waitFor([&]() { return sink.count("padoff 0") == 1; }));
+        CHECK_EQ(sink.count("padstate 0"), 2); // the second, at rest
+        CHECK_EQ(replay->padsOnHost(), 0);
+        // Its page goes on: 0 more at the sink, counted, not cut.
+        const size_t before = sink.size();
+        s.input(aPad());
+        s.input(arrival);
+        CHECK(waitFor([&]() { return p.pub.inputsRefused() == 2; }));
+        settle(100);
+        CHECK_EQ(sink.size(), before);
         CHECK(!s.closed());
         p.pub.stop();
     }

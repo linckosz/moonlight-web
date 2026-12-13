@@ -38,8 +38,8 @@ void FeedInputReplay::setClock(std::function<int64_t()> nowMs)
 InputMsg::Policy FeedInputReplay::policyFor(feed::Rights rights, bool plainHttp)
 {
     InputMsg::Policy p;
-    p.gamepad = rights != feed::Rights::Watch;
-    p.keyboardMouse = rights == feed::Rights::Full;
+    p.gamepad = rights == feed::Rights::Pad || rights == feed::Rights::Full;
+    p.keyboardMouse = rights == feed::Rights::Full || rights == feed::Rights::Desk;
     // The HID passthrough has no record on the pipe; refused all the same.
     p.hid = false;
     p.plainHttp = plainHttp;
@@ -152,9 +152,129 @@ void FeedInputReplay::input(int id, feed::Rights rights, bool plainHttp, const f
         break;
     case feed::InputType::PadArrival:
     case feed::InputType::PadState:
-    case feed::InputType::PadRemoval: m_PadsDropped.fetch_add(1, std::memory_order_relaxed); break;
+    case feed::InputType::PadRemoval: padInputLocked(id, r); break;
     case feed::InputType::Release: break; // handled above
     }
+}
+
+int FeedInputReplay::padNumberLocked(int id, uint8_t index) const
+{
+    for (int n = 0; n < kHostPads; ++n)
+        if (m_Pads[n].id == id && m_Pads[n].index == index) return n;
+    return -1;
+}
+
+uint16_t FeedInputReplay::padMaskLocked() const
+{
+    uint16_t mask = 0;
+    for (int n = 0; n < kHostPads; ++n)
+        if (m_Pads[n].id >= 0) mask = static_cast<uint16_t>(mask | (1u << n));
+    return mask;
+}
+
+void FeedInputReplay::padRestLocked(int number)
+{
+    HostPad& pad = m_Pads[number];
+    if (pad.atRest) return;
+    m_Sink.padState(number, padMaskLocked(), 0, 0, 0, 0, 0, 0, 0);
+    pad.atRest = true;
+}
+
+void FeedInputReplay::padRemoveLocked(int number)
+{
+    padRestLocked(number);
+    m_Pads[number] = HostPad{};
+    m_Sink.padRemoval(number, padMaskLocked());
+}
+
+void FeedInputReplay::removePadsLocked(int id)
+{
+    for (int n = 0; n < kHostPads; ++n)
+        if (m_Pads[n].id == id) padRemoveLocked(n);
+}
+
+void FeedInputReplay::padInputLocked(int id, const feed::InputRecord& r)
+{
+    // The pipe's reading bounds the index already; read again here, and only
+    // as a key in this subscriber's own rows.
+    if (r.pad >= feed::kMaxPadsPerSubscriber) {
+        m_PadsRefused.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    const int number = padNumberLocked(id, r.pad);
+    if (r.type == feed::InputType::PadArrival) {
+        if (number >= 0) {
+            // The same pad said again: the same number, announced again.
+            m_Pads[number].type = r.padType;
+            m_Pads[number].rumble = r.padRumble;
+            m_Sink.padArrival(number, padMaskLocked(), r.padType, r.padRumble);
+            return;
+        }
+        int mine = 0;
+        int free = -1;
+        for (int n = 0; n < kHostPads; ++n) {
+            if (m_Pads[n].id == id) ++mine;
+            if (m_Pads[n].id < 0 && free < 0) free = n;
+        }
+        if (mine >= feed::kMaxPadsPerSubscriber || free < 0) {
+            m_PadsRefused.fetch_add(1, std::memory_order_relaxed);
+            return;
+        }
+        m_Pads[free] = HostPad{id, r.pad, r.padType, r.padRumble, true};
+        m_Sink.padArrival(free, padMaskLocked(), r.padType, r.padRumble);
+        return;
+    }
+    if (number < 0) {
+        m_PadsRefused.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    if (r.type == feed::InputType::PadRemoval) {
+        padRemoveLocked(number);
+        return;
+    }
+    const uint32_t buttons = r.padButtons & feed::kPadButtonsMask;
+    m_Pads[number].atRest = buttons == 0 && r.leftTrigger == 0 && r.rightTrigger == 0 &&
+                            r.leftStickX == 0 && r.leftStickY == 0 && r.rightStickX == 0 &&
+                            r.rightStickY == 0;
+    m_Sink.padState(number, padMaskLocked(), buttons, r.leftTrigger, r.rightTrigger, r.leftStickX,
+                    r.leftStickY, r.rightStickX, r.rightStickY);
+}
+
+void FeedInputReplay::lowered(int id, feed::Rights rights)
+{
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    releaseLocked(id, true);
+    if (!feed::allowed(rights, feed::InputType::PadState)) removePadsLocked(id);
+}
+
+void FeedInputReplay::announcePads()
+{
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    const uint16_t mask = padMaskLocked();
+    for (int n = 0; n < kHostPads; ++n) {
+        if (m_Pads[n].id < 0) continue;
+        m_Pads[n].atRest = true;
+        m_Sink.padArrival(n, mask, m_Pads[n].type, m_Pads[n].rumble);
+    }
+}
+
+bool FeedInputReplay::padOwner(int number, int* id, uint8_t* index) const
+{
+    if (number < 0 || number >= kHostPads) return false;
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    if (m_Pads[number].id < 0) return false;
+    *id = m_Pads[number].id;
+    *index = m_Pads[number].index;
+    return true;
+}
+
+int FeedInputReplay::padsOnHost() const
+{
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    int n = 0;
+    for (const HostPad& pad : m_Pads)
+        if (pad.id >= 0) ++n;
+    return n;
 }
 
 void FeedInputReplay::release(int id, bool includeHold)
@@ -167,6 +287,7 @@ void FeedInputReplay::leave(int id)
 {
     std::lock_guard<std::mutex> lock(m_Mutex);
     releaseLocked(id, true);
+    removePadsLocked(id);
     m_LastSeen.erase(id);
 }
 
@@ -222,6 +343,11 @@ void FeedInputReplay::releaseLocked(int id, bool includeHold)
     }
     // A pen held down is held on purpose: a line being drawn.
     if (includeHold && m_PenOwner == id) penUpLocked();
+    // A stick pushed and left there is held too: back to its rest, the pad
+    // still plugged in.
+    if (includeHold)
+        for (int n = 0; n < kHostPads; ++n)
+            if (m_Pads[n].id == id) padRestLocked(n);
 }
 
 void FeedInputReplay::penUpLocked()
@@ -244,6 +370,8 @@ void FeedInputReplay::releaseAll()
     m_Keys.clear();
     m_Buttons.clear();
     if (m_PenOwner >= 0) penUpLocked();
+    for (int n = 0; n < kHostPads; ++n)
+        if (m_Pads[n].id >= 0) padRemoveLocked(n);
 }
 
 void FeedInputReplay::reset()
@@ -253,6 +381,10 @@ void FeedInputReplay::reset()
     m_Buttons.clear();
     m_PenOwner = -1;
     m_LastPen = PenEvent{};
+    // The host forgot its pads with the session: kept here, at rest, to be
+    // announced to the next one.
+    for (HostPad& pad : m_Pads)
+        pad.atRest = true;
 }
 
 bool FeedInputReplay::holds(int id) const
@@ -268,6 +400,8 @@ bool FeedInputReplay::holdsLocked(int id) const
         if (k.second.count(id)) return true;
     for (const auto& b : m_Buttons)
         if (b.second.count(id)) return true;
+    for (const HostPad& pad : m_Pads)
+        if (pad.id == id && !pad.atRest) return true;
     return false;
 }
 

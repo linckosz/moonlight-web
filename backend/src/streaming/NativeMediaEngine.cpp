@@ -21,6 +21,7 @@
 #include "FeedInfo.h"
 #include "FeedInputUplink.h"
 #include "FeedPublisher.h"
+#include "FeedRumble.h"
 #include "FeedSubscriber.h"
 #include "HidCollectionsJson.h"
 #include "HidParkedJson.h"
@@ -756,6 +757,14 @@ void NativeMediaEngine::onFeedFrame(const mw::native::feed::Header& header, cons
 void NativeMediaEngine::onFeedControl(const QJsonObject& message)
 {
     const QString type = message.value(QStringLiteral("type")).toString();
+    if (type == QLatin1String("rumble")) {
+        // A GameStream host's guest only: its own pad, by its page's number.
+        int pad = 0, low = 0, high = 0;
+        if (m_Uplink.load(std::memory_order_acquire) &&
+            feedrumble::read(message, &pad, &low, &high))
+            emit rumble(pad, low, high);
+        return;
+    }
     if (type == QLatin1String("info")) {
         // The feed rebuilt: its frame, or the display's place on the desktop.
         // Still of the host this guest was sent to, or the guest leaves it:
@@ -1640,9 +1649,10 @@ uint8_t padNumber(int controllerNumber)
 void NativeMediaEngine::sendControllerArrival(uint8_t controllerNumber, uint16_t activeGamepadMask,
                                               uint8_t type, bool hasRumble)
 {
-    // A GameStream host's guest: its pads wait for the feed to play them.
+    // A GameStream host's guest: its pads go up the feed under the page's
+    // number; the feed numbers them on the host.
     if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
-        up->pad();
+        up->padArrival(controllerNumber, type, hasRumble);
         return;
     }
     if (!m_Session) return;
@@ -1661,7 +1671,14 @@ void NativeMediaEngine::sendControllerState(short controllerNumber, short active
                                             short leftStickY, short rightStickX, short rightStickY)
 {
     if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
-        up->pad();
+        // Watched here as well: a stick left pushed when the link dies is put
+        // back at rest on the feed (FeedInputUplink::routed).
+        m_Watchdog->notePad(controllerNumber, activeGamepadMask,
+                            InputWatchdog::padAtRest(buttonFlags, leftTrigger, rightTrigger,
+                                                     leftStickX, leftStickY, rightStickX,
+                                                     rightStickY));
+        up->padState(controllerNumber, static_cast<uint32_t>(buttonFlags), leftTrigger,
+                     rightTrigger, leftStickX, leftStickY, rightStickX, rightStickY);
         return;
     }
     if (!m_Session) return;
@@ -1688,7 +1705,7 @@ void NativeMediaEngine::sendControllerState(short controllerNumber, short active
 void NativeMediaEngine::sendControllerRemoval(uint8_t controllerNumber, uint16_t activeGamepadMask)
 {
     if (FeedInputUplink* up = m_Uplink.load(std::memory_order_acquire)) {
-        up->pad();
+        up->padRemoval(controllerNumber);
         return;
     }
     if (!m_Session) return;

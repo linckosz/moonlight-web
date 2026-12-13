@@ -99,7 +99,17 @@ enum class Rights : uint8_t
     Pad = 1,
     /// Everything a stream's input may be.
     Full = 2,
+    /// Keyboard, mouse, pen and text, but no pad. Numbered after Full, so the
+    /// number says nothing of which class gives more (lowers() does).
+    Desk = 3,
 };
+
+/// Whether @p type is one of a pad's records.
+inline bool isPad(InputType type)
+{
+    return type == InputType::PadArrival || type == InputType::PadState ||
+           type == InputType::PadRemoval;
+}
 
 /// Whether a subscriber of class @p rights may send @p type. What it may not is
 /// dropped and counted, without cutting it: a watcher's page may well go on
@@ -108,12 +118,20 @@ inline bool allowed(Rights rights, InputType type)
 {
     switch (rights) {
     case Rights::Watch: return false;
-    case Rights::Pad:
-        return type == InputType::PadArrival || type == InputType::PadState ||
-               type == InputType::PadRemoval || type == InputType::Release;
+    case Rights::Pad: return isPad(type) || type == InputType::Release;
     case Rights::Full: return true;
+    case Rights::Desk: return !isPad(type);
     }
     return false;
+}
+
+/// Whether going from @p from to @p to takes away anything @p from allowed:
+/// then what the subscriber held is let go of.
+inline bool lowers(Rights from, Rights to)
+{
+    const auto pads = [](Rights r) { return r == Rights::Pad || r == Rights::Full; };
+    const auto desk = [](Rights r) { return r == Rights::Desk || r == Rights::Full; };
+    return (pads(from) && !pads(to)) || (desk(from) && !desk(to));
 }
 
 /// One input, read. Only the fields of its type mean anything.

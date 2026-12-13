@@ -43,6 +43,21 @@ public:
     void text(const QString& text) override { calls.push_back("text " + text.toStdString()); }
     void pen(const PenEvent& e) override { calls.push_back("pen " + std::to_string(e.eventType)); }
     void lockKeys(bool, bool, bool) override { calls.push_back("locks"); }
+    void padArrival(int number, uint16_t mask, uint8_t, bool) override
+    {
+        calls.push_back("padon " + std::to_string(number) + " mask " + std::to_string(mask));
+    }
+    void padState(int number, uint16_t mask, uint32_t buttons, uint8_t, uint8_t, int16_t leftX,
+                  int16_t, int16_t, int16_t) override
+    {
+        const bool rest = buttons == 0 && leftX == 0;
+        calls.push_back((rest ? "padrest " : "padstate ") + std::to_string(number) + " mask " +
+                        std::to_string(mask));
+    }
+    void padRemoval(int number, uint16_t mask) override
+    {
+        calls.push_back("padoff " + std::to_string(number) + " mask " + std::to_string(mask));
+    }
 
     int count(const std::string& call) const
     {
@@ -92,6 +107,25 @@ feed::InputRecord ofType(feed::InputType type)
     return r;
 }
 
+feed::InputRecord pad(feed::InputType type, uint8_t index, uint32_t buttons = 0)
+{
+    feed::InputRecord r;
+    r.type = type;
+    r.pad = index;
+    r.padButtons = buttons;
+    r.padType = 1;
+    r.padRumble = true;
+    return r;
+}
+
+int countPrefix(const std::vector<std::string>& calls, const std::string& prefix)
+{
+    int n = 0;
+    for (const auto& c : calls)
+        if (c.rfind(prefix, 0) == 0) ++n;
+    return n;
+}
+
 /// Whether a launcher could end an app: it must not.
 template <class T, class = void> struct HasQuit : std::false_type
 {};
@@ -105,6 +139,10 @@ template <class T> struct HasCancel<T, std::void_t<decltype(&T::cancel)>> : std:
 constexpr auto Full = feed::Rights::Full;
 constexpr auto Pad = feed::Rights::Pad;
 constexpr auto Watch = feed::Rights::Watch;
+constexpr auto Desk = feed::Rights::Desk;
+constexpr auto Arrival = feed::InputType::PadArrival;
+constexpr auto State = feed::InputType::PadState;
+constexpr auto Removal = feed::InputType::PadRemoval;
 
 } // namespace
 
@@ -220,9 +258,21 @@ void run_feed_replay_tests()
             FakeSink sink;
             FeedInputReplay replay(sink);
             replay.input(1, Pad, false, ofType(kind));
-            CHECK(sink.calls.empty());
+            if (!pad) CHECK(sink.calls.empty());
             CHECK_EQ(int(replay.refused()), pad ? 0 : 1);
         }
+        // A keyboard-and-mouse subscriber without pads: its pads sent straight
+        // to the pipe are dropped here as well, the rest passes.
+        for (feed::InputType kind : kinds) {
+            const bool isPad = feed::isPad(kind);
+            FakeSink sink;
+            FeedInputReplay replay(sink);
+            replay.input(1, Desk, false, ofType(kind));
+            CHECK_EQ(int(replay.refused()), isPad ? 1 : 0);
+            if (isPad) CHECK(sink.calls.empty());
+        }
+        CHECK(!FeedInputReplay::policyFor(Desk, false).gamepad);
+        CHECK(FeedInputReplay::policyFor(Desk, false).keyboardMouse);
         // The policy a class stands for.
         CHECK(!FeedInputReplay::policyFor(Watch, false).gamepad);
         CHECK(!FeedInputReplay::policyFor(Watch, false).keyboardMouse);
@@ -253,15 +303,194 @@ void run_feed_replay_tests()
         CHECK_EQ(int(replay.refused()), 0);
     }
 
-    SECTION("Feed replay — gamepads are dropped and counted (not played yet)");
+    SECTION("Feed replay — pads: the feed numbers them, a page's index is only its own key");
     {
         FakeSink sink;
         FeedInputReplay replay(sink);
-        replay.input(1, Full, false, ofType(feed::InputType::PadArrival));
-        replay.input(1, Full, false, ofType(feed::InputType::PadState));
-        replay.input(1, Full, false, ofType(feed::InputType::PadRemoval));
+        // Two subscribers each say their pad 0: two host numbers, one mask.
+        replay.input(1, Full, false, pad(Arrival, 0));
+        replay.input(2, Pad, false, pad(Arrival, 0));
+        CHECK_EQ(sink.count("padon 0 mask 1"), 1);
+        CHECK_EQ(sink.count("padon 1 mask 3"), 1);
+        CHECK_EQ(replay.padsOnHost(), 2);
+        // Each moves its own pad only.
+        replay.input(2, Pad, false, pad(State, 0, 0x1000));
+        CHECK_EQ(sink.count("padstate 1 mask 3"), 1);
+        CHECK_EQ(sink.count("padstate 0 mask 3"), 0);
+        // An index the subscriber never announced: dropped, counted.
+        replay.input(2, Pad, false, pad(State, 1, 0x1000));
+        replay.input(2, Pad, false, pad(Removal, 3));
+        CHECK_EQ(int(replay.padsRefused()), 2);
+        // Its pad goes: back at rest, then off, its number free again.
+        replay.input(2, Pad, false, pad(Removal, 0));
+        CHECK_EQ(sink.count("padrest 1 mask 3"), 1);
+        CHECK_EQ(sink.count("padoff 1 mask 1"), 1);
+        replay.input(3, Full, false, pad(Arrival, 2));
+        CHECK_EQ(sink.count("padon 1 mask 3"), 2);
+        int id = -1;
+        uint8_t index = 9;
+        CHECK(replay.padOwner(1, &id, &index));
+        CHECK_EQ(id, 3);
+        CHECK_EQ(int(index), 2);
+        CHECK(!replay.padOwner(5, &id, &index));
+        CHECK(!replay.padOwner(16, &id, &index));
+        CHECK(!replay.padOwner(-1, &id, &index));
+    }
+
+    SECTION("Feed replay — pads: an index past 3 is dropped; the same pad said again is one");
+    {
+        FakeSink sink;
+        FeedInputReplay replay(sink);
+        // Past the pipe's reading, read again here: 4 and 255 are no index.
+        replay.input(1, Full, false, pad(Arrival, 4));
+        replay.input(1, Full, false, pad(Arrival, 255));
+        replay.input(1, Full, false, pad(State, 255, 1));
+        CHECK_EQ(int(replay.padsRefused()), 3);
+        CHECK_EQ(replay.padsOnHost(), 0);
         CHECK(sink.calls.empty());
-        CHECK_EQ(int(replay.padsDropped()), 3);
+        // Five arrivals of one index: one number, announced again each time.
+        for (int i = 0; i < 5; ++i)
+            replay.input(1, Full, false, pad(Arrival, 0));
+        CHECK_EQ(replay.padsOnHost(), 1);
+        CHECK_EQ(sink.count("padon 0 mask 1"), 5);
+        CHECK_EQ(countPrefix(sink.calls, "padon 1 "), 0);
+    }
+
+    SECTION("Feed replay — pads: four a subscriber, sixteen on the host");
+    {
+        FakeSink sink;
+        FeedInputReplay replay(sink);
+        for (uint8_t i = 0; i < 4; ++i)
+            replay.input(1, Full, false, pad(Arrival, i));
+        CHECK_EQ(replay.padsOnHost(), 4);
+        // A fifth of the same subscriber: there is no fifth index to say.
+        CHECK_EQ(int(feed::kMaxPadsPerSubscriber), 4);
+        // Four subscribers more: twelve pads more, then the host is full.
+        for (int sub = 2; sub <= 4; ++sub)
+            for (uint8_t i = 0; i < 4; ++i)
+                replay.input(sub, Full, false, pad(Arrival, i));
+        CHECK_EQ(replay.padsOnHost(), 16);
+        replay.input(5, Full, false, pad(Arrival, 0));
+        CHECK_EQ(replay.padsOnHost(), 16);
+        CHECK_EQ(int(replay.padsRefused()), 1);
+        // One gone: its four numbers free for the one refused.
+        replay.leave(2);
+        CHECK_EQ(replay.padsOnHost(), 12);
+        replay.input(5, Full, false, pad(Arrival, 0));
+        CHECK_EQ(replay.padsOnHost(), 13);
+    }
+
+    SECTION("Feed replay — Full to Desk: the pad is taken off, its next state reaches nothing");
+    {
+        FakeSink sink;
+        FeedInputReplay replay(sink);
+        replay.input(1, Full, false, pad(Arrival, 0));
+        replay.input(1, Full, false, pad(State, 0, 0x1000));
+        CHECK(replay.holds(1));
+        // What the feed does on FeedPublisher::rightsLowered, to Desk.
+        replay.lowered(1, Desk);
+        CHECK_EQ(sink.count("padrest 0 mask 1"), 1);
+        CHECK_EQ(sink.count("padoff 0 mask 0"), 1);
+        CHECK_EQ(replay.padsOnHost(), 0);
+        CHECK(!replay.holds(1));
+        // Its page goes on sending, under its new rights: 0 at the sink.
+        const size_t before = sink.calls.size();
+        replay.input(1, Desk, false, pad(State, 0, 0x1000));
+        replay.input(1, Desk, false, pad(Arrival, 0));
+        CHECK_EQ(sink.calls.size(), before);
+        CHECK_EQ(int(replay.refused()), 2);
+        // To Watch the same.
+        replay.input(2, Full, false, pad(Arrival, 0));
+        replay.lowered(2, Watch);
+        CHECK_EQ(replay.padsOnHost(), 0);
+        // Full to Pad keeps the pad, at rest; the keys go.
+        replay.input(3, Full, false, pad(Arrival, 1));
+        replay.input(3, Full, false, pad(State, 1, 0x1000));
+        replay.input(3, Full, false, key(0x41, true));
+        replay.lowered(3, Pad);
+        CHECK_EQ(replay.padsOnHost(), 1);
+        CHECK_EQ(sink.count("keyup 65"), 1);
+        CHECK(!replay.holds(3));
+        replay.input(3, Pad, false, pad(State, 1, 0x1000));
+        // Subscriber 1's state on number 0 earlier, then 3's twice.
+        CHECK_EQ(countPrefix(sink.calls, "padstate 0 "), 3);
+    }
+
+    SECTION("Feed replay — pads: a silent subscriber's stick back at rest; the feed's end");
+    {
+        FakeSink sink;
+        FeedInputReplay replay(sink);
+        int64_t now = 0;
+        replay.setClock([&now]() { return now; });
+        replay.input(1, Full, false, pad(Arrival, 0));
+        replay.input(1, Full, false, pad(State, 0, 0x1000));
+        now += FeedInputReplay::kStaleHoldMs;
+        CHECK_EQ(replay.sweep(), 1);
+        CHECK_EQ(sink.count("padrest 0 mask 1"), 1);
+        CHECK_EQ(replay.padsOnHost(), 1); // still plugged in, at rest
+        CHECK(!replay.holds(1));
+        replay.input(2, Full, false, pad(Arrival, 0));
+        replay.releaseAll();
+        CHECK_EQ(replay.padsOnHost(), 0);
+        CHECK_EQ(countPrefix(sink.calls, "padoff "), 2);
+    }
+
+    SECTION("Feed replay — pads: a dropped session's pads are announced to the next, at rest");
+    {
+        FakeSink sink;
+        FeedInputReplay replay(sink);
+        replay.input(1, Full, false, pad(Arrival, 0));
+        replay.input(2, Full, false, pad(Arrival, 3));
+        replay.input(2, Full, false, pad(State, 3, 0x1000));
+        const size_t before = sink.calls.size();
+        replay.reset();
+        CHECK_EQ(sink.calls.size(), before); // nothing said to a session that is gone
+        CHECK(!replay.holds(2));
+        replay.announcePads();
+        CHECK_EQ(sink.count("padon 0 mask 3"), 1);
+        CHECK_EQ(sink.count("padon 1 mask 3"), 2); // its first arrival, then this
+        // Nothing pressed again: no state until the page sends one.
+        CHECK_EQ(countPrefix(sink.calls, "padstate "), 1);
+    }
+
+    SECTION("Feed replay — rumble: to the pad's subscriber alone, under its own index");
+    {
+        FakeSink sink;
+        FeedInputReplay replay(sink);
+        replay.input(1, Full, false, pad(Arrival, 0));
+        replay.input(2, Full, false, pad(Arrival, 2));
+        int id = -1;
+        QJsonObject msg;
+        CHECK(feedsun::rumbleFor(replay, 1, 1000, 65535, &id, &msg));
+        CHECK_EQ(id, 2);
+        int p = -1, low = -1, high = -1;
+        CHECK(feedrumble::read(msg, &p, &low, &high));
+        CHECK_EQ(p, 2);
+        CHECK_EQ(low, 1000);
+        CHECK_EQ(high, 65535);
+        // A number no pad has, or a motor out of range: nobody.
+        CHECK(!feedsun::rumbleFor(replay, 7, 1, 1, &id, &msg));
+        CHECK(!feedsun::rumbleFor(replay, 0, 65536, 0, &id, &msg));
+        CHECK(!feedsun::rumbleFor(replay, 0, 0, -1, &id, &msg));
+        // The subscriber's reading: malformed is nothing.
+        QJsonObject bad = msg;
+        bad[QStringLiteral("pad")] = 4;
+        CHECK(!feedrumble::read(bad, &p, &low, &high));
+        bad = msg;
+        bad[QStringLiteral("low")] = 1.5;
+        CHECK(!feedrumble::read(bad, &p, &low, &high));
+        bad = msg;
+        bad[QStringLiteral("high")] = QStringLiteral("9");
+        CHECK(!feedrumble::read(bad, &p, &low, &high));
+        bad = msg;
+        bad.remove(QStringLiteral("pad"));
+        CHECK(!feedrumble::read(bad, &p, &low, &high));
+        bad = msg;
+        bad[QStringLiteral("type")] = QStringLiteral("info");
+        CHECK(!feedrumble::read(bad, &p, &low, &high));
+        bad = msg;
+        bad[QStringLiteral("low")] = 1e300;
+        CHECK(!feedrumble::read(bad, &p, &low, &high));
     }
 
     SECTION("Feed replay — one pen on the host: another's is dropped while it is down");

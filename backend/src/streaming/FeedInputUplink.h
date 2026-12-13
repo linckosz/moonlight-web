@@ -37,7 +37,8 @@
 /// A record the feed would read as malformed — and cut this guest for — is
 /// never sent: it is checked here first, dropped and counted.
 ///
-/// Gamepads are not sent yet: dropped and counted.
+/// Gamepads go up under the page's own number (0 to 3), never with a mask: the
+/// feed numbers them on the host. A number past 3 is not sent, counted.
 ///
 /// Thread-safe: the relay's thread sends while the engine's watchdog lets go.
 class FeedInputUplink
@@ -73,9 +74,11 @@ public:
     void hscroll(short amount);
     void pen(const PenEvent& event);
     void lockKeys(bool numLock, bool capsLock, bool scrollLock);
-    /// A gamepad's arrival, state or removal: not sent before the feed plays
-    /// them, counted.
-    void pad();
+    /// A gamepad's arrival, state or removal, by the page's number for it.
+    void padArrival(int controllerNumber, uint8_t type, bool rumble);
+    void padState(int controllerNumber, uint32_t buttons, uint8_t leftTrigger, uint8_t rightTrigger,
+                  int16_t leftStickX, int16_t leftStickY, int16_t rightStickX, int16_t rightStickY);
+    void padRemoval(int controllerNumber);
     /// Let go, on the feed, of what this guest holds: everything, or what it
     /// does not hold on purpose.
     void release(bool includeHold);
@@ -90,18 +93,20 @@ public:
     /// of all but what is held on purpose with the modifiers too, is also
     /// said whole (Release), for the feed to let go of what it holds for this
     /// guest. A short stall's release, which keeps the modifiers, goes key
-    /// by key only, as on this machine. Pads, characters and the pen send
-    /// nothing of their own: none was sent up as held.
+    /// by key only, as on this machine. A pad put back at rest is its state at
+    /// rest. Characters and the pen send nothing of their own: none was sent
+    /// up as held.
     static InputWatchdog::Sink routed(InputWatchdog::Sink local,
                                       std::function<FeedInputUplink*()> uplink);
 
     /// Records not sent because the feed would have read them as malformed.
     int64_t invalid() const { return m_Invalid.load(std::memory_order_relaxed); }
-    /// Gamepad events not sent.
+    /// Gamepad events not sent: a number past 3.
     int64_t padsDropped() const { return m_PadsDropped.load(std::memory_order_relaxed); }
 
 private:
     void send(const mw::native::feed::InputRecord& input);
+    bool padIndex(int controllerNumber, uint8_t* index);
 
     std::mutex m_Mutex;
     SendInput m_SendInput;      ///< under m_Mutex

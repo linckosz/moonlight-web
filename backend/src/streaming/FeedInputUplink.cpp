@@ -179,9 +179,50 @@ void FeedInputUplink::lockKeys(bool numLock, bool capsLock, bool scrollLock)
     send(r);
 }
 
-void FeedInputUplink::pad()
+bool FeedInputUplink::padIndex(int controllerNumber, uint8_t* index)
 {
-    m_PadsDropped.fetch_add(1, std::memory_order_relaxed);
+    if (controllerNumber < 0 || controllerNumber >= feed::kMaxPadsPerSubscriber) {
+        m_PadsDropped.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    *index = static_cast<uint8_t>(controllerNumber);
+    return true;
+}
+
+void FeedInputUplink::padArrival(int controllerNumber, uint8_t type, bool rumble)
+{
+    feed::InputRecord r;
+    if (!padIndex(controllerNumber, &r.pad)) return;
+    r.type = feed::InputType::PadArrival;
+    // A type the wire does not name is an unknown pad, not a malformed one.
+    r.padType = type <= feed::kPadTypeMax ? type : 0;
+    r.padRumble = rumble;
+    send(r);
+}
+
+void FeedInputUplink::padState(int controllerNumber, uint32_t buttons, uint8_t leftTrigger,
+                               uint8_t rightTrigger, int16_t leftStickX, int16_t leftStickY,
+                               int16_t rightStickX, int16_t rightStickY)
+{
+    feed::InputRecord r;
+    if (!padIndex(controllerNumber, &r.pad)) return;
+    r.type = feed::InputType::PadState;
+    r.padButtons = buttons & feed::kPadButtonsMask;
+    r.leftTrigger = leftTrigger;
+    r.rightTrigger = rightTrigger;
+    r.leftStickX = leftStickX;
+    r.leftStickY = leftStickY;
+    r.rightStickX = rightStickX;
+    r.rightStickY = rightStickY;
+    send(r);
+}
+
+void FeedInputUplink::padRemoval(int controllerNumber)
+{
+    feed::InputRecord r;
+    if (!padIndex(controllerNumber, &r.pad)) return;
+    r.type = feed::InputType::PadRemoval;
+    send(r);
 }
 
 void FeedInputUplink::release(bool includeHold)
@@ -211,7 +252,10 @@ InputWatchdog::Sink FeedInputUplink::routed(InputWatchdog::Sink local,
         if (local.releaseButton) local.releaseButton(button);
     };
     sink.neutralizePad = [local, uplink](short controller, short mask) {
-        if (uplink()) return;
+        if (FeedInputUplink* up = uplink()) {
+            up->padState(controller, 0, 0, 0, 0, 0, 0, 0);
+            return;
+        }
         if (local.neutralizePad) local.neutralizePad(controller, mask);
     };
     sink.releaseChar = [local, uplink](const QString& ch, const CharKeyHints& hints) {

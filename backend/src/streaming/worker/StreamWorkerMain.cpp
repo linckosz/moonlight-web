@@ -632,6 +632,27 @@ public:
         std::lock_guard<std::mutex> lock(m_Mutex);
         if (m_Shim) m_Shim->syncLockKeys(numLock, capsLock, scrollLock);
     }
+    // The feed's session runs at offset 0: the numbers are the feed's own.
+    void padArrival(int number, uint16_t mask, uint8_t type, bool rumble) override
+    {
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        if (m_Shim) m_Shim->sendControllerArrival(static_cast<uint8_t>(number), mask, type, rumble);
+    }
+    void padState(int number, uint16_t mask, uint32_t buttons, uint8_t leftTrigger,
+                  uint8_t rightTrigger, int16_t leftStickX, int16_t leftStickY, int16_t rightStickX,
+                  int16_t rightStickY) override
+    {
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        if (m_Shim)
+            m_Shim->sendControllerState(static_cast<short>(number), static_cast<short>(mask),
+                                        static_cast<int>(buttons), leftTrigger, rightTrigger,
+                                        leftStickX, leftStickY, rightStickX, rightStickY);
+    }
+    void padRemoval(int number, uint16_t mask) override
+    {
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        if (m_Shim) m_Shim->sendControllerRemoval(static_cast<uint8_t>(number), mask);
+    }
 
 private:
     std::mutex m_Mutex;
@@ -823,9 +844,23 @@ int runSunshineFeed(const QJsonObject& cfg)
                 },
                 Qt::DirectConnection);
 
+            // The host's rumble, to the one subscriber whose pad it is. Not
+            // logged, not even counted by pad.
+            QObject::connect(
+                shim, &IMediaEngine::rumble, publisher,
+                [replay, publisher](int number, int low, int high) {
+                    int id = -1;
+                    QJsonObject message;
+                    if (feedsun::rumbleFor(*replay, number, low, high, &id, &message))
+                        publisher->publishTo(id, message);
+                },
+                Qt::DirectConnection);
+
             QObject::connect(shim, &IMediaEngine::connectionStarted, qApp, [=]() {
                 if (state->ended || state->shim != shim) return;
                 sink->setShim(shim);
+                // The pads already in the table, plugged into this session.
+                replay->announcePads();
                 // What every guest reads with feedinfo::fromJson, and what
                 // tells it to send its input up the pipe.
                 publisher->setInfo(feedinfo::gameStream(p.width, p.height, p.fps, VIDEO_FORMAT_H264,

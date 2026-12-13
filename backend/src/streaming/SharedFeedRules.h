@@ -52,10 +52,12 @@ inline bool opensFor(const QString& backendType, bool settingOn, bool switchOn)
 }
 
 /// What a guest with these permissions may send up a GameStream host's feed:
-/// "full", "pad" or "watch" (FeedPublisher::rightsOf).
+/// "full", "desk" (keyboard and mouse, no pad), "pad" or "watch"
+/// (FeedPublisher::rightsOf).
 inline QString rightsFor(bool gamepad, bool keyboardMouse)
 {
-    if (keyboardMouse) return QStringLiteral("full");
+    if (keyboardMouse && gamepad) return QStringLiteral("full");
+    if (keyboardMouse) return QStringLiteral("desk");
     if (gamepad) return QStringLiteral("pad");
     return QStringLiteral("watch");
 }

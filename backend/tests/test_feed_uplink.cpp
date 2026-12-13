@@ -214,8 +214,9 @@ void run_feed_uplink_tests()
         CHECK(sent.records[0].down && sent.records[0].keyCode == 0x11);
         CHECK(!sent.records[5].down && sent.records[5].keyCode == 0x11);
         sent.records.clear();
-        up.pad();
-        up.pad();
+        // A page's fifth pad, or a number no page has: not sent.
+        up.padArrival(4, 1, true);
+        up.padState(-1, 1, 0, 0, 0, 0, 0, 0);
         CHECK(sent.records.empty());
         CHECK_EQ(int(up.padsDropped()), 2);
         PenEvent e;
@@ -228,6 +229,37 @@ void run_feed_uplink_tests()
         up.pen(e);
         CHECK_EQ(sent.count(feed::InputType::Pen), 1);
         CHECK(sent.allReadable());
+    }
+
+    SECTION("Feed uplink — a pad goes up under the page's number, as the feed reads it");
+    {
+        Sent sent;
+        FeedInputUplink up = sent.make();
+        up.padArrival(2, 7, true); // a type the wire does not name: an unknown pad
+        up.padState(2, 0xFFFFFFFFu, 255, 10, -32768, 32767, 5, -5);
+        up.padRemoval(2);
+        CHECK_EQ(sent.records.size(), size_t(3));
+        CHECK(sent.allReadable());
+        CHECK(sent.records[0].type == feed::InputType::PadArrival);
+        CHECK_EQ(int(sent.records[0].pad), 2);
+        CHECK_EQ(int(sent.records[0].padType), 0);
+        CHECK(sent.records[0].padRumble);
+        CHECK(sent.records[1].type == feed::InputType::PadState);
+        CHECK_EQ(sent.records[1].padButtons, feed::kPadButtonsMask);
+        CHECK_EQ(int(sent.records[1].leftStickX), -32768);
+        CHECK(sent.records[2].type == feed::InputType::PadRemoval);
+        CHECK_EQ(int(up.padsDropped()), 0);
+        // The watchdog's pad back at rest: its state at rest, up the pipe.
+        sent.records.clear();
+        FeedInputUplink* raw = &up;
+        Local local;
+        InputWatchdog::Sink sink = FeedInputUplink::routed(local.sink(), [raw]() { return raw; });
+        sink.neutralizePad(1, 0x2);
+        CHECK_EQ(sent.records.size(), size_t(1));
+        CHECK(sent.records[0].type == feed::InputType::PadState);
+        CHECK_EQ(int(sent.records[0].pad), 1);
+        CHECK_EQ(sent.records[0].padButtons, 0u);
+        CHECK(local.calls.empty());
     }
 
     SECTION("Feed uplink — alive at most once a second, and nothing once detached");

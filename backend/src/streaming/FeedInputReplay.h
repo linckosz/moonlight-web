@@ -43,7 +43,12 @@
 /// alone held. The pen is one pen on the host: while one subscriber's is down,
 /// another's pen moves are dropped.
 ///
-/// Gamepads are not played yet: their records are dropped and counted.
+/// Gamepads: the feed numbers them on the host (0 to 15, first free), from a
+/// table of (subscriber, its own index) that it alone keeps. A subscriber's
+/// index is only a key in its own rows of that table: it never names a host
+/// number, so it can only ever move its own pads. At most four pads a
+/// subscriber, sixteen in all. The mask the host gets is the feed's (every pad
+/// in the table), never a page's.
 ///
 /// Thread-safe: the pipe's thread plays inputs while the feed's thread ends it.
 class FeedInputReplay
@@ -63,7 +68,17 @@ public:
         virtual void text(const QString& text) = 0;
         virtual void pen(const PenEvent& event) = 0;
         virtual void lockKeys(bool numLock, bool capsLock, bool scrollLock) = 0;
+        /// A pad, by its host number, and the mask of every pad on the host.
+        virtual void padArrival(int number, uint16_t mask, uint8_t type, bool rumble) = 0;
+        virtual void padState(int number, uint16_t mask, uint32_t buttons, uint8_t leftTrigger,
+                              uint8_t rightTrigger, int16_t leftStickX, int16_t leftStickY,
+                              int16_t rightStickX, int16_t rightStickY) = 0;
+        /// @p mask no longer has @p number.
+        virtual void padRemoval(int number, uint16_t mask) = 0;
     };
+
+    /// Host numbers a pad may have (the wire's sixteen).
+    static constexpr int kHostPads = 16;
 
     /// How long a subscriber that holds something may go without a sign of
     /// life (an input, or `alive`) before the feed lets go of it all: a
@@ -96,23 +111,40 @@ public:
     /// what it holds as held on purpose (a movement key in gaming mode, the
     /// pen) stays down.
     void release(int id, bool includeHold);
-    /// Subscriber @p id has gone: everything it held is let go of.
+    /// Subscriber @p id has gone: everything it held is let go of, and its
+    /// pads are taken off the host.
     void leave(int id);
-    /// The feed ends: everything anyone holds is let go of, on the host.
+    /// The rights of subscriber @p id went down to @p rights: what it held is
+    /// let go of, and its pads are taken off the host unless @p rights still
+    /// allow pads.
+    void lowered(int id, mw::native::feed::Rights rights);
+    /// The feed ends: everything anyone holds is let go of, on the host, and
+    /// every pad is taken off it.
     void releaseAll();
-    /// The session these inputs were held in is gone: forget them without a
-    /// word to the host, so that nothing is pressed again in the next one.
+    /// The session these inputs were held in is gone: forget what was pressed
+    /// without a word to the host, so that nothing is pressed again in the
+    /// next one. The pads stay in the table, at rest, for announcePads().
     void reset();
+    /// A new session is up: every pad in the table is announced to it, at rest.
+    void announcePads();
 
-    /// Whether subscriber @p id holds anything (keys, buttons, the pen).
+    /// The subscriber and its own index of the pad the host numbers
+    /// @p number. False when no pad has that number.
+    bool padOwner(int number, int* id, uint8_t* index) const;
+
+    /// Whether subscriber @p id holds anything (keys, buttons, the pen, a pad
+    /// off its rest).
     bool holds(int id) const;
     /// Keys and buttons held on the host, by anyone.
     int heldOnHost() const;
+    /// Pads on the host, by anyone.
+    int padsOnHost() const;
 
     /// Inputs the policy refused.
     int64_t refused() const { return m_Refused.load(std::memory_order_relaxed); }
-    /// Gamepad inputs dropped (not played yet).
-    int64_t padsDropped() const { return m_PadsDropped.load(std::memory_order_relaxed); }
+    /// Pad records refused: an index out of range or not in the subscriber's
+    /// table, a fifth pad, a seventeenth.
+    int64_t padsRefused() const { return m_PadsRefused.load(std::memory_order_relaxed); }
     /// Releases of what the subscriber did not hold, and pen moves while
     /// another subscriber's pen was down.
     int64_t stray() const { return m_Stray.load(std::memory_order_relaxed); }
@@ -125,11 +157,28 @@ private:
 
     void releaseLocked(int id, bool includeHold);
     void penUpLocked();
+    void padInputLocked(int id, const mw::native::feed::InputRecord& r);
+    int padNumberLocked(int id, uint8_t index) const;
+    uint16_t padMaskLocked() const;
+    void padRestLocked(int number);
+    void padRemoveLocked(int number);
+    void removePadsLocked(int id);
+
+    /// A pad on the host, at its host number.
+    struct HostPad
+    {
+        int id = -1; ///< its subscriber; -1: the number is free
+        uint8_t index = 0;
+        uint8_t type = 0;
+        bool rumble = false;
+        bool atRest = true;
+    };
 
     Sink& m_Sink;
     mutable std::mutex m_Mutex;
     std::map<short, Holders> m_Keys;
     std::map<int, Holders> m_Buttons;
+    HostPad m_Pads[kHostPads];
     int m_PenOwner = -1;
     PenEvent m_LastPen;
     /// subscriber → its last sign of life, on m_Now
@@ -137,6 +186,6 @@ private:
     std::function<int64_t()> m_Now;
     std::atomic<int64_t> m_StaleReleased{0};
     std::atomic<int64_t> m_Refused{0};
-    std::atomic<int64_t> m_PadsDropped{0};
+    std::atomic<int64_t> m_PadsRefused{0};
     std::atomic<int64_t> m_Stray{0};
 };

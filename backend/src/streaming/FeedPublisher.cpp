@@ -386,12 +386,11 @@ public:
         std::vector<int> lowered;
         for (auto& [id, sub] : m_Subs) {
             if (!sub.in || sub.slot != slot) continue;
-            if (static_cast<uint8_t>(rights) < static_cast<uint8_t>(sub.rights))
-                lowered.push_back(id);
+            if (feed::lowers(sub.rights, rights)) lowered.push_back(id);
             sub.rights = rights;
         }
         for (const int id : lowered)
-            emit m_Owner->rightsLowered(id, slot);
+            emit m_Owner->rightsLowered(id, slot, rights);
     }
 
     /// The subscriber of @p slot is a TV on plain HTTP from now on; told to
@@ -581,6 +580,7 @@ feed::Rights FeedPublisher::rightsOf(const QString& word)
 {
     if (word == QLatin1String("full")) return feed::Rights::Full;
     if (word == QLatin1String("pad")) return feed::Rights::Pad;
+    if (word == QLatin1String("desk")) return feed::Rights::Desk;
     return feed::Rights::Watch;
 }
 

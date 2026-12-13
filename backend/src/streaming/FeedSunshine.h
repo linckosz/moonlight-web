@@ -19,8 +19,10 @@
 #include "../backend/streambackend/IStreamBackend.h"
 #include "FeedInputReplay.h"
 #include "FeedPublisher.h"
+#include "FeedRumble.h"
 
 #include <QDebug>
+#include <QJsonObject>
 #include <QTimer>
 
 #include <functional>
@@ -116,6 +118,21 @@ inline bool otherVerb(Verb first, Verb& next)
 /// drops; past that the feed ends and the server decides.
 constexpr int kMaxSessions = 2;
 
+/// The host's rumble of the pad it numbers @p number: the subscriber it goes
+/// to (@p id) and its message, under that subscriber's own number for the pad.
+/// False, and nothing to send, for a number no pad has or a value out of
+/// range. Never logged: it would say how someone plays.
+inline bool rumbleFor(const FeedInputReplay& replay, int number, int low, int high, int* id,
+                      QJsonObject* message)
+{
+    int owner = -1;
+    uint8_t index = 0;
+    if (!replay.padOwner(number, &owner, &index)) return false;
+    if (!feedrumble::message(index, low, high, message)) return false;
+    *id = owner;
+    return true;
+}
+
 /// How the feed's pipe drives @p replay: each input, played in its
 /// subscriber's order on the pipe's thread; a subscriber whose rights went
 /// down or that has gone lets go of everything it held; `alive` puts off the
@@ -135,7 +152,8 @@ inline void connectReplay(FeedPublisher* publisher, std::shared_ptr<FeedInputRep
         [replay](int id) { replay->alive(id); }, Qt::DirectConnection);
     QObject::connect(
         publisher, &FeedPublisher::rightsLowered, publisher,
-        [replay](int id, int) { replay->release(id, true); }, Qt::DirectConnection);
+        [replay](int id, int, mw::native::feed::Rights rights) { replay->lowered(id, rights); },
+        Qt::DirectConnection);
     // A TV on plain HTTP from now on: what it held outside the short list goes.
     QObject::connect(
         publisher, &FeedPublisher::plainHttpRaised, publisher,
