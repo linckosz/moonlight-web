@@ -3621,17 +3621,23 @@ int main(int argc, char* argv[])
             backend->endCoopSession(sessionId, done);
     };
 
+    // A stream leaving by detachWorkerSlot, its slot and the stream's id: set
+    // below, where its place on the shared feed goes back. This door skips
+    // the worker's ended handler.
+    std::function<void(int slot, const QString& streamId)> onSlotDetached;
+
     // Detach a worker slot from session-level bookkeeping and tear the child
     // down. Suppresses the slot's normal ended-cleanup (no Sunshine /cancel:
     // take-over and standby-restart both want the Sunshine session kept alive
     // for the /resume that follows). The host object self-deletes on exit.
     // @p endDetail: what a session-ended notice says beyond itself
     // (TakeoverNotice: a stream nobody used); empty everywhere else.
-    auto detachWorkerSlot = [&g_Pool, &authManager, &g_StreamEnds,
-                             &historyEnd](int i, bool takenOver, bool sessionEnded = false,
-                                          const QJsonObject& endDetail = QJsonObject()) {
+    auto detachWorkerSlot = [&g_Pool, &authManager, &g_StreamEnds, &historyEnd,
+                             &onSlotDetached](int i, bool takenOver, bool sessionEnded = false,
+                                              const QJsonObject& endDetail = QJsonObject()) {
         SessionPool::Slot& sl = g_Pool.at(i);
         StreamWorkerHost* old = g_Pool.workerAs<StreamWorkerHost>(i);
+        if (old && onSlotDetached) onSlotDetached(i, old->streamId());
         const QString token = sl.sessionToken;
         const QString hostUuid = sl.hostUuid;
         // A stream on "MoonlightWeb Virtual Display" leaving by this door
@@ -3704,6 +3710,13 @@ int main(int argc, char* argv[])
     // Owner slot → the stream started on the feed there: the one whose end
     // gives the slot's place on the feed back.
     OwnerFeed::Riders ownerRiders;
+    // Its place on the feed goes back at once, its token withdrawn: a
+    // guest's, or the stream that rode there — never a newer one's.
+    onSlotDetached = [&sharedFeed, &ownerRiders](int slot, const QString& streamId) {
+        const bool guestSlot = slot >= kOwnerSlots && slot < kTotalSlots;
+        if (OwnerFeed::placeBackOnDetach(guestSlot, ownerRiders, slot, streamId))
+            sharedFeed.release(slot);
+    };
     QTimer ownerSwitchTimer;
     ownerSwitchTimer.setSingleShot(true);
     const auto ownerSlotsNow = [&g_Pool, &sharedFeed]() {

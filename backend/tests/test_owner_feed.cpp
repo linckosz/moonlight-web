@@ -280,6 +280,50 @@ void testRidersGiveTheirPlaceBack()
     CHECK(riders.ended(0, b));
 }
 
+void testADetachGivesThePlaceBack()
+{
+    SECTION("owner feed: a stream detached from its slot gives its place on the feed back at "
+            "once — the owner's Stop, a standby, a guest — never a newer one's");
+    const QString a = QStringLiteral("stream-a");
+    const QString b = QStringLiteral("stream-b");
+
+    // The owner's stream rode and stops: its place goes at once, and its
+    // worker's late end gives nothing back a second time.
+    {
+        OwnerFeed::Riders riders;
+        riders.rode(0, a);
+        CHECK(OwnerFeed::placeBackOnDetach(false, riders, 0, a));
+        CHECK(!riders.ended(0, a));
+        CHECK(!OwnerFeed::placeBackOnDetach(false, riders, 0, a));
+    }
+
+    // A standby or a take-over whose new start rides again: the place already
+    // went at the detach, so the new start has nothing to replace, and the
+    // old stream's end leaves the new one on the feed.
+    {
+        OwnerFeed::Riders riders;
+        riders.rode(0, a);
+        CHECK(OwnerFeed::placeBackOnDetach(false, riders, 0, a));
+        CHECK(!riders.replacing(0));
+        riders.rode(0, b);
+        CHECK(!riders.ended(0, a));
+        CHECK(!OwnerFeed::placeBackOnDetach(false, riders, 0, a));
+        CHECK(OwnerFeed::placeBackOnDetach(false, riders, 0, b));
+    }
+
+    // A slot that never rode gives nothing back; a guest's always goes, and
+    // leaves the owner's place as it was.
+    {
+        OwnerFeed::Riders riders;
+        riders.rode(0, a);
+        CHECK(!OwnerFeed::placeBackOnDetach(false, riders, 1, b));
+        CHECK(!OwnerFeed::placeBackOnDetach(false, riders, 1, QString()));
+        CHECK(OwnerFeed::placeBackOnDetach(true, riders, 3, QString()));
+        CHECK(OwnerFeed::placeBackOnDetach(true, riders, 3, b));
+        CHECK(riders.ended(0, a));
+    }
+}
+
 void testASwitchOnTheFeedKeepsNoHostToOneSession()
 {
     SECTION("owner feed: a leg on the feed ending within 3 s of a standby does not keep its host "
@@ -311,5 +355,6 @@ void run_owner_feed_tests()
     testTheOrderIsABoolean();
     testOwnerGoneGuestsIdleEnd();
     testRidersGiveTheirPlaceBack();
+    testADetachGivesThePlaceBack();
     testASwitchOnTheFeedKeepsNoHostToOneSession();
 }
