@@ -898,8 +898,8 @@ if(MW_BUILD_TESTS)
         # and played, what it holds let go of when it goes, the app never ended.
         tests/test_feed_replay.cpp
         src/streaming/FeedInputReplay.cpp
-        # Which hosts the guests' feed opens for (a GameStream host only with
-        # the bench's switch), and what its configuration says and keeps out
+        # Which hosts the guests' feed opens for (the native host and a plain
+        # GameStream host), and what its configuration says and keeps out
         # of a worker's arguments.
         tests/test_shared_feed_sunshine.cpp
         tests/test_idle_sweep.cpp

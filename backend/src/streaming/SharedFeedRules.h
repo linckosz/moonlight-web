@@ -29,19 +29,6 @@
 /// GameStream host is told: pure, so that every rule is checked on its own.
 namespace sharedfeedrules {
 
-/// The bench's switch for GameStream hosts: on for "1" exactly.
-inline bool switchOn(const QString& value)
-{
-    return value == QLatin1String("1");
-}
-
-/// The switch as the server's environment holds it (MW_SHARED_FEED_SUNSHINE).
-/// No setting, API or page turns it on.
-inline bool sunshineSwitch()
-{
-    return switchOn(qEnvironmentVariable("MW_SHARED_FEED_SUNSHINE"));
-}
-
 /// A host's provider as these rules name it: a plain GameStream host (Sunshine,
 /// Apollo) has no backend type of its own (NvComputer::backendType is empty)
 /// and is "gamestream"; any other type is itself.
@@ -51,13 +38,13 @@ inline QString providerOf(const QString& backendType)
 }
 
 /// Whether the guests of a host of @p backendType (providerOf) share one feed:
-/// the native host with @p settingOn (SharedFeed::enabled), a plain GameStream
-/// host (Sunshine, Apollo) only with @p switchOn too, any other provider never —
-/// Wolf and MultiSeat keep a session per guest.
-inline bool opensFor(const QString& backendType, bool settingOn, bool switchOn)
+/// the native host and a plain GameStream host (Sunshine, Apollo) with
+/// @p settingOn (SharedFeed::enabled), any other provider never — Wolf and
+/// MultiSeat keep a session per guest.
+inline bool opensFor(const QString& backendType, bool settingOn)
 {
     if (backendType == QLatin1String("native")) return settingOn;
-    if (backendType == QLatin1String("gamestream")) return settingOn && switchOn;
+    if (backendType == QLatin1String("gamestream")) return settingOn;
     return false;
 }
 

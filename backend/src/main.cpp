@@ -3706,9 +3706,6 @@ int main(int argc, char* argv[])
     // meet on a pipe.
     SharedFeed sharedFeed(mw::edition::productName() +
                           (mw::edition::devFlag() ? QStringLiteral("-dev") : QString()));
-    // The bench's switch, said once when it is on; never what the variable held.
-    if (sharedfeedrules::sunshineSwitch())
-        qInfo() << "[SharedFeed] shared feed on GameStream hosts: on (bench switch)";
 
     // ── The owner on the shared stream (server/OwnerFeed.h, issue #68) ─────
     //
@@ -8684,11 +8681,11 @@ int main(int argc, char* argv[])
     shareDeps.guestPicture = [&computerManager, &appSettings](const QString& hostUuid) {
         ShareRoutesDeps::GuestPicture picture;
         NvComputer* host = computerManager.getHost(hostUuid);
-        // The hosts whose guests share one feed (a GameStream host only with
-        // the bench's switch).
-        if (host && sharedfeedrules::opensFor(sharedfeedrules::providerOf(host->backendType),
-                                              SharedFeed::enabled(appSettings.sharedFeedEnabled()),
-                                              sharedfeedrules::sunshineSwitch())) {
+        // The hosts whose guests share one feed: the native host and a plain
+        // GameStream host.
+        if (host &&
+            sharedfeedrules::opensFor(sharedfeedrules::providerOf(host->backendType),
+                                      SharedFeed::enabled(appSettings.sharedFeedEnabled()))) {
             picture.shared = true;
             // One feed, one height: the owner's. Without it each guest has an
             // encoder of their own and picks, as on every other host (issue
@@ -9114,8 +9111,7 @@ int main(int argc, char* argv[])
         const bool onSharedFeed =
             !req.lanHttp &&
             sharedfeedrules::opensFor(sharedfeedrules::providerOf(host->backendType),
-                                      SharedFeed::enabled(appSettings.sharedFeedEnabled()),
-                                      sharedfeedrules::sunshineSwitch());
+                                      SharedFeed::enabled(appSettings.sharedFeedEnabled()));
         int bitrateKbps = mw::guestprofile::autoBitrateKbps(height, aspectRatio, guestOnLan);
         // The guest's congestion ladder (issue #67, step 2): the picture at
         // each step from this one, worked out here and sent to the page, which
@@ -9321,14 +9317,14 @@ int main(int argc, char* argv[])
         // by a worker of its own, instead of a capture and an encoder each.
         // The guest's worker carries its pictures, and rides out a loss where
         // the feed refreshes by intra-refresh (nobody's loss costs everyone a
-        // keyframe; elsewhere the keyframes are grouped and rationed). Every
-        // other host, and a switch turned off, keeps the encoder per guest
+        // keyframe; elsewhere the keyframes are grouped and rationed). Wolf,
+        // MultiSeat, and the setting turned off keep the encoder per guest
         // exactly as it was. Joined once the display is there (below): the
         // feed's worker looks for it as it starts.
-        // A plain GameStream host's guests share one only with the bench's
-        // switch (sharedfeedrules::sunshineSwitch); a TV on plain HTTP never
-        // rides one, decided here rather than left to its worker's refusal
-        // (onSharedFeed, above).
+        // A plain GameStream host's guests share one too
+        // (sharedfeedrules::opensFor); a TV on plain HTTP never rides one,
+        // decided here rather than left to its worker's refusal (onSharedFeed,
+        // above).
         const bool feedWanted = onSharedFeed;
         if (!feedWanted) {
             // Each guest here encodes its own stream: said once it is many.

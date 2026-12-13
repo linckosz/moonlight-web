@@ -2,8 +2,8 @@
  * MoonlightWeb — TNR suite. Copyright (C) 2026 Bruno Martin. GPLv3.
  *
  * The guests' shared feed on a GameStream host (streaming/SharedFeedRules.h):
- * open only with the bench's switch, MW_SHARED_FEED_SUNSHINE=1 exactly, and
- * never for Wolf or MultiSeat; what each guest may send always said with its
+ * open with the shared feed's setting, as on the native host, and never for
+ * Wolf or MultiSeat; what each guest may send always said with its
  * token; a worker's arguments carry nothing of its config; a guest of such a
  * feed never ends a session on the host; a feed held for the owner's cut is
  * joined only on a ticket, and opens with exactly the tokens drawn. A feed
@@ -26,42 +26,22 @@
 
 namespace feed = mw::native::feed;
 
-namespace {
-
-/// The environment variable as it was, put back after each case.
-struct SwitchEnv
-{
-    QByteArray was = qgetenv("MW_SHARED_FEED_SUNSHINE");
-    bool had = qEnvironmentVariableIsSet("MW_SHARED_FEED_SUNSHINE");
-    ~SwitchEnv()
-    {
-        if (had)
-            qputenv("MW_SHARED_FEED_SUNSHINE", was);
-        else
-            qunsetenv("MW_SHARED_FEED_SUNSHINE");
-    }
-};
-
-} // namespace
-
 void run_shared_feed_sunshine_tests()
 {
-    SECTION("Shared feed on GameStream hosts — off without the bench's switch");
+    SECTION("Shared feed on GameStream hosts — open with the setting, as on the native host");
     {
         using sharedfeedrules::opensFor;
-        // The native host: as before, by its setting alone.
-        CHECK(opensFor(QStringLiteral("native"), true, false));
-        CHECK(opensFor(QStringLiteral("native"), true, true));
-        CHECK(!opensFor(QStringLiteral("native"), false, true));
-        // A plain GameStream host: the setting and the switch.
-        CHECK(!opensFor(QStringLiteral("gamestream"), true, false));
-        CHECK(!opensFor(QStringLiteral("gamestream"), false, true));
-        CHECK(opensFor(QStringLiteral("gamestream"), true, true));
-        // Wolf, MultiSeat, anything else: never, switch or not.
-        CHECK(!opensFor(QStringLiteral("wolf"), true, true));
-        CHECK(!opensFor(QStringLiteral("multiseat"), true, true));
-        CHECK(!opensFor(QString(), true, true));
-        CHECK(!opensFor(QStringLiteral("Gamestream"), true, true));
+        // The native host: by its setting.
+        CHECK(opensFor(QStringLiteral("native"), true));
+        CHECK(!opensFor(QStringLiteral("native"), false));
+        // A plain GameStream host: by the same setting.
+        CHECK(opensFor(QStringLiteral("gamestream"), true));
+        CHECK(!opensFor(QStringLiteral("gamestream"), false));
+        // Wolf, MultiSeat, anything else: never.
+        CHECK(!opensFor(QStringLiteral("wolf"), true));
+        CHECK(!opensFor(QStringLiteral("multiseat"), true));
+        CHECK(!opensFor(QString(), true));
+        CHECK(!opensFor(QStringLiteral("Gamestream"), true));
     }
 
     SECTION("Shared feed on GameStream hosts — a host with no backend type is a plain GameStream "
@@ -74,39 +54,13 @@ void run_shared_feed_sunshine_tests()
         CHECK_EQ(providerOf(QStringLiteral("native")), QStringLiteral("native"));
         CHECK_EQ(providerOf(QStringLiteral("wolf")), QStringLiteral("wolf"));
         CHECK_EQ(providerOf(QStringLiteral("multiseat")), QStringLiteral("multiseat"));
-        // So such a host's guests share one feed with the switch, as any
-        // plain GameStream host's, and only with it.
-        CHECK(opensFor(providerOf(QString()), true, true));
-        CHECK(!opensFor(providerOf(QString()), true, false));
-        CHECK(!opensFor(providerOf(QString()), false, true));
-        CHECK(!opensFor(providerOf(QStringLiteral("wolf")), true, true));
+        // So such a host's guests share one feed, as any plain GameStream
+        // host's, with the setting.
+        CHECK(opensFor(providerOf(QString()), true));
+        CHECK(!opensFor(providerOf(QString()), false));
+        CHECK(!opensFor(providerOf(QStringLiteral("wolf")), true));
         // A guest of its feed ends nothing on the host.
         CHECK(!sharedfeedrules::guestCancelsHost(true, providerOf(QString())));
-    }
-
-    SECTION("Shared feed on GameStream hosts — the switch is \"1\" exactly");
-    {
-        using sharedfeedrules::switchOn;
-        CHECK(switchOn(QStringLiteral("1")));
-        CHECK(!switchOn(QString()));
-        CHECK(!switchOn(QStringLiteral("0")));
-        CHECK(!switchOn(QStringLiteral("true")));
-        CHECK(!switchOn(QStringLiteral(" 1")));
-        CHECK(!switchOn(QStringLiteral("1 ")));
-        CHECK(!switchOn(QStringLiteral("01")));
-        CHECK(!switchOn(QStringLiteral("yes")));
-
-        SwitchEnv keep;
-        qunsetenv("MW_SHARED_FEED_SUNSHINE");
-        CHECK(!sharedfeedrules::sunshineSwitch());
-        qputenv("MW_SHARED_FEED_SUNSHINE", "0");
-        CHECK(!sharedfeedrules::sunshineSwitch());
-        qputenv("MW_SHARED_FEED_SUNSHINE", "true");
-        CHECK(!sharedfeedrules::sunshineSwitch());
-        qputenv("MW_SHARED_FEED_SUNSHINE", "");
-        CHECK(!sharedfeedrules::sunshineSwitch());
-        qputenv("MW_SHARED_FEED_SUNSHINE", "1");
-        CHECK(sharedfeedrules::sunshineSwitch());
     }
 
     SECTION("Shared feed on GameStream hosts — what a guest may send, always said");
