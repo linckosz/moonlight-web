@@ -92,6 +92,8 @@ public:
     /// The viewer's microphone, as frames on the socket. Refused by the host
     /// under the running stream, the page is told on the socket (micoff).
     void setMicUplink(std::shared_ptr<MicUplink> mic);
+    /// As RelayBase::revokeMic: the viewer's level no longer lets it send one.
+    void revokeMic(const std::string& why);
 
 signals:
     void sessionEnded();

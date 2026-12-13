@@ -151,6 +151,11 @@ bool asksLadderStep(const QJsonObject& body)
     return std::isfinite(n) && n >= 0.0 && std::floor(n) == n;
 }
 
+bool asksMicrophone(const QJsonObject& body, bool joinedSeat)
+{
+    return joinedSeat && body.value(QStringLiteral("mic")) == QJsonValue(true);
+}
+
 Picture degraded(const Picture& base, double aspectRatio, bool lan, int n)
 {
     Picture p = base;

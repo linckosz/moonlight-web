@@ -1427,6 +1427,8 @@ void DataChannelRelay::createDataChannels()
             // Whether the mouse is this player's: a guest without one keeps
             // their own pointer over the picture.
             sendInputCaps();
+            // A microphone taken away before this channel could say so.
+            sendMicOffIfRevoked();
 
             // Start periodic stats timer — marshal to the Qt main thread:
             // this callback runs on a libdatachannel thread and QTimer::start()

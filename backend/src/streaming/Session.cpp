@@ -800,13 +800,17 @@ void StreamSession::onLaunchResult(bool ok, const BackendError& err, const Media
     // The viewer's microphone plays into THIS machine's virtual microphone, so
     // it is only worth anything when the streamed host is this machine: a
     // remote Sunshine would never hear it (GameStream carries no microphone),
-    // and the voice would come out on the wrong PC. Same gate as the clipboard
-    // otherwise: the owner's, never an invited player's. Every transport
-    // carries it: the WebRTC ones on the audio track, the WebSocket one as
-    // frames on its socket.
+    // and the voice would come out on the wrong PC. Then who sends it
+    // (MicUplink::senderRefusal): the owner, as for the clipboard, or a device
+    // that joined the owner's stream at a level that drives something; never
+    // an invited player. Every transport carries it: the WebRTC ones on the
+    // audio track, the WebSocket one as frames on its socket.
     if (m_MicRequested) {
-        std::string why = MicUplink::refusal(hostIsHere, m_InputPolicy.unrestricted(),
-                                             m_MicAllowed && MicUplink::hostAllows());
+        const std::string sender =
+            MicUplink::senderRefusal(m_MicSender, m_InputPolicy.gamepad,
+                                     m_InputPolicy.keyboardMouse, m_InputPolicy.plainHttp);
+        std::string why =
+            MicUplink::refusal(hostIsHere, sender, m_MicAllowed && MicUplink::hostAllows());
         if (why.empty()) why = MicUplink::unavailable(m_MicDevice.toStdString());
         if (why.empty()) {
             auto mic = std::make_shared<MicUplink>(m_MicDevice.toStdString());
@@ -1116,6 +1120,16 @@ void StreamSession::lateHole(const QString& publicIp, quint16 externalPort)
 void StreamSession::applyInputPolicy(const InputMsg::Policy& policy)
 {
     m_InputPolicy = policy;
+
+    // A level that no longer lets this viewer send a microphone takes the one
+    // granted away now (MicUplink::revoke): its device closes and what the page
+    // sends after is dropped unread. A higher level gives none back to this
+    // stream; the next one asks again.
+    if (m_Mic) {
+        const std::string why = MicUplink::senderRefusal(m_MicSender, policy.gamepad,
+                                                         policy.keyboardMouse, policy.plainHttp);
+        if (!why.empty()) m_Mic->revoke(why);
+    }
 
     // Every object below lives on the relay thread. The policy is read there on
     // each inbound message, so it has to be written there too — a plain setter

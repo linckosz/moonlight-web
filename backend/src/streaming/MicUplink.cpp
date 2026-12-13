@@ -99,7 +99,13 @@ bool MicUplink::start(std::string& why)
 
 void MicUplink::revoke(const std::string& why)
 {
-    if (m_Revoked.exchange(true, std::memory_order_acq_rel)) return;
+    {
+        // With its reason, for a page told only once its channel opens
+        // (revokedWhy).
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        if (m_Revoked.exchange(true, std::memory_order_acq_rel)) return;
+        m_RevokedWhy = why;
+    }
     logLine("refused under the running stream: " + why);
     stop();
     std::function<void(const std::string&)> hook;
@@ -109,6 +115,12 @@ void MicUplink::revoke(const std::string& why)
         m_OnRevoked = nullptr;
     }
     if (hook) hook(why);
+}
+
+std::string MicUplink::revokedWhy() const
+{
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    return m_RevokedWhy;
 }
 
 void MicUplink::setOnRevoked(std::function<void(const std::string&)> hook)

@@ -8973,6 +8973,17 @@ int main(int argc, char* argv[])
         // datachannel message cannot get around it.
         cfg["inputPolicy"] = perms.toJson();
         cfg["guest"] = true;
+        // A device that joined the owner's stream (multi_session_enabled) may
+        // send its microphone as the owner does, when its page asks with
+        // `mic: true` and nothing else; an invitation's guest never, whatever
+        // its body says. The worker checks again, against the seat's level as
+        // it is then and at each change (MicUplink::senderRefusal).
+        {
+            const bool joinedSeat = shareManager.isBooth(slot);
+            cfg["joinedSeat"] = joinedSeat;
+            cfg["mic"] = mw::guestprofile::asksMicrophone(joinBody, joinedSeat);
+            cfg["micAllowed"] = appSettings.viewerMicAllowed();
+        }
         // An invited player is not this machine's administrator, whatever the
         // owner ticked on the board: the host's administrator windows stay
         // closed to them — unless the owner opened them to every guest in the

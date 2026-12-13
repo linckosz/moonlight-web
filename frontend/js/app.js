@@ -807,6 +807,9 @@ export const MoonlightApp = {
         // Same question as the owner's launch, same one-minute memory:
         // a guest on a network that blocks UDP skips the UDP rungs.
         const udpBlocked = (await this._probeUdpCached()) === false;
+        // A device that joined asks for its microphone as its own launches
+        // would (its own settings); an invitation's guest has none to ask.
+        const mic = !!leg.joined && micSupported() && micRequested(leg.joined.settings);
         const result = await BackendClient.playerJoin(
             leg.token,
             height,
@@ -818,7 +821,13 @@ export const MoonlightApp = {
             // What Auto is worked out from on the host (issue #67),
             // and the ladder's step when this is one.
             rejoin.ladder ? { screen, tv, degrade: rejoin.degrade } : { screen, tv },
+            mic,
         );
+        // Asked and not taken (a level that only watches, the host's no…):
+        // a line of the log with the host's reason, as for the owner.
+        if (mic && result && result.mic === false) {
+            console.info('[Mic] Not sent:', result.mic_why || '(no reason given)');
+        }
         // Left from the veil while the rejoin was on its way.
         if (rejoin.aborted) {
             BackendClient.playerLeave().catch(() => {});
@@ -4962,8 +4971,9 @@ export const MoonlightApp = {
             // is sent at its raw report rate there — see _bindPointerRaw.
             nativeHost: result.native === true,
             // The host took this viewer's microphone (audio/MicUplink.js): the
-            // view answers the audio section with it. Never a guest's.
-            mic: viewOpts.playerMode !== true && result.mic === true,
+            // view answers the audio section with it. The owner's, or a device
+            // that joined their stream; never an invitation's guest's.
+            mic: (viewOpts.playerMode !== true || viewOpts.joined === true) && result.mic === true,
             // How it sounds (Settings → Microphone sound): MIC_QUALITY's name.
             micQuality: streamingSettings.mic_quality,
             // The virtual display drawn by another GPU than the display it

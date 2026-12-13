@@ -695,6 +695,40 @@ describe('BackendClient request shaping', () => {
         expect(JSON.parse(none.apiCalls()[0][1].body)).not.toHaveProperty('degrade');
     });
 
+    // A device that joined the owner's stream asks for its microphone as the
+    // owner's launch does; nothing else ever puts the key in the body.
+    it('playerJoin asks for the microphone only when told true', async () => {
+        const asked = mockFetch(jsonResponse({ ok: true }));
+        await BackendClient.playerJoin(
+            'tok',
+            'auto',
+            undefined,
+            0,
+            undefined,
+            false,
+            undefined,
+            { screen: null, tv: false },
+            true,
+        );
+        expect(JSON.parse(asked.apiCalls()[0][1].body).mic).toBe(true);
+
+        for (const mic of [undefined, false, 'true', 1, null]) {
+            const none = mockFetch(jsonResponse({ ok: true }));
+            await BackendClient.playerJoin(
+                'tok',
+                1080,
+                undefined,
+                0,
+                undefined,
+                false,
+                undefined,
+                undefined,
+                /** @type {any} */ (mic),
+            );
+            expect(JSON.parse(none.apiCalls()[0][1].body)).not.toHaveProperty('mic');
+        }
+    });
+
     // A guest of a Linux host encodes on its own: without the wish, its stream
     // had no refresh wave and every lost frame cost a keyframe (01/10/2026).
     it('playerJoin asks to ride out a gap, except from an Apple platform', async () => {

@@ -30,12 +30,23 @@
 
 struct OpusDecoder;
 
+/// Who a session's microphone would come from (Session::setMicSender), from
+/// its worker's config: the stream's owner, a device that joined the owner's
+/// stream (multi_session_enabled, issue #68), or an invitation's guest.
+enum class MicSender : int
+{
+    Owner = 0,
+    JoinedDevice,
+    InvitedPlayer,
+};
+
 // The viewer's microphone, played into this machine's virtual microphone.
 //
 // On WebRTC it rides the stream's own audio track: when the browser asked for
 // it and the session can take it (Session.cpp: the host is this machine, the
-// viewer is the owner), the relay offers that m=audio section sendrecv instead
-// of sendonly, the page answers it with its getUserMedia track, and every RTP
+// viewer may send one: senderRefusal), the relay offers that m=audio section
+// sendrecv instead of sendonly, the page answers it with its getUserMedia
+// track, and every RTP
 // packet the browser sends on it lands in onPacket(). No second track, no
 // renegotiation, and the host's own sound is not touched: it keeps the same
 // section the other way, with its NetEq on the browser's side.
@@ -89,6 +100,8 @@ public:
     /// with `why`. Any thread. Idempotent.
     void revoke(const std::string& why);
     bool revoked() const { return m_Revoked.load(std::memory_order_acquire); }
+    /// What revoke() was given, for a page whose channel opened after it.
+    std::string revokedWhy() const;
 
     /// Run once by revoke(), on the revoking thread: the relay that carries
     /// this microphone posts the page's message to its own thread from there.
@@ -124,22 +137,48 @@ public:
     /// Empty when a mic can be played on this machine, else why not.
     static std::string unavailable(const std::string& device);
 
+    /// Who may send one, wherever it would land: why @p who may not with the
+    /// inputs its level gives it, or empty. The owner, from a session that may
+    /// send everything (the clipboard's rule). A device that joined the owner's
+    /// stream, while its level drives something on the host — the pad, the
+    /// keyboard and mouse, or both — never at a level that only watches. Never
+    /// an invited player, whatever the owner ticked for them, and never a page
+    /// on plain HTTP. Read at the start and again at each change of level
+    /// under the running stream, where a refusal revokes the one started.
+    static std::string senderRefusal(MicSender who, bool gamepad, bool keyboardMouse,
+                                     bool plainHttp)
+    {
+        switch (who) {
+        case MicSender::Owner:
+            if (gamepad && keyboardMouse && !plainHttp) return {};
+            return kInvitedPlayer;
+        case MicSender::JoinedDevice:
+            if (plainHttp) return "a page on plain HTTP cannot send a microphone";
+            if (!gamepad && !keyboardMouse) return kOnlyWatches;
+            return {};
+        case MicSender::InvitedPlayer: break;
+        }
+        return kInvitedPlayer;
+    }
+
     /// The session's gate, before any device is looked at: why a requested
     /// microphone is refused, or empty. The administrator may refuse them all
     /// (server.json viewer_mic_allowed, issue #69). Otherwise it only lands
     /// where the game is when the streamed host is this machine (a remote
     /// Sunshine would never hear it: GameStream carries no microphone), and
-    /// only the owner may send one, never an invited player — the clipboard's
-    /// rule.
-    static std::string refusal(bool hostIsHere, bool owner, bool hostAllows)
+    /// only from who may send one: @p senderWhy, senderRefusal()'s answer.
+    static std::string refusal(bool hostIsHere, const std::string& senderWhy, bool hostAllows)
     {
         if (!hostAllows) return kRefusedByHost;
         if (!hostIsHere)
             return "the host is another machine, and a microphone can only reach the one "
                    "MoonlightWeb runs on";
-        if (!owner) return "an invited player cannot send a microphone";
-        return {};
+        return senderWhy;
     }
+
+    static constexpr const char* kInvitedPlayer = "an invited player cannot send a microphone";
+    static constexpr const char* kOnlyWatches =
+        "a device that only watches the stream cannot send a microphone";
 
     /// The only payload type the relay offers on the audio section.
     static constexpr uint8_t kOpusPayloadType = 111;
@@ -163,6 +202,7 @@ private:
     const OutputFactory m_OutputFactory;
     std::atomic<bool> m_Revoked{false};
     std::function<void(const std::string&)> m_OnRevoked; // under m_Mutex
+    std::string m_RevokedWhy;                            // under m_Mutex
     // 40 ms held before playing, 150 ms at most: enough for Wi-Fi's bursts,
     // short enough that the voice still lands with the picture it goes with.
     mw::mic::JitterRing m_Ring{kRate / 25, kRate * 3 / 20};

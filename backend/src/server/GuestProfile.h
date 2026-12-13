@@ -120,6 +120,13 @@ int readDegrade(const QJsonObject& body);
 /// more). Any other "degrade" makes it an ordinary join.
 bool asksLadderStep(const QJsonObject& body);
 
+/// Whether a join request asks for its microphone (multi_session_enabled,
+/// issue #68): only from a device that joined the owner's stream
+/// (@p joinedSeat, the server's word, never the body's), and only with
+/// "mic": true — the JSON boolean, nothing else. An invitation's guest never
+/// asks, whatever its body says.
+bool asksMicrophone(const QJsonObject& body, bool joinedSeat);
+
 /// A guest's picture: its height and its bitrate.
 struct Picture
 {

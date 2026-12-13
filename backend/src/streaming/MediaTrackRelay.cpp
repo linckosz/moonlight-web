@@ -528,7 +528,8 @@ void MediaTrackRelay::createTracksAndChannels()
                 }
 
                 sendHidCaps();
-                sendInputCaps(); // see DataChannelRelay
+                sendInputCaps();       // see DataChannelRelay
+                sendMicOffIfRevoked(); // see DataChannelRelay
 
                 // Start periodic stats timer on the relay's own thread: this
                 // callback runs on a libdatachannel thread and QTimer::start()

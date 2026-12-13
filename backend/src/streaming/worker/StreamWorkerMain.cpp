@@ -91,6 +91,10 @@ namespace {
 /// pump, which refuses a policy change for such a stream.
 std::atomic<bool> g_PlainHttp{false};
 
+/// Who this stream's microphone would come from (MicUplink::senderRefusal):
+/// set once from the config, before the stdin pump starts, then only read.
+MicSender g_MicSender = MicSender::Owner;
+
 /// A guest's worker on the guests' shared feed: it forwards the feed's frames
 /// to one browser, and on a host that cannot carry everything it waits for the
 /// owner's stream, as the feed itself does (StreamPriority's Feed role; 25-35 %
@@ -199,12 +203,21 @@ void applyPolicyToLiveGraph(const InputMsg::Policy& policy)
     // on the hot path. StreamRelay is not a RelayBase (the legacy WSS path
     // predates it) but carries the same two accessors, so one templated lambda
     // covers all three.
-    auto push = [policy](auto* relay) {
+    //
+    // A level that no longer lets this viewer send a microphone (a device that
+    // joined, moved to watching only) takes this stream's away in the same
+    // step: its device closes, what the page sends after is dropped unread,
+    // and the page is told. Moving the level back up gives none back to this
+    // stream: the next one asks again.
+    const std::string micWhy = MicUplink::senderRefusal(g_MicSender, policy.gamepad,
+                                                        policy.keyboardMouse, policy.plainHttp);
+    auto push = [policy, micWhy](auto* relay) {
         if (!relay) return;
         QMetaObject::invokeMethod(
             relay,
-            [relay, policy]() {
+            [relay, policy, micWhy]() {
                 relay->setInputPolicy(policy);
+                if (!micWhy.empty()) relay->revokeMic(micWhy);
                 IMediaEngine* engine = relay->mediaEngine();
                 if (!engine) return;
                 engine->setWakeNudgeAllowed(policy.keyboardMouse);
@@ -869,8 +882,15 @@ int runStreamWorker(QCoreApplication& app)
                 Qt::QueuedConnection);
         });
     }
-    // Absent (an older parent, a guest) → no microphone.
+    // Absent (an older parent, an invited player) → no microphone.
     session->setMicRequested(cfg["mic"].toBool(false));
+    // Who would send it, checked here again whatever the server let through
+    // (MicUplink::senderRefusal): a guest's config is an invited player's
+    // unless it says the seat is a device that joined the owner's stream.
+    g_MicSender = !cfg["guest"].toBool(false)       ? MicSender::Owner
+                  : cfg["joinedSeat"].toBool(false) ? MicSender::JoinedDevice
+                                                    : MicSender::InvitedPlayer;
+    session->setMicSender(g_MicSender);
     // Absent from an older host's config: it had no such switch, so allowed.
     // The process state too, before anything can start a microphone; the
     // server's micAllowed command may change it after.

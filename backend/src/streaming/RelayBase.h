@@ -151,6 +151,11 @@ public:
     /// stops it with the PeerConnection.
     void setMicUplink(std::shared_ptr<MicUplink> mic) { m_Mic = std::move(mic); }
 
+    /// The viewer's level no longer lets it send a microphone (the worker's
+    /// setPolicy, MicUplink::senderRefusal): this stream's closes now and the
+    /// page is told (wireMicUplink's hook). Relay thread.
+    void revokeMic(const std::string& why);
+
     /// The micoff message every relay sends when the host refused the
     /// microphone under the running stream (issue #69): the page closes its
     /// track, so the browser's indicator goes out, and says `why`. StreamRelay
@@ -295,6 +300,10 @@ protected:
     /// holds a weak reference only: the relay's stopMic() ends the uplink,
     /// whatever libdatachannel still holds of the track afterwards.
     void wireMicUplink(rtc::Track& audioTrack, const char* logTag);
+
+    /// As the page's input channel opens: a microphone revoked before it could
+    /// carry the micoff message is told now.
+    void sendMicOffIfRevoked();
 
     /// What the browser's answer made of the microphone, in one line: whether
     /// it sends on the audio section, and with the SSRC libdatachannel needs

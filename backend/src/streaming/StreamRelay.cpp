@@ -641,6 +641,11 @@ void StreamRelay::onNewWsConnection()
         ClipboardBridge::instance()->requestAnnounce();
     }
 
+    // A microphone taken away before a page was on the socket to hear it.
+    if (m_Mic && m_Mic->revoked())
+        m_WsClient->sendTextMessage(QString::fromUtf8(
+            RelayBase::micOffMessage(QString::fromStdString(m_Mic->revokedWhy()))));
+
     emit clientConnected();
 }
 
@@ -847,6 +852,11 @@ void StreamRelay::setMicUplink(std::shared_ptr<MicUplink> mic)
             },
             Qt::QueuedConnection);
     });
+}
+
+void StreamRelay::revokeMic(const std::string& why)
+{
+    if (m_Mic) m_Mic->revoke(why);
 }
 
 void StreamRelay::onWsBinaryMessage(const QByteArray& message)

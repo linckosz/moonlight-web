@@ -980,7 +980,10 @@ export class BackendClient {
      *  @param {{screen?: string|null, tv?: boolean, degrade?: number}} [screen]
      *  for Auto: this screen's "WxH" in device pixels and whether it is a TV's
      *  (guestScreen); and, for a step of the guest's congestion ladder
-     *  (stream/GuestLadder.js), the step its leg relaunches at, 0 to 8. */
+     *  (stream/GuestLadder.js), the step its leg relaunches at, 0 to 8.
+     *  @param {boolean} [mic] a device that joined the owner's stream asks for
+     *  its microphone, as the owner's launch does (`mic_enabled`); the host
+     *  ignores it from an invitation's guest. */
     static async playerJoin(
         token,
         height,
@@ -990,6 +993,7 @@ export class BackendClient {
         udpBlocked,
         reconnectOf,
         screen,
+        mic,
     ) {
         /** @type {Record<string, unknown>} */
         const body = { token };
@@ -1006,6 +1010,7 @@ export class BackendClient {
         if (reconnectOf) body.reconnect_of = reconnectOf;
         // A step of the ladder, on any rung: the backend works the picture out.
         if (screen && Number.isInteger(screen.degrade)) body.degrade = screen.degrade;
+        if (mic === true) body.mic = true;
         // As launchApp's: a guest's browser decodes through a gap too, and a
         // native host then gives their stream the owner's refresh wave.
         body.ride_out_loss = RIDE_OUT_LOSS && decoderRidesOutGaps();

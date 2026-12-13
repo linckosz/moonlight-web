@@ -58,7 +58,12 @@ void run_input_policy_tests()
 
     CHECK(!tv.unrestricted());
     // Hence no microphone (and no clipboard, Session.cpp), even on this machine.
-    CHECK(!MicUplink::refusal(true, tv.unrestricted(), true).empty());
+    for (const MicSender who :
+         {MicSender::Owner, MicSender::JoinedDevice, MicSender::InvitedPlayer}) {
+        const std::string sender =
+            MicUplink::senderRefusal(who, tv.gamepad, tv.keyboardMouse, tv.plainHttp);
+        CHECK(!MicUplink::refusal(true, sender, true).empty());
+    }
     // A TV without a keyboard in its policy still has none.
     Policy padOnly = tv;
     padOnly.keyboardMouse = false;

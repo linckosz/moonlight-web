@@ -44,6 +44,7 @@ class SignalingServer;
 class StreamRelay;
 class IMediaEngine;
 class MicUplink;
+enum class MicSender : int; // MicUplink.h
 
 class StreamSession : public QObject
 {
@@ -90,6 +91,9 @@ public:
     void setMicAllowed(bool allowed) { m_MicAllowed = allowed; }
     /// server.json `mic_device`: which device it plays into (MicOutput.h).
     void setMicDevice(const QString& device) { m_MicDevice = device; }
+    /// Who the microphone would come from (MicUplink::senderRefusal): the
+    /// owner unless the worker's config says a guest.
+    void setMicSender(MicSender who) { m_MicSender = who; }
 
     /// Mute the host PC speakers while streaming (GameStream localAudioPlayMode).
     /// true (default) → host muted; false → audio also plays on the host.
@@ -530,6 +534,8 @@ private:
     bool m_MicRequested = false;
     bool m_MicAllowed = true;
     QString m_MicDevice;
+    /// MicSender::Owner, the enum's 0 (MicUplink.h).
+    MicSender m_MicSender{};
     /// Started when the gate let the microphone in; the relay holds it from
     /// then on, and this session (which deletes itself once streaming) lets go.
     std::shared_ptr<MicUplink> m_Mic;

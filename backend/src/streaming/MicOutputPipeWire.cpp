@@ -31,6 +31,11 @@
 // the unlinked stream its port, a moment after the stream is up: the link is
 // made when that port appears in the registry.
 //
+// Two devices on one stream (the owner and a device that joined it) are two
+// workers: each links its own feed, named after its process, into the same
+// source, which PipeWire mixes. The search for the source and its creation are
+// made under a lock (CreationLock), so two first microphones at once make one.
+//
 // libpipewire is opened with dlopen, like the native host's (LazyLibrary.h says
 // why), but through a table of our own: the native host defines extern "C"
 // forwarders named pw_* in this same binary, and a second set would collide.
@@ -44,12 +49,18 @@
 #include <spa/utils/result.h>
 
 #include <dlfcn.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -148,6 +159,73 @@ std::string socketPath()
     return {};
 }
 
+/// Two workers starting their first microphone at the same moment (the owner
+/// and a device that joined the owner's stream) would each find no source and
+/// each create one: two "MoonlightWeb Microphone". The search and the creation
+/// are made under this lock, a file in this user's own runtime directory. With
+/// no such directory (unset, not absolute, not a directory of this user's with
+/// mode 0700), a file that is not this user's own regular file, or a lock still
+/// held after 3 s, the microphone goes on without it, as before: the worst left
+/// is that second source. Never anywhere else, such as /tmp; the log never
+/// names the path.
+class CreationLock
+{
+public:
+    explicit CreationLock(const LogFn& log)
+    {
+        const char* dir = std::getenv("XDG_RUNTIME_DIR");
+        struct stat dirStat{};
+        if (!dir || dir[0] != '/' || ::lstat(dir, &dirStat) != 0 || !S_ISDIR(dirStat.st_mode) ||
+            dirStat.st_uid != ::getuid() || (dirStat.st_mode & 0777) != 0700) {
+            say(log, "no runtime directory of this user's own: the source is looked for "
+                     "without a lock");
+            return;
+        }
+        const std::string path = std::string(dir) + "/moonlightweb-mic.lock";
+        const int fd = ::open(path.c_str(), O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
+        if (fd < 0) {
+            say(log, "the source's lock file could not be opened: looked for without a lock");
+            return;
+        }
+        struct stat fileStat{};
+        if (::fstat(fd, &fileStat) != 0 || !S_ISREG(fileStat.st_mode) ||
+            fileStat.st_uid != ::getuid()) {
+            ::close(fd);
+            say(log, "the source's lock file is not this user's own: looked for without a lock");
+            return;
+        }
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (::flock(fd, LOCK_EX | LOCK_NB) != 0) {
+            const int err = errno;
+            const bool held = err == EWOULDBLOCK || err == EINTR;
+            if (!held || std::chrono::steady_clock::now() >= deadline) {
+                ::close(fd);
+                say(log, held ? "the source's lock was still held after 3 s: going on without it"
+                              : "the source's lock could not be taken: going on without it");
+                return;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        m_Fd = fd;
+    }
+    ~CreationLock()
+    {
+        if (m_Fd < 0) return;
+        ::flock(m_Fd, LOCK_UN);
+        ::close(m_Fd);
+    }
+    CreationLock(const CreationLock&) = delete;
+    CreationLock& operator=(const CreationLock&) = delete;
+
+private:
+    static void say(const LogFn& log, const char* line)
+    {
+        if (log) log(line);
+    }
+
+    int m_Fd = -1;
+};
+
 class PipeWireOutput final : public IMicOutput
 {
 public:
@@ -172,9 +250,14 @@ public:
             m_Loop = nullptr;
             return false;
         }
-        pw.loopLock(m_Loop);
-        why = connectLocked();
-        pw.loopUnlock(m_Loop);
+        {
+            // Taken before the loop's own lock: waiting for it must not hold
+            // the loop up.
+            const CreationLock creation(m_Log);
+            pw.loopLock(m_Loop);
+            why = connectLocked();
+            pw.loopUnlock(m_Loop);
+        }
         if (!why.empty()) {
             stop();
             return false;
@@ -301,9 +384,10 @@ private:
     std::string connectStreamLocked()
     {
         const Api& pw = api();
+        const std::string feedName = pipeWireFeedName(static_cast<long long>(::getpid()));
         pw_properties* props = pw.propertiesNew(
             PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Playback", PW_KEY_MEDIA_ROLE,
-            "Communication", PW_KEY_NODE_NAME, "moonlightweb_mic_feed", PW_KEY_NODE_DESCRIPTION,
+            "Communication", PW_KEY_NODE_NAME, feedName.c_str(), PW_KEY_NODE_DESCRIPTION,
             "MoonlightWeb microphone feed", PW_KEY_APP_NAME, "MoonlightWeb",
             // Linked below, by hand: the session manager is told to keep off.
             PW_KEY_NODE_AUTOCONNECT, "false", "node.dont-reconnect", "true", PW_KEY_NODE_LATENCY,

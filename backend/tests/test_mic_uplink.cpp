@@ -225,19 +225,143 @@ void run_mic_uplink_tests()
 
     SECTION("MicUplink — the session's gate");
     {
-        CHECK(MicUplink::refusal(true, true, true).empty());
+        const std::string owner = MicUplink::senderRefusal(MicSender::Owner, true, true, false);
+        const std::string invited =
+            MicUplink::senderRefusal(MicSender::InvitedPlayer, true, true, false);
+        CHECK(owner.empty());
+        CHECK(MicUplink::refusal(true, owner, true).empty());
         // A remote host would never hear it, whoever asks.
-        CHECK(!MicUplink::refusal(false, true, true).empty());
-        CHECK(!MicUplink::refusal(false, false, true).empty());
+        CHECK(!MicUplink::refusal(false, owner, true).empty());
+        CHECK(!MicUplink::refusal(false, invited, true).empty());
         // An invited player never sends one, even to this machine.
-        CHECK(!MicUplink::refusal(true, false, true).empty());
-        CHECK(MicUplink::refusal(true, false, true) != MicUplink::refusal(false, true, true));
+        CHECK(!MicUplink::refusal(true, invited, true).empty());
+        CHECK(MicUplink::refusal(true, invited, true) != MicUplink::refusal(false, owner, true));
         // The administrator refused them all (issue #69): the owner on this
         // machine too, and said as the host's own reason, not as another one.
-        CHECK(!MicUplink::refusal(true, true, false).empty());
-        CHECK(MicUplink::refusal(true, true, false) != MicUplink::refusal(false, true, true));
-        CHECK(MicUplink::refusal(true, true, false) != MicUplink::refusal(true, false, true));
-        CHECK(MicUplink::refusal(false, false, false) == MicUplink::refusal(true, true, false));
+        CHECK(!MicUplink::refusal(true, owner, false).empty());
+        CHECK(MicUplink::refusal(true, owner, false) != MicUplink::refusal(false, owner, true));
+        CHECK(MicUplink::refusal(true, owner, false) != MicUplink::refusal(true, invited, true));
+        CHECK(MicUplink::refusal(false, invited, false) == MicUplink::refusal(true, owner, false));
+    }
+
+    SECTION("MicUplink — who may send one: the owner, a device that joined, never a link");
+    {
+        const auto sender = [](MicSender who, bool pad, bool kbm, bool plainHttp = false) {
+            return MicUplink::senderRefusal(who, pad, kbm, plainHttp);
+        };
+        // The owner, from a session that may send everything, as before.
+        CHECK(sender(MicSender::Owner, true, true).empty());
+        CHECK(!sender(MicSender::Owner, true, false).empty());
+        CHECK(!sender(MicSender::Owner, false, true).empty());
+        CHECK(!sender(MicSender::Owner, true, true, true).empty());
+
+        // A device that joined the owner's stream: at every level that drives
+        // something — the pad (gamer), the keyboard and mouse (desktop), both
+        // (full, the only level in admin mode).
+        CHECK(sender(MicSender::JoinedDevice, true, false).empty());
+        CHECK(sender(MicSender::JoinedDevice, false, true).empty());
+        CHECK(sender(MicSender::JoinedDevice, true, true).empty());
+        // Never at the level that only watches, and never on plain HTTP.
+        CHECK(sender(MicSender::JoinedDevice, false, false) == MicUplink::kOnlyWatches);
+        CHECK(!sender(MicSender::JoinedDevice, true, true, true).empty());
+        CHECK(!sender(MicSender::JoinedDevice, true, false, true).empty());
+
+        // An invitation's guest: never, whatever the owner ticked for them.
+        for (const bool pad : {false, true})
+            for (const bool kbm : {false, true})
+                for (const bool http : {false, true})
+                    CHECK(sender(MicSender::InvitedPlayer, pad, kbm, http) ==
+                          MicUplink::kInvitedPlayer);
+        // A value no config can give reads as an invited player.
+        CHECK(sender(static_cast<MicSender>(7), true, true) == MicUplink::kInvitedPlayer);
+
+        // In admin mode a joined device is at full: on this machine, with the
+        // administrator's yes, it is granted one, as the owner is.
+        const std::string joinedFull = sender(MicSender::JoinedDevice, true, true);
+        CHECK(MicUplink::refusal(true, joinedFull, true).empty());
+        // The administrator's no and a remote host come first, as for the owner.
+        CHECK(MicUplink::refusal(true, joinedFull, false) == MicUplink::kRefusedByHost);
+        CHECK(!MicUplink::refusal(false, joinedFull, true).empty());
+        // Watching only, its own reason.
+        CHECK(MicUplink::refusal(true, sender(MicSender::JoinedDevice, false, false), true) ==
+              MicUplink::kOnlyWatches);
+    }
+
+    SECTION("MicUplink — a level that only watches takes this stream's away, not another's");
+    {
+        auto logA = std::make_shared<FakeOutput::Log>();
+        auto logB = std::make_shared<FakeOutput::Log>();
+        auto owners = std::make_shared<MicUplink>(
+            "", [logA](const std::string&) { return std::make_unique<FakeOutput>(logA); });
+        auto joined = std::make_shared<MicUplink>(
+            "", [logB](const std::string&) { return std::make_unique<FakeOutput>(logB); });
+        std::string why;
+        CHECK(owners->start(why));
+        CHECK(joined->start(why));
+        int toldA = 0, toldB = 0;
+        std::string toldWhy;
+        owners->setOnRevoked([&](const std::string&) { ++toldA; });
+        joined->setOnRevoked([&](const std::string& w) {
+            ++toldB;
+            toldWhy = w;
+        });
+        // Both play while the joined device may send one.
+        mw::mic::JitterRing* ringB = logB->ring;
+        auto first = pcmFrame(1);
+        joined->onSocketFrame(first.data(), first.size());
+        CHECK(ringB != nullptr && ringB->stats().pushed == 480u);
+
+        // The owner moves the joined device to watching only: what the worker
+        // does with that setPolicy (StreamWorkerMain, Session::applyInputPolicy).
+        const std::string now =
+            MicUplink::senderRefusal(MicSender::JoinedDevice, false, false, false);
+        CHECK(!now.empty());
+        joined->revoke(now);
+        CHECK(joined->revoked());
+        CHECK_EQ(logB->stopped.load(), 1);
+        CHECK_EQ(toldB, 1);
+        CHECK(toldWhy == MicUplink::kOnlyWatches);
+        // Kept for a page whose channel opens after (RelayBase::sendMicOffIfRevoked).
+        CHECK(joined->revokedWhy() == MicUplink::kOnlyWatches);
+        // The owner's own microphone plays on.
+        CHECK(!owners->revoked());
+        CHECK_EQ(logA->stopped.load(), 0);
+        CHECK_EQ(toldA, 0);
+        CHECK(owners->revokedWhy().empty());
+        auto f = pcmFrame(1);
+        owners->onSocketFrame(f.data(), f.size());
+        CHECK(logA->ring != nullptr && logA->ring->stats().pushed == 480u);
+
+        // What the joined page still sends is dropped unread, on either road.
+        for (uint16_t seq = 2; seq < 20; ++seq) {
+            auto g = pcmFrame(seq);
+            joined->onSocketFrame(g.data(), g.size());
+        }
+        const auto packet = rtp(3);
+        for (int i = 0; i < 10; ++i)
+            joined->onPacket(packet.data(), packet.size());
+        CHECK(ringB != nullptr && ringB->stats().pushed == 480u);
+        CHECK(logB->ring == nullptr);
+
+        // Back to a level that drives: nothing comes back to this stream.
+        CHECK(MicUplink::senderRefusal(MicSender::JoinedDevice, true, true, false).empty());
+        CHECK(!joined->start(why));
+        CHECK_EQ(logB->started.load(), 1);
+        CHECK(joined->revoked());
+        // A second change down tells the page nothing more.
+        joined->revoke(now);
+        CHECK_EQ(toldB, 1);
+
+        owners->stop();
+        CHECK_EQ(logA->stopped.load(), 1);
+    }
+
+    SECTION("MicOutput — each session's feed into the Linux source has its own name");
+    {
+        CHECK(mw::mic::pipeWireFeedName(4242) == "moonlightweb_mic_feed.4242");
+        CHECK(mw::mic::pipeWireFeedName(4242) != mw::mic::pipeWireFeedName(4243));
+        // Never the source's own name, which the registry compares exactly.
+        CHECK(mw::mic::pipeWireFeedName(1) != "moonlightweb_mic");
     }
 
     SECTION("MicUplink — refused under a running stream (issue #69)");

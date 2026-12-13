@@ -63,4 +63,14 @@ std::unique_ptr<IMicOutput> makeOutput(const std::string& device, LogFn log);
 /// why not, in a sentence a viewer can act on. Cheap: no device is opened.
 std::string unavailable(const std::string& device);
 
+/// Linux: the node name of one session's playback stream into the virtual
+/// source, its process's own. Two devices on one stream (the owner and a device
+/// that joined it) are two workers, and their two feeds into the same source,
+/// which PipeWire mixes, stay apart in the graph. Never the source's own name,
+/// which the registry compares exactly.
+inline std::string pipeWireFeedName(long long pid)
+{
+    return "moonlightweb_mic_feed." + std::to_string(pid);
+}
+
 } // namespace mw::mic

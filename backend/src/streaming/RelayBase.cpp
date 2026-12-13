@@ -199,6 +199,16 @@ void RelayBase::stopMic()
     if (m_Mic) m_Mic->stop();
 }
 
+void RelayBase::revokeMic(const std::string& why)
+{
+    if (m_Mic) m_Mic->revoke(why);
+}
+
+void RelayBase::sendMicOffIfRevoked()
+{
+    if (m_Mic && m_Mic->revoked()) sendMicOff(QString::fromStdString(m_Mic->revokedWhy()));
+}
+
 std::string RelayBase::micOpusFmtp() const
 {
     std::string fmtp = "minptime=10;useinbandfec=1;stereo=1;sprop-stereo=1";

@@ -189,6 +189,25 @@ void run_guest_profile_tests()
     CHECK(!asksLadderStep(QJsonObject{{"degrade", QJsonValue::Null}}));
     CHECK(!asksLadderStep(QJsonObject{{"auto", true}}));
 
+    SECTION("GuestProfile — only a device that joined asks for its microphone, with true");
+    {
+        // A device that joined the owner's stream, asking with the boolean.
+        CHECK(asksMicrophone(QJsonObject{{"mic", true}}, true));
+        CHECK(asksMicrophone(QJsonObject{{"token", "t"}, {"mic", true}, {"auto", true}}, true));
+        // An invitation's guest never, whatever its body says.
+        CHECK(!asksMicrophone(QJsonObject{{"mic", true}}, false));
+        CHECK(!asksMicrophone(QJsonObject{{"mic", true}, {"joinedSeat", true}}, false));
+        // Anything but the JSON boolean true is no request.
+        CHECK(!asksMicrophone(QJsonObject{}, true));
+        CHECK(!asksMicrophone(QJsonObject{{"mic", false}}, true));
+        CHECK(!asksMicrophone(QJsonObject{{"mic", "true"}}, true));
+        CHECK(!asksMicrophone(QJsonObject{{"mic", 1}}, true));
+        CHECK(!asksMicrophone(QJsonObject{{"mic", QJsonObject{{"on", true}}}}, true));
+        CHECK(!asksMicrophone(QJsonObject{{"mic", QJsonArray{true}}}, true));
+        CHECK(!asksMicrophone(QJsonObject{{"mic", QJsonValue::Null}}, true));
+        CHECK(!asksMicrophone(QJsonObject{{"mic_enabled", true}}, true));
+    }
+
     SECTION("GuestProfile — the ladder only lowers, whatever the step");
     for (const int h : kRungs)
         for (const bool lan : {false, true}) {
