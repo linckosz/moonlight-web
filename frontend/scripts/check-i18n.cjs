@@ -90,8 +90,8 @@ const get = (cat, key) =>
     key.split('.').reduce((n, p) => (n && typeof n === 'object' ? n[p] : undefined), cat);
 const placeholders = (s) => [...new Set(s.match(/%\d+/g) || [])].sort().join(',');
 // Control characters, and the ones that turn text around or hide in it.
-// eslint-disable-next-line no-control-regex
 const unusual =
+    // eslint-disable-next-line no-control-regex
     /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g;
 // The & of a menu's letter: each one not doubled, and whether one is followed
 // by nothing or a space.
