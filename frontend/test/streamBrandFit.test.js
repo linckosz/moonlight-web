@@ -426,3 +426,40 @@ describe('the machine first', () => {
         expect(guard).toContain('IS_MOBILE_OR_TABLET');
     });
 });
+
+/**
+ * On a phone held upright the bar is short of room: the mark gives way, and
+ * every button keeps its size.
+ */
+describe('the buttons keep their size', () => {
+    const view = readFileSync(join(root, 'js', 'ui', 'StreamView.js'), 'utf8');
+    const css = readFileSync(join(root, 'css', 'stream.css'), 'utf8').replace(
+        /\/\*[\s\S]*?\*\//g,
+        '',
+    );
+    const rule = (selector) => {
+        const at = css.indexOf(selector);
+        return at < 0 ? '' : css.slice(at, css.indexOf('}', at));
+    };
+
+    it('lets only the mark shrink in the bar', () => {
+        expect(rule('.stream-header > :not(.stream-brand)')).toMatch(/flex-shrink:\s*0/);
+        expect(rule('.stream-brand {')).toMatch(/min-width:\s*0/);
+    });
+
+    it('fits the mark again once the controls are on the bar', () => {
+        const reveal = view.slice(view.indexOf('_revealStreamControls() {'));
+        const body = reveal.slice(0, reveal.indexOf('\n    }\n'));
+        expect(body.indexOf('this._positionGamingOverlay()')).toBeGreaterThan(
+            body.indexOf('this._mountSupportButton()'),
+        );
+    });
+
+    it('fits it again when the People button comes', () => {
+        const mount = view.slice(view.indexOf('_mountJoinedPeople() {'));
+        const body = mount.slice(0, mount.indexOf('\n    }\n'));
+        expect(body).toMatch(
+            /mounted && this\._joinedPeople === people\) this\._positionGamingOverlay\(\)/,
+        );
+    });
+});

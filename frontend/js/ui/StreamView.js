@@ -4813,6 +4813,9 @@ export class StreamView {
         this._mountGuestPresence();
         this._mountJoinedPeople();
         this._mountSupportButton();
+        // The buttons above now sit on the bar: the mark gives up what no
+        // longer fits beside them (streamBrandFit.js).
+        this._positionGamingOverlay();
     }
 
     /**
@@ -4831,6 +4834,8 @@ export class StreamView {
         this._joinedPeople = people;
         people.mount().then((mounted) => {
             if (!mounted && this._joinedPeople === people) this._joinedPeople = null;
+            // The People button comes later than the others: fit the mark again.
+            else if (mounted && this._joinedPeople === people) this._positionGamingOverlay();
         });
     }
 

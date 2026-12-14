@@ -137,6 +137,11 @@ body.streaming-active::after {
     margin-right: auto;
     pointer-events: none;
 }
+/* The mark is the one item on the bar that gives up room: every button keeps
+   its size whatever the bar has left, a phone held upright included. */
+.stream-header > :not(.stream-brand) {
+    flex-shrink: 0;
+}
 @media (min-width: 768px), (orientation: landscape) and (min-width: 560px) {
     .stream-brand {
         display: flex;
