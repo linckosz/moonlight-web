@@ -424,6 +424,8 @@ add_executable(mw-server
     src/common/LinuxCapabilities.cpp
     src/common/RendezvousId.cpp
     src/common/InheritedEnvironment.cpp
+    # OpenSSL never reads a configuration file (first thing in main()).
+    src/common/OpensslNoConfig.cpp
     # A child of the server gets its standard channels and nothing else.
     src/common/ChildStdio.cpp
     # A stop by signal quits as the quit route does (Unix), and no worker starts after it.
@@ -926,6 +928,9 @@ if(MW_BUILD_TESTS)
         # UpdateChecker asks for the address race on its request (AddressRace).
         src/network/AddressRace.cpp
         src/common/InheritedEnvironment.cpp
+        # OpenSSL never reads a configuration file: checked in a process of
+        # its own (mw-ossl-noconfig-probe, below).
+        tests/test_openssl_noconfig.cpp
         src/common/Edition.cpp
         src/server/ConnectionGuard.cpp
         src/server/HttpParser.cpp
@@ -991,6 +996,23 @@ if(MW_BUILD_TESTS)
         target_sources(mw-security-tests PRIVATE src/network/Authenticode.cpp)
         target_link_libraries(mw-security-tests PRIVATE Crypt32 wintrust)
     endif()
+    # The process test_openssl_noconfig.cpp starts: OpenSSL started as main()
+    # starts it. Built in the same folder as mw-security-tests, with the
+    # libcrypto the server ships copied next to it.
+    add_executable(mw-ossl-noconfig-probe
+        tests/ossl_noconfig_probe.cpp
+        src/common/OpensslNoConfig.cpp
+    )
+    target_include_directories(mw-ossl-noconfig-probe PRIVATE src)
+    target_link_libraries(mw-ossl-noconfig-probe PRIVATE OpenSSL::Crypto)
+    if(WIN32)
+        foreach(_dll ${_mw_ssl_dlls})
+            add_custom_command(TARGET mw-ossl-noconfig-probe POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${_dll}" "$<TARGET_FILE_DIR:mw-ossl-noconfig-probe>")
+        endforeach()
+    endif()
+    add_dependencies(mw-security-tests mw-ossl-noconfig-probe)
     add_test(NAME security-tnr COMMAND mw-security-tests)
 endif()
 

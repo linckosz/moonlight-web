@@ -161,6 +161,7 @@
 #include "backend/VirtualDisplayApply.h"
 #include "backend/VirtualHidApply.h"
 #include "common/InheritedEnvironment.h"
+#include "common/OpensslNoConfig.h"
 #include "common/LoopbackKey.h"
 #include "network/UpdateApply.h"
 #include "backend/VirtualDisplayJob.h"
@@ -2209,6 +2210,13 @@ int main(int argc, char* argv[])
     if (mw::inheritedenv::mustScrub(mw::inheritedenv::isElevatedHelper(argc, argv),
                                     mw::inheritedenv::startedElevated()))
         mw::inheritedenv::scrub();
+
+    // OpenSSL starts here, before anything else uses it, and never reads a
+    // configuration file (OpensslNoConfig.h): every later start keeps that.
+    if (!mw::opensslcfg::refuseConfigFile()) {
+        std::fputs("OpenSSL could not start.\n", stderr);
+        return 1;
+    }
 
 #ifdef Q_OS_WIN
     // The installer asks the running server to quit, before an uninstall or
