@@ -64,6 +64,17 @@ void run_local_request_tests()
         // It ends someone's stream: the tray's button, never a script's (issue #42).
         CHECK(!allowed(
             Asked{QStringLiteral("POST"), QStringLiteral("/api/server/stream-disconnect")}));
+        // The stream join PIN: its own verbs (--join-pin…), never a script's,
+        // though routes of the channel.
+        for (const char* pin : {"GET /api/admin/join-pin", "POST /api/admin/join-pin",
+                                "POST /api/admin/join-pin/regenerate"}) {
+            const std::optional<Asked> asked = parse(QString::fromLatin1(pin));
+            CHECK(asked.has_value());
+            if (asked) {
+                CHECK(!allowed(*asked));
+                CHECK(RequestGuard::localChannelRoute(asked->method, asked->path));
+            }
+        }
         CHECK(RequestGuard::localChannelRoute(QStringLiteral("GET"),
                                               QStringLiteral("/api/internet/upnp-probe")));
         // The three others are routes of the channel too: it is this verb that

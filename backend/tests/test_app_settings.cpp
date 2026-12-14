@@ -5,6 +5,7 @@
 #include "server/AppSettings.h"
 #include "common/Edition.h"
 #include "common/Logger.h"
+#include "server/MultiSessionPin.h"
 
 #include "mw/native/VideoPipeline.h"
 
@@ -15,6 +16,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QDir>
+#include <QSet>
 
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -823,7 +825,8 @@ void run_app_settings_tests()
     }
 
     // Several devices on one stream (issue #68): off unless a real true, no PIN
-    // unless six digits, everyone at full unless one of the four levels is
+    // unless the stream join PIN exists and is on (below), everyone at full
+    // unless one of the four levels is
     // named (anything else: viewer), and the idle timeout at 30 minutes
     // unless a whole number from 0 to 1440 is.
     {
@@ -848,19 +851,107 @@ void run_app_settings_tests()
             CHECK(!s.multiSessionEnabled());
         }
 
-        obj["multi_session_pin"] = QStringLiteral("048213");
+        // The stream join PIN: hidden by default, its switch on, no code
+        // until it exists.
+        CHECK(obj.value("multi_session_pin") == QJsonValue(false));
+        CHECK(obj.value("multi_session_pin_enabled") == QJsonValue(true));
+        CHECK(!obj.contains("multi_session_pin_code"));
+        CHECK(!s.multiSessionPinShown());
+        CHECK(s.multiSessionPinEnabled());
+        CHECK(s.multiSessionPin().isEmpty());
+
+        // Shown: the next start draws a code of four digits and keeps it.
+        obj["multi_session_enabled"] = true;
+        obj["multi_session_pin"] = true;
         s.writeAll(obj);
-        CHECK(s.multiSessionPin() == QStringLiteral("048213"));
-        for (const QJsonValue bad :
-             {QJsonValue(QStringLiteral("48213")), QJsonValue(QStringLiteral("0482130")),
-              QJsonValue(QStringLiteral("04821a")), QJsonValue(QStringLiteral("048 213")),
-              QJsonValue(48213), QJsonValue(true)}) {
-            obj["multi_session_pin"] = bad;
+        s.seedDocumentedDefaults();
+        obj = s.readAll();
+        const QString drawn = s.multiSessionPinCode();
+        CHECK(AppSettings::isMultiSessionPin(drawn));
+        CHECK(obj.value("multi_session_pin_code").toString() == drawn);
+        CHECK(s.multiSessionPin() == drawn);
+        s.seedDocumentedDefaults(); // kept across restarts
+        CHECK(s.multiSessionPinCode() == drawn);
+
+        // Each of the three switches closes it; multi_session_enabled too.
+        s.setMultiSessionPinEnabled(false);
+        CHECK(!s.multiSessionPinEnabled());
+        CHECK(s.multiSessionPin().isEmpty());
+        CHECK(s.multiSessionPinCode() == drawn); // the code stays
+        s.setMultiSessionPinEnabled(true);
+        CHECK(s.multiSessionPin() == drawn);
+        obj = s.readAll();
+        obj["multi_session_enabled"] = false;
+        s.writeAll(obj);
+        CHECK(s.multiSessionPin().isEmpty());
+        obj["multi_session_enabled"] = true;
+        obj["multi_session_pin"] = false;
+        s.writeAll(obj);
+        CHECK(s.multiSessionPin().isEmpty());
+        obj["multi_session_pin"] = true;
+        s.writeAll(obj);
+
+        // Only a real false turns the switch off; only a real true shows it.
+        for (const QJsonValue notFalse : {QJsonValue(QStringLiteral("false")), QJsonValue(0)}) {
+            obj["multi_session_pin_enabled"] = notFalse;
             s.writeAll(obj);
+            CHECK(s.multiSessionPinEnabled());
+            CHECK(s.multiSessionPin() == drawn);
+        }
+        obj["multi_session_pin_enabled"] = true;
+        for (const QJsonValue notTrue : {QJsonValue(QStringLiteral("true")), QJsonValue(1)}) {
+            obj["multi_session_pin"] = notTrue;
+            s.writeAll(obj);
+            CHECK(!s.multiSessionPinShown());
             CHECK(s.multiSessionPin().isEmpty());
         }
-        CHECK(AppSettings::isMultiSessionPin(QStringLiteral("000000")));
-        CHECK(!AppSettings::isMultiSessionPin(QString()));
+        obj["multi_session_pin"] = true;
+
+        // A code out of shape while it runs: a PIN that nothing typed matches,
+        // never no PIN; the admin route draws a new one (ensure…).
+        for (const QJsonValue bad :
+             {QJsonValue(QStringLiteral("482")), QJsonValue(QStringLiteral("48213")),
+              QJsonValue(QStringLiteral("48a1")), QJsonValue(QStringLiteral("482 ")),
+              QJsonValue(4821), QJsonValue(true)}) {
+            obj["multi_session_pin_code"] = bad;
+            s.writeAll(obj);
+            CHECK(!s.multiSessionPin().isEmpty());
+            CHECK(!MultiSessionPin::wellFormed(s.multiSessionPin()));
+            CHECK(s.multiSessionPinCode().isEmpty());
+        }
+        obj.remove("multi_session_pin_code");
+        s.writeAll(obj);
+        CHECK(!s.multiSessionPin().isEmpty());
+        CHECK(!MultiSessionPin::wellFormed(s.multiSessionPin()));
+        const QString ensured = s.ensureMultiSessionPinCode();
+        CHECK(AppSettings::isMultiSessionPin(ensured));
+        CHECK(s.multiSessionPin() == ensured);
+        CHECK(s.ensureMultiSessionPinCode() == ensured); // drawn once
+
+        // Regenerate: a new code, stored.
+        QSet<QString> codes{ensured};
+        for (int i = 0; i < 8; ++i)
+            codes.insert(s.regenerateMultiSessionPin());
+        CHECK(codes.size() > 1);
+        CHECK(AppSettings::isMultiSessionPin(s.multiSessionPinCode()));
+        CHECK(s.multiSessionPin() == s.multiSessionPinCode());
+
+        // Four ASCII digits exactly, zeros kept.
+        CHECK(AppSettings::isMultiSessionPin(QStringLiteral("0000")));
+        CHECK(AppSettings::isMultiSessionPin(QStringLiteral("0427")));
+        for (const char* bad : {"", "427", "04271", "427 ", " 427", "42a7"})
+            CHECK(!AppSettings::isMultiSessionPin(QString::fromLatin1(bad)));
+        // Digits of another script are not ASCII digits.
+        const QString arabicIndic =
+            QString(QChar(0x0664)) + QChar(0x0662) + QChar(0x0667) + QChar(0x0660);
+        CHECK(!AppSettings::isMultiSessionPin(arabicIndic));
+        for (int i = 0; i < 200; ++i)
+            CHECK(AppSettings::isMultiSessionPin(AppSettings::drawMultiSessionPin()));
+
+        obj = s.readAll();
+        obj["multi_session_pin"] = false;
+        obj.remove("multi_session_pin_code");
+        s.writeAll(obj);
 
         for (const char* level : {"viewer", "gamer", "desktop", "full"}) {
             obj["multi_session_level"] = QString::fromLatin1(level);
@@ -889,11 +980,14 @@ void run_app_settings_tests()
 
         obj.remove("multi_session_enabled");
         obj.remove("multi_session_pin");
+        obj.remove("multi_session_pin_enabled");
         obj.remove("multi_session_level");
         obj.remove("session_idle_timeout_minutes");
         s.writeAll(obj);
         CHECK(!s.multiSessionEnabled());
         CHECK(s.multiSessionPin().isEmpty());
+        CHECK(!s.multiSessionPinShown());
+        CHECK(s.multiSessionPinEnabled());
         CHECK(s.multiSessionLevel() == QStringLiteral("full"));
         CHECK_EQ(s.sessionIdleTimeoutMinutes(), 30);
         s.seedDocumentedDefaults();
@@ -924,7 +1018,9 @@ void run_app_settings_tests()
     {
         AppSettings other;
         other.m_FilePath = tmp.path() + "/my-config.json";
-        other.writeAll(QJsonObject{{"booth_stream_pin", true}, {"multi_session_pin", "12345"}});
+        other.writeAll(QJsonObject{{"booth_stream_pin", true},
+                                   {"multi_session_pin", "12345"},
+                                   {"multi_session_pin_enabled", "67890"}});
         QStringList lines;
         Logger::instance()->setTap(
             [&lines](Logger::Level, const QString& line) { lines.append(line); });
@@ -936,10 +1032,46 @@ void run_app_settings_tests()
             return false;
         };
         CHECK(said(QStringLiteral("my-config.json: booth_stream_pin, booth_join_level and ")));
-        CHECK(said(QStringLiteral("my-config.json: multi_session_pin is not six digits")));
-        // Never the PIN as written.
-        for (const QString& line : lines)
+        CHECK(said(QStringLiteral("my-config.json: multi_session_pin is not true or false")));
+        CHECK(
+            said(QStringLiteral("my-config.json: multi_session_pin_enabled is not true or false")));
+        // Never a value as written.
+        for (const QString& line : lines) {
             CHECK(!line.contains(QStringLiteral("12345")));
+            CHECK(!line.contains(QStringLiteral("67890")));
+        }
+        const QJsonObject after = other.readAll();
+        CHECK(after.value("multi_session_pin") == QJsonValue(false));
+        CHECK(after.value("multi_session_pin_enabled") == QJsonValue(true));
+        CHECK(!after.contains("multi_session_pin_code"));
+
+        // Shown, with a code out of shape: a new one is drawn, said without
+        // either value.
+        other.writeAll(
+            QJsonObject{{"multi_session_pin", true}, {"multi_session_pin_code", "98765"}});
+        lines.clear();
+        Logger::instance()->setTap(
+            [&lines](Logger::Level, const QString& line) { lines.append(line); });
+        other.seedDocumentedDefaults();
+        Logger::instance()->setTap({});
+        CHECK(said(QStringLiteral("my-config.json: multi_session_pin_code is not four digits")));
+        const QString code = other.multiSessionPinCode();
+        CHECK(AppSettings::isMultiSessionPin(code));
+        for (const QString& line : lines) {
+            CHECK(!line.contains(QStringLiteral("98765")));
+            if (line.contains(QStringLiteral("multi_session"))) CHECK(!line.contains(code));
+        }
+        // Drawn where none was: no line at all.
+        other.writeAll(QJsonObject{{"multi_session_pin", true}});
+        lines.clear();
+        Logger::instance()->setTap(
+            [&lines](Logger::Level, const QString& line) { lines.append(line); });
+        other.seedDocumentedDefaults();
+        Logger::instance()->setTap({});
+        CHECK(!said(QStringLiteral("my-config.json: multi_session_pin_code")));
+        for (const QString& line : lines)
+            if (line.contains(QStringLiteral("multi_session")))
+                CHECK(!line.contains(other.multiSessionPinCode()));
     }
 
     // The native host is offered unless someone says otherwise — and an absent

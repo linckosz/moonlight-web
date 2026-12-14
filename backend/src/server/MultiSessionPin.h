@@ -24,9 +24,9 @@
 #include <functional>
 
 /**
- * The tries at multi_session_pin (issue #68): the six digits whoever joins a
- * stream already up types, on top of being signed in, when the owner of the
- * server set one.
+ * The tries at the stream join PIN (issue #68): the four digits typed to start
+ * or join a stream, on top of being signed in, while the owner of the server
+ * has it on (AppSettings::multiSessionPin).
  *
  * The PIN is the settings file's and never changes here: what this keeps is
  * who tried it, and how often. Each try is held to three buckets, all of
@@ -50,8 +50,19 @@
 class MultiSessionPin
 {
 public:
-    static constexpr int kGlobalFailures = 30;
+    static constexpr int kGlobalFailures = 10;
     static constexpr int kGlobalWindowSecs = 600;
+    static constexpr int kDigits = 4;
+
+    /// Four ASCII digits, nothing else ("0427"): the only shape a PIN has,
+    /// stored or typed.
+    static bool wellFormed(const QString& pin)
+    {
+        if (pin.size() != kDigits) return false;
+        for (const QChar& c : pin)
+            if (c < QLatin1Char('0') || c > QLatin1Char('9')) return false;
+        return true;
+    }
 
     enum class Result
     {
@@ -68,6 +79,9 @@ public:
         int remainingAttempts = 0;
         /// Seconds until the stricter bucket opens again, 0 when open.
         int lockoutSeconds = 0;
+        /// This wrong try is the one that shut every try for everybody: the
+        /// caller says so once in the log.
+        bool shutForEveryone = false;
     };
 
     MultiSessionPin();
@@ -79,11 +93,17 @@ public:
 
     /// Try @p typed against @p expected (the settings' PIN), on behalf of
     /// @p sessionKey from @p addressKey (AuthManager::rateLimitKey: an IPv6
-    /// address counts by its /64). Spaces in @p typed are ignored ("482 913").
-    /// A Wrong try counts in all three buckets; a RateLimited one counts
+    /// address counts by its /64). @p typed is compared only when it is four
+    /// ASCII digits (wellFormed): anything else, spaces included, is a Wrong
+    /// try. A Wrong try counts in all three buckets; a RateLimited one counts
     /// nowhere, since it was never tried.
     Outcome check(const QString& expected, const QString& typed, const QString& sessionKey,
                   const QString& addressKey);
+
+    /// Opens the bucket for everybody again, and only it: the owner drew a new
+    /// PIN, so the wrong tries at the old one say nothing any more. A
+    /// session's or an address's own bucket keeps its count.
+    void resetEveryone();
 
     /// For tests: the clock (unix seconds).
     void setClockForTesting(std::function<qint64()> nowSecs);

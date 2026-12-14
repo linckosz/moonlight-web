@@ -220,24 +220,26 @@ describe('the join window', () => {
         expect(document.querySelector('.ms-join-overlay')).toBeNull();
     });
 
-    it("asks for the server's six digits where it asks for its PIN", async () => {
+    it("asks for the server's four digits where it asks for its PIN", async () => {
         open({ pinRequired: true });
         expect(q('.ms-join .pairing-instruction').textContent).toContain('multiSession.inUsePin');
         expect(joinBtn().disabled).toBe(true);
-        expect(type('48a19').value).toBe('481 9');
+        const input = type('48a1');
+        expect(input.value).toBe('481');
+        expect(input.maxLength).toBe(4);
         expect(joinBtn().disabled).toBe(true);
-        type('481902');
+        type('4819');
         expect(joinBtn().disabled).toBe(false);
         joinBtn().click();
         await flush();
-        expect(onJoin).toHaveBeenCalledWith('481902');
+        expect(onJoin).toHaveBeenCalledWith('4819');
     });
 
     it('says what the server refused, and stays shut through a lockout', async () => {
         vi.useFakeTimers();
         onJoin.mockRejectedValueOnce(refusal(429, { error: 'rate_limited', lockout_seconds: 2 }));
         open({ pinRequired: true });
-        type('111111');
+        type('1111');
         joinBtn().click();
         await vi.advanceTimersByTimeAsync(0);
         expect(q('.ms-join-msg').textContent).toBe('multiSession.tooManyTries {"s":2}');
@@ -270,12 +272,12 @@ describe('the join', () => {
                     ? { nonce: 'N', host_id: 'HID' }
                     : { status: 'ok', slot: 8, url: '/p/tok' },
             );
-        const answer = await BackendClient.joinStream('host-A', 7, '481902');
+        const answer = await BackendClient.joinStream('host-A', 7, '4819');
         expect(answer.url).toBe('/p/tok');
         expect(signBoothProof).toHaveBeenCalledWith('HID', 'N', 'booth_join', 'host-A');
         expect(post).toHaveBeenLastCalledWith('/api/hosts/host-A/join', {
             app_id: 7,
-            pin: '481902',
+            pin: '4819',
             owner_proof: { nonce: 'N', sig: 'SIG' },
         });
     });

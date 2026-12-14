@@ -20,6 +20,7 @@
 #include "common/Edition.h"
 #include "common/Logger.h"
 #include "common/PairingCrypto.h"
+#include "server/MultiSessionPin.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -714,15 +715,33 @@ void AppSettings::seedDocumentedDefaults()
         obj["multi_session_enabled"] = false;
         changed = true;
     }
-    if (!obj.contains("multi_session_pin")) {
-        obj["multi_session_pin"] = QString();
-        changed = true;
-    } else {
-        const QJsonValue pin = obj.value("multi_session_pin");
-        if (!(pin.isString() && (pin.toString().isEmpty() || isMultiSessionPin(pin.toString()))))
-            // Never the value itself: it may be the PIN with a typo.
+    // The stream join PIN: whether it exists, its switch, and its code, drawn
+    // here when it exists and the file holds none in shape. Never a value in
+    // the log: what the file held may be a PIN.
+    if (!obj.value("multi_session_pin").isBool()) {
+        if (obj.contains("multi_session_pin"))
             Logger::warning(QFileInfo(m_FilePath).fileName() +
-                            ": multi_session_pin is not six digits — read as no PIN");
+                            ": multi_session_pin is not true or false — set to false");
+        obj["multi_session_pin"] = false;
+        changed = true;
+    }
+    if (!obj.value("multi_session_pin_enabled").isBool()) {
+        if (obj.contains("multi_session_pin_enabled"))
+            Logger::warning(QFileInfo(m_FilePath).fileName() +
+                            ": multi_session_pin_enabled is not true or false — set to true");
+        obj["multi_session_pin_enabled"] = true;
+        changed = true;
+    }
+    if (obj.value("multi_session_pin").toBool(false)) {
+        const QJsonValue code = obj.value("multi_session_pin_code");
+        if (!(code.isString() && isMultiSessionPin(code.toString()))) {
+            if (obj.contains("multi_session_pin_code"))
+                Logger::warning(QFileInfo(m_FilePath).fileName() +
+                                ": multi_session_pin_code is not four digits — a new one was "
+                                "drawn");
+            obj["multi_session_pin_code"] = drawMultiSessionPin();
+            changed = true;
+        }
     }
     if (!obj.contains("multi_session_level")) {
         obj["multi_session_level"] = QStringLiteral("full");
@@ -1388,18 +1407,74 @@ bool AppSettings::multiSessionEnabled() const
 
 bool AppSettings::isMultiSessionPin(const QString& pin)
 {
-    if (pin.size() != 6) return false;
-    for (const QChar& c : pin)
-        if (c < QLatin1Char('0') || c > QLatin1Char('9')) return false;
-    return true;
+    return MultiSessionPin::wellFormed(pin);
+}
+
+QString AppSettings::drawMultiSessionPin()
+{
+    // bounded() draws without bias; the zeros on the left are digits too.
+    return QStringLiteral("%1").arg(QRandomGenerator::system()->bounded(10000), 4, 10,
+                                    QLatin1Char('0'));
 }
 
 QString AppSettings::multiSessionPin() const
 {
-    // Six digits or no PIN at all: a value that is neither never becomes a
-    // PIN nobody can type, nor a weaker one.
-    const QJsonValue v = readAll().value("multi_session_pin");
+    const QJsonObject obj = readAll();
+    // Only real trues open it, as each getter reads them; its switch is on
+    // unless it is a real false.
+    if (!obj.value("multi_session_enabled").toBool(false)) return QString();
+    if (!obj.value("multi_session_pin").toBool(false)) return QString();
+    const QJsonValue enabled = obj.value("multi_session_pin_enabled");
+    if (enabled.isBool() && !enabled.toBool()) return QString();
+    // On: never "no PIN" because the code went missing or out of shape. What
+    // is not four digits stands in as a PIN no typed one matches.
+    const QJsonValue code = obj.value("multi_session_pin_code");
+    const QString text = code.isString() ? code.toString() : QString();
+    return text.isEmpty() ? QStringLiteral("-") : text;
+}
+
+bool AppSettings::multiSessionPinShown() const
+{
+    return readAll().value("multi_session_pin").toBool(false);
+}
+
+bool AppSettings::multiSessionPinEnabled() const
+{
+    const QJsonValue v = readAll().value("multi_session_pin_enabled");
+    return !(v.isBool() && !v.toBool());
+}
+
+void AppSettings::setMultiSessionPinEnabled(bool enabled)
+{
+    QJsonObject obj = readAll();
+    obj["multi_session_pin_enabled"] = enabled;
+    writeAll(obj);
+}
+
+QString AppSettings::multiSessionPinCode() const
+{
+    const QJsonValue v = readAll().value("multi_session_pin_code");
     return v.isString() && isMultiSessionPin(v.toString()) ? v.toString() : QString();
+}
+
+QString AppSettings::regenerateMultiSessionPin()
+{
+    QJsonObject obj = readAll();
+    const QString code = drawMultiSessionPin();
+    obj["multi_session_pin_code"] = code;
+    writeAll(obj);
+    // Only a code the file now holds: one that failed to be written would be
+    // shown to the owner and asked of nobody.
+    return multiSessionPinCode() == code ? code : QString();
+}
+
+QString AppSettings::ensureMultiSessionPinCode()
+{
+    const QString code = multiSessionPinCode();
+    if (!code.isEmpty()) return code;
+    Logger::warning(QFileInfo(m_FilePath).fileName() +
+                    ": multi_session_pin_code is not four digits — a new one was drawn");
+    return regenerateMultiSessionPin();
 }
 
 QString AppSettings::multiSessionLevel() const

@@ -313,13 +313,22 @@ public:
     // --noadmin it has the level that one chose for the devices that join,
     // never above multi_session_level (JoinRoutes).
     //
-    // File-only settings (no UI, no write route), seeded so they can be found,
-    // read once at startup:
-    //   "multi_session_enabled"         bool, DEFAULT false — only a real true;
-    //   "multi_session_pin"             "" (DEFAULT: no PIN) or six digits that
-    //                                   whoever joins a stream already up types,
-    //                                   on top of being signed in. Never shown.
-    //                                   Anything else reads as no PIN;
+    // Settings seeded so they can be found, read once at startup:
+    //   "multi_session_enabled"         bool, DEFAULT false — only a real true.
+    //                                   File-only;
+    //   "multi_session_pin"             bool, DEFAULT false — only a real true:
+    //                                   the stream join PIN exists (its block
+    //                                   on the admin page, its commands). False,
+    //                                   no PIN is asked. File-only;
+    //   "multi_session_pin_enabled"     bool, DEFAULT true — its switch, set
+    //                                   from the admin page or the command
+    //                                   line. Anything but a real false reads
+    //                                   as on;
+    //   "multi_session_pin_code"        four digits, drawn at startup while
+    //                                   multi_session_pin is true and the file
+    //                                   holds none in shape; kept across
+    //                                   restarts. Shown only by the admin route
+    //                                   and the command line, never logged;
     //   "multi_session_level"           "viewer" | "gamer" | "desktop" | "full",
     //                                   DEFAULT "full": under --noadmin only, the
     //                                   most a device that joins gets, read at
@@ -335,13 +344,31 @@ public:
     // booth_takeover_idle_minutes) leave the file at startup, with a log line.
 
     bool multiSessionEnabled() const;
+    /// The PIN starting or joining a stream asks for: the stored code while
+    /// multi_session_enabled, multi_session_pin and its switch are all on,
+    /// otherwise empty (no PIN). A code out of shape is returned as it is: it
+    /// matches nothing typed (MultiSessionPin::check), so a file edited by
+    /// hand while the server runs shuts the door rather than opening it.
     QString multiSessionPin() const;
+    /// multi_session_pin: whether the stream join PIN exists at all.
+    bool multiSessionPinShown() const;
+    /// Its switch (multi_session_pin_enabled).
+    bool multiSessionPinEnabled() const;
+    void setMultiSessionPinEnabled(bool enabled);
+    /// The stored code, empty when none in shape is stored.
+    QString multiSessionPinCode() const;
+    /// Draws a new code, stores it and returns it.
+    QString regenerateMultiSessionPin();
+    /// The stored code, drawn first when none in shape is stored.
+    QString ensureMultiSessionPinCode();
     QString multiSessionLevel() const;
     int sessionIdleTimeoutMinutes() const;
     static constexpr int kSessionIdleTimeoutMinutes = 30;
     static constexpr int kSessionIdleTimeoutMaxMinutes = 1440;
-    /// Six digits, nothing else: what multi_session_pin must hold to count.
+    /// Four ASCII digits, nothing else: what multi_session_pin_code must hold.
     static bool isMultiSessionPin(const QString& pin);
+    /// Four digits drawn from the system's random source, zeros kept ("0427").
+    static QString drawMultiSessionPin();
 
     // ── How long a remembered device stays signed in (issue #60) ─────────────
     //

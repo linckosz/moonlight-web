@@ -90,6 +90,11 @@ bool allowed(const Asked& asked)
         {"GET", "/api/internet/upnp-probe"},
         // It ends someone's stream: the tray's button, never a script's.
         {"POST", "/api/server/stream-disconnect"},
+        // The stream join PIN: asked by its own verbs (--join-pin and the
+        // others), which alone print it.
+        {"GET", "/api/admin/join-pin"},
+        {"POST", "/api/admin/join-pin"},
+        {"POST", "/api/admin/join-pin/regenerate"},
     };
     for (const Route& route : kElsewhere)
         if (asked.method == QLatin1String(route.method) && asked.path == QLatin1String(route.path))

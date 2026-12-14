@@ -245,6 +245,9 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
                 pins.check(pin, body.value(QStringLiteral("pin")).toString(), token, address);
             if (outcome.result == MultiSessionPin::Result::RateLimited)
                 return rateLimited(outcome.lockoutSeconds);
+            if (outcome.shutForEveryone)
+                Logger::warning(QStringLiteral("[JoinPin] too many wrong tries: starts held %1 s")
+                                    .arg(outcome.lockoutSeconds));
             if (outcome.result != MultiSessionPin::Result::Ok) {
                 return answer(
                     QJsonObject{{QStringLiteral("error"), QStringLiteral("pin_invalid")},

@@ -19,7 +19,7 @@
  * Several devices on one stream (multi_session_enabled, issue #68): another
  * device streams this host, and this one may join their stream. Nobody's
  * stream is ended from here: Join or Cancel. Where the server asks for its
- * PIN (multi_session_pin), six digits first.
+ * stream join PIN, its four digits first.
  *
  * What the server refused is said in the window itself (MultiSessionText),
  * and a window held back for too many tries stays shut until it opens again.
@@ -29,12 +29,7 @@
 import { t } from '../i18n/i18n.js';
 import { joinErrorText } from './MultiSessionText.js';
 
-const DIGITS = 6;
-
-/** The digits typed so far, as the field shows them ("481 902"). */
-function shown(digits) {
-    return digits.length > 3 ? digits.slice(0, 3) + ' ' + digits.slice(3) : digits;
-}
+const DIGITS = 4;
 
 /**
  * @param {object} o
@@ -90,8 +85,8 @@ export function showMultiSessionJoinDialog(o) {
     input.className = 'player-pin-input';
     input.type = 'text';
     input.inputMode = 'numeric';
-    input.maxLength = DIGITS + 1;
-    input.placeholder = '______';
+    input.maxLength = DIGITS;
+    input.placeholder = '____';
     input.setAttribute('aria-label', t('multiSession.pin'));
     if (askPin) form.append(input);
 
@@ -170,7 +165,7 @@ export function showMultiSessionJoinDialog(o) {
     };
 
     input.addEventListener('input', () => {
-        input.value = shown(digits());
+        input.value = digits();
         if (msg.classList.contains('err') && Date.now() >= shutUntil) say('', false);
         paint();
     });

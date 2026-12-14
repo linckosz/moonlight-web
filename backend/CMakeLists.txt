@@ -397,6 +397,7 @@ add_executable(mw-server
     src/server/LauncherDetect.cpp
     src/server/routes/ShareRoutes.cpp
     src/server/routes/JoinRoutes.cpp
+    src/server/routes/JoinPinRoutes.cpp
     src/server/routes/SystemRoutes.cpp
     src/server/routes/LogRoutes.cpp
     src/server/routes/ErrorRoutes.cpp
@@ -886,6 +887,7 @@ if(MW_BUILD_TESTS)
         tests/test_share_manager.cpp
         tests/test_multi_session_pin.cpp
         tests/test_join_routes.cpp
+        tests/test_join_pin_routes.cpp
         tests/test_multi_session_gate.cpp
         tests/test_multi_session_end.cpp
         tests/test_shared_stream.cpp
@@ -941,6 +943,8 @@ if(MW_BUILD_TESTS)
         # And the join route, driven through the router as the server
         # registers it.
         src/server/routes/JoinRoutes.cpp
+        # The stream join PIN's admin and command-line routes.
+        src/server/routes/JoinPinRoutes.cpp
         # The quitting state its join refuses on (common/QuitSignals.h).
         src/common/QuitSignals.cpp
         # Who may start, stop or join where someone else streams.

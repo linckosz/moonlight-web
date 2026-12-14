@@ -868,6 +868,11 @@ void run_request_guard_tests()
     // The tray's Disconnect (issue #42), on every path.
     CHECK(lockedByNoAdmin("POST", "/api/server/stream-disconnect"));
     CHECK(!lockedByNoAdmin("GET", "/api/server/stream-activity"));
+    // The stream join PIN: never changed in a booth; its read is its route's
+    // to refuse to all but the command line (JoinPinRoutes).
+    CHECK(lockedByNoAdmin("POST", "/api/admin/join-pin"));
+    CHECK(lockedByNoAdmin("POST", "/api/admin/join-pin/regenerate"));
+    CHECK(!lockedByNoAdmin("GET", "/api/admin/join-pin"));
     CHECK(lockedByNoAdmin("POST", "/api/hosts/scan"));
     CHECK(lockedByNoAdmin("DELETE", "/api/hosts/uuid-1"));
     CHECK(lockedByNoAdmin("POST", "/api/hosts/uuid-1/name"));
@@ -1088,6 +1093,11 @@ void run_request_guard_tests()
     CHECK(localChannelRoute("GET", "/api/settings/streaming"));
     CHECK(localChannelRoute("POST", "/api/settings/streaming"));
     CHECK(localChannelRoute("POST", "/api/admin/pin/generate"));
+    // The stream join PIN's command-line verbs.
+    CHECK(localChannelRoute("GET", "/api/admin/join-pin"));
+    CHECK(localChannelRoute("POST", "/api/admin/join-pin"));
+    CHECK(localChannelRoute("POST", "/api/admin/join-pin/regenerate"));
+    CHECK(!localChannelRoute("GET", "/api/admin/join-pin/regenerate"));
     CHECK(localChannelRoute("POST", "/api/admin/password"));
     CHECK(localChannelRoute("POST", "/api/system/restart"));
     CHECK(localChannelRoute("POST", "/api/system/quit"));

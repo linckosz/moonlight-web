@@ -54,6 +54,9 @@ std::optional<Asked> parse(const QString& value);
 ///   POST /api/admin/password       --set-admin-password, --clear-admin-password
 ///   POST /api/internet/enable      --enable-internet, which asks for consent
 ///   GET  /api/internet/upnp-probe  it talks to the router
+///   GET, POST /api/admin/join-pin and POST /api/admin/join-pin/regenerate
+///                                  the stream join PIN: --join-pin and the
+///                                  verbs beside it
 /// Decided before the channel is opened.
 bool allowed(const Asked& asked);
 

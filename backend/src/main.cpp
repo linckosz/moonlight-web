@@ -120,6 +120,7 @@
 #include "server/SharedStream.h"
 #include "server/MultiSessionGate.h"
 #include "server/MultiSessionPin.h"
+#include "server/routes/JoinPinRoutes.h"
 #include "server/OwnerFeed.h"
 #include "server/OwnerProof.h"
 #include "server/ShareManager.h"
@@ -853,6 +854,16 @@ static int runStatusCommand(quint16 persistedHttpsPort)
     else
         out << "  Access PIN     " << pin << "   (asked once per browser)\n";
 
+    // The stream join PIN, when it exists (a 404 when it does not: no line).
+    const LocalReply joinPin = localRequest(QStringLiteral("/api/admin/join-pin"));
+    if (joinPin.ok) {
+        if (joinPin.json.value("enabled").toBool(false))
+            out << "  Join PIN       " << joinPin.json.value("pin").toString()
+                << "   (asked to start or join a stream)\n";
+        else
+            out << "  Join PIN       off — turn it on with:  moonlightweb --join-pin-on\n";
+    }
+
     // The admin page is localhost-only, so on a headless host the LAN password is
     // the only way anyone reaches it. There is no built-in default: until one is
     // set the door is shut, and the operator has no other way to find that out.
@@ -908,6 +919,70 @@ static int runNewPinCommand(quint16 persistedHttpsPort)
         << "\n"
         << "  Enter it once in the browser of each device you want to allow.\n"
         << "  It is single-use: run this again for the next device.\n\n";
+    out.flush();
+    return 0;
+}
+
+// `moonlightweb --join-pin`, `--new-join-pin`, `--join-pin-on`, `--join-pin-off`:
+// the PIN asked to start or join a stream (multi_session_pin), as its block on
+// the admin page shows it. Written to standard output only. Under --noadmin it
+// can be read, not changed.
+enum class JoinPinVerb
+{
+    Show,
+    New,
+    On,
+    Off,
+};
+
+static int runJoinPinCommand(quint16 persistedHttpsPort, JoinPinVerb verb)
+{
+    QTextStream out(stdout);
+    if (!serverRunning()) {
+        out << notRunningText(persistedHttpsPort);
+        out.flush();
+        return 1;
+    }
+
+    LocalReply reply;
+    switch (verb) {
+    case JoinPinVerb::Show: reply = localRequest(QStringLiteral("/api/admin/join-pin")); break;
+    case JoinPinVerb::New:
+        reply =
+            localRequest(QStringLiteral("/api/admin/join-pin/regenerate"), QByteArrayLiteral("{}"));
+        break;
+    case JoinPinVerb::On:
+        reply = localRequest(QStringLiteral("/api/admin/join-pin"),
+                             QByteArrayLiteral("{\"enabled\":true}"));
+        break;
+    case JoinPinVerb::Off:
+        reply = localRequest(QStringLiteral("/api/admin/join-pin"),
+                             QByteArrayLiteral("{\"enabled\":false}"));
+        break;
+    }
+    if (!reply.ok) {
+        const QString error = reply.json.value("error").toString();
+        if (reply.httpStatus == 404 && error == QLatin1String("not_found"))
+            out << "The stream join PIN is not available: set multi_session_enabled and\n"
+                << "multi_session_pin to true in server.json, then restart.\n";
+        else if (error == QLatin1String("admin_locked"))
+            out << "Booth mode is on (--noadmin): the stream join PIN can be read, not\n"
+                << "changed. Restart without the flag to change it.\n";
+        else
+            out << "Failed: "
+                << (reply.error.isEmpty() ? QStringLiteral("HTTP %1").arg(reply.httpStatus)
+                                          : reply.error)
+                << "\n";
+        out.flush();
+        return 1;
+    }
+
+    if (reply.json.value("enabled").toBool(false))
+        out << "\n  Stream join PIN   " << reply.json.value("pin").toString() << "\n\n"
+            << "  Asked to start or join a stream, on every device.\n\n";
+    else
+        out << "\n  Stream join PIN   off — no PIN is asked to start or join a stream.\n"
+            << "  Turn it on with:  moonlightweb --join-pin-on\n\n";
     out.flush();
     return 0;
 }
@@ -2521,6 +2596,21 @@ int main(int argc, char* argv[])
         "new-pin", "Issue a new access PIN for a remote browser, print it, then exit");
     parser.addOption(newPinOption);
 
+    // The stream join PIN (multi_session_pin): asked to start or join a stream.
+    QCommandLineOption joinPinOption(
+        "join-pin",
+        "Print the PIN asked to start or join a stream, and whether it is on, then exit");
+    parser.addOption(joinPinOption);
+    QCommandLineOption newJoinPinOption(
+        "new-join-pin", "Draw a new PIN to start or join a stream, print it, then exit");
+    parser.addOption(newJoinPinOption);
+    QCommandLineOption joinPinOnOption(
+        "join-pin-on", "Ask the PIN to start or join a stream, print it, then exit");
+    parser.addOption(joinPinOnOption);
+    QCommandLineOption joinPinOffOption("join-pin-off",
+                                        "Stop asking a PIN to start or join a stream, then exit");
+    parser.addOption(joinPinOffOption);
+
     QCommandLineOption setAdminPasswordOption(
         "set-admin-password",
         "Set the password another computer on this network uses to open the admin page, then exit");
@@ -2865,6 +2955,12 @@ int main(int argc, char* argv[])
     // server.json behind in that user's home.
     if (parser.isSet(statusOption)) return runStatusCommand(targetHttpsPort());
     if (parser.isSet(newPinOption)) return runNewPinCommand(targetHttpsPort());
+    if (parser.isSet(joinPinOption)) return runJoinPinCommand(targetHttpsPort(), JoinPinVerb::Show);
+    if (parser.isSet(newJoinPinOption))
+        return runJoinPinCommand(targetHttpsPort(), JoinPinVerb::New);
+    if (parser.isSet(joinPinOnOption)) return runJoinPinCommand(targetHttpsPort(), JoinPinVerb::On);
+    if (parser.isSet(joinPinOffOption))
+        return runJoinPinCommand(targetHttpsPort(), JoinPinVerb::Off);
     if (parser.isSet(setAdminPasswordOption)) return runSetAdminPasswordCommand(targetHttpsPort());
     if (parser.isSet(clearAdminPasswordOption))
         return runClearAdminPasswordCommand(targetHttpsPort(), parser.isSet(yesOption));
@@ -3217,8 +3313,8 @@ int main(int argc, char* argv[])
             << "— slot 0 signaling" << signalingPort << ", slots 1.. from" << kSlotPlan.extraBase;
 
     // ── Several devices on one stream (multi_session_enabled, issue #68) ─────
-    // The tries at multi_session_pin, whoever makes them (MultiSessionPin): the
-    // PIN itself is the settings file's.
+    // The tries at the stream join PIN, whoever makes them (MultiSessionPin):
+    // the PIN itself is the settings file's.
     MultiSessionPin joinPins;
     const auto isOwnerSlot = [](int i) { return i < kOwnerSlots || i >= kTotalSlots; };
     // Starts the gate let through whose worker is not in its slot yet (a launch
@@ -9782,6 +9878,19 @@ int main(int argc, char* argv[])
     joinDeps.nowMs = []() { return QDateTime::currentMSecsSinceEpoch(); };
     registerJoinRoutes(*server.router(), shareManager, joinPins, *ownerProofs, joinedLevels,
                        joinDeps);
+
+    // The stream join PIN on the admin page and the command line.
+    JoinPinRoutesDeps joinPinDeps;
+    // multi_session_enabled as this run reads it (HttpRequest::multiSession).
+    joinPinDeps.shown = [&appSettings, multiSession]() {
+        return multiSession && appSettings.multiSessionPinShown();
+    };
+    joinPinDeps.enabled = [&appSettings]() { return appSettings.multiSessionPinEnabled(); };
+    joinPinDeps.setEnabled = [&appSettings](bool on) { appSettings.setMultiSessionPinEnabled(on); };
+    joinPinDeps.code = [&appSettings]() { return appSettings.ensureMultiSessionPinCode(); };
+    joinPinDeps.regenerate = [&appSettings]() { return appSettings.regenerateMultiSessionPin(); };
+    joinPinDeps.resetEveryone = [&joinPins]() { joinPins.resetEveryone(); };
+    registerJoinPinRoutes(*server.router(), joinPinDeps);
 
     // Diagnostics: the browsers' console (debug mode) and the "Download logs"
     // archive. Static: its thread must be joined after the event loop, and

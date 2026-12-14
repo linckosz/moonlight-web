@@ -534,6 +534,10 @@ const LocalRoute kRoutes[] = {
     {"GET", "/api/settings/streaming"},
     {"POST", "/api/settings/streaming"},
     {"POST", "/api/admin/pin/generate"},
+    // The stream join PIN's command-line verbs (JoinPinRoutes).
+    {"GET", "/api/admin/join-pin"},
+    {"POST", "/api/admin/join-pin"},
+    {"POST", "/api/admin/join-pin/regenerate"},
     {"POST", "/api/admin/password"},
     {"POST", "/api/system/restart"},
     {"POST", "/api/system/quit"},
@@ -679,6 +683,10 @@ bool lockedByNoAdmin(const QString& method, const QString& path, bool shareAllow
 
     if (area == QLatin1String("system")) return true;
     if (area == QLatin1String("update")) return true;
+    // The stream join PIN is changed by its administrator only, never in a
+    // booth (its routes refuse it too: JoinPinRoutes).
+    if (area == QLatin1String("admin") && seg.size() >= 3 && seg[2] == QLatin1String("join-pin"))
+        return true;
     // The tray's Disconnect (issue #42): the icon greys it under --noadmin,
     // and the channel that carries it is refused it as well.
     if (path == QLatin1String("/api/server/stream-disconnect")) return true;

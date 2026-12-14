@@ -146,9 +146,9 @@ MultiSessionPin::Outcome MultiSessionPin::check(const QString& expected, const Q
         return out;
     }
 
-    QString entered = typed;
-    entered.remove(QLatin1Char(' '));
-    if (samePin(entered, expected)) {
+    // Four ASCII digits typed, or a wrong try: nothing else is ever compared,
+    // so a PIN the file holds out of shape matches nothing at all.
+    if (wellFormed(typed) && samePin(typed, expected)) {
         // No bucket is emptied: one device's success must not open its
         // neighbour's address, nor the window for everybody.
         out.result = Result::Ok;
@@ -158,9 +158,16 @@ MultiSessionPin::Outcome MultiSessionPin::check(const QString& expected, const Q
 
     fail(s);
     fail(a);
+    const bool openBefore = globalLockout() == 0;
     m_Recent.append(now());
     out.result = Result::Wrong;
     out.remainingAttempts = qMin(remaining(s), remaining(a));
     out.lockoutSeconds = qMax(globalLockout(), qMax(lockout(s), lockout(a)));
+    out.shutForEveryone = openBefore && globalLockout() > 0;
     return out;
+}
+
+void MultiSessionPin::resetEveryone()
+{
+    m_Recent.clear();
 }

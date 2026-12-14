@@ -38,8 +38,8 @@ struct AuthStatusDeps
     /// What this install calls itself (AppSettings::displayName), said to a
     /// caller on this LAN.
     std::function<QString()> displayName;
-    /// Whether multi_session_pin is set: joining a stream asks for it. Never
-    /// the PIN itself.
+    /// Whether the stream join PIN is on: starting or joining a stream asks
+    /// for it. Never the PIN itself.
     std::function<bool()> multiSessionPinSet;
 };
 

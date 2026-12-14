@@ -62,7 +62,7 @@ struct JoinRoutesDeps
     };
     /// The owner stream of @p hostUuid, on @p appId when one is named (>0).
     std::function<Stream(const QString& hostUuid, int appId)> ownerStream;
-    /// multi_session_pin: empty when none is set (AppSettings::multiSessionPin).
+    /// The stream join PIN: empty while none is asked (AppSettings::multiSessionPin).
     std::function<QString()> pin;
     /// multi_session_level (AppSettings::multiSessionLevel): in booth mode the
     /// most a device that joins gets, read again at each use. Outside booth
@@ -91,7 +91,7 @@ std::optional<HttpResponse> joinedLevelRefusal(ShareManager& share, const QStrin
 /// device already signed in joins the stream someone else is watching on that
 /// host. Only while multi_session_enabled is on (HttpRequest::multiSession), to
 /// a signed-in session that proves its pairing key for that action on that
-/// host, and with multi_session_pin when one is set. The PIN only ever travels
+/// host, and with the stream join PIN while it is on. The PIN only ever travels
 /// in the POST body, never in a URL, a log or an answer. Its seat has every
 /// input, or in booth mode the level of @p levels.
 ///

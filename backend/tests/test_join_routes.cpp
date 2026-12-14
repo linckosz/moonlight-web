@@ -31,7 +31,7 @@ namespace {
 
 const QString kHost = QStringLiteral("host-uuid-A");
 const QString kHostKeyId = QStringLiteral("host-key-id");
-const QString kPin = QStringLiteral("482913");
+const QString kPin = QStringLiteral("4829");
 const qint64 kNow = 1'000'000;
 
 struct Browser
@@ -300,7 +300,7 @@ void testAJoinAndItsSeat()
 
 void testThePin()
 {
-    SECTION("join: with multi_session_pin set, the PIN on top of the session");
+    SECTION("join: with the stream join PIN on, the PIN on top of the session");
     Server s;
     s.pin = kPin;
     const Browser sam = newBrowser();
@@ -312,13 +312,13 @@ void testThePin()
     CHECK(errorOf(r) == QStringLiteral("pin_invalid"));
     CHECK(bodyOf(r).contains(QStringLiteral("remaining")));
     // Wrong.
-    r = s.join(sam, QStringLiteral("sam"), QStringLiteral("000000"));
+    r = s.join(sam, QStringLiteral("sam"), QStringLiteral("0000"));
     CHECK_EQ(r.statusCode, 401);
     CHECK_EQ(s.share->freeSlot(), ShareManager::kLastSlot);
     // A wrong PIN is never reported to ConnectionGuard.
     CHECK(s.reported.isEmpty());
-    // Right, spaces and all.
-    r = s.join(sam, QStringLiteral("sam"), QStringLiteral("482 913"));
+    // Right.
+    r = s.join(sam, QStringLiteral("sam"), kPin);
     CHECK_EQ(r.statusCode, 200);
     // The PIN is in no answer.
     CHECK(!r.body.contains(kPin.toUtf8()));
@@ -328,7 +328,7 @@ void testThePin()
     const Browser alex = newBrowser();
     s.keys.insert(QStringLiteral("alex"), alex.spki);
     for (int i = 0; i < 3; ++i)
-        CHECK_EQ(s.join(alex, QStringLiteral("alex"), QStringLiteral("111111"),
+        CHECK_EQ(s.join(alex, QStringLiteral("alex"), QStringLiteral("1111"),
                         QStringLiteral("192.0.2.30"))
                      .statusCode,
                  401);
@@ -336,6 +336,25 @@ void testThePin()
     CHECK_EQ(r.statusCode, 429);
     CHECK(errorOf(r) == QStringLiteral("rate_limited"));
     CHECK(bodyOf(r).value(QStringLiteral("lockout_seconds")).toInt() > 0);
+
+    // Only a JSON string of four ASCII digits is the PIN: the same digits as a
+    // number, or with a space, are wrong tries.
+    const Browser kim = newBrowser();
+    s.keys.insert(QStringLiteral("kim"), kim.spki);
+    {
+        QJsonObject body{{QStringLiteral("app_id"), 7},
+                         {QStringLiteral("owner_proof"), s.proof(kim, QStringLiteral("kim"))},
+                         {QStringLiteral("pin"), kPin.toInt()}};
+        r = s.post(QStringLiteral("/api/hosts/") + kHost + QStringLiteral("/join"), body,
+                   QStringLiteral("kim"), QStringLiteral("192.0.2.40"));
+        CHECK_EQ(r.statusCode, 401);
+        CHECK(errorOf(r) == QStringLiteral("pin_invalid"));
+    }
+    r = s.join(kim, QStringLiteral("kim"), QStringLiteral("48 29"), QStringLiteral("192.0.2.40"));
+    CHECK_EQ(r.statusCode, 401);
+    r = s.join(kim, QStringLiteral("kim"), kPin + QStringLiteral(" "),
+               QStringLiteral("192.0.2.40"));
+    CHECK_EQ(r.statusCode, 401);
 
     // No PIN set: none is asked, whatever is typed.
     Server open;

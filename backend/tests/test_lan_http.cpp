@@ -191,6 +191,8 @@ void run_lan_http_tests()
     CHECK(!route("GET", "/api/admin/settings"));
     CHECK(!route("POST", "/api/admin/settings"));
     CHECK(!route("POST", "/api/admin/pin/generate"));
+    CHECK(!route("GET", "/api/admin/join-pin"));
+    CHECK(!route("POST", "/api/admin/join-pin/regenerate"));
     CHECK(!route("GET", "/api/app/manifest"));
     CHECK(!route("GET", "/api/app/web-manifest"));
     CHECK(!route("GET", "/api/auth/status"));
