@@ -12,7 +12,7 @@ Headline capabilities:
 - **Low-latency streaming** up to 4K HDR, 120+ FPS, with **H.264 / HEVC / AV1**, on NVENC · AMF · Quick Sync · VA-API · VideoToolbox, with a software stage when no GPU will encode.
 - **WebRTC transport** (DataChannels + RTP media tracks) with automatic WSS fallback — a five-step fallback chain guarantees a connection on almost any network.
 - **Opus audio** encoded on the host, decoded in the browser with an adaptive jitter buffer.
-- **Full input**: keyboard, mouse (pointer-lock), touch trackpad, Xbox/PS **gamepads** with rumble, **wheels, flight sticks and RC radios** — as an Xbox pad or sent to the game as themselves, force feedback included ([§4.9](04-Frontend.md#49-wheels-and-radios-as-themselves)) — bidirectional **clipboard**.
+- **Full input**: keyboard, mouse (pointer-lock), touch trackpad or native touch, Xbox/PS **gamepads** with rumble, **wheels, flight sticks and RC radios** — as an Xbox pad or sent to the game as themselves, force feedback included ([§4.9](04-Frontend.md#49-wheels-and-radios-as-themselves)) — bidirectional **clipboard**.
 - **Other hosts too** — Sunshine/Apollo, Wolf (Games-on-Whales) and MultiSeat, found on the LAN by mDNS or added by IP.
 - **Internet access** (opt-in consent): per-session UPnP media mapping for remote streams, plus the **remote entry link** — one outgoing connection to an introduction server, which is how the instance is reached from outside without publishing anything: no DNS record, no certificate in its name, no open web port.
 - **Video Enhancement**: GPU upscaling & sharpening in the browser, MoonlightWeb's own upscaler (MWSR) on WebGL2, or WebGPU in HDR and on iPhone.
