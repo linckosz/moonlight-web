@@ -1389,7 +1389,7 @@
         "pin": "PIN",
         "join": "Yayınına katıl",
         "startPinTitle": "Yayın başlatmak için PIN",
-        "startPinBody": "{{host}} üzerinde {{app}} başlatmak için bu MoonlightWeb'i yöneten kişinin verdiği PIN'i girin.",
+        "startPinBody": "{{host}} üzerinde {{app}} uygulamasını başlatmak için bu MoonlightWeb'i yöneten kişinin verdiği PIN'i girin.",
         "start": "Başlat",
         "pinRequired": "Yayın PIN'ini girin.",
         "pinAgain": "Yayın durdu: PIN'i yeniden isteniyor. Kartından yeniden başlatın.",
