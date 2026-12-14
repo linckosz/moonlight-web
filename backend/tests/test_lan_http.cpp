@@ -482,15 +482,15 @@ void run_lan_http_tests()
         CHECK_EQ(named, 8);
     }
 
-    SECTION("LanHttp — this machine's own host, on Windows, and no other (#42, SR 13/11)");
+    SECTION("LanHttp — this machine's own host, on Windows, Linux and macOS, and no other (#42)");
 
     {
         const QString nativeId = NativeHostBackend::hostUuid();
         const QString nativeType = NativeHostBackend::typeName();
-        const auto allowed = [&](const QString& id, const QString& type, bool windows) {
-            return hostAllowed(id, type, nativeId, nativeType, windows);
+        const auto allowed = [&](const QString& id, const QString& type, bool streams) {
+            return hostAllowed(id, type, nativeId, nativeType, streams);
         };
-        // This machine's own host, on Windows.
+        // This machine's own host, on a server that streams it.
         CHECK(allowed(nativeId, nativeType, true));
         // Sunshine, Apollo and Wolf, wherever they run.
         CHECK(!allowed(QStringLiteral("5A6B7C8D-0000-1111-2222-333344445555"),
@@ -503,16 +503,27 @@ void run_lan_http_tests()
         CHECK(!allowed(nativeId, QStringLiteral("sunshine"), true));
         CHECK(!allowed(nativeId, QString(), true));
         CHECK(!allowed(QStringLiteral("other-id"), nativeType, true));
-        // Linux and macOS: no host at all.
+        // A server that streams no host: none at all.
         CHECK(!allowed(nativeId, nativeType, false));
         // Nothing reaches nothing.
         CHECK(!allowed(QString(), nativeType, true));
         CHECK(!hostAllowed(QString(), QString(), QString(), QString(), true));
-#ifdef Q_OS_WIN
+        // This machine's own host is streamed to a listed TV wherever it is
+        // built, and held to the user's own desktop where the host offers that
+        // hold: on Windows only.
+#if defined(Q_OS_WIN)
         CHECK(kStreamsThisPc);
+        CHECK(kHoldsDesktop);
+#elif defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
+        CHECK(kStreamsThisPc);
+        CHECK(!kHoldsDesktop);
 #else
         CHECK(!kStreamsThisPc);
+        CHECK(!kHoldsDesktop);
 #endif
+        // Wherever it streams, this machine's own host is reached and no other.
+        CHECK(allowed(nativeId, nativeType, kStreamsThisPc) == kStreamsThisPc);
+        CHECK(!allowed(QStringLiteral("sun-local"), QStringLiteral("sunshine"), kStreamsThisPc));
     }
 
     SECTION("LanHttp — each route that names a host, end to end");
@@ -552,7 +563,7 @@ void run_lan_http_tests()
             const auto pathFor = [&pattern](const QString& id) {
                 return QString(pattern).replace(QLatin1Char('*'), id);
             };
-            // This machine's own host, on Windows: served.
+            // This machine's own host, on a server that streams it: served.
             CHECK(
                 gate(method, pathFor(nativeId), h, host, Key::Valid, false, check(true)).verdict ==
                 Verdict::Serve);
@@ -564,7 +575,7 @@ void run_lan_http_tests()
                 CHECK(g.verdict == Verdict::OtherHost);
                 CHECK(!g.counted);
             }
-            // Linux and macOS: not even this machine's own.
+            // A server that streams no host: not even this machine's own.
             CHECK(
                 gate(method, pathFor(nativeId), h, host, Key::Valid, false, check(false)).verdict ==
                 Verdict::OtherHost);
@@ -604,7 +615,7 @@ void run_lan_http_tests()
             entry(QStringLiteral("claims"), QStringLiteral("sunshine"), QStringLiteral("10.0.0.9"),
                   QStringLiteral("Claimer")),
         };
-        // On Windows: this machine's own entry, whole, and nothing of the others.
+        // A server that streams it: this machine's own entry, whole, and nothing of the others.
         const QJsonArray seen = hostsFor(all, nativeId, nativeType, true);
         CHECK_EQ(seen.size(), qsizetype(1));
         CHECK_EQ(seen.at(0).toObject().value("uuid").toString(), nativeId);
@@ -616,7 +627,7 @@ void run_lan_http_tests()
         const QJsonArray seenClaim = hostsFor(claiming, nativeId, nativeType, true);
         CHECK_EQ(seenClaim.size(), qsizetype(1));
         CHECK_EQ(seenClaim.at(0).toObject().value("name").toString(), QStringLiteral("This PC"));
-        // Linux and macOS: an empty list.
+        // A server that streams no host: an empty list.
         CHECK(hostsFor(all, nativeId, nativeType, false).isEmpty());
         // Nothing to filter: nothing.
         CHECK(hostsFor(QJsonArray{}, nativeId, nativeType, true).isEmpty());

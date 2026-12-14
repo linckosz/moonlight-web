@@ -35,6 +35,7 @@
 #include "../backend/IdentityManager.h"
 #include "../backend/streambackend/MediaDescriptor.h"
 #include "../server/AppSettings.h"
+#include "../server/LanHttp.h"
 #include "../LatencyFlag.h"
 
 extern "C" {
@@ -763,7 +764,9 @@ void StreamSession::onLaunchResult(bool ok, const BackendError& err, const Media
         nativeParams.minFrameHeight = m_MinFrameHeight;
         // Who is on the other end, for the administrator-window gate.
         nativeParams.viewerAdmin = m_ViewerAdmin;
-        nativeParams.defaultDesktopOnly = m_PlainHttp;
+        // A TV on plain HTTP: held to the user's own desktop where the host
+        // offers that hold (LanHttp::kHoldsDesktop), asked without it elsewhere.
+        nativeParams.defaultDesktopOnly = m_PlainHttp && LanHttp::kHoldsDesktop;
         // The "mute host audio" stream setting, honoured here as the GameStream
         // path honours it through localAudioPlayMode.
         nativeParams.muteHostAudio = m_Config.muteHostAudio;

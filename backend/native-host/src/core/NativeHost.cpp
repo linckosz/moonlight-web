@@ -100,10 +100,10 @@ std::unique_ptr<Session> NativeHost::createSession(const SessionConfig& config,
 {
     // A stream held to the user's own desktop (a TV on plain HTTP) is kept off
     // the lock screen by the session's lock state, which this module reads on
-    // Windows only (platform/windows/SessionLockWatch). Anywhere else it is
-    // refused rather than streamed with nothing to hold it; the server refuses
-    // it first (LanHttp::hostAllowed). Nor does it ever take the guests'
-    // shared feed, whose pictures it could not hold back.
+    // Windows only (platform/windows/SessionLockWatch). Elsewhere the server
+    // asks a TV's stream without that hold (LanHttp::kHoldsDesktop), so this
+    // refusal only answers a config that asks for it. Nor does a held stream
+    // ever take the guests' shared feed, whose pictures it could not hold back.
 #ifndef _WIN32
     if (config.defaultDesktopOnly) {
         error = "a stream held to the user's own desktop is offered on Windows only";

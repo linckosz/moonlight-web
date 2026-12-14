@@ -208,7 +208,8 @@ public:
     void setViewerAdmin(bool admin) { m_ViewerAdmin = admin; }
     /// A TV on plain HTTP (issue #42): a webrtc-media stream only, its input
     /// on that stream's data channel only (no WebSocket fallback), and on the
-    /// user's own desktop only (SessionConfig::defaultDesktopOnly). Its policy
+    /// user's own desktop only where the host offers it (LanHttp::kHoldsDesktop,
+    /// SessionConfig::defaultDesktopOnly). Its policy
     /// carries the rest (InputMsg::Policy::plainHttp). Before start().
     void setPlainHttp(bool on) { m_PlainHttp = on; }
 

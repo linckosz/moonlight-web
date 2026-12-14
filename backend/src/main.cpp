@@ -5219,7 +5219,7 @@ int main(int argc, char* argv[])
             } else if (!LanHttp::hostAllowed(
                            host->uuid, host->backendType, NativeHostBackend::hostUuid(),
                            NativeHostBackend::typeName(), LanHttp::kStreamsThisPc)) {
-                // This machine's own host, on Windows, and no other: the gate
+                // This machine's own host, and no other: the gate
                 // already said so (HttpServer::serveLanHttp), and it is said
                 // again where the stream starts.
                 refusal = QStringLiteral("plain_http_this_pc_only");
@@ -10730,7 +10730,7 @@ int main(int argc, char* argv[])
             [ports]() { return ports ? ports->gatewayAddress() : QString(); });
     }
     // And the one host it reaches, by every route that names one: this
-    // machine's own, on Windows (LanHttp::hostAllowed, security review 13/11).
+    // machine's own (LanHttp::hostAllowed, security review 13/11).
     server.setLanHttpHostCheck([&computerManager](const QString& id) {
         const NvComputer* host = computerManager.getHost(id);
         return host &&

@@ -95,13 +95,23 @@ bool originAllowed(const QString& origin, const QString& validatedHost);
 /// (any path outside /api/) are read with GET or HEAD.
 bool route(const QString& method, const QString& path);
 
-/// Whether this server lets a device on plain HTTP stream at all: on Windows,
-/// where this machine's own host holds such a stream to the user's unlocked
-/// desktop (native-host core/DesktopGate.h). Elsewhere it reaches no host.
-#ifdef Q_OS_WIN
+/// Whether this server lets a device on plain HTTP stream at all: wherever
+/// this machine's own host is built (Windows, Linux, macOS). Elsewhere it
+/// reaches no host.
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
 inline constexpr bool kStreamsThisPc = true;
 #else
 inline constexpr bool kStreamsThisPc = false;
+#endif
+
+/// Whether such a stream is held to the user's own unlocked desktop
+/// (SessionConfig::defaultDesktopOnly, native-host core/DesktopGate.h): on
+/// Windows, the one platform whose host offers that hold. Elsewhere the
+/// stream is asked without it, which the host would otherwise refuse.
+#ifdef Q_OS_WIN
+inline constexpr bool kHoldsDesktop = true;
+#else
+inline constexpr bool kHoldsDesktop = false;
 #endif
 
 /// Whether @p path names a host, "/api/hosts/<id>" and below; @p id gets its
