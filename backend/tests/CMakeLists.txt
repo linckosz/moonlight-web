@@ -33,6 +33,12 @@ if(WIN32)
     set(OPENSSL_INCLUDE_DIR  "${_ssl}/include/x64" CACHE PATH "" FORCE)
     set(OPENSSL_SSL_LIBRARY    "${_ssl}/lib/x64/libssl.lib"    CACHE FILEPATH "" FORCE)
     set(OPENSSL_CRYPTO_LIBRARY "${_ssl}/lib/x64/libcrypto.lib" CACHE FILEPATH "" FORCE)
+    # FindOpenSSL sets the two variables above from its own search, kept in
+    # the cache: pinned to the same import libraries, as the server does.
+    foreach(_cfg RELEASE DEBUG)
+        set(LIB_EAY_${_cfg} "${OPENSSL_CRYPTO_LIBRARY}" CACHE FILEPATH "" FORCE)
+        set(SSL_EAY_${_cfg} "${OPENSSL_SSL_LIBRARY}" CACHE FILEPATH "" FORCE)
+    endforeach()
 elseif(APPLE)
     foreach(_brew /opt/homebrew/opt/openssl@3 /usr/local/opt/openssl@3)
         if(EXISTS "${_brew}")

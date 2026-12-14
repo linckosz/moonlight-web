@@ -111,10 +111,9 @@ if(WIN32)
         set(OPENSSL_INCLUDE_DIR  "${_mw_ssl}/include/${_mw_ssl_arch}" CACHE PATH "" FORCE)
         set(OPENSSL_SSL_LIBRARY    "${_mw_ssl}/lib/${_mw_ssl_arch}/libssl.lib"    CACHE FILEPATH "" FORCE)
         set(OPENSSL_CRYPTO_LIBRARY "${_mw_ssl}/lib/${_mw_ssl_arch}/libcrypto.lib" CACHE FILEPATH "" FORCE)
-        # Under MSVC, FindOpenSSL searches OPENSSL_ROOT_DIR/lib for its own
-        # names (libcrypto64MD...) and then overwrites the two variables above
-        # with what it found — the x64 import library, whatever the target.
-        # Its search results are cache entries: pinning them pins the answer.
+        # Under MSVC, FindOpenSSL runs its own search and sets the two variables
+        # above from what it found. Its search results are cache entries:
+        # pinning them to the import libraries above pins the answer.
         foreach(_cfg RELEASE DEBUG)
             set(LIB_EAY_${_cfg} "${OPENSSL_CRYPTO_LIBRARY}" CACHE FILEPATH "" FORCE)
             set(SSL_EAY_${_cfg} "${OPENSSL_SSL_LIBRARY}" CACHE FILEPATH "" FORCE)
