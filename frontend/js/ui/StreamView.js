@@ -2100,6 +2100,10 @@ export class StreamView {
         /** @type {(() => void) | null} */
         this._fsBarOutStop = null;
         this._fsBarWired = false;
+        // A mouse over the brought-down header holds it (_watchFsBarMouse).
+        /** @type {HTMLElement | null} */
+        this._fsBarMouseHeader = null;
+        this._fsBarMouseIn = false;
         // Out of fullscreen too, the handle and not the header by default
         // (#83, StreamViewFullscreen._syncWinBar), and whether the handle's
         // last press was a slide, not a tap.

@@ -128,6 +128,35 @@ describe('the CSS-fullscreen way back to the header', () => {
         expect(v._fsBarShown()).toBe(false);
     });
 
+    /** @param {string} type @param {string} pointerType */
+    const pointer = (type, pointerType) => Object.assign(new Event(type), { pointerType });
+
+    it('keeps the header while the mouse is over it, and puts it away 4 s after it leaves', () => {
+        vi.useFakeTimers();
+        const v = view();
+        v._enterCssFallbackFullscreen();
+        v._showFsBar();
+        const header = v._rootEl.querySelector('.stream-header');
+        header.dispatchEvent(pointer('pointerenter', 'mouse'));
+        vi.advanceTimersByTime(9000);
+        expect(v._fsBarShown()).toBe(true);
+        header.dispatchEvent(pointer('pointerleave', 'mouse'));
+        vi.advanceTimersByTime(3000);
+        expect(v._fsBarShown()).toBe(true);
+        vi.advanceTimersByTime(1100);
+        expect(v._fsBarShown()).toBe(false);
+    });
+
+    it('lets a finger on the header hold nothing', () => {
+        vi.useFakeTimers();
+        const v = view();
+        v._enterCssFallbackFullscreen();
+        v._showFsBar();
+        v._rootEl.querySelector('.stream-header').dispatchEvent(pointer('pointerenter', 'touch'));
+        vi.advanceTimersByTime(4100);
+        expect(v._fsBarShown()).toBe(false);
+    });
+
     it('lets the header go when fullscreen ends', () => {
         const v = view();
         v._updateMobileFsButtonVisibility = () => {};

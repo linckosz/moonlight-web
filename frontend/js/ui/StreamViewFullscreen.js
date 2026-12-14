@@ -956,8 +956,30 @@ export class StreamViewFullscreen {
         this._endFsBarSlideOut();
         // It slides down from above the picture (stream.css `stream-fs-bar-in`).
         this._rootEl.classList.add('stream-fs-bar');
+        this._watchFsBarMouse();
         this._updateGamingOverlay();
         this._armFsBarTimer();
+    }
+
+    /**
+     * Whether a mouse is over the header, as its own pointer events say: a
+     * finger's tap leaves no hover behind to hold it. Wired once per header.
+     * @this {StreamViewInstance}
+     */
+    _watchFsBarMouse() {
+        const header = this._rootEl && this._rootEl.querySelector('.stream-header');
+        if (!header || header === this._fsBarMouseHeader) return;
+        this._fsBarMouseHeader = header;
+        this._fsBarMouseIn = false;
+        header.addEventListener('pointerenter', (e) => {
+            if (e.pointerType === 'mouse') this._fsBarMouseIn = true;
+        });
+        header.addEventListener('pointerleave', (e) => {
+            if (e.pointerType !== 'mouse') return;
+            this._fsBarMouseIn = false;
+            // A whole countdown again from where the mouse left it.
+            if (this._fsBarShown()) this._armFsBarTimer();
+        });
     }
 
     /**
@@ -976,11 +998,12 @@ export class StreamViewFullscreen {
     }
 
     /**
-     * The header must stay: the keyboard is up, or a menu of it is open.
+     * The header must stay: the keyboard is up, a menu of it is open, or the
+     * mouse is over it.
      * @this {StreamViewInstance}
      */
     _fsBarHeld() {
-        if (this._kbdVisible) return true;
+        if (this._kbdVisible || this._fsBarMouseIn) return true;
         const header = this._rootEl && this._rootEl.querySelector('.stream-header');
         return !!(header && header.querySelector('[aria-expanded="true"]'));
     }
