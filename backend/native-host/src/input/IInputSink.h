@@ -167,6 +167,12 @@ public:
     /// page keeps its fingers as the mouse. A sink that says false ignores
     /// touch events. Serialised against inject() like the setters.
     virtual bool takesTouch() { return false; }
+
+    /// How many screens the desktop around the captured display has, as the
+    /// display server lays them out; 0 when nobody could say. A sink whose
+    /// touch screen the desktop ties to one monitor takes touch only at
+    /// exactly 1 (UinputInput). Serialised against inject() like the setters.
+    virtual void setScreenCount(int count) { (void)count; }
 };
 
 } // namespace mw::native::input

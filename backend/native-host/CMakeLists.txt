@@ -583,6 +583,7 @@ if(MW_BUILD_TESTS)
         tests/test_touch_track.cpp
         tests/test_win_touch.cpp
         tests/test_uinput_pen.cpp
+        tests/test_uinput_touch.cpp
         tests/test_natural_scroll.cpp
         tests/test_xkb_text_map.cpp
         tests/test_absolute_map.cpp

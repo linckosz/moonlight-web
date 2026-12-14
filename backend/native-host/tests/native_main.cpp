@@ -42,6 +42,7 @@ void run_win_pen_tests();
 void run_touch_track_tests();
 void run_win_touch_tests();
 void run_uinput_pen_tests();
+void run_uinput_touch_tests();
 void run_natural_scroll_tests();
 void run_xkb_text_map_tests();
 void run_absolute_map_tests();
@@ -260,6 +261,7 @@ int main(int argc, char** argv)
     RUN(touch_track);
     RUN(win_touch);
     RUN(uinput_pen);
+    RUN(uinput_touch);
     RUN(natural_scroll);
     RUN(xkb_text_map);
     RUN(absolute_map);
