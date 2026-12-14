@@ -59,8 +59,23 @@ describe('launchAppKeepingLine and a line that fails under it', () => {
         expect(launch).toHaveBeenCalledTimes(2);
         // The same launch, made again from its start: whatever it signs or asks
         // first is asked again, nothing of the first one is replayed.
-        expect(launch.mock.calls[1]).toEqual(['host', 1, { video_codec: 'hevc' }]);
+        expect(launch.mock.calls[1]).toEqual(['host', 1, { video_codec: 'hevc' }, {}]);
         expect(line.ready).toHaveBeenCalledTimes(1);
+    });
+
+    // The stream join PIN typed, and what goes with this one request only: the
+    // same on the request asked once more.
+    it('asks once more with what went with the launch', async () => {
+        const launch = vi
+            .spyOn(BackendClient, 'launchApp')
+            .mockImplementationOnce(async () => {
+                throw notCarried('/api/hosts/host/start');
+            })
+            .mockImplementationOnce(async () => ({ status: 'streaming' }));
+
+        await BackendClient.launchAppKeepingLine('host', 1, {}, { pin: '0000' });
+
+        expect(launch.mock.calls.map((c) => c[3])).toEqual([{ pin: '0000' }, { pin: '0000' }]);
     });
 
     // SR, E1: the line dropped and came back during the launch, then the host
@@ -167,6 +182,35 @@ describe('launchAppKeepingLine and the launch challenges', () => {
     afterEach(() => {
         vi.restoreAllMocks();
         BackendClient._quitTickets.clear();
+    });
+
+    // The stream join PIN goes on both starts, in their bodies only: never
+    // in what is signed, never on the console (the line's own warning included).
+    it('carries the PIN on the launch made again, and nowhere else', async () => {
+        const lines = [];
+        for (const level of ['log', 'info', 'warn', 'error', 'debug'])
+            vi.spyOn(console, level).mockImplementation((...a) => lines.push(a));
+        host({
+            'launch-proof': [challenge('N1'), challenge('N2')],
+            start: [
+                () => {
+                    throw notCarried('/api/hosts/host/start');
+                },
+                { status: 'streaming' },
+            ],
+        });
+        const pin = '8642';
+
+        await BackendClient.launchAppKeepingLine('host', 1, { video_codec: 'hevc' }, { pin });
+
+        expect(sent('start').map((p) => p.body.pin)).toEqual([pin, pin]);
+        expect(sent('launch-proof').some((p) => JSON.stringify(p.body).includes(pin))).toBe(false);
+        const signs = pairing.signLaunchProof.mock.calls;
+        expect(signs).toHaveLength(2);
+        for (const c of signs) expect(JSON.stringify(c)).not.toContain(pin);
+        expect(lines.length).toBeGreaterThan(0); // the line's warning was said
+        const said = lines.map((a) => a.map((x) => String(x?.stack || x)).join(' ')).join('\n');
+        expect(said).not.toContain(pin);
     });
 
     it('signs the launch made again over a new challenge: two challenges, two signatures', async () => {

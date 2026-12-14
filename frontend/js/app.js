@@ -191,7 +191,12 @@ import * as iosAudioUnlock from './audio/iosAudioUnlock.js';
 import { init as i18nInit, applyDOM, t } from './i18n/i18n.js';
 import { escapeHtml } from './util/escapeHtml.js';
 import { showMultiSessionJoinDialog } from './ui/MultiSessionJoinDialog.js';
-import { joinedEndToast } from './ui/MultiSessionText.js';
+import {
+    joinedEndToast,
+    joinErrorText,
+    isStartPinAnswer,
+    isStartPinRequired,
+} from './ui/MultiSessionText.js';
 import { seatTokenOf } from './util/JoinedSeat.js';
 import { micRequested, micSupported } from './audio/MicUplink.js';
 import {
@@ -349,6 +354,13 @@ const hostAnswered = (err, direct) =>
 // The server's word for a host that did not show the certificate of its pairing.
 const CERTIFICATE_CHANGED = 'certificate_changed';
 const isCertificateChanged = (err) => err?.responseBody?.code === CERTIFICATE_CHANGED;
+
+// A stream the page starts again on its own, refused for the stream join PIN
+// (multi_session_enabled): the stream ends, and its card starts it with the PIN.
+const PIN_ASKED = 'pin_asked';
+// The person closed the window that asked the stream join PIN of their launch.
+const START_CANCELLED = 'start_cancelled';
+const isStartCancelled = (err) => err?.message === START_CANCELLED && err.startCancelled === true;
 
 /**
  * A guest's stream across its relaunches (MoonlightApp._runGuestLeg): an
@@ -3388,10 +3400,12 @@ export const MoonlightApp = {
         try {
             // Asked once more if the line to the machine drops under it
             // (launchAppKeepingLine): the second press the person would make.
-            const result = await BackendClient.launchAppKeepingLine(
-                host.uuid,
-                app.id,
+            // With the stream join PIN when the server asks it (_startWithPin).
+            const result = await this._startWithPin(
+                host,
+                app,
                 streamingSettings,
+                !!codecOverride || !!(opts && opts.autoCeilingRetried),
             );
             // Log only safe fields — never log the full response as it may contain
             // internal IP info (e.g. sessionUrl exposes Sunshine's LAN address).
@@ -3475,6 +3489,18 @@ export const MoonlightApp = {
                 this.transition('app_list');
             }
         } catch (err) {
+            // The window that asked the stream join PIN was closed: the launch
+            // simply ends, nothing went wrong.
+            if (isStartCancelled(err)) {
+                console.log('[MW] Launch cancelled at the stream join PIN');
+                iosAudioUnlock.release();
+                if (this.hostListView) {
+                    this.hostListView.clearLaunching();
+                    this.hostListView.start();
+                }
+                this.transition('app_list');
+                return;
+            }
             console.error('[MW] Launch failed:', err);
             if (this._retryBelowAutoCeiling(err, host, app, codecOverride, opts)) return;
             // Launch failed before the audio pipeline could take over the iOS
@@ -3562,9 +3588,115 @@ export const MoonlightApp = {
                       : err && err.message === 'not_your_stream'
                         ? t('multiSession.notYourStream')
                         : err.message || t('launch.failed');
-            Toast.error(msg);
+            // The stream join PIN: a start this page made again on its own
+            // says the stream stopped (its card asks the PIN); a click's start
+            // held back for too many tries says for how long.
+            let pinWords = '';
+            if (isStartPinAnswer(err)) {
+                pinWords =
+                    codecOverride || (opts && opts.autoCeilingRetried)
+                        ? t('multiSession.pinAgain')
+                        : joinErrorText(err).text;
+            }
+            Toast.error(pinWords || msg);
             this.transition('app_list');
         }
+    },
+
+    /**
+     * The /start of launchApp, with the stream join PIN when the server asks
+     * for it (multi_session_enabled, issue #68). A launch from a click that is
+     * answered 401 pin_required opens the PIN window (_askStartPin), and the
+     * same start goes again with the four digits typed. A start this page
+     * makes again on its own (@p again: another codec or HDR, a rung lower)
+     * says it is the same stream and never opens the window: a refusal is
+     * thrown as any other.
+     * @param {object} host
+     * @param {object} app
+     * @param {object} streamingSettings
+     * @param {boolean} again
+     * @returns {Promise<any>} the server's answer; rejects with what it
+     *   refused, or START_CANCELLED when the PIN window was closed
+     */
+    async _startWithPin(host, app, streamingSettings, again) {
+        const seq = (this._startSeq = (this._startSeq || 0) + 1);
+        try {
+            return await BackendClient.launchAppKeepingLine(
+                host.uuid,
+                app.id,
+                streamingSettings,
+                again ? { sameStream: true } : {},
+            );
+        } catch (err) {
+            // Only this page's launch in flight, from a click, asked for the
+            // PIN it did not send.
+            if (
+                again ||
+                !isStartPinRequired(err) ||
+                seq !== this._startSeq ||
+                this._startupAborted ||
+                this.state !== 'launching'
+            )
+                throw err;
+            return this._askStartPin(host, app, streamingSettings);
+        }
+    },
+
+    /**
+     * The PIN window of a launch the server asked the stream join PIN of. Its
+     * Start sends the same start again with the PIN; a wrong PIN or too many
+     * tries are said in the window, which stays; anything else closes it and
+     * goes the way of any refused launch.
+     * @returns {Promise<any>} as _startWithPin
+     */
+    _askStartPin(host, app, streamingSettings) {
+        return new Promise((resolve, reject) => {
+            /** @type {{close: () => void}|null} */
+            let win = null;
+            const cancelled = () => {
+                const e = /** @type {any} */ (new Error(START_CANCELLED));
+                e.startCancelled = true;
+                return e;
+            };
+            win = showMultiSessionJoinDialog({
+                purpose: 'start',
+                hostName: host.displayName || host.name || '',
+                theirApp: app.name || '',
+                pinRequired: true,
+                onJoin: async (pin) => {
+                    // The launch was stopped while the window was open: it
+                    // ends here, and nothing is sent.
+                    if (this._startupAborted || this.state !== 'launching') {
+                        if (win) win.close();
+                        reject(cancelled());
+                        return;
+                    }
+                    // This click is the last gesture before the stream, as the
+                    // launch click was: the sound and the fullscreen are taken
+                    // now, before anything is awaited.
+                    iosAudioUnlock.prepareForLaunch(48000);
+                    this._enterLaunchFullscreen();
+                    let result;
+                    try {
+                        result = await BackendClient.launchAppKeepingLine(
+                            host.uuid,
+                            app.id,
+                            streamingSettings,
+                            { pin },
+                        );
+                    } catch (err) {
+                        // Said in the window, which stays open.
+                        if (isStartPinAnswer(err) && !this._startupAborted) throw err;
+                        if (win) win.close();
+                        reject(err);
+                        return;
+                    }
+                    if (win) win.close();
+                    resolve(result);
+                },
+                onCancel: () => reject(cancelled()),
+            });
+        });
     },
 
     /**
@@ -5327,6 +5459,16 @@ export const MoonlightApp = {
             return;
         }
 
+        // The stream join PIN is asked again (multi_session_enabled): no other
+        // transport gets past it, and no window opens without a click. The
+        // stream ends; its card starts it with the PIN.
+        if (reason === PIN_ASKED) {
+            console.warn('[MW] The stream join PIN is asked again — ending the stream');
+            Toast.error(t('multiSession.pinAgain'));
+            this._endAfterFailedLaunch();
+            return;
+        }
+
         // The launch itself never returned a session (timeout, 502, Sunshine
         // refusal). Nothing was tried at the transport level — no offer, no ICE
         // — so walking down the chain would spend the remaining transports on a
@@ -5860,6 +6002,9 @@ export const MoonlightApp = {
             // Refused for this browser's key: the launch ends, as a refused
             // binding does, and a PIN mends it.
             if (isLaunchKeyRefusal(err)) return KEY_REFUSED;
+            // The stream join PIN is asked again: no window here, the stream
+            // ends and its card asks it.
+            if (isStartPinAnswer(err)) return PIN_ASKED;
             // The host never gave us a session — a timeout, a 502, a Sunshine
             // refusal. That is a verdict on the HOST, not on this transport, so
             // it must not be charged to the chain (see _onTransportFailed).
@@ -6013,6 +6158,12 @@ export const MoonlightApp = {
             this._standbyLaunching = false;
             if (isCertificateChanged(err)) return this._onTransportFailed(CERTIFICATE_CHANGED);
             if (isLaunchKeyRefusal(err)) return this._onTransportFailed(KEY_REFUSED);
+            // The stream join PIN: the live stream stays as it is. A legacy
+            // relaunch would end it only to be refused the same way.
+            if (isStartPinAnswer(err)) {
+                console.warn('[MW] Standby refused for the stream join PIN — the stream stays');
+                return;
+            }
             if (feedSwitch) {
                 console.warn('[MW] Feed switch: the standby launch failed — the stream stays', err);
                 return;

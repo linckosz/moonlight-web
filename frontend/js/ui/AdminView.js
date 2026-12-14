@@ -52,6 +52,18 @@ function internetInfoLine(root, test) {
 import { titleVersionHtml } from './titleVersion.js';
 import { linkReach, linkReachWarns, LINK_REACH_TEXT } from '../util/LinkReach.js';
 
+/**
+ * The server's stream join PIN answer, {enabled, pin}, as the admin block
+ * shows it: the code only while it is asked; null for anything else.
+ * @param {any} answer
+ * @returns {{enabled: boolean, pin: string}|null}
+ */
+function joinPinState(answer) {
+    if (!answer || typeof answer.enabled !== 'boolean') return null;
+    const pin = answer.enabled && typeof answer.pin === 'string' ? answer.pin : '';
+    return { enabled: answer.enabled, pin };
+}
+
 export class AdminView {
     // Backend statusJson "phase" values that mean activation is still running.
     static IN_PROGRESS_PHASES = [
@@ -191,6 +203,9 @@ export class AdminView {
         // Auth / PIN state (default "------" = no valid PIN, 6 digits)
         this._pin = '------';
         this._pinConsumed = false; // true when PIN was used by remote client
+        // The stream join PIN (multi_session_enabled) as the server shows it,
+        // {enabled, pin}; null: the server shows none here, and no block.
+        this._joinPin = null;
         this._activeSessions = 0;
         this._sessions = [];
         this._sessionsRendered = ''; // signature of the rows currently on screen
@@ -286,6 +301,7 @@ export class AdminView {
             return;
         }
         await this._loadState();
+        await this._loadJoinPin();
         await this._loadStreamingState();
         await this._loadHostApps();
         await this._loadInternetState();
@@ -513,6 +529,123 @@ export class AdminView {
             }
         } catch (err) {
             console.warn('[Admin] Failed to load auth status:', err);
+        }
+    }
+
+    /**
+     * The stream join PIN (multi_session_enabled), as the server shows it to
+     * this machine's administrator. Anything but that answer (404 where there
+     * is none to show, 403, an error): no block, and nothing said.
+     */
+    async _loadJoinPin() {
+        try {
+            this._joinPin = joinPinState(await BackendClient.getJoinPin());
+        } catch (_) {
+            this._joinPin = null;
+        }
+    }
+
+    /** The stream join PIN's block, or '' when the server shows none. */
+    _renderJoinPin() {
+        const jp = this._joinPin;
+        if (!jp) return '';
+        return `
+                    <div class="settings-section" id="admin-join-pin">
+                        <h3 class="settings-section-title">${this.esc(t('admin.joinPinTitle'))}</h3>
+                        <div class="settings-field u-pt-0">
+                            <p class="setting-desc">${this.esc(t('admin.joinPinDesc'))}</p>
+                            <label class="settings-checkbox-label">
+                                <input type="checkbox" id="chk-join-pin"
+                                       ${jp.enabled ? 'checked' : ''} />
+                                <span class="settings-checkbox-text">${this.esc(t('admin.joinPinAsk'))}</span>
+                            </label>
+                            ${
+                                jp.enabled
+                                    ? `
+                            <div class="pin-display-area">
+                                <span class="pin-display" id="admin-join-pin-code">${this.esc(jp.pin)}</span>
+                                <button class="btn btn-secondary" id="btn-join-pin-regenerate">
+                                    ${this.esc(t('admin.joinPinRegenerate'))}
+                                </button>
+                                <button class="btn btn-secondary" id="btn-join-pin-copy">
+                                    ${this.esc(t('common.copy'))}
+                                </button>
+                            </div>`
+                                    : ''
+                            }
+                            <p class="settings-hint">${this.esc(t('admin.joinPinHint'))}</p>
+                        </div>
+                    </div>`;
+    }
+
+    /** The block painted again from @p answer, the server's {enabled, pin}. */
+    _repaintJoinPin(answer) {
+        this._joinPin = joinPinState(answer);
+        const block = this.container.querySelector('#admin-join-pin');
+        if (!block) return;
+        const tmp = document.createElement('div');
+        tmp.innerHTML = this._renderJoinPin();
+        const fresh = tmp.firstElementChild;
+        if (fresh) block.replaceWith(fresh);
+        else block.remove();
+        this._bindJoinPin();
+    }
+
+    /** The stream join PIN block's switch and buttons. */
+    _bindJoinPin() {
+        const chk = this.container.querySelector('#chk-join-pin');
+        if (chk) {
+            chk.addEventListener('change', async () => {
+                const want = chk.checked;
+                chk.disabled = true;
+                try {
+                    this._repaintJoinPin(await BackendClient.setJoinPinEnabled(want));
+                } catch (err) {
+                    console.warn('[Admin] Stream join PIN not changed:', err && err.message);
+                    chk.checked = !want;
+                    chk.disabled = false;
+                    Toast.error(t('admin.joinPinNotSaved'));
+                }
+            });
+        }
+        const regen = this.container.querySelector('#btn-join-pin-regenerate');
+        if (regen) {
+            regen.addEventListener('click', async () => {
+                regen.disabled = true;
+                try {
+                    this._repaintJoinPin(await BackendClient.regenerateJoinPin());
+                } catch (err) {
+                    console.warn('[Admin] Stream join PIN not regenerated:', err && err.message);
+                    regen.disabled = false;
+                    Toast.error(t('admin.joinPinNotSaved'));
+                }
+            });
+        }
+        const copy = this.container.querySelector('#btn-join-pin-copy');
+        if (copy) {
+            copy.addEventListener('click', async () => {
+                const code = this._joinPin && this._joinPin.pin;
+                if (!code) return;
+                try {
+                    await navigator.clipboard.writeText(code);
+                    Toast.success(t('admin.pinCopied'));
+                    copy.textContent = t('common.copied');
+                    setTimeout(() => {
+                        copy.textContent = t('common.copy');
+                    }, 2000);
+                } catch (err) {
+                    console.warn('[Admin] Clipboard write failed:', err && err.message);
+                    const shown = this.container.querySelector('#admin-join-pin-code');
+                    if (shown) {
+                        const range = document.createRange();
+                        range.selectNodeContents(shown);
+                        const sel = window.getSelection();
+                        sel.removeAllRanges();
+                        sel.addRange(range);
+                        Toast.info(t('admin.pinSelected'));
+                    }
+                }
+            });
         }
     }
 
@@ -1264,6 +1397,9 @@ export class AdminView {
                 `
                         : ''
                 }
+
+                <!-- Stream join PIN (multi_session_enabled), as the server shows it -->
+                ${this._renderJoinPin()}
 
                 <!-- Certificate Authentication (localhost only) -->
                 ${
@@ -2314,6 +2450,7 @@ export class AdminView {
         }
 
         this._bindRememberMeRisk();
+        this._bindJoinPin();
 
         // Generate PIN button (does NOT revoke existing sessions)
         const regenBtn = this.container.querySelector('#btn-regenerate-pin');

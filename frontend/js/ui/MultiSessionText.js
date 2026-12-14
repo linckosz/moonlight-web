@@ -51,6 +51,8 @@ export function joinErrorText(err) {
                 lockoutSeconds: 0,
             };
         }
+        case 'pin_required':
+            return { text: t('multiSession.pinRequired'), lockoutSeconds: 0 };
         case 'rate_limited':
             return {
                 text: t('multiSession.tooManyTries', { s: lockout || 30 }),
@@ -69,6 +71,28 @@ export function joinErrorText(err) {
         default:
             return { text: (err && err.message) || t('launch.failed'), lockoutSeconds: 0 };
     }
+}
+
+/**
+ * Whether a refused /start is the server asking for its stream join PIN, or
+ * refusing the one sent: 401 pin_required or pin_invalid, 429 rate_limited.
+ * @param {any} err a BackendError
+ * @returns {boolean}
+ */
+export function isStartPinAnswer(err) {
+    const code = err && err.responseBody && err.responseBody.error;
+    if (!err) return false;
+    if (err.statusCode === 401) return code === 'pin_required' || code === 'pin_invalid';
+    return err.statusCode === 429 && code === 'rate_limited';
+}
+
+/**
+ * Whether a refused /start asks for the stream join PIN, none having been sent.
+ * @param {any} err a BackendError
+ * @returns {boolean}
+ */
+export function isStartPinRequired(err) {
+    return !!err && err.statusCode === 401 && err.responseBody?.error === 'pin_required';
 }
 
 /**

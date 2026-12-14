@@ -604,7 +604,18 @@ export class BackendClient {
         return bodies.length ? bodies : [{}];
     }
 
-    static async launchApp(hostId, appId, streamingSettings = {}) {
+    /**
+     * POST /start. @p extra is what goes with this one request only, never
+     * with the settings a stream keeps: `pin`, the stream join PIN the
+     * person just typed (four digits), and `sameStream`, a start this page
+     * makes again on its own for the stream it had (the server lets it go
+     * on the pass the PIN left).
+     * @param {string} hostId
+     * @param {number} appId
+     * @param {object} [streamingSettings]
+     * @param {{pin?: string, sameStream?: boolean}} [extra]
+     */
+    static async launchApp(hostId, appId, streamingSettings = {}, extra = {}) {
         const body = {
             appId,
             client_uniqueid: this.clientUniqueId(),
@@ -632,6 +643,8 @@ export class BackendClient {
             mwsr_map: mwsrMapWanted(),
             ...streamingSettings,
         };
+        if (extra && typeof extra.pin === 'string' && extra.pin) body.pin = extra.pin;
+        if (extra && extra.sameStream === true) body.same_stream = true;
         const proof = await this._launchProof(hostId, startProofFields(hostId, body));
         if (proof) body.launch_proof = proof;
         const result = await this.post(
@@ -785,11 +798,11 @@ export class BackendClient {
      * launchApp is made again from its start, so nothing of the first launch
      * is replayed.
      */
-    static async launchAppKeepingLine(hostId, appId, streamingSettings = {}) {
+    static async launchAppKeepingLine(hostId, appId, streamingSettings = {}, extra = {}) {
         const launchPaths = `/api/hosts/${hostId}/`;
         const before = notCarriedSoFar('POST', launchPaths);
         try {
-            return await this.launchApp(hostId, appId, streamingSettings);
+            return await this.launchApp(hostId, appId, streamingSettings, extra);
         } catch (e) {
             const notCarried =
                 e?.statusCode === 502 && notCarriedSoFar('POST', launchPaths) > before;
@@ -798,7 +811,7 @@ export class BackendClient {
                 '[MW] The line dropped under the launch — asking once more on the new one',
             );
             await lineReady();
-            return this.launchApp(hostId, appId, streamingSettings);
+            return this.launchApp(hostId, appId, streamingSettings, extra);
         }
     }
 
@@ -1256,6 +1269,26 @@ export class BackendClient {
     }
     static async clearPin() {
         return this.post('/api/admin/pin/clear');
+    }
+    /**
+     * The stream join PIN, for this machine's administrator: {enabled, pin},
+     * the code only while it is asked. 404 where the server has none to show,
+     * 403 for anyone else.
+     * @returns {Promise<{enabled: boolean, pin?: string}>}
+     */
+    static async getJoinPin() {
+        return this.get('/api/admin/join-pin');
+    }
+    /**
+     * Ask for the stream join PIN, or stop asking for it. Answers as getJoinPin.
+     * @param {boolean} on
+     */
+    static async setJoinPinEnabled(on) {
+        return this.post('/api/admin/join-pin', { enabled: on === true });
+    }
+    /** A new stream join PIN. Answers as getJoinPin. */
+    static async regenerateJoinPin() {
+        return this.post('/api/admin/join-pin/regenerate', {});
     }
     static async getAuthStatus() {
         const status = await this.get('/api/auth/status');

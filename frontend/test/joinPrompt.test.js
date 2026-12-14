@@ -43,3 +43,19 @@ describe('the join window a start opens', () => {
         expect(offeredFor({ owner: 'LAPTOP-SAM', app_id: 7 })).toBe(true);
     });
 });
+
+describe('what a join refused for the stream join PIN says', () => {
+    it('asks for the PIN in words, never with the server code', async () => {
+        const { joinErrorText } = await import('../js/ui/MultiSessionText.js');
+        const { t } = await import('../js/i18n/i18n.js');
+        const err = Object.assign(new Error('pin_required'), {
+            statusCode: 401,
+            responseBody: { error: 'pin_required' },
+        });
+        expect(joinErrorText(err)).toEqual({
+            text: t('multiSession.pinRequired'),
+            lockoutSeconds: 0,
+        });
+        expect(joinErrorText(err).text).not.toBe('pin_required');
+    });
+});

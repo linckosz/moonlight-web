@@ -21,9 +21,13 @@
  * stream is ended from here: Join or Cancel. Where the server asks for its
  * stream join PIN, its four digits first.
  *
+ * The same window asks the stream join PIN of a stream this device starts
+ * itself (purpose 'start'): which app on which host, the four digits, Start.
+ *
  * What the server refused is said in the window itself (MultiSessionText),
  * and a window held back for too many tries stays shut until it opens again.
- * The PIN only ever leaves through onJoin; nothing here keeps it.
+ * The PIN only ever leaves through onJoin; nothing here keeps it: the field is
+ * emptied when the window closes, and its markup goes with it.
  */
 
 import { t } from '../i18n/i18n.js';
@@ -33,10 +37,13 @@ const DIGITS = 4;
 
 /**
  * @param {object} o
+ * @param {'join'|'start'} [o.purpose] 'start': the PIN of a stream this device
+ *   starts (always asked, ownerName and joinOffered unread, a refused PIN
+ *   empties the field); 'join' by default
  * @param {string} o.hostName     the host in use
- * @param {string} o.ownerName    the machine streaming it
- * @param {string} o.theirApp     what they stream
- * @param {boolean} o.pinRequired the server asks whoever joins for its PIN
+ * @param {string} [o.ownerName]  the machine streaming it
+ * @param {string} o.theirApp     what they stream (for 'start': the app to start)
+ * @param {boolean} [o.pinRequired] the server asks whoever joins for its PIN
  * @param {boolean} [o.joinOffered] false: this caller cannot join (no session
  *   on this PC), so the window says so and offers no Join, no PIN
  * @param {(pin: string) => Promise<void>} o.onJoin  joins; throws what the server refused
@@ -52,23 +59,28 @@ export function showMultiSessionJoinDialog(o) {
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
 
+    const starting = o.purpose === 'start';
     const title = document.createElement('h3');
-    title.textContent = t('multiSession.inUseTitle', { host: o.hostName });
+    title.textContent = starting
+        ? t('multiSession.startPinTitle')
+        : t('multiSession.inUseTitle', { host: o.hostName });
 
     // "LAPTOP-SAM is playing <b>Elden Ring</b>. …": built from text nodes, the
     // app's name set apart where the sentence has it.
-    const offered = o.joinOffered !== false;
-    const askPin = offered && o.pinRequired;
+    const offered = starting || o.joinOffered !== false;
+    const askPin = starting || (offered && !!o.pinRequired);
     const body = document.createElement('p');
     body.className = 'pairing-instruction';
-    const sentence = t(
-        !offered
-            ? 'multiSession.inUseSignIn'
-            : askPin
-              ? 'multiSession.inUsePin'
-              : 'multiSession.inUsePlaying',
-        { owner: o.ownerName, app: o.theirApp },
-    );
+    const sentence = starting
+        ? t('multiSession.startPinBody', { app: o.theirApp, host: o.hostName })
+        : t(
+              !offered
+                  ? 'multiSession.inUseSignIn'
+                  : askPin
+                    ? 'multiSession.inUsePin'
+                    : 'multiSession.inUsePlaying',
+              { owner: o.ownerName, app: o.theirApp },
+          );
     const at = o.theirApp ? sentence.lastIndexOf(o.theirApp) : -1;
     if (at >= 0) {
         const b = document.createElement('b');
@@ -85,6 +97,7 @@ export function showMultiSessionJoinDialog(o) {
     input.className = 'player-pin-input';
     input.type = 'text';
     input.inputMode = 'numeric';
+    input.setAttribute('autocomplete', 'off');
     input.maxLength = DIGITS;
     input.placeholder = '____';
     input.setAttribute('aria-label', t('multiSession.pin'));
@@ -99,7 +112,7 @@ export function showMultiSessionJoinDialog(o) {
     const joinBtn = document.createElement('button');
     joinBtn.type = 'button';
     joinBtn.className = 'btn btn-primary ms-join-btn';
-    joinBtn.textContent = t('multiSession.join');
+    joinBtn.textContent = t(starting ? 'multiSession.start' : 'multiSession.join');
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
     cancelBtn.className = 'btn btn-secondary ms-join-cancel';
@@ -145,6 +158,7 @@ export function showMultiSessionJoinDialog(o) {
         }, 1000);
     };
     const refused = (r) => {
+        if (starting) input.value = '';
         say(r.text, true);
         holdFor(r.lockoutSeconds);
         paint();
@@ -156,6 +170,7 @@ export function showMultiSessionJoinDialog(o) {
     const close = () => {
         if (tick) clearInterval(tick);
         tick = null;
+        input.value = '';
         document.removeEventListener('keydown', onKey);
         overlay.remove();
     };

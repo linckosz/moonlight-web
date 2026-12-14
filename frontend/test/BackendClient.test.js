@@ -312,6 +312,71 @@ describe('BackendClient', () => {
         localStorage.removeItem('mw_ref_repairs');
     });
 
+    // The stream join PIN, and a start the page makes again on its own: only
+    // what this one request was given, never from the settings.
+    it('launchApp sends the PIN and same_stream only when given them for this request', async () => {
+        const fetchMock = mockFetch(jsonResponse({ started: true }));
+        await BackendClient.launchApp('host1', 42, { bitrate: 20000 });
+        let body = JSON.parse(fetchMock.apiCalls()[0][1].body);
+        expect('pin' in body).toBe(false);
+        expect('same_stream' in body).toBe(false);
+
+        await BackendClient.launchApp('host1', 42, {}, { pin: '0420' });
+        body = JSON.parse(fetchMock.apiCalls()[1][1].body);
+        expect(body.pin).toBe('0420');
+        expect('same_stream' in body).toBe(false);
+
+        await BackendClient.launchApp('host1', 42, {}, { sameStream: true });
+        body = JSON.parse(fetchMock.apiCalls()[2][1].body);
+        expect(body.same_stream).toBe(true);
+        expect('pin' in body).toBe(false);
+
+        // Anything but a JSON true, or an empty PIN: nothing sent.
+        await BackendClient.launchApp('host1', 42, {}, { sameStream: 'true', pin: '' });
+        body = JSON.parse(fetchMock.apiCalls()[3][1].body);
+        expect('pin' in body).toBe(false);
+        expect('same_stream' in body).toBe(false);
+    });
+
+    // Neither the PIN nor the body sent reaches the console (whose lines
+    // may go to the server's log), on an answer, a refusal or a failed line.
+    it('launchApp never writes the PIN to the console', async () => {
+        const lines = [];
+        for (const level of ['log', 'info', 'warn', 'error', 'debug'])
+            vi.spyOn(console, level).mockImplementation((...a) => lines.push(a));
+        const pin = '7351';
+        // Only the start answers so; the launch's own probes answer OK.
+        const startAnswers = (resp) =>
+            mockFetch((path) =>
+                path.endsWith('/start')
+                    ? typeof resp === 'function'
+                        ? resp()
+                        : Promise.resolve(resp)
+                    : Promise.resolve(jsonResponse({})),
+            );
+        const sent = [];
+        const track = (fetchMock) =>
+            sent.push(...fetchMock.apiCalls().map((c) => JSON.parse(c[1].body)));
+        let f = startAnswers(jsonResponse({ status: 'streaming' }));
+        await BackendClient.launchApp('host1', 42, {}, { pin });
+        track(f);
+        f = startAnswers(
+            jsonResponse({ error: 'pin_invalid', remaining: 2 }, { ok: false, status: 401 }),
+        );
+        await BackendClient.launchApp('host1', 42, {}, { pin }).catch(() => {});
+        track(f);
+        f = startAnswers(() => Promise.reject(new TypeError('Failed to fetch')));
+        await BackendClient.launchApp('host1', 42, {}, { pin }).catch(() => {});
+        track(f);
+        f = startAnswers(jsonResponse('the connection failed', { ok: false, status: 502 }));
+        await BackendClient.launchAppKeepingLine('host1', 42, {}, { pin }).catch(() => {});
+        track(f);
+        // Each request did carry it, so the console really was given the chance.
+        expect(sent.map((b) => b.pin)).toEqual([pin, pin, pin, pin]);
+        const said = lines.map((a) => a.map((x) => String(x?.stack || x)).join(' ')).join('\n');
+        expect(said).not.toContain(pin);
+    });
+
     it('downloadCertificate returns raw text', async () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse('CERT-TOKEN')));
         await expect(BackendClient.downloadCertificate()).resolves.toBe('CERT-TOKEN');
@@ -332,6 +397,7 @@ const GET_ROUTES = [
     ['getHostBackend', () => BackendClient.getHostBackend('h1'), '/api/hosts/h1/backend'],
     ['getHostSeats', () => BackendClient.getHostSeats('h1'), '/api/hosts/h1/seats'],
     ['getShareStatus', () => BackendClient.getShareStatus(), '/api/share/status'],
+    ['getJoinPin', () => BackendClient.getJoinPin(), '/api/admin/join-pin'],
     ['getAuthSessions', () => BackendClient.getAuthSessions(), '/api/auth/sessions'],
     ['getServerHostname', () => BackendClient.getServerHostname(), '/api/server/hostname'],
     ['getServerStatus', () => BackendClient.getServerStatus(), '/api/server/status'],
@@ -433,6 +499,24 @@ const POST_ROUTES = [
     ['startSunshine', () => BackendClient.startSunshine(), '/api/system/start-sunshine', {}],
     ['regeneratePin', () => BackendClient.regeneratePin(), '/api/auth/regenerate', {}],
     ['clearPin', () => BackendClient.clearPin(), '/api/admin/pin/clear', {}],
+    [
+        'setJoinPinEnabled on',
+        () => BackendClient.setJoinPinEnabled(true),
+        '/api/admin/join-pin',
+        { enabled: true },
+    ],
+    [
+        'setJoinPinEnabled off',
+        () => BackendClient.setJoinPinEnabled(false),
+        '/api/admin/join-pin',
+        { enabled: false },
+    ],
+    [
+        'regenerateJoinPin',
+        () => BackendClient.regenerateJoinPin(),
+        '/api/admin/join-pin/regenerate',
+        {},
+    ],
     ['logout', () => BackendClient.logout(), '/api/auth/logout', {}],
     ['redeemHostKey', () => BackendClient.redeemHostKey('K1'), '/api/auth/host-key', { key: 'K1' }],
     [
