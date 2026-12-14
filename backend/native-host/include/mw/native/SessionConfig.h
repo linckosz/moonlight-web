@@ -388,6 +388,13 @@ struct SessionConfig
     /// SessionInfo. Ignored off Windows.
     VideoPipeline videoPipeline = VideoPipeline::Auto;
 
+    /// This stream starts again after the one it replaces crashed (the page's
+    /// reconnect_of, which the server checked). On Linux it encodes on the CPU
+    /// (OpenH264, H.264) in case the GPU's encoder is what crashed — unless the
+    /// client does not decode H.264, or the bench key names a chain. For this
+    /// stream only: the next one tries the GPU again. Ignored off Linux.
+    bool cpuAfterCrash = false;
+
     // ── Bench-only, below this line ─────────────────────────────────────────
     //
     // Neither field is ever set by a session a browser started. They exist so

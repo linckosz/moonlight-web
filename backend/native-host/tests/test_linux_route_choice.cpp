@@ -549,4 +549,41 @@ void run_linux_route_choice_tests()
         CHECK(!r.refused);
         CHECK(contains(r.reason, "vendor table"));
     }
+
+    SECTION("LinuxRoute — back after a crash: the CPU, unless the bench key names a chain");
+    {
+        // VA-API there and working: the CPU all the same, said, nothing refused.
+        LinuxRouteFacts f = amd();
+        f.afterCrash = true;
+        LinuxRoute r = chooseLinuxRoute(f);
+        CHECK(r.encoder == LinuxRoute::Encoder::Cpu);
+        CHECK(r.conversion == LinuxRoute::Conversion::Cpu);
+        CHECK_EQ(r.route, std::string("CPU → OpenH264"));
+        CHECK(!r.refused);
+        CHECK(contains(r.reason, "started again after a crash"));
+
+        // Vulkan Video trusted, and asked for by the setting: the CPU too.
+        f = amdWithVulkanEncoder();
+        f.setting = VideoPipeline::Vulkan;
+        f.afterCrash = true;
+        CHECK(chooseLinuxRoute(f).encoder == LinuxRoute::Encoder::Cpu);
+
+        // The bench key wins: the chain it names runs.
+        f = amd();
+        f.afterCrash = true;
+        f.benchKey = VideoPipeline::Vaapi;
+        r = chooseLinuxRoute(f);
+        CHECK(r.encoder == LinuxRoute::Encoder::Vaapi);
+        CHECK(!contains(r.reason, "crash"));
+
+        // A Windows value in the bench key is no opinion: the CPU.
+        f = amd();
+        f.afterCrash = true;
+        f.benchKey = VideoPipeline::D3d11;
+        CHECK(chooseLinuxRoute(f).encoder == LinuxRoute::Encoder::Cpu);
+
+        // Not after a crash: the route as before.
+        f = amd();
+        CHECK(chooseLinuxRoute(f).encoder == LinuxRoute::Encoder::Vaapi);
+    }
 }

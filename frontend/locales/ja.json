@@ -900,7 +900,7 @@
         "portMappingDest": "転送先",
         "portMappingEnterIp": "転送先にはこのサーバーの LAN IP アドレス（例: 192.168.1.x）を入力してください。",
         "portMappingDomain": "独自ドメインの場合:",
-        "portMappingNoWebPort": "他に開くポートはありません: ポート 80 と 443 は閉じたままです。",
+        "portMappingNoWebPort": "他に開くポートはありません: ポート 80 は閉じたままです。",
         "localAccess": "ローカルアクセス",
         "localAccessHint": "ローカルネットワーク上の他のデバイスからこのサーバーにアクセスします。",
         "localAccessMulti": "最初のアドレスが共有ネットワーク上のものです。その他は仮想アダプターのもので、それぞれの仮想マシンにしか届きません。",

@@ -900,7 +900,7 @@
         "portMappingDest": "Ziel",
         "portMappingEnterIp": "Gib die LAN-IP-Adresse dieses Servers (z. B. 192.168.1.x) als Ziel ein.",
         "portMappingDomain": "Für deine eigene Domain:",
-        "portMappingNoWebPort": "Sonst ist nichts zu öffnen: Die Ports 80 und 443 bleiben geschlossen.",
+        "portMappingNoWebPort": "Sonst ist nichts zu öffnen: Port 80 bleibt geschlossen.",
         "localAccess": "Lokaler Zugriff",
         "localAccessHint": "Greife von anderen Geräten in deinem lokalen Netzwerk auf diesen Server zu.",
         "localAccessMulti": "Die erste Adresse ist die in deinem gemeinsamen Netzwerk; die anderen gehören zu virtuellen Adaptern und erreichen nur ihre eigenen virtuellen Maschinen.",

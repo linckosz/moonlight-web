@@ -13,6 +13,8 @@ import {
     hdrExtTonemapRoute,
     hdrFramesOpaque,
     hdrLaunchCodec,
+    detectAndroid,
+    drawsOnDecode,
     isLowMemory,
     isIphone,
     noteDecoderCannotRideOut,
@@ -77,6 +79,48 @@ describe('BrowserDetect.detectPlatform', () => {
         // A high maxTouchPoints flags a touchscreen laptop as touch-capable.
         withNavigator({ userAgent: UA.desktop, maxTouchPoints: 10 });
         expect(detectPlatform().isTouchDevice).toBe(true);
+    });
+
+    it('classifies Chrome Android tablets sending a Linux desktop UA as tablet', () => {
+        const linuxChrome =
+            'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36';
+        // Client Hints reporting Android non-mobile
+        withNavigator({
+            userAgent: linuxChrome,
+            maxTouchPoints: 10,
+            userAgentData: { platform: 'Android', mobile: false },
+        });
+        expect(detectPlatform()).toEqual({ type: 'tablet', isTouchDevice: true });
+
+        // Client Hints reporting Android mobile
+        withNavigator({
+            userAgent: linuxChrome,
+            maxTouchPoints: 5,
+            userAgentData: { platform: 'Android', mobile: true },
+        });
+        expect(detectPlatform()).toEqual({ type: 'mobile', isTouchDevice: true });
+
+        // Desktop-site spoofed Linux UA + coarse primary pointer with no hover (e.g. Tab S8)
+        const prevMatchMedia = window.matchMedia;
+        window.matchMedia = (q) => ({ matches: q === '(pointer: coarse)' });
+        try {
+            withNavigator({ userAgent: linuxChrome, maxTouchPoints: 10 });
+            expect(detectPlatform()).toEqual({ type: 'tablet', isTouchDevice: true });
+
+            // Real Linux touchscreen laptop has hover + fine primary pointer -> stays desktop
+            window.matchMedia = (q) => ({ matches: q === '(hover: hover)' });
+            expect(detectPlatform().type).toBe('desktop');
+
+            // Chromebook (CrOS) stays desktop even if coarse-only
+            window.matchMedia = (q) => ({ matches: q === '(pointer: coarse)' });
+            withNavigator({
+                userAgent: 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) Chrome/130.0.0.0',
+                maxTouchPoints: 10,
+            });
+            expect(detectPlatform().type).toBe('desktop');
+        } finally {
+            window.matchMedia = prevMatchMedia;
+        }
     });
 
     it('isIphone reflects the user agent', () => {
@@ -840,5 +884,59 @@ describe('touchEnabled', () => {
         win.setCoarse(false);
         win.dispatchEvent(new Event('touchstart'));
         expect(onChange).not.toHaveBeenCalled();
+    });
+});
+
+describe('BrowserDetect Android', () => {
+    const LINUX_CHROME =
+        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36';
+    const hints = (platform) => ({ userAgent: LINUX_CHROME, userAgentData: { platform } });
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('knows Android by its agent or, for a desktop agent, by Client Hints', () => {
+        expect(detectAndroid({ userAgent: UA.androidPhone })).toBe(true);
+        expect(detectAndroid({ userAgent: UA.androidTablet })).toBe(true);
+        expect(detectAndroid(hints('Android'))).toBe(true);
+        expect(detectAndroid(hints('android'))).toBe(true);
+        expect(detectAndroid(hints('Linux'))).toBe(false);
+        expect(detectAndroid(hints(7))).toBe(false);
+        expect(detectAndroid({ userAgent: UA.desktop })).toBe(false);
+    });
+
+    it('takes Client Hints that throw for not Android', () => {
+        const nav = { userAgent: LINUX_CHROME };
+        Object.defineProperty(nav, 'userAgentData', {
+            get() {
+                throw new Error('blocked');
+            },
+        });
+        expect(detectAndroid(nav)).toBe(false);
+    });
+
+    it('keeps a box with no touch screen out of the tablets', () => {
+        withNavigator({
+            userAgent: LINUX_CHROME,
+            maxTouchPoints: 0,
+            userAgentData: { platform: 'Android', mobile: false },
+        });
+        expect(detectPlatform().type).toBe('desktop');
+    });
+});
+
+describe('BrowserDetect.drawsOnDecode', () => {
+    const NONE = { tearing: false, tvSink: false, android: false, tv: false };
+    const at = (o) => drawsOnDecode({ ...NONE, ...o });
+
+    it('draws on decode on Android phones and tablets, not on an Android TV', () => {
+        expect(at({ android: true })).toBe(true);
+        expect(at({ android: true, tv: true })).toBe(false);
+        expect(at({})).toBe(false);
+    });
+
+    it('keeps a canvas that tears and a TV sink on decode', () => {
+        expect(at({ tearing: true })).toBe(true);
+        expect(at({ tv: true, tvSink: true })).toBe(true);
+        expect(at({ android: true, tv: true, tvSink: true })).toBe(true);
     });
 });

@@ -900,7 +900,7 @@
         "portMappingDest": "Hedef",
         "portMappingEnterIp": "Hedef olarak bu sunucunun LAN IP adresini (ör. 192.168.1.x) girin.",
         "portMappingDomain": "Kendi alan adınız için:",
-        "portMappingNoWebPort": "Açılacak başka bir şey yok: 80 ve 443 bağlantı noktaları kapalı kalır.",
+        "portMappingNoWebPort": "Açılacak başka bir şey yok: 80 bağlantı noktası kapalı kalır.",
         "localAccess": "Yerel Erişim",
         "localAccessHint": "Bu sunucuya yerel ağınızdaki diğer cihazlardan erişin.",
         "localAccessMulti": "İlk adres paylaşılan ağınızdaki adrestir; diğerleri sanal bağdaştırıcılara aittir ve yalnızca kendi sanal makinelerine ulaşır.",

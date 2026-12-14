@@ -900,7 +900,7 @@
         "portMappingDest": "目标",
         "portMappingEnterIp": "输入此服务器的局域网 IP 地址（例如 192.168.1.x）作为目标。",
         "portMappingDomain": "用于你自己的域名：",
-        "portMappingNoWebPort": "无需开放其他端口：80 和 443 端口保持关闭。",
+        "portMappingNoWebPort": "无需开放其他端口：80 端口保持关闭。",
         "localAccess": "本地访问",
         "localAccessHint": "从本地网络上的其他设备访问此服务器。",
         "localAccessMulti": "第一个地址属于你的共享网络；其余地址属于虚拟网卡，只能从对应的虚拟机访问。",
