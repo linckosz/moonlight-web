@@ -27,6 +27,12 @@
     component, an LLVM install, or -ClangCl). Perl and NASM are downloaded into
     the work folder when not given.
 
+    The work folder lies outside the user profile (by default mw-openssl at
+    the root of the repo's drive): the compiler writes source and build paths
+    into the DLLs, and those must name no profile folder. The built files are
+    checked for one before anything is installed; -CheckOnly runs that check
+    alone on the files given.
+
 .EXAMPLE
     scripts\build-openssl-windows.ps1 -Arch arm64 -Install
 .EXAMPLE
@@ -44,18 +50,57 @@ param(
     [string[]]$ExtraFlags = @(),
     # Distinguishes the build folder of one experiment from another.
     [string]$Tag = '',
-    [string]$WorkDir = (Join-Path $env:LOCALAPPDATA 'mw-openssl'),
+    # Default: mw-openssl at the root of the repo's drive. Never under the user profile.
+    [string]$WorkDir = '',
     [string]$VsPath = '',
     [string]$Perl = '',
     [string]$Nasm = '',
     [string]$ClangCl = '',
     [string]$Jom = '',
     # Copy the result into backend/libs/windows (DLLs, import libs, headers, BUILD-INFO.txt).
-    [switch]$Install
+    [switch]$Install,
+    # Only check these files for a profile folder (exit 1 if one names it), build nothing.
+    [string[]]$CheckOnly = @()
 )
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path $PSScriptRoot -Parent
+
+# The files among $files whose bytes name a profile folder ("\Users\" or
+# "/Users/", any case), as ASCII or as UTF-16LE text.
+function Find-ProfilePath([string[]]$files) {
+    $needles = @('\users\', '/users/')
+    $hits = @()
+    foreach ($f in $files) {
+        $bytes = [IO.File]::ReadAllBytes($f)
+        $ascii = [Text.Encoding]::GetEncoding(28591).GetString($bytes)
+        $wide = [Text.Encoding]::Unicode.GetString($bytes)
+        $wideOdd = if ($bytes.Length -gt 1) { [Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1) } else { '' }
+        foreach ($n in $needles) {
+            if ($ascii.IndexOf($n, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+                $wide.IndexOf($n, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+                $wideOdd.IndexOf($n, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                $hits += $f
+                break
+            }
+        }
+    }
+    return , $hits
+}
+
+if ($CheckOnly.Count -gt 0) {
+    $found = Find-ProfilePath $CheckOnly
+    Write-Host "$($found.Count) of $($CheckOnly.Count) files name a profile folder"
+    if ($found.Count -gt 0) { exit 1 }
+    exit 0
+}
+
+if (-not $WorkDir) { $WorkDir = Join-Path ([IO.Path]::GetPathRoot($RepoRoot)) 'mw-openssl' }
+$WorkDir = [IO.Path]::GetFullPath($WorkDir)
+$profileDir = [IO.Path]::GetFullPath($env:USERPROFILE).TrimEnd('\') + '\'
+if (($WorkDir.TrimEnd('\') + '\').StartsWith($profileDir, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'The work folder must lie outside the user profile: its paths end up in the DLLs'
+}
 
 # Official release tarballs (github.com/openssl/openssl/releases), SHA-256 from
 # the .sha256 file published beside each one.
@@ -228,6 +273,14 @@ foreach ($f in $dlls + @("libcrypto-3-$Arch.pdb", "libssl-3-$Arch.pdb", 'libcryp
 Copy-Item (Join-Path $src 'include\openssl\*.h') (Join-Path $out 'include\openssl')
 Copy-Item (Join-Path $build 'include\openssl\*.h') (Join-Path $out 'include\openssl') -Force
 
+Step 'Checking that no built file names a profile folder'
+$shipped = @($dlls + @('libcrypto.lib', 'libssl.lib') | ForEach-Object { Join-Path $out $_ }) +
+    @(Get-ChildItem (Join-Path $out 'include\openssl\*.h') | ForEach-Object { $_.FullName })
+$named = Find-ProfilePath $shipped
+if ($named.Count -gt 0) {
+    throw "$($named.Count) built file(s) name a profile folder; nothing installed: $($named -join ', ')"
+}
+
 $machine = if ($Arch -eq 'arm64') { 'AA64' } else { '8664' }
 foreach ($d in $dlls) {
     $hdr = & dumpbin /nologo /headers (Join-Path $out $d) | Select-String 'machine \('
@@ -264,6 +317,9 @@ foreach ($f in $dlls + @('libcrypto.lib', 'libssl.lib')) {
     $lines += "  $((Get-FileHash (Join-Path $out $f) -Algorithm SHA256).Hash.ToLower())  $f"
 }
 $lines | Set-Content -Path (Join-Path $out 'BUILD-INFO.txt') -Encoding ascii
+if ((Find-ProfilePath @(Join-Path $out 'BUILD-INFO.txt')).Count -gt 0) {
+    throw 'BUILD-INFO.txt names a profile folder; nothing installed'
+}
 Get-Content (Join-Path $out 'BUILD-INFO.txt')
 
 if ($Install) {
