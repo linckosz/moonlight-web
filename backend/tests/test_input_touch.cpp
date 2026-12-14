@@ -8,6 +8,7 @@
  */
 #include "test_framework.h"
 #include "streaming/InputMessageCodec.h"
+#include "streaming/InputPolicyConfig.h"
 #include "streaming/NativeTouch.h"
 #include "streaming/TouchInput.h"
 
@@ -238,6 +239,57 @@ void run_input_touch_tests()
         InputMsg::Policy tv;
         tv.plainHttp = true;
         CHECK(!InputMsg::touchCaps(tv, true));
+    }
+
+    // The policy a worker on the plain-HTTP path starts with, from its config:
+    // no touch and no pen even with everything granted, the mouse as granted.
+    {
+        const QJsonObject all{{"inputPolicy", QJsonObject{{"gamepad", true},
+                                                          {"keyboardMouse", true},
+                                                          {"hid", true}}}};
+        const InputMsg::Policy tv = InputMsg::plainHttpPolicyFromConfig(all);
+        CHECK(tv.plainHttp);
+        CHECK(!tv.hid);
+        CHECK(tv.gamepad);
+        CHECK(tv.keyboardMouse);
+        CHECK(!tv.unrestricted());
+        CHECK(!InputMsg::allowed(QStringLiteral("touch"), tv));
+        CHECK(!InputMsg::allowed(QStringLiteral("pen"), tv));
+        CHECK(!InputMsg::touchCaps(tv, true));
+        CHECK(!InputMsg::penCaps(tv, true));
+        CHECK(InputMsg::allowed(QStringLiteral("mousemove"), tv));
+        CHECK(InputMsg::allowed(QStringLiteral("gamepad"), tv));
+        CHECK(!InputMsg::allowed(QStringLiteral("secureattention"), tv));
+        CHECK(!InputMsg::allowed(QStringLiteral("unblockinput"), tv));
+        CHECK(!InputMsg::allowed(QStringLiteral("clipboardpaste"), tv));
+        CHECK(!InputMsg::allowed(QStringLiteral("hidattach"), tv));
+
+        // What is not granted stays refused.
+        const QJsonObject none{{"inputPolicy", QJsonObject{{"gamepad", false},
+                                                           {"keyboardMouse", false}}}};
+        const InputMsg::Policy off = InputMsg::plainHttpPolicyFromConfig(none);
+        CHECK(off.plainHttp);
+        CHECK(!InputMsg::allowed(QStringLiteral("keydown"), off));
+        CHECK(!InputMsg::allowed(QStringLiteral("mousemove"), off));
+        CHECK(!InputMsg::allowed(QStringLiteral("gamepad"), off));
+        CHECK(!InputMsg::allowed(QStringLiteral("touch"), off));
+
+        // Only a JSON true grants: a string, a number, or no policy at all
+        // grant nothing.
+        for (const QJsonObject& cfg :
+             {QJsonObject{},
+              QJsonObject{{"inputPolicy", true}},
+              QJsonObject{{"inputPolicy", QJsonObject{{"gamepad", "true"},
+                                                      {"keyboardMouse", "true"}}}},
+              QJsonObject{{"inputPolicy", QJsonObject{{"gamepad", 1},
+                                                      {"keyboardMouse", 1}}}}}) {
+            const InputMsg::Policy p = InputMsg::plainHttpPolicyFromConfig(cfg);
+            CHECK(p.plainHttp);
+            CHECK(!p.hid);
+            CHECK(!p.gamepad);
+            CHECK(!p.keyboardMouse);
+            CHECK(!InputMsg::touchCaps(p, true));
+        }
     }
 
     // ── The contacts as the host was told about them ────────────────────────
