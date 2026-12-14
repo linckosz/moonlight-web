@@ -318,6 +318,7 @@ describe('who gets the People button', () => {
             _joinedPeople: null,
             _rootEl: header(),
             host: { uuid: 'host-A' },
+            _positionGamingOverlay: vi.fn(),
         };
     }
     const mount = (v) => StreamView.prototype._mountJoinedPeople.call(v);
@@ -330,6 +331,8 @@ describe('who gets the People button', () => {
         await flush();
         expect(v._joinedPeople).not.toBeNull();
         expect(v._rootEl.querySelector('.stream-people')).not.toBeNull();
+        // The People button on the bar: the mark is fitted again beside it.
+        expect(v._positionGamingOverlay).toHaveBeenCalledTimes(1);
         v._joinedPeople.destroy();
     });
 

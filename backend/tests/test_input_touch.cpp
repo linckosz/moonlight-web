@@ -244,9 +244,9 @@ void run_input_touch_tests()
     // The policy a worker on the plain-HTTP path starts with, from its config:
     // no touch and no pen even with everything granted, the mouse as granted.
     {
-        const QJsonObject all{{"inputPolicy", QJsonObject{{"gamepad", true},
-                                                          {"keyboardMouse", true},
-                                                          {"hid", true}}}};
+        const QJsonObject all{
+            {"inputPolicy",
+             QJsonObject{{"gamepad", true}, {"keyboardMouse", true}, {"hid", true}}}};
         const InputMsg::Policy tv = InputMsg::plainHttpPolicyFromConfig(all);
         CHECK(tv.plainHttp);
         CHECK(!tv.hid);
@@ -265,8 +265,8 @@ void run_input_touch_tests()
         CHECK(!InputMsg::allowed(QStringLiteral("hidattach"), tv));
 
         // What is not granted stays refused.
-        const QJsonObject none{{"inputPolicy", QJsonObject{{"gamepad", false},
-                                                           {"keyboardMouse", false}}}};
+        const QJsonObject none{
+            {"inputPolicy", QJsonObject{{"gamepad", false}, {"keyboardMouse", false}}}};
         const InputMsg::Policy off = InputMsg::plainHttpPolicyFromConfig(none);
         CHECK(off.plainHttp);
         CHECK(!InputMsg::allowed(QStringLiteral("keydown"), off));
@@ -277,12 +277,10 @@ void run_input_touch_tests()
         // Only a JSON true grants: a string, a number, or no policy at all
         // grant nothing.
         for (const QJsonObject& cfg :
-             {QJsonObject{},
-              QJsonObject{{"inputPolicy", true}},
-              QJsonObject{{"inputPolicy", QJsonObject{{"gamepad", "true"},
-                                                      {"keyboardMouse", "true"}}}},
-              QJsonObject{{"inputPolicy", QJsonObject{{"gamepad", 1},
-                                                      {"keyboardMouse", 1}}}}}) {
+             {QJsonObject{}, QJsonObject{{"inputPolicy", true}},
+              QJsonObject{
+                  {"inputPolicy", QJsonObject{{"gamepad", "true"}, {"keyboardMouse", "true"}}}},
+              QJsonObject{{"inputPolicy", QJsonObject{{"gamepad", 1}, {"keyboardMouse", 1}}}}}) {
             const InputMsg::Policy p = InputMsg::plainHttpPolicyFromConfig(cfg);
             CHECK(p.plainHttp);
             CHECK(!p.hid);
