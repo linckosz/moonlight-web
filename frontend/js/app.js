@@ -3724,7 +3724,15 @@ export const MoonlightApp = {
      * @param {object} host
      * @param {{owner?: string, app_id?: number, join_offered?: boolean}} info what the host said of their stream
      */
-    _showJoinPrompt(host, info) {
+    async _showJoinPrompt(host, info) {
+        if (document.querySelector('.ms-join-overlay')) return;
+        // Whether the server asks the PIN may have changed since this page
+        // loaded (the admin turns it on or off): its word now, or the last one.
+        try {
+            await BackendClient.getAuthStatus();
+        } catch {
+            // The last word stands.
+        }
         if (document.querySelector('.ms-join-overlay')) return;
         const theirAppId = Number(info && info.app_id) || 0;
         const entry =

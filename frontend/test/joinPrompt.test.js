@@ -17,30 +17,56 @@ vi.mock('../js/ui/MultiSessionJoinDialog.js', () => ({
 }));
 
 import { MoonlightApp } from '../js/app.js';
+import { BackendClient } from '../js/api/BackendClient.js';
 
 describe('the join window a start opens', () => {
     let savedList;
+    let serverAsksPin;
 
     beforeEach(() => {
         shown.length = 0;
         document.body.innerHTML = '';
         savedList = MoonlightApp.hostListView;
         MoonlightApp.hostListView = null;
+        serverAsksPin = false;
+        vi.spyOn(BackendClient, 'getAuthStatus').mockImplementation(async () => {
+            BackendClient.multiSessionPinRequired = serverAsksPin;
+            return {};
+        });
     });
     afterEach(() => {
         MoonlightApp.hostListView = savedList;
+        vi.restoreAllMocks();
     });
 
-    const offeredFor = (info) => {
-        MoonlightApp._showJoinPrompt({ uuid: 'h', name: 'Gaming PC' }, info);
-        return shown.at(-1).joinOffered;
+    const shownFor = async (info) => {
+        await MoonlightApp._showJoinPrompt({ uuid: 'h', name: 'Gaming PC' }, info);
+        return shown.at(-1);
     };
 
-    it('offers a Join unless the server said there is none', () => {
-        expect(offeredFor({ owner: 'LAPTOP-SAM', app_id: 7, join_offered: false })).toBe(false);
-        expect(offeredFor({ owner: 'LAPTOP-SAM', app_id: 7, join_offered: true })).toBe(true);
+    const offeredFor = async (info) => (await shownFor(info)).joinOffered;
+
+    it('offers a Join unless the server said there is none', async () => {
+        expect(await offeredFor({ owner: 'LAPTOP-SAM', app_id: 7, join_offered: false })).toBe(
+            false,
+        );
+        expect(await offeredFor({ owner: 'LAPTOP-SAM', app_id: 7, join_offered: true })).toBe(true);
         // An older server that never says: as before, a Join.
-        expect(offeredFor({ owner: 'LAPTOP-SAM', app_id: 7 })).toBe(true);
+        expect(await offeredFor({ owner: 'LAPTOP-SAM', app_id: 7 })).toBe(true);
+    });
+
+    it('asks the PIN as the server says when the window opens, not as at page load', async () => {
+        BackendClient.multiSessionPinRequired = true;
+        serverAsksPin = false;
+        expect((await shownFor({ owner: 'LAPTOP-SAM', app_id: 7 })).pinRequired).toBe(false);
+        serverAsksPin = true;
+        expect((await shownFor({ owner: 'LAPTOP-SAM', app_id: 7 })).pinRequired).toBe(true);
+    });
+
+    it('keeps the last word when the server cannot be asked', async () => {
+        BackendClient.getAuthStatus.mockRejectedValue(new Error('offline'));
+        BackendClient.multiSessionPinRequired = true;
+        expect((await shownFor({ owner: 'LAPTOP-SAM', app_id: 7 })).pinRequired).toBe(true);
     });
 });
 
