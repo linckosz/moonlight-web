@@ -10,7 +10,7 @@
 
 | Arch  | Version | Built by | Record |
 |-------|---------|----------|--------|
-| x64   | 3.6.2   | the moonlight-stream dependency build (`VC-WIN64A-masm`), committed in June 2026 | the DLLs' own `OpenSSL_version(OPENSSL_CFLAGS)` string |
+| x64   | 3.6.4   | `scripts/build-openssl-windows.ps1`, MSVC 14.52 | `lib/x64/BUILD-INFO.txt` (Configure line, compiler, SHA-256 of every file) |
 | arm64 | 3.6.4   | `scripts/build-openssl-windows.ps1`, MSVC 14.51 | `lib/arm64/BUILD-INFO.txt` (Configure line, compiler, SHA-256 of every file) |
 
 Refreshing either is one command, from a machine with Visual Studio (or its

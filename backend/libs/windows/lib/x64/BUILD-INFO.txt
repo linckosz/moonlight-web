@@ -1,0 +1,14 @@
+OpenSSL 3.6.4 for Windows x64, built by scripts/build-openssl-windows.ps1
+Source:     openssl-3.6.4.tar.gz  sha256 9bffaa1ad1e07b354c21bd3324ec02fa15579f45a7d0494b3e74bc449b7333ef
+Configure:  VC-WIN64A shared no-docs no-tests no-apps CFLAGS=/W3 /wd4090 /nologo /O2 /FS LDFLAGS=/nologo /debug /INCREMENTAL:NO /OPT:REF /OPT:ICF
+CFLAGS:     /W3 /wd4090 /nologo /O2 /FS
+LDFLAGS:    /nologo /debug /INCREMENTAL:NO /OPT:REF /OPT:ICF
+Compiler:   Microsoft (R) C/C++ Optimizing Compiler Version 19.52.37029 for x64 (14.52.37025)
+Assembler:  NASM version 3.01 compiled on Oct 10 2025
+Built:      2026-12-14 on DUALRTX
+
+SHA-256:
+  61c262df52dd8556df08fd51144c9d91af25b1de8854bf94d1f3a5ed23427de0  libcrypto-3-x64.dll
+  44b740f725bccbc7df526082fa22c810320774664c72416ca1b6a92e64336b8a  libssl-3-x64.dll
+  872819fbdfd477bd29c2b7ddc96ad26f25cba0d9f458e2293cdc7e3ff8862493  libcrypto.lib
+  2e0176595d65dc49b429ac42d9bfee185281932deebaf98fc83c09f1e70dd493  libssl.lib
