@@ -22,7 +22,8 @@ void run_openssl_noconfig_tests()
 {
     SECTION("OpenSSL: the configuration file is never read");
 
-    QString probe = QCoreApplication::applicationDirPath() + QStringLiteral("/mw-ossl-noconfig-probe");
+    QString probe =
+        QCoreApplication::applicationDirPath() + QStringLiteral("/mw-ossl-noconfig-probe");
 #ifdef Q_OS_WIN
     probe += QStringLiteral(".exe");
 #endif
