@@ -120,6 +120,7 @@
 #include "server/SharedStream.h"
 #include "server/MultiSessionGate.h"
 #include "server/MultiSessionPin.h"
+#include "server/StartPin.h"
 #include "server/routes/JoinPinRoutes.h"
 #include "server/OwnerFeed.h"
 #include "server/OwnerProof.h"
@@ -3317,6 +3318,19 @@ int main(int argc, char* argv[])
     // the PIN itself is the settings file's.
     MultiSessionPin joinPins;
     const auto isOwnerSlot = [](int i) { return i < kOwnerSlots || i >= kTotalSlots; };
+    // The same PIN when a stream starts, on the same tries (StartPin): a new
+    // stream asks for it, the same stream again shortly after goes on a pass.
+    StartPin startPins(joinPins);
+    // What runs now, for those passes: each owner's stream, by host and app.
+    const auto liveStartKeys = [&g_Pool, isOwnerSlot]() {
+        QList<StartPin::Key> keys;
+        for (int i = 0; i < g_Pool.size(); ++i) {
+            if (!g_Pool.live(i) || !isOwnerSlot(i)) continue;
+            const SessionPool::Slot& sl = g_Pool.at(i);
+            if (!sl.hostUuid.isEmpty()) keys.append(StartPin::Key{sl.owner, sl.hostUuid, sl.appId});
+        }
+        return keys;
+    };
     // Starts the gate let through whose worker is not in its slot yet (a launch
     // takes seconds): the next start finds them in reach as if they were up,
     // until they answer, or for kGatePendingMs at most.
@@ -3409,6 +3423,19 @@ int main(int argc, char* argv[])
                 [](const StreamOwner& o) { return o.kind == StreamOwner::Kind::Session; },
                 SeatClaims::Gone::Ended);
         });
+    // A session that ends, however it ends, takes its start passes with it;
+    // every session at once takes them all.
+    QObject::connect(&authManager, &AuthManager::sessionEnded, qApp,
+                     [&startPins](const QString& id, AuthManager::SessionEnd) {
+                         startPins.forget([&id](const StreamOwner& o) {
+                             return o.kind == StreamOwner::Kind::Session &&
+                                    AuthManager::isTokenOf(o.token, id);
+                         });
+                     });
+    QObject::connect(&authManager, &AuthManager::streamingSessionRevoked, qApp,
+                     [&startPins](const QString& id) {
+                         if (id.isEmpty()) startPins.forgetAll();
+                     });
     // Asked by every route that names a seat, before it touches anything. Hosts
     // without seats of their own are not concerned.
     auto seatRefusal = [&seatClaims, &quitsPerDevice](
@@ -5120,8 +5147,9 @@ int main(int argc, char* argv[])
                             &gatePendingSeq, &startsInFlight, &startsInFlightSeq, &heldStreams,
                             &seatRefusal, &sharedFeed, &ownerSwitch, &ownerSwitchHost,
                             &ownerSwitchApp, &ownerRiders, &ownerTickets, &ownerDirectRunning,
-                            directKey, ownerLegLeft,
-                            ownerDirectGone](const HttpRequest& req, ResponseCallback respond) {
+                            directKey, ownerLegLeft, ownerDirectGone, &startPins,
+                            liveStartKeys](const HttpRequest& req, ResponseCallback respond,
+                                           StartPin::Checked pinChecked = StartPin::Checked::No) {
         QString uuid = req.pathParams.value("id");
         if (uuid.isEmpty()) {
             respond(HttpResponse::error(400, "Missing host ID"));
@@ -5383,9 +5411,42 @@ int main(int argc, char* argv[])
                              !MultiSessionGate::sameScreen(c.stream.appId, c.screen, reqAppId,
                                                            reqScreen));
                 });
+            // A start refused here leaves the sign-in screen to the others:
+            // only this request's own reservation goes.
+            const auto dropSignInReservation = [signInReservationId]() {
+                if (signInReservationId != 0 && g_SignInReservation.id == signInReservationId)
+                    g_SignInReservation = {};
+            };
             if (auto refused = gateRefusal(call)) {
+                dropSignInReservation();
                 respond(*refused);
                 return;
+            }
+            // The stream join PIN, after the gate (a start told to join is
+            // asked for it by the join route) and before anything is counted,
+            // claimed or launched (StartPin). Asked once per request: one the
+            // route asked before bringing the session back from Remote
+            // Desktop, or a start this server begins again on its own
+            // (g_StartHostAgain), was asked already.
+            const StartPin::Key pinKey{call.requester, uuid, reqAppId};
+            if (pinChecked == StartPin::Checked::No) {
+                StartPin::Ask pinAsk;
+                pinAsk.action = action;
+                pinAsk.key = pinKey;
+                pinAsk.lanHttp = req.lanHttp;
+                pinAsk.expected = appSettings.multiSessionPin();
+                pinAsk.body = body;
+                pinAsk.addressKey = AuthManager::rateLimitKey(
+                    AuthManager::attemptAddress(req.clientAddress, req.headers));
+                if (auto refused = startPins.check(pinAsk, liveStartKeys())) {
+                    dropSignInReservation();
+                    respond(*refused);
+                    return;
+                }
+            } else if (pinChecked == StartPin::Checked::Typed) {
+                // Typed for the card it asked for: the pass goes to the
+                // screen it streams, which its fallbacks name.
+                startPins.grant(pinKey);
             }
             // A standby let through as such: it may ride the shared feed
             // (OwnerFeed::mayJoin, below), as the one who asked.
@@ -7680,7 +7741,11 @@ int main(int argc, char* argv[])
     // A launch that brought the other displays back first starts again
     // from the top (VDGRACE): see where startHost refuses a launch while a
     // real display is kept.
-    g_StartHostAgain = startHost;
+    // That start was asked for the stream join PIN on its way in: once is
+    // enough (StartPin).
+    g_StartHostAgain = [startHost](const HttpRequest& req, ResponseCallback respond) {
+        startHost(req, std::move(respond), StartPin::Checked::Passed);
+    };
     // Quitting: no stream starts, nothing is touched on the host (QuitRefusal.h).
     // Asked before LaunchGate: a launch that cannot succeed spends no challenge
     // and counts no refusal.
@@ -7695,8 +7760,9 @@ int main(int argc, char* argv[])
     };
     server.router()->postAsync(
         "/api/hosts/:id/start",
-        refusedWhileQuitting(launchGate.guardStart(
-            [&computerManager, startHost](const HttpRequest& req, ResponseCallback respond) {
+        refusedWhileQuitting(
+            launchGate.guardStart([&computerManager, startHost, &startPins, liveStartKeys,
+                                   &appSettings](const HttpRequest& req, ResponseCallback respond) {
                 NvComputer* host = computerManager.getHost(req.pathParams.value("id"));
                 const QJsonObject body = QJsonDocument::fromJson(req.body).object();
                 const bool native = host && host->backendType == NativeHostBackend::typeName();
@@ -7720,10 +7786,11 @@ int main(int argc, char* argv[])
                 }
                 // The displays come with the session, a moment after it reaches the
                 // console: asked again every 100 ms, for up to 3 s.
-                const auto streamPrimary = [startHost, req, body, respond]() {
+                const auto streamPrimary = [startHost, req, body,
+                                            respond](StartPin::Checked pinChecked) {
                     auto attempt = std::make_shared<std::function<void(int)>>();
                     const std::weak_ptr<std::function<void(int)>> weak = attempt;
-                    *attempt = [startHost, req, body, respond, weak](int triesLeft) {
+                    *attempt = [startHost, req, body, respond, weak, pinChecked](int triesLeft) {
                         QString why;
                         const int appId = NativeHostBackend::primaryDisplayAppId(&why);
                         if (appId > 0) {
@@ -7733,7 +7800,7 @@ int main(int argc, char* argv[])
                             again.body = QJsonDocument(onScreen).toJson(QJsonDocument::Compact);
                             qInfo().noquote()
                                 << "[rdp] streaming this PC's screen (display card" << appId << ")";
-                            startHost(again, respond);
+                            startHost(again, respond, pinChecked);
                             return;
                         }
                         const auto self = weak.lock();
@@ -7759,20 +7826,42 @@ int main(int argc, char* argv[])
                     if (RemoteDesktopReturn::instance().leftByRemoteDesktop())
                         startHost(req, respond);
                     else
-                        streamPrimary();
+                        streamPrimary(StartPin::Checked::No);
                     return;
                 }
                 if (!RemoteDesktopReturn::instance().leftByRemoteDesktop()) {
-                    streamPrimary();
+                    streamPrimary(StartPin::Checked::No);
                     return;
                 }
+                // Bringing the session back ends Remote Desktop's: the stream
+                // join PIN is asked first, as for a new stream (StartPin),
+                // before the gate has looked. startHost then asks it no more.
+                StartPin::Checked pinChecked = StartPin::Checked::No;
+                if (req.multiSession) {
+                    StartPin::Ask pinAsk;
+                    pinAsk.action = MultiSessionGate::Action::Fresh;
+                    pinAsk.key = StartPin::Key{
+                        StreamOwner::of(req.isThisMachine, HttpServer::streamTokenFromRequest(req)),
+                        req.pathParams.value("id"), appId};
+                    pinAsk.lanHttp = req.lanHttp;
+                    pinAsk.expected = appSettings.multiSessionPin();
+                    pinAsk.body = body;
+                    pinAsk.addressKey = AuthManager::rateLimitKey(
+                        AuthManager::attemptAddress(req.clientAddress, req.headers));
+                    bool typed = false;
+                    if (auto refused = startPins.check(pinAsk, liveStartKeys(), &typed)) {
+                        respond(*refused);
+                        return;
+                    }
+                    pinChecked = typed ? StartPin::Checked::Typed : StartPin::Checked::Passed;
+                }
                 RemoteDesktopReturn::instance().bringBack(
-                    [streamPrimary, respond](bool ok, const QString& error) {
+                    [streamPrimary, respond, pinChecked](bool ok, const QString& error) {
                         if (!ok) {
                             respond(HttpResponse::error(409, error));
                             return;
                         }
-                        streamPrimary();
+                        streamPrimary(pinChecked);
                     });
             })));
 
@@ -8525,8 +8614,11 @@ int main(int argc, char* argv[])
         [&computerManager, &g_Pool, &g_LiveSunshineUids, &shareManager, &appSettings,
          &startsInFlight, &emptyJoinedSeats, &detachWorkerSlot, &noteEndedBy, &forceHostDown,
          &quitsPerDevice, &quitDeviceApp, &releaseSeatIfIdle, adminLocked, &server, &heldStreams,
-         &pruneHeldStreams, &joinedLevels, isOwnerSlot]() {
+         &pruneHeldStreams, &joinedLevels, isOwnerSlot, &startPins, liveStartKeys]() {
             const qint64 nowMs = InputActivity::monotonicMs();
+            // The start passes: a stream that runs keeps its own; one gone
+            // for more than StartPin::kGraceMs goes.
+            startPins.sweep(liveStartKeys());
 
             // A level chosen for the devices that join a stream that is no
             // longer up, or is up under another owner now: gone. Up as the
@@ -9886,10 +9978,18 @@ int main(int argc, char* argv[])
         return multiSession && appSettings.multiSessionPinShown();
     };
     joinPinDeps.enabled = [&appSettings]() { return appSettings.multiSessionPinEnabled(); };
-    joinPinDeps.setEnabled = [&appSettings](bool on) { appSettings.setMultiSessionPinEnabled(on); };
+    joinPinDeps.setEnabled = [&appSettings, &startPins, liveStartKeys](bool on) {
+        // Turned on again: a pass of a stream that no longer runs goes.
+        if (on && !appSettings.multiSessionPinEnabled()) startPins.dropNotLive(liveStartKeys());
+        appSettings.setMultiSessionPinEnabled(on);
+    };
     joinPinDeps.code = [&appSettings]() { return appSettings.ensureMultiSessionPinCode(); };
     joinPinDeps.regenerate = [&appSettings]() { return appSettings.regenerateMultiSessionPin(); };
-    joinPinDeps.resetEveryone = [&joinPins]() { joinPins.resetEveryone(); };
+    joinPinDeps.resetEveryone = [&joinPins, &startPins, liveStartKeys]() {
+        joinPins.resetEveryone();
+        // A new PIN: the passes of streams that still run stay, the others go.
+        startPins.dropNotLive(liveStartKeys());
+    };
     registerJoinPinRoutes(*server.router(), joinPinDeps);
 
     // Diagnostics: the browsers' console (debug mode) and the "Download logs"

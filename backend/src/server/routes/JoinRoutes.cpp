@@ -25,6 +25,7 @@
 #include "server/QuitRefusal.h"
 #include "server/RequestGuard.h"
 #include "server/RestRouter.h"
+#include "server/StartPin.h"
 
 #include <QCryptographicHash>
 #include <QJsonArray>
@@ -236,13 +237,16 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
         if (stream.owner.sameAs(caller)) return refusal(QStringLiteral("own_stream"), 409);
 
         const QString address = deps.addressKey ? deps.addressKey(req) : req.clientAddress;
-        if (const int held = pins.heldFor(token, address); held > 0) return rateLimited(held);
+        // Counted under the same key as a start's tries (StartPin::bucketKey):
+        // one count for both.
+        const QString bucket = StartPin::bucketKey(caller);
+        if (const int held = pins.heldFor(bucket, address); held > 0) return rateLimited(held);
         if (auto refused = proofRefusal(proofs, deps, req, token, hostUuid, body)) return *refused;
 
         const QString pin = deps.pin ? deps.pin() : QString();
         if (!pin.isEmpty()) {
             const MultiSessionPin::Outcome outcome =
-                pins.check(pin, body.value(QStringLiteral("pin")).toString(), token, address);
+                pins.check(pin, body.value(QStringLiteral("pin")).toString(), bucket, address);
             if (outcome.result == MultiSessionPin::Result::RateLimited)
                 return rateLimited(outcome.lockoutSeconds);
             if (outcome.shutForEveryone)
