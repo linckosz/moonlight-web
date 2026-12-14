@@ -21,6 +21,7 @@
 #include "server/MultiSessionGate.h"
 #include "server/StreamOwner.h"
 
+#include <QByteArray>
 #include <QJsonObject>
 #include <QList>
 #include <QString>
@@ -113,8 +114,19 @@ public:
                                          const QJsonObject& body, const QString& addressKey);
 
     /// The right PIN was typed for this start before it reached startHost
-    /// (check, Checked::Typed): the pass goes to the app it streams.
-    void grant(const Key& key);
+    /// (check, Checked::Typed): the pass goes to the app it streams. With
+    /// @p expected, the PIN that was typed, the pass also says so (typedForLive);
+    /// without it, a new pass lets nobody share without the PIN.
+    void grant(const Key& key, const QString& expected = QString());
+    /// Whether @p caller may share @p hostUuid's stream without typing the PIN:
+    /// it typed @p expected, the PIN in force, to start a stream of that host
+    /// that runs now (@p live), and the PIN has not come back into force since
+    /// (newEpoch). No grace: the stream ended, the answer is no.
+    bool typedForLive(const StreamOwner& caller, const QString& hostUuid, const QString& expected,
+                      const QList<Key>& live) const;
+    /// The PIN came into force again, or changed: no pass lets anyone share
+    /// without typing it (the passes themselves stay for their streams).
+    void newEpoch();
 
     /// The periodic pass over the table: a key that runs is seen alive now;
     /// a pass not seen alive for more than kGraceMs goes.
@@ -158,7 +170,12 @@ private:
     {
         Key key;
         qint64 lastLiveMs = 0;
+        /// mark() of the PIN typed for it, at epoch; empty when none was.
+        QByteArray typedMark;
+        quint64 epoch = 0;
     };
+    /// A digest of @p pin under this run's own random salt: never the PIN.
+    QByteArray mark(const QString& pin) const;
 
     qint64 now() const;
     static bool runs(const Key& key, const QList<Key>& live);
@@ -168,4 +185,6 @@ private:
     MultiSessionPin& m_Pins;
     QList<Pass> m_Passes;
     std::function<qint64()> m_Clock;
+    QByteArray m_Salt;
+    quint64 m_Epoch = 0;
 };

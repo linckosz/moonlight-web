@@ -3829,13 +3829,15 @@ int main(int argc, char* argv[])
     // has come in by yet: an invitation lives under the PIN it was opened
     // under. Empty at start, so a PIN in force when this run starts does so.
     auto sharePinSeen = std::make_shared<QString>();
-    const auto revokeUnjoinedOnNewPin = [&appSettings, &shareManager, sharePinSeen]() {
+    const auto revokeUnjoinedOnNewPin = [&appSettings, &shareManager, &startPins, sharePinSeen]() {
         // A read that failed says nothing about the PIN: no change seen.
         const std::optional<QString> read = appSettings.multiSessionPinIfRead();
         if (!read) return;
         const QString pin = *read;
         if (pin == *sharePinSeen) return;
         if (!pin.isEmpty()) shareManager.deactivateUnjoined(ShareManager::EndReason::OwnerToggle);
+        // Any change, off or on: whoever shares next types the PIN in force.
+        startPins.newEpoch();
         *sharePinSeen = pin;
     };
     revokeUnjoinedOnNewPin();
@@ -9969,6 +9971,14 @@ int main(int argc, char* argv[])
     shareDeps.streamPinInForce = [&appSettings]() {
         return !appSettings.multiSessionPin().isEmpty();
     };
+    shareDeps.streamPinTypedForLive = [&appSettings, &startPins, liveStartKeys,
+                                       revokeUnjoinedOnNewPin](const HttpRequest& req,
+                                                               const QString& hostUuid) {
+        revokeUnjoinedOnNewPin();
+        return startPins.typedForLive(
+            StreamOwner::of(req.isThisMachine, HttpServer::sessionTokenFromRequest(req)), hostUuid,
+            appSettings.multiSessionPin(), liveStartKeys());
+    };
     shareDeps.beforeGuestPin = revokeUnjoinedOnNewPin;
 
     registerShareRoutes(server, shareManager, shareDeps);
@@ -10015,6 +10025,7 @@ int main(int argc, char* argv[])
         // does an invitation no device has come in by.
         if (on && !appSettings.multiSessionPinEnabled()) {
             startPins.dropNotLive(liveStartKeys());
+            startPins.newEpoch();
             shareManager.deactivateUnjoined(ShareManager::EndReason::OwnerToggle);
         }
         appSettings.setMultiSessionPinEnabled(on);
@@ -10028,6 +10039,7 @@ int main(int argc, char* argv[])
         // A new PIN: the passes of streams that still run stay, the others go,
         // and so does an invitation no device has come in by.
         startPins.dropNotLive(liveStartKeys());
+        startPins.newEpoch();
         shareManager.deactivateUnjoined(ShareManager::EndReason::OwnerToggle);
         revokeUnjoinedOnNewPin();
     };

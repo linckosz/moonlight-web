@@ -607,6 +607,96 @@ void testAskTypedUnderLock()
     CHECK(noStore(shut));
 }
 
+void testTypedForLive()
+{
+    SECTION("StartPin: who typed the PIN to start a stream that runs shares it without typing");
+    Fixture f;
+    const StreamOwner owner = session(QStringLiteral("tok-in"));
+    const StartPin::Key k = key(owner);
+    CHECK(!f.start.check(ask(Action::Fresh, k, kPin), {}));
+    const QList<StartPin::Key> live{k};
+
+    CHECK(f.start.typedForLive(owner, kHost, kPin, live));
+    // Only that host, that caller, while it runs, under that PIN.
+    CHECK(!f.start.typedForLive(owner, kOtherHost, kPin, live));
+    CHECK(!f.start.typedForLive(owner, QString(), kPin, live));
+    CHECK(!f.start.typedForLive(session(QStringLiteral("tok-other")), kHost, kPin, live));
+    CHECK(!f.start.typedForLive(StreamOwner{}, kHost, kPin, live));
+    CHECK(!f.start.typedForLive(owner, kHost, kPin, {}));
+    CHECK(!f.start.typedForLive(owner, kHost, kWrong, live));
+    CHECK(!f.start.typedForLive(owner, kHost, QString(), live));
+
+    // The stream ended: no grace, though the pass stays for a restart.
+    f.advanceSecs(1);
+    CHECK(!f.start.typedForLive(owner, kHost, kPin, {}));
+    CHECK(f.start.size() == 1);
+}
+
+void testTypedForLiveNeedsTyping()
+{
+    SECTION("StartPin: a stream started with nothing typed shares only with the PIN");
+    Fixture f;
+    const StreamOwner owner = session(QStringLiteral("tok-off"));
+    const StartPin::Key k = key(owner);
+
+    // Started while no PIN was in force: no pass.
+    StartPin::Ask off = ask(Action::Fresh, k);
+    off.expected.clear();
+    CHECK(!f.start.check(off, {}));
+    CHECK(!f.start.typedForLive(owner, kHost, kPin, {k}));
+
+    // Started by a TV on plain HTTP: no pass.
+    StartPin::Ask tv = ask(Action::Fresh, k);
+    tv.lanHttp = true;
+    CHECK(!f.start.check(tv, {}));
+    CHECK(!f.start.typedForLive(owner, kHost, kPin, {k}));
+
+    // A pass left with nothing typed (Checked::Typed upstream) is no proof.
+    f.start.grant(k);
+    CHECK_EQ(f.start.size(), 1);
+    CHECK(!f.start.typedForLive(owner, kHost, kPin, {k}));
+
+    // This PC without a pass is asked as anyone.
+    const StreamOwner pc = StreamOwner::of(true, QString());
+    CHECK(!f.start.typedForLive(pc, kHost, kPin, {key(pc)}));
+}
+
+void testTypedForLiveNewEpoch()
+{
+    SECTION("StartPin: the PIN back in force or changed asks everyone sharing again");
+    Fixture f;
+    const StreamOwner owner = session(QStringLiteral("tok-epoch"));
+    const StartPin::Key k = key(owner);
+    const QList<StartPin::Key> live{k};
+    CHECK(!f.start.check(ask(Action::Fresh, k, kPin), {}));
+    CHECK(f.start.typedForLive(owner, kHost, kPin, live));
+
+    // Off then on with the same code, or every try reset: asked again.
+    f.start.newEpoch();
+    CHECK(!f.start.typedForLive(owner, kHost, kPin, live));
+    // The stream goes on its pass all the same.
+    CHECK(!f.start.check(ask(Action::Reconnect, k), live));
+    CHECK(!f.start.typedForLive(owner, kHost, kPin, live));
+
+    // Typed again for a new start of it: shares again.
+    CHECK(!f.start.check(ask(Action::Fresh, k, kPin), live));
+    CHECK(f.start.typedForLive(owner, kHost, kPin, live));
+
+    // A new code: the mark no longer matches.
+    CHECK(!f.start.typedForLive(owner, kHost, QStringLiteral("5930"), live));
+}
+
+void testTypedForLiveThisMachine()
+{
+    SECTION("StartPin: this PC that typed the PIN to start shares its stream without typing");
+    Fixture f;
+    const StreamOwner pc = StreamOwner::of(true, QString());
+    const StartPin::Key k = key(pc);
+    CHECK(!f.start.check(ask(Action::Fresh, k, kPin), {}));
+    CHECK(f.start.typedForLive(pc, kHost, kPin, {k}));
+    CHECK(!f.start.typedForLive(session(QStringLiteral("tok-x")), kHost, kPin, {k}));
+}
+
 } // namespace
 
 void run_start_pin_tests()
@@ -625,4 +715,8 @@ void run_start_pin_tests()
     testSameStreamUnderLock();
     testAskTyped();
     testAskTypedUnderLock();
+    testTypedForLive();
+    testTypedForLiveNeedsTyping();
+    testTypedForLiveNewEpoch();
+    testTypedForLiveThisMachine();
 }

@@ -20,7 +20,9 @@
 #include "common/Logger.h"
 #include "server/MultiSessionPin.h"
 
+#include <QCryptographicHash>
 #include <QDateTime>
+#include <QRandomGenerator>
 #include <QJsonValue>
 
 #include <algorithm>
@@ -46,7 +48,37 @@ bool StartPin::Key::sameAs(const Key& other) const
 StartPin::StartPin(MultiSessionPin& pins)
     : m_Pins(pins)
     , m_Clock([]() { return QDateTime::currentMSecsSinceEpoch(); })
-{}
+{
+    m_Salt.resize(32);
+    QRandomGenerator::system()->generate(m_Salt.begin(), m_Salt.end());
+}
+
+QByteArray StartPin::mark(const QString& pin) const
+{
+    QCryptographicHash h(QCryptographicHash::Sha256);
+    h.addData(m_Salt);
+    h.addData(pin.toUtf8());
+    return h.result();
+}
+
+void StartPin::newEpoch()
+{
+    ++m_Epoch;
+}
+
+bool StartPin::typedForLive(const StreamOwner& caller, const QString& hostUuid,
+                            const QString& expected, const QList<Key>& live) const
+{
+    if (expected.isEmpty() || hostUuid.isEmpty() || caller.kind == StreamOwner::Kind::Unknown)
+        return false;
+    const QByteArray want = mark(expected);
+    for (const Pass& p : m_Passes) {
+        if (p.typedMark.isEmpty() || p.epoch != m_Epoch || p.typedMark != want) continue;
+        if (p.key.hostUuid != hostUuid || !p.key.owner.sameAs(caller)) continue;
+        if (runs(p.key, live)) return true;
+    }
+    return false;
+}
 
 void StartPin::setClockForTesting(std::function<qint64()> nowMs)
 {
@@ -124,7 +156,7 @@ bool StartPin::holdsPass(const Key& key, const QList<Key>& live)
     return false;
 }
 
-void StartPin::grant(const Key& key)
+void StartPin::grant(const Key& key, const QString& expected)
 {
     // Unknown is nobody's equal: a pass for it would never be found.
     if (key.owner.kind == StreamOwner::Kind::Unknown || key.hostUuid.isEmpty()) return;
@@ -132,10 +164,19 @@ void StartPin::grant(const Key& key)
     for (Pass& p : m_Passes) {
         if (p.key.sameAs(key)) {
             p.lastLiveMs = t;
+            if (!expected.isEmpty()) {
+                p.typedMark = mark(expected);
+                p.epoch = m_Epoch;
+            }
             return;
         }
     }
-    m_Passes.append(Pass{key, t});
+    Pass pass{key, t};
+    if (!expected.isEmpty()) {
+        pass.typedMark = mark(expected);
+        pass.epoch = m_Epoch;
+    }
+    m_Passes.append(pass);
     bound();
 }
 
@@ -168,7 +209,7 @@ std::optional<HttpResponse> StartPin::check(const Ask& ask, const QList<Key>& li
     if (auto refused = askTyped(ask.key.owner, ask.expected, ask.body, ask.addressKey))
         return refused;
 
-    grant(ask.key);
+    grant(ask.key, ask.expected);
     if (typedRight) *typedRight = true;
     return std::nullopt;
 }

@@ -304,10 +304,18 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
     // in HttpServer::processRequest covers these paths); deliberately NOT
     // admin-only. Cross-site drive-by is already refused by RequestGuard.
 
+    // Whether the caller typed the stream PIN to start the stream of @p hostUuid
+    // that runs now: decided by the server, from the session alone.
+    auto typedForLive = [&deps](const HttpRequest& req, const QString& hostUuid) {
+        return !hostUuid.isEmpty() && deps.streamPinTypedForLive &&
+               deps.streamPinTypedForLive(req, hostUuid);
+    };
+
     // GET /api/share/status[?host=<uuid>] — the rows of the sharing board, and
     // the guests' picture height for the host it was opened on (the one being
     // streamed when none is named).
-    router->get(QStringLiteral("/api/share/status"), [&share, &deps, menu](const HttpRequest& req) {
+    router->get(QStringLiteral("/api/share/status"), [&share, &deps, menu,
+                                                      typedForLive](const HttpRequest& req) {
         // Not named `slots`: Qt's moc keyword macro would eat it.
         QJsonArray slotArray;
         for (const ShareManager::SlotStatus& st : share.status())
@@ -321,16 +329,16 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
         // goes — it only lets the board say so instead of letting an owner hand
         // out an address believing it is being answered.
         obj[QStringLiteral("remote_reachable")] = deps.remoteReachable && deps.remoteReachable();
-        // Whether the board asks the stream PIN before it shares: a yes or a
-        // no, never the PIN.
-        obj[QStringLiteral("share_pin_required")] =
-            deps.streamPinInForce && deps.streamPinInForce();
-        // How this host's guests get their picture: on a native host they
-        // share one feed, always in Auto.
         QString hostUuid = req.queryParams.value(QStringLiteral("host"));
         if (hostUuid.isEmpty() && deps.currentOwnerContext)
             hostUuid =
                 deps.currentOwnerContext(HttpServer::sessionTokenFromRequest(req), QString()).first;
+        // Whether the board asks the stream PIN before it shares: a yes or a
+        // no, never the PIN. A hint only: each request is asked on its own.
+        obj[QStringLiteral("share_pin_required")] =
+            deps.streamPinInForce && deps.streamPinInForce() && !typedForLive(req, hostUuid);
+        // How this host's guests get their picture: on a native host they
+        // share one feed, always in Auto.
         const ShareRoutesDeps::GuestPicture picture = deps.guestPicture && !hostUuid.isEmpty()
                                                           ? deps.guestPicture(hostUuid)
                                                           : ShareRoutesDeps::GuestPicture{};
@@ -380,9 +388,13 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
     // The stream PIN, asked last of the refusals of a request that hands out a
     // way into a stream or widens one, and before anything is minted, read or
     // changed. Without the dep (a build with no such PIN) nothing is asked.
-    auto pinRefusal = [&deps](const HttpRequest& req,
-                              const QJsonObject& body) -> std::optional<HttpResponse> {
+    // Who typed it to start the stream of that host that runs now goes on
+    // without typing it again (StartPin::typedForLive); an empty host, never.
+    auto pinRefusal = [&deps,
+                       typedForLive](const HttpRequest& req, const QJsonObject& body,
+                                     const QString& hostUuid) -> std::optional<HttpResponse> {
         if (!deps.streamPinRefusal) return std::nullopt;
+        if (typedForLive(req, hostUuid)) return std::nullopt;
         return deps.streamPinRefusal(req, body);
     };
 
@@ -390,7 +402,7 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
     // opens. It hands out nothing: each request of the board that does asks
     // the PIN again. {ok:true} when none is in force.
     router->post(QStringLiteral("/api/share/pin-check"), [pinRefusal](const HttpRequest& req) {
-        if (auto refused = pinRefusal(req, QJsonDocument::fromJson(req.body).object()))
+        if (auto refused = pinRefusal(req, QJsonDocument::fromJson(req.body).object(), QString()))
             return *refused;
         HttpResponse resp = HttpResponse::json(QJsonObject{{QStringLiteral("ok"), true}});
         resp.headers[QStringLiteral("Cache-Control")] = QStringLiteral("no-store");
@@ -445,7 +457,7 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
                      if (auto refused = levelRefusal(req, hostUuid)) return *refused;
                      if (auto refused = ownerRefusal(req, body, QStringLiteral("activate"), slot))
                          return *refused;
-                     if (auto refused = pinRefusal(req, body)) return *refused;
+                     if (auto refused = pinRefusal(req, body, hostUuid)) return *refused;
 
                      const qint64 ttl = static_cast<qint64>(
                          body.value(QStringLiteral("ttl_secs")).toDouble(ShareManager::kTtlSecs));
@@ -483,7 +495,8 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
                      if (auto refused =
                              ownerRefusal(req, body, QStringLiteral("credentials"), slot))
                          return *refused;
-                     if (auto refused = pinRefusal(req, body)) return *refused;
+                     if (auto refused = pinRefusal(req, body, share.hostForSlot(slot)))
+                         return *refused;
 
                      QString token;
                      QString pin;
@@ -520,7 +533,7 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
             const QJsonObject body = QJsonDocument::fromJson(req.body).object();
             if (auto refused = ownerRefusal(req, body, QStringLiteral("permissions"), slot))
                 return *refused;
-            if (auto refused = pinRefusal(req, body)) return *refused;
+            if (auto refused = pinRefusal(req, body, share.hostForSlot(slot))) return *refused;
             ShareManager::Permissions perms = ShareManager::Permissions::fromJson(body);
             // Accepted whatever the row's state: shared, streaming, or not yet
             // started (where it records what START will be minted with).
@@ -539,7 +552,7 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
         if (auto refused = levelRefusal(req, share.hostForSlot(slot))) return *refused;
 
         const QJsonObject body = QJsonDocument::fromJson(req.body).object();
-        if (auto refused = pinRefusal(req, body)) return *refused;
+        if (auto refused = pinRefusal(req, body, share.hostForSlot(slot))) return *refused;
         const qint64 ttl = static_cast<qint64>(body.value(QStringLiteral("ttl_secs")).toDouble(-1));
         if (!share.setTtl(slot, ttl)) return HttpResponse::error(400, "Unsupported lifetime");
         return HttpResponse::json(slotJson(share.status().at(slot - ShareManager::kFirstSlot)));

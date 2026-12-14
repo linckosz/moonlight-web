@@ -160,6 +160,11 @@ struct ShareRoutesDeps
         streamPinRefusal;
     /// Whether that PIN is in force now, for the board to ask it first.
     std::function<bool()> streamPinInForce;
+    /// Whether the caller (its session, nothing the page says) typed that PIN
+    /// to start the stream of this host that runs now, under the PIN in force
+    /// (StartPin::typedForLive): then none of the requests above asks it, and
+    /// the status says it is not required. /api/share/pin-check always asks.
+    std::function<bool(const HttpRequest& req, const QString& hostUuid)> streamPinTypedForLive;
     /// Asked first by a guest's PIN at /api/share/player/pin: a stream PIN
     /// that came into force or changed since the last look revokes the
     /// invitations no device has come in by, before this one is redeemed.
