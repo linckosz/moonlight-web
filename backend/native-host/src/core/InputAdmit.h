@@ -105,6 +105,16 @@ public:
         // A pen touching the screen is a click: the engine sends Down once
         // per stroke, the rest of the stroke as Move.
         case InputEvent::Type::Pen: return event.penPhase == InputEvent::PenPhase::Down;
+        // A finger that touches the screen is a click too: the engine sends
+        // Down once per contact, the rest of it as Move.
+        case InputEvent::Type::Touch: {
+            const uint8_t count = event.touchCount < InputEvent::kTouchContacts
+                                      ? event.touchCount
+                                      : InputEvent::kTouchContacts;
+            for (uint8_t i = 0; i < count; ++i)
+                if (event.touches[i].phase == InputEvent::TouchPhase::Down) return true;
+            return false;
+        }
         default: return false;
         }
     }

@@ -21,6 +21,7 @@ struct FakeWire
     QVector<QString> charsUp;
     QVector<CharKeyHints> charHints;
     int pensLifted = 0;
+    int touchesCancelled = 0;
 
     InputWatchdog::Sink sink()
     {
@@ -33,6 +34,7 @@ struct FakeWire
             charHints.append(hints);
         };
         s.liftPen = [this]() { ++pensLifted; };
+        s.cancelTouch = [this]() { ++touchesCancelled; };
         return s;
     }
 
@@ -44,6 +46,7 @@ struct FakeWire
         charsUp.clear();
         charHints.clear();
         pensLifted = 0;
+        touchesCancelled = 0;
     }
 };
 
@@ -647,5 +650,57 @@ void run_input_watchdog_tests()
         CHECK(!wd.anythingHeld());
         wd.release(true);
         CHECK_EQ(wire.pensLifted, 2);
+    }
+
+    // ── Touch contacts down (#70): like the pen, kept through a hiccup and
+    // cancelled once on a dead link ─────────────────────────────────────────
+    {
+        FakeWire wire;
+        InputWatchdog wd(wire.sink());
+        qint64 now = 0;
+        wd.setClock([&now]() { return now; });
+
+        wd.sync({}, 0, false); // the handshake
+        wd.noteClientAlive();
+        wd.noteTouch(true);
+        CHECK(wd.anythingHeld());
+
+        // A finger held still sends nothing but the heartbeat: the short
+        // period does not cancel it.
+        now = InputWatchdog::kStaleMs;
+        wd.tick();
+        CHECK_EQ(wire.touchesCancelled, 0);
+        CHECK(wd.anythingHeld());
+
+        now = InputWatchdog::kStaleHoldMs;
+        wd.tick();
+        CHECK_EQ(wire.touchesCancelled, 1);
+        CHECK_EQ(wire.pensLifted, 1); // asked of the engine too, a no-op there
+        CHECK(!wd.anythingHeld());
+
+        now += InputWatchdog::kStaleHoldMs;
+        wd.tick();
+        CHECK_EQ(wire.touchesCancelled, 1);
+    }
+
+    // ── A release of everything cancels them; the short one does not ───────
+    {
+        FakeWire wire;
+        InputWatchdog wd(wire.sink());
+        wd.noteTouch(true);
+        wd.release(false, true);
+        CHECK_EQ(wire.touchesCancelled, 0);
+        CHECK(wd.anythingHeld());
+        wd.release(true);
+        CHECK_EQ(wire.touchesCancelled, 1);
+        CHECK(!wd.anythingHeld());
+
+        // Asked again at every release of everything, whatever noteTouch()
+        // last said (TouchHostState::cancelAll() is empty when none is down).
+        wd.noteTouch(true);
+        wd.noteTouch(false);
+        CHECK(!wd.anythingHeld());
+        wd.release(true);
+        CHECK_EQ(wire.touchesCancelled, 2);
     }
 }

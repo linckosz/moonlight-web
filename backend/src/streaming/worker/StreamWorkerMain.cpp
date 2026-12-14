@@ -1501,12 +1501,7 @@ int runStreamWorker(QCoreApplication& app)
     // and acts on the user's own desktop only (Session::setPlainHttp). Fixed
     // here, at the start: no later setPolicy lifts it.
     if (cfg[QStringLiteral("plainHttp")].toBool(false)) {
-        const QJsonObject pol = cfg["inputPolicy"].toObject();
-        InputMsg::Policy policy;
-        policy.gamepad = pol["gamepad"].toBool(false);
-        policy.keyboardMouse = pol["keyboardMouse"].toBool(false);
-        policy.hid = false;
-        policy.plainHttp = true;
+        const InputMsg::Policy policy = InputMsg::plainHttpPolicyFromConfig(cfg);
         session->setInputPolicy(policy);
         session->setMicRequested(false);
         session->setPlainHttp(true);

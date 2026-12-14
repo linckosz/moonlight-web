@@ -32,6 +32,7 @@
 
 // After windows.h, which it would otherwise include lean.
 #include "WinPen.h"
+#include "WinTouch.h"
 
 #include <algorithm>
 #include <atomic>
@@ -427,6 +428,7 @@ const char* describe(InputEvent::Type type)
     case InputEvent::Type::LockKeySync: return "lock-key sync";
     case InputEvent::Type::SecureAttention: return "Ctrl+Alt+Suppr";
     case InputEvent::Type::Pen: return "pen";
+    case InputEvent::Type::Touch: return "touch";
     }
     return "event";
 }
@@ -853,6 +855,11 @@ void Win32Input::setDisplayRect(int left, int top, int right, int bottom)
     if (rect.left == m_DisplayRect.left && rect.top == m_DisplayRect.top &&
         rect.right == m_DisplayRect.right && rect.bottom == m_DisplayRect.bottom)
         return;
+    // A finger on the screen was placed on the display that is going: its
+    // contact would jump to another place. Cancelled before the rectangle
+    // changes, where it was; a SYSTEM worker's follower does it at its next
+    // round, on the new one.
+    cancelTouchForDisplay();
     m_DisplayRect = rect;
     // Positions are about to mean somewhere else; what was learnt about
     // where the pointer keeps returning to is not worth carrying over — and
@@ -937,6 +944,30 @@ bool Win32Input::start(std::string& error)
             log::info("[native] input: no pen: " + why);
         }
     }
+    // The host's touch screen, likewise (issue #70).
+    m_TouchTrack = TouchTrack{};
+    m_TouchCancelDue.store(false, std::memory_order_release);
+    m_TouchDropped.store(0, std::memory_order_relaxed);
+    m_TouchTally.reset();
+    if (!platform::signInScreenOnly()) {
+        auto touch = std::make_unique<WinTouch>();
+        std::string why;
+        // The repeat's own look at the gate, for each contact, as the pen's:
+        // at the pixel injected, in its space (the repeat's, per-monitor).
+        auto gate = [this](int x, int y) {
+            if (m_Follow && !m_PenDesktopOk) return false;
+            HWND target = windowAt(POINT{x, y});
+            if (!target) target = ::GetForegroundWindow();
+            const char* why = gateReason(standingOf(target));
+            return why[0] == 0;
+        };
+        if (touch->open(!m_Follow, std::move(gate), why)) {
+            m_Touch = std::move(touch);
+            log::info("[native] input: a touch screen of our own (touch injection)");
+        } else {
+            log::info("[native] input: no touch screen: " + why);
+        }
+    }
     if (m_Follow) {
         m_FollowerQuit = false;
         m_Follower = std::thread([this] { runFollower(); });
@@ -985,15 +1016,27 @@ void Win32Input::stop()
     }
     // After the release above, which lifted it: no pen left on the host.
     if (m_Pen) {
-        const uint64_t refused = m_Pen->refused();
         m_Pen->close();
+        const std::string refused = m_Pen->refusedNote();
         m_Pen.reset();
-        log::info("[native] input: our pen let go of" +
-                  (refused ? ", " + std::to_string(refused) + " frame(s) refused by Windows"
-                           : std::string()) +
+        log::info("[native] input: our pen let go of" + refused +
                   (m_PenTrack.rejected()
                        ? ", " + std::to_string(m_PenTrack.rejected()) + " pen event(s) refused"
                        : std::string()));
+    }
+    // After the release above, which cancelled them: no contact left either.
+    if (m_Touch) {
+        const uint64_t dropped = m_TouchDropped.load(std::memory_order_relaxed);
+        m_Touch->close();
+        const std::string refused = m_Touch->refusedNote();
+        m_Touch.reset();
+        log::info("[native] input: our touch screen let go of" + refused +
+                  (m_TouchTrack.rejected()
+                       ? ", " + std::to_string(m_TouchTrack.rejected()) + " touch event(s) refused"
+                       : std::string()) +
+                  (dropped ? ", " + std::to_string(dropped) + " dropped off the display"
+                           : std::string()) +
+                  m_TouchTally.note());
     }
     // Unplugged before anything else: a virtual pad that outlived its session
     // would sit in the Windows game controller list forever, and the next game
@@ -1078,8 +1121,9 @@ void Win32Input::forgetHeld()
 void Win32Input::releaseAll(const char* when)
 {
     // The pen first, and whatever else is held: a pen in contact is a button
-    // down too.
+    // down too, and so is a finger on the screen.
     releasePen();
+    releaseTouch();
     std::set<int> keys;
     std::set<int> buttons;
     std::map<int, uint16_t> scans;
@@ -1196,16 +1240,22 @@ void Win32Input::runFollower()
 
     for (;;) {
         std::deque<InputEvent> batch;
-        // The pen's repeat (WinPen.h) on this thread, which is the one on the
-        // desktop: due now, or how long the wait below may last.
+        // The pen's and the touch screen's repeats (WinPen.h, WinTouch.h) on
+        // this thread, which is the one on the desktop: due now, or how long
+        // the wait below may last.
         constexpr auto kNever = (std::chrono::milliseconds::max)();
         const auto penWait = m_Pen ? m_Pen->repeatIfDue() : kNever;
+        const auto touchWait = m_Touch ? m_Touch->repeatIfDue() : kNever;
+        const auto repeatWait = touchWait < penWait ? touchWait : penWait;
         {
             std::unique_lock<std::mutex> lock(m_QueueMutex);
-            const auto ready = [this] { return m_FollowerQuit || !m_Queue.empty(); };
-            if (penWait == kNever)
+            const auto ready = [this] {
+                return m_FollowerQuit || !m_Queue.empty() ||
+                       m_TouchCancelDue.load(std::memory_order_acquire);
+            };
+            if (repeatWait == kNever)
                 m_QueueWake.wait(lock, ready);
-            else if (!m_QueueWake.wait_for(lock, penWait, ready))
+            else if (!m_QueueWake.wait_for(lock, repeatWait, ready))
                 continue;
             if (m_FollowerQuit && m_Queue.empty()) break;
             batch.swap(m_Queue);
@@ -1223,12 +1273,17 @@ void Win32Input::runFollower()
                     // down would never be released.
                     forgetHeld();
                     // The pen is a device, whose contact outlives the switch:
-                    // lifted, and kept off any desktop but the user's.
+                    // lifted, and kept off any desktop but the user's. The
+                    // touch screen's contacts likewise, cancelled.
                     releasePen();
+                    releaseTouch();
                     m_PenDesktopOk = platform::isUserDesktop(desktop);
                 }
             }
         }
+        // The display changed (cancelTouchForDisplay): the contacts mean
+        // somewhere else now, cancelled from here, the thread on the desktop.
+        if (m_TouchCancelDue.exchange(false, std::memory_order_acq_rel)) releaseTouch();
         for (const InputEvent& event : batch)
             injectNow(event);
     }
@@ -1368,6 +1423,7 @@ void Win32Input::injectNow(const InputEvent& event)
         if (m_Gamepad) m_Gamepad->remove(event);
         break;
     case InputEvent::Type::Pen: injectPen(event); break;
+    case InputEvent::Type::Touch: injectTouch(event); break;
     }
     if (!m_AllowElevated && !event.resync) noteSwitch(event);
 }
@@ -1829,6 +1885,138 @@ void Win32Input::releasePen()
     if (m_Pen->takeGateLift()) return; // lifted by the repeat already
     for (const InputEvent& step : lift)
         m_Pen->send(penFrameOn(m_DisplayRect, step));
+}
+
+bool Win32Input::takesTouch()
+{
+    return m_Touch && m_Touch->isOpen();
+}
+
+namespace {
+
+/// A touch frame, each contact at its pixel on the display: false when one
+/// has none (winTouchFrame).
+bool touchFrameOn(const capture::DesktopRect& display, const TouchFrame& frame, WinTouchFrame& out)
+{
+    return winTouchFrame(frame, display.left, display.top, display.right, display.bottom, out);
+}
+
+/// The contacts that came down in @p frame, Windows having taken it, and for
+/// each whether its pixel is on the monitor of @p display: counts only.
+void tallyDowns(const capture::DesktopRect& display, const WinTouchFrame& frame,
+                WinTouchTally& tally)
+{
+    const uint64_t downs = winTouchDowns(frame);
+    if (downs == 0) return;
+    WinTouchTally::add(tally.downs, downs);
+    // The frame's own space: physical pixels of the virtual desktop.
+    const ScopedPerMonitorDpi dpi;
+    const HMONITOR own =
+        ::MonitorFromPoint(POINT{display.left, display.top}, MONITOR_DEFAULTTONULL);
+    for (UINT32 i = 0; i < frame.count && i < frame.contacts.size(); ++i) {
+        const POINTER_INFO& p = frame.contacts[i].pointerInfo;
+        if ((p.pointerFlags & POINTER_FLAG_DOWN) == 0) continue;
+        const HMONITOR at = ::MonitorFromPoint(p.ptPixelLocation, MONITOR_DEFAULTTONULL);
+        WinTouchTally::add(at && at == own ? tally.onDisplay : tally.offDisplay);
+    }
+}
+
+} // namespace
+
+void Win32Input::injectTouch(const InputEvent& event)
+{
+    if (!m_Touch || !m_Touch->isOpen()) return;
+    WinTouchTally::add(m_TouchTally.events);
+    // The repeat cancelled the contacts at a closed gate while the page was
+    // quiet: what TouchTrack holds is dead already, until each finger lifts.
+    if (m_Touch->takeGateLift()) m_TouchTrack.cancelledByDevice();
+    // The gate, for each finger that goes down or moves: a touch is a click
+    // where the finger is, on the window under it. TouchTrack asks only once
+    // the event is found valid, and the first finger refused cancels them all.
+    // The window is looked for at the pixel the frame will inject
+    // (touchPixelOnDisplay, which the frame uses too), in the frame's space:
+    // physical pixels of the virtual desktop, on a per-monitor-aware thread.
+    const TouchTrack::Gate gate = [this](const InputEvent::TouchPoint& point) {
+        if (m_Follow && !m_PenDesktopOk) {
+            WinTouchTally::add(m_TouchTally.gateDesktop);
+            return false;
+        }
+        if (point.id >= InputEvent::kTouchContacts) {
+            WinTouchTally::add(m_TouchTally.gateId);
+            return false;
+        }
+        POINT at{};
+        if (!touchPixelOnDisplay(m_DisplayRect.left, m_DisplayRect.top, m_DisplayRect.right,
+                                 m_DisplayRect.bottom, point.x, point.y, at)) {
+            m_TouchDropped.fetch_add(1, std::memory_order_relaxed);
+            return false;
+        }
+        const ScopedPerMonitorDpi dpi;
+        HWND target = windowAt(at);
+        WinTouchTally::add(target ? m_TouchTally.windowFound : m_TouchTally.windowNone);
+        if (!target) target = ::GetForegroundWindow();
+        const WindowStanding& standing = cachedStanding(target, m_UnderTouch[point.id]);
+        if (*gateReason(standing)) {
+            m_Gated.fetch_add(1, std::memory_order_relaxed);
+            reportGate(standing, target);
+            return false;
+        }
+        return true;
+    };
+    const TouchFrame frame = m_TouchTrack.apply(event, gate);
+    if (frame.empty()) return;
+    WinTouchTally::add(m_TouchTally.frames);
+    WinTouchFrame placed;
+    if (!touchFrameOn(m_DisplayRect, frame, placed)) {
+        // A contact with no pixel on the display, which changed under the
+        // fingers held: the frame is dropped (counted), never moved to an
+        // edge, and what Windows holds is cancelled where it last was.
+        m_TouchDropped.fetch_add(1, std::memory_order_relaxed);
+        m_Touch->cancelHeld();
+        m_TouchTrack.cancelledByDevice();
+        return;
+    }
+    if (m_Touch->send(placed)) {
+        WinTouchTally::add(m_TouchTally.accepted);
+        tallyDowns(m_DisplayRect, placed, m_TouchTally);
+        return;
+    }
+    // Refused by Windows (counted): it and TouchTrack may no longer agree on
+    // what is down. Every contact is cancelled, as far as Windows takes it,
+    // and stays dead until its finger lifts; the repeat has stopped, so
+    // anything Windows still holds it ends on its own.
+    const TouchFrame cancel = m_TouchTrack.cancelAll();
+    WinTouchFrame cancelPlaced;
+    if (!cancel.empty() && touchFrameOn(m_DisplayRect, cancel, cancelPlaced))
+        m_Touch->send(cancelPlaced);
+}
+
+void Win32Input::releaseTouch()
+{
+    const TouchFrame cancel = m_TouchTrack.cancelAll();
+    if (!m_Touch || !m_Touch->isOpen()) return;
+    if (m_Touch->takeGateLift()) return; // cancelled by the repeat already
+    if (cancel.empty()) return;
+    WinTouchFrame placed;
+    if (touchFrameOn(m_DisplayRect, cancel, placed))
+        m_Touch->send(placed);
+    else
+        m_Touch->cancelHeld(); // where Windows last had them
+}
+
+void Win32Input::cancelTouchForDisplay()
+{
+    if (!m_Touch) return;
+    if (!m_Follow) {
+        releaseTouch();
+        return;
+    }
+    {
+        // Under the queue's lock, so the follower cannot miss the wake.
+        std::lock_guard<std::mutex> lock(m_QueueMutex);
+        m_TouchCancelDue.store(true, std::memory_order_release);
+    }
+    m_QueueWake.notify_one();
 }
 
 void Win32Input::setDesktopGate(std::shared_ptr<DesktopGate> gate)

@@ -782,6 +782,90 @@ inline void sendPen(IMediaEngine& engine, const QJsonObject& msg)
     engine.sendPen(event);
 }
 
+/// The page's 'touch' message (frontend stream/TouchInput.js): an event and
+/// the fingers it changed, `{"type":"touch","event":"down","points":[{"id":0,
+/// "x":0.5,"y":0.25,"p":0.4}]}`. Read on a white list and refused whole — false,
+/// the message dropped — for an unknown event, for no points or more than
+/// Touch::kMaxContacts, for a point that is no object, for an id that is not a
+/// whole number 0..9 (2.0 is 2; 2.5 is refused, never rounded into a finger
+/// that is down) or that comes twice, and, except in a cancel, for a position
+/// missing or not finite. A pressure is optional, refused when present and not
+/// a finite number. Finite values out of 0..1 are brought to its edge. A
+/// cancel needs only the ids: the host cancels a contact where it last was.
+inline bool readTouch(const QJsonObject& msg, TouchMessage& out)
+{
+    const QString event = msg.value(QLatin1String("event")).toString();
+    if (event == QLatin1String("down"))
+        out.eventType = Touch::kDown;
+    else if (event == QLatin1String("move"))
+        out.eventType = Touch::kMove;
+    else if (event == QLatin1String("up"))
+        out.eventType = Touch::kUp;
+    else if (event == QLatin1String("cancel"))
+        out.eventType = Touch::kCancel;
+    else
+        return false;
+
+    const QJsonValue pointsValue = msg.value(QLatin1String("points"));
+    if (!pointsValue.isArray()) return false;
+    const QJsonArray points = pointsValue.toArray();
+    if (points.isEmpty() || points.size() > Touch::kMaxContacts) return false;
+
+    const auto unit = [](const QJsonValue& v, float& to) {
+        if (!v.isDouble()) return false;
+        const double d = v.toDouble();
+        if (!std::isfinite(d)) return false;
+        to = static_cast<float>(std::clamp(d, 0.0, 1.0));
+        return true;
+    };
+
+    unsigned seen = 0;
+    out.count = 0;
+    for (const QJsonValue& value : points) {
+        if (!value.isObject()) return false;
+        const QJsonObject point = value.toObject();
+        const QJsonValue idValue = point.value(QLatin1String("id"));
+        if (!idValue.isDouble()) return false;
+        const double id = idValue.toDouble();
+        if (!std::isfinite(id) || id != std::floor(id) || id < 0.0 || id >= Touch::kMaxContacts)
+            return false;
+        const unsigned bit = 1u << static_cast<int>(id);
+        if (seen & bit) return false;
+        seen |= bit;
+
+        TouchEvent& e = out.points[static_cast<size_t>(out.count++)];
+        e = TouchEvent{};
+        e.eventType = out.eventType;
+        e.pointerId = static_cast<uint8_t>(id);
+        if (out.eventType == Touch::kCancel) continue;
+        if (!unit(point.value(QLatin1String("x")), e.x)) return false;
+        if (!unit(point.value(QLatin1String("y")), e.y)) return false;
+        const QJsonValue p = point.value(QLatin1String("p"));
+        if (!p.isUndefined() && !unit(p, e.pressure)) return false;
+    }
+    return true;
+}
+
+/// One touch message, to a host that takes touch (IMediaEngine::supportsTouch):
+/// the page sends one only once inputcaps has said so, and anything else — an
+/// older host, a page that did not wait, a message refused by readTouch() — is
+/// dropped, never turned into something the host did not ask for.
+inline void sendTouch(IMediaEngine& engine, const QJsonObject& msg)
+{
+    using Fate = IMediaEngine::TouchFate;
+    if (!engine.supportsTouch()) {
+        engine.noteTouchMessage(Fate::NoTouch);
+        return;
+    }
+    TouchMessage message;
+    if (!readTouch(msg, message)) {
+        engine.noteTouchMessage(Fate::Unreadable);
+        return;
+    }
+    engine.noteTouchMessage(Fate::Passed);
+    engine.sendTouch(message);
+}
+
 /// The key a US keyboard types @p c with, and whether it takes Shift. False for
 /// a character no US key carries (an accent, an emoji, a control character).
 inline bool usKeyOf(QChar c, short& vk, bool& shift)

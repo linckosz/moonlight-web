@@ -124,7 +124,7 @@ describe('SettingsView: Simple and Advanced', () => {
             '#settings-mute-host',
             '#settings-mic-device',
             '#settings-fullscreen-on-start',
-            '#settings-touch-screen',
+            '#settings-touch-mode',
             '#settings-language',
             '#settings-cmd-ctrl-swap',
             '#settings-touch-pad-mode',

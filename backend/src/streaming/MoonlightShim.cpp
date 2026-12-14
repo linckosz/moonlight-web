@@ -57,6 +57,10 @@ static_assert(Pen::kButtonsMask ==
               "pen buttons drifted from Limelight.h");
 static_assert(Pen::kRotationUnknown == LI_ROT_UNKNOWN && Pen::kTiltUnknown == LI_TILT_UNKNOWN,
               "pen unknowns drifted from Limelight.h");
+static_assert(Touch::kDown == LI_TOUCH_EVENT_DOWN && Touch::kUp == LI_TOUCH_EVENT_UP &&
+                  Touch::kMove == LI_TOUCH_EVENT_MOVE && Touch::kCancel == LI_TOUCH_EVENT_CANCEL &&
+                  Touch::kRotationUnknown == LI_ROT_UNKNOWN,
+              "touch events drifted from Limelight.h");
 
 namespace {
 
@@ -65,6 +69,14 @@ void sendPenPacket(const PenEvent& e)
 {
     LiSendPenEvent(e.eventType, e.toolType, e.buttons, e.x, e.y, e.pressureOrDistance, 0.0f, 0.0f,
                    e.rotation, e.tilt);
+}
+
+/// One touch packet. Neither a finger's contact area nor its orientation is
+/// something every browser can tell, so both stay unknown.
+void sendTouchPacket(const TouchEvent& e)
+{
+    LiSendTouchEvent(e.eventType, e.pointerId, e.x, e.y, e.pressure, 0.0f, 0.0f,
+                     Touch::kRotationUnknown);
 }
 
 } // namespace
@@ -93,6 +105,14 @@ MoonlightShim::MoonlightShim(QObject* parent)
         QMutexLocker lock(&m_PenMutex);
         for (const PenEvent& e : m_Pen.lift())
             sendPenPacket(e);
+    };
+    // One cancel per contact rather than LI_TOUCH_EVENT_CANCEL_ALL: every
+    // host that takes touch knows a contact's cancel.
+    sink.cancelTouch = [this]() {
+        if (!m_Connected.load(std::memory_order_acquire)) return;
+        QMutexLocker lock(&m_TouchMutex);
+        for (const TouchEvent& e : m_Touch.cancelAll())
+            sendTouchPacket(e);
     };
     m_Watchdog = new InputWatchdog(std::move(sink), this);
 }
@@ -278,6 +298,14 @@ void MoonlightShim::stopConnection()
 
     qInfo() << "[MoonlightShim::stopConnection] ENTER"
             << "m_Connected=" << m_Connected.load() << "m_WorkerThread=" << m_WorkerThread;
+
+    // Touch contacts still down are cancelled while the link is up (#70),
+    // each one: the host would otherwise hold them until it drops this client.
+    if (m_Connected.load(std::memory_order_acquire)) {
+        QMutexLocker lock(&m_TouchMutex);
+        for (const TouchEvent& e : m_Touch.cancelAll())
+            sendTouchPacket(e);
+    }
 
     m_Connected = false;
 
@@ -937,6 +965,28 @@ void MoonlightShim::sendPen(const PenEvent& event)
     for (const PenEvent& e : m_Pen.apply(event))
         sendPenPacket(e);
     m_Watchdog->notePen(m_Pen.down());
+}
+
+bool MoonlightShim::supportsTouch() const
+{
+    // Sunshine's pen and touch come as one extension, under one flag.
+    return supportsPen();
+}
+
+void MoonlightShim::sendTouch(const TouchMessage& message)
+{
+    if (!m_Connected.load(std::memory_order_acquire)) return;
+    // As for the pen: the watchdog hears of it under the lock its cancel takes.
+    QMutexLocker lock(&m_TouchMutex);
+    // Bounded here too, not only by InputMsg::readTouch: the array holds ten.
+    const int count = message.count < 0                     ? 0
+                      : message.count > Touch::kMaxContacts ? Touch::kMaxContacts
+                                                            : message.count;
+    for (int i = 0; i < count; ++i) {
+        for (const TouchEvent& e : m_Touch.apply(message.points[static_cast<size_t>(i)]))
+            sendTouchPacket(e);
+    }
+    m_Watchdog->noteTouch(m_Touch.anyDown());
 }
 
 // Standard gamepad button set exposed by the browser Gamepad API

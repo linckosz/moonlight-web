@@ -239,6 +239,25 @@ void run_input_admit_tests()
         CHECK(!f.isPress(pen));
     }
 
+    // A finger touching the screen is a press, among others that move too;
+    // moves and lifts are not. Only the points the message holds count.
+    {
+        PressFilter f;
+        InputEvent touch;
+        touch.type = InputEvent::Type::Touch;
+        touch.touchCount = 2;
+        touch.touches[0].phase = InputEvent::TouchPhase::Move;
+        touch.touches[1].phase = InputEvent::TouchPhase::Down;
+        CHECK(f.isPress(touch));
+        touch.touches[1].phase = InputEvent::TouchPhase::Up;
+        CHECK(!f.isPress(touch));
+        touch.touches[1].phase = InputEvent::TouchPhase::Cancel;
+        CHECK(!f.isPress(touch));
+        touch.touchCount = 1;
+        touch.touches[1].phase = InputEvent::TouchPhase::Down;
+        CHECK(!f.isPress(touch));
+    }
+
     SECTION("InputAdmit — with no press, exactly the gate's pictures");
     {
         InputAdmit a;

@@ -114,6 +114,15 @@ void InputWatchdog::notePen(bool down)
     arm();
 }
 
+void InputWatchdog::noteTouch(bool anyDown)
+{
+    {
+        QMutexLocker lock(&m_Mutex);
+        m_TouchDown = anyDown;
+    }
+    arm();
+}
+
 bool InputWatchdog::padAtRest(int buttonFlags, unsigned char leftTrigger,
                               unsigned char rightTrigger, short leftStickX, short leftStickY,
                               short rightStickX, short rightStickY)
@@ -228,6 +237,7 @@ void InputWatchdog::release(bool includeHold, bool keepModifiers)
     quint32 buttons = 0;
     QHash<short, short> pads;
     bool pen = false;
+    bool touch = false;
     {
         QMutexLocker lock(&m_Mutex);
         for (auto it = m_HeldKeys.begin(); it != m_HeldKeys.end();) {
@@ -262,9 +272,12 @@ void InputWatchdog::release(bool includeHold, bool keepModifiers)
         // held through it. Asked of the engine at every release of
         // everything, whatever notePen() last said: the engine knows whether
         // its host holds one, and a press noted a moment late must not escape.
+        // Touch contacts likewise, whatever noteTouch() last said.
         if (includeHold) {
             pen = true;
             m_PenDown = false;
+            touch = true;
+            m_TouchDown = false;
         }
     }
 
@@ -288,6 +301,7 @@ void InputWatchdog::release(bool includeHold, bool keepModifiers)
             m_Sink.neutralizePad(it.key(), it.value());
     }
     if (pen && m_Sink.liftPen) m_Sink.liftPen();
+    if (touch && m_Sink.cancelTouch) m_Sink.cancelTouch();
     if (m_Sink.released) m_Sink.released(includeHold, keepModifiers);
 
     arm();

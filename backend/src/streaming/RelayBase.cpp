@@ -405,9 +405,12 @@ QByteArray RelayBase::micOffMessage(const QString& why)
 QByteArray RelayBase::inputCapsMessage(const InputMsg::Policy& policy, const IMediaEngine* engine)
 {
     const bool pen = InputMsg::penCaps(policy, engine && engine->supportsPen());
+    const bool touch = InputMsg::touchCaps(policy, engine && engine->supportsTouch());
+    if (engine) engine->noteTouchCaps(touch);
     return QJsonDocument(QJsonObject{{QStringLiteral("type"), QStringLiteral("inputcaps")},
                                      {QStringLiteral("keyboardMouse"), policy.keyboardMouse},
-                                     {QStringLiteral("pen"), pen}})
+                                     {QStringLiteral("pen"), pen},
+                                     {QStringLiteral("touch"), touch}})
         .toJson(QJsonDocument::Compact);
 }
 

@@ -717,6 +717,12 @@ public:
         return m_Input && m_Input->takesPen();
     }
 
+    bool takesTouch() override
+    {
+        std::lock_guard<std::mutex> lock(m_InputMutex);
+        return m_Input && m_Input->takesTouch();
+    }
+
     void setInputGateCallback(InputGateCallback callback) override
     {
         // Under the same lock as inject(): the sink reads the callback there.

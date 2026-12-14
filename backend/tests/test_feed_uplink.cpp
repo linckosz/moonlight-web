@@ -85,6 +85,7 @@ struct Local
         };
         s.releaseButton = [this](int b) { calls.push_back("button " + std::to_string(b)); };
         s.liftPen = [this]() { calls.push_back("pen"); };
+        s.cancelTouch = [this]() { calls.push_back("touch"); };
         return s;
     }
 };
@@ -367,10 +368,11 @@ void run_feed_uplink_tests()
         dog.noteButton(2, true, false);
         dog.release(true);
         CHECK(sent.records.empty());
-        CHECK_EQ(local.calls.size(), size_t(3));
+        CHECK_EQ(local.calls.size(), size_t(4));
         CHECK(local.calls[0] == "key 87");
         CHECK(local.calls[1] == "button 2");
         CHECK(local.calls[2] == "pen");
+        CHECK(local.calls[3] == "touch");
     }
 
     SECTION("Feed uplink — through a real pipe: the feed hears the guest's input and its alive");

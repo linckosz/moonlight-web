@@ -26,7 +26,10 @@
 //
 // No driver and no service: the device belongs to this process and goes with
 // it. The three functions are looked up at run time, so an older Windows
-// simply has no pen and the page keeps its pen as a finger or the mouse.
+// simply has no pen and the page keeps its pen as a finger or the mouse. The
+// repeat is the touch screen's too (WinSyntheticPointer.h).
+
+#include "WinSyntheticPointer.h"
 
 #include "mw/native/InputEvent.h"
 
@@ -35,15 +38,11 @@
 #endif
 #include <windows.h>
 
-#include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <cstddef>
-#include <cstdint>
 #include <functional>
-#include <mutex>
 #include <string>
-#include <thread>
+#include <utility>
 #include <vector>
 
 namespace mw::native::input {
@@ -73,6 +72,21 @@ static_assert(sizeof(WinPenFrame) == sizeof(POINTER_TYPE_INFO) &&
                   offsetof(WinPenFrame, pen) == offsetof(POINTER_TYPE_INFO, penInfo),
               "WinPenFrame must be laid out as POINTER_TYPE_INFO");
 #endif
+
+/// What one InjectSyntheticPointerInput call takes for a pen frame: itself.
+inline const void* syntheticFrames(const WinPenFrame& frame)
+{
+    return &frame;
+}
+/// The step of a pen frame, for the let-go line (pointerStep).
+inline const char* syntheticStep(const WinPenFrame& frame)
+{
+    return pointerStep(frame.pen.pointerInfo.pointerFlags);
+}
+inline UINT32 syntheticCount(const WinPenFrame&)
+{
+    return 1;
+}
 
 /// One pen event as Windows takes it, at desktop pixel (@p x, @p y): the
 /// flags for each phase, the eraser, the barrel button, the pressure in
@@ -104,6 +118,7 @@ std::vector<WinPenFrame> winPenLiftFrames(const WinPenFrame& last);
 class WinPenRepeat
 {
 public:
+    using Frame = WinPenFrame;
     using Clock = std::chrono::steady_clock;
     /// Whether a pen at desktop pixel (x, y) may go on being injected.
     using GateCheck = std::function<bool(int x, int y)>;
@@ -135,71 +150,22 @@ private:
     Clock::time_point m_GateAt;
 };
 
-/// The device, and the repeat that keeps it alive (WinPenRepeat): on a
-/// thread of this object's own, or, for a SYSTEM worker following the
-/// desktop, on its follower thread (repeatIfDue), since a frame goes to the
-/// desktop of the thread that sends it.
-class WinPen
+/// The device, and the repeat that keeps it alive (WinPenRepeat), as
+/// WinSyntheticDevice runs them. close() lifts nothing: lift the pen first.
+/// takeGateLift() says the repeat lifted the pen at a closed gate, and the
+/// sink's PenTrack is then told, so the next event starts a stroke.
+class WinPen : public WinSyntheticDevice<WinPenRepeat>
 {
 public:
-    WinPen() = default;
-    ~WinPen();
-    WinPen(const WinPen&) = delete;
-    WinPen& operator=(const WinPen&) = delete;
-
-    /// Look the functions up and make the device. False with @p why when
-    /// Windows has no synthetic pen (before 1809) or refused one; nothing is
-    /// left behind then. @p ownRepeat: repeat on a thread of this object's
-    /// own, else the caller calls repeatIfDue(). @p gate is read by the
-    /// repeat, on its thread: it must be safe there.
-    bool open(bool ownRepeat, WinPenRepeat::GateCheck gate, std::string& why);
-    /// The repeat stopped and the device destroyed. Lift the pen first: a
-    /// device that goes away in contact leaves no stroke open, but the frame
-    /// sent before it says where the stroke ended.
-    void close();
-    bool isOpen() const { return m_Device.load(std::memory_order_acquire) != nullptr; }
-
-    /// Inject one frame the page's events made. False when Windows refused
-    /// it (counted).
-    bool send(const WinPenFrame& frame);
-
-    /// The repeat, on the caller's thread (a SYSTEM worker's follower).
-    /// Returns how long until the next one may be due, for its wait.
-    std::chrono::milliseconds repeatIfDue();
-
-    /// Whether the repeat lifted the pen at a closed gate since the last call:
-    /// the sink's PenTrack is then told, so the next event starts a stroke.
-    bool takeGateLift() { return m_GateLift.exchange(false, std::memory_order_acq_rel); }
-
-    uint64_t refused() const { return m_Refused.load(std::memory_order_relaxed); }
-
-private:
-    bool injectLocked(const WinPenFrame& frame);
-    /// One tick of the repeat, under m_Mutex.
-    void tickLocked();
-    void runRepeat();
-
-    using CreateFn = HANDLE(WINAPI*)(DWORD, ULONG, DWORD);
-    using InjectFn = BOOL(WINAPI*)(HANDLE, const void*, UINT32);
-    using DestroyFn = void(WINAPI*)(HANDLE);
-    using DpiFn = DPI_AWARENESS_CONTEXT(WINAPI*)(DPI_AWARENESS_CONTEXT);
-
-    CreateFn m_Create = nullptr;
-    InjectFn m_Inject = nullptr;
-    DestroyFn m_Destroy = nullptr;
-    DpiFn m_SetThreadDpi = nullptr;
-    /// Written under m_Mutex, read by isOpen() from any thread.
-    std::atomic<HANDLE> m_Device{nullptr};
-
-    std::mutex m_Mutex;
-    WinPenRepeat m_Repeat;
-    WinPenRepeat::GateCheck m_Gate;
-    std::atomic<bool> m_GateLift{false};
-    std::atomic<uint64_t> m_Refused{0};
-
-    std::thread m_Thread;
-    std::condition_variable m_Wake;
-    bool m_Quit = false;
+    /// Look the functions up and make the device: one pen. False with @p why
+    /// when Windows has no synthetic pen (before 1809) or refused one;
+    /// nothing is left behind then. @p ownRepeat: repeat on a thread of this
+    /// object's own, else the caller calls repeatIfDue(). @p gate is read by
+    /// the repeat, on its thread: it must be safe there.
+    bool open(bool ownRepeat, WinPenRepeat::GateCheck gate, std::string& why)
+    {
+        return openDevice(PT_PEN, 1, "pen", ownRepeat, std::move(gate), why);
+    }
 };
 
 } // namespace mw::native::input

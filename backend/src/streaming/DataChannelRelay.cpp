@@ -2274,6 +2274,10 @@ void DataChannelRelay::onInputMessage(const std::string& message, int64_t recvUs
         // A pen as a pen, to a host that takes one (inputcaps `pen`). Under
         // the mouse's rights: InputMsg::allowed() above.
         InputMsg::sendPen(*m_Shim, msg);
+    } else if (type == "touch") {
+        // Fingers as touch contacts, to a host that takes them (inputcaps
+        // `touch`, issue #70). Under the mouse's rights, like the pen.
+        InputMsg::sendTouch(*m_Shim, msg);
     } else if (type == "secureattention") {
         // Ctrl+Alt+Suppr: the one combination a browser can never deliver — the
         // OS running the viewer eats it first — so it arrives as a message of

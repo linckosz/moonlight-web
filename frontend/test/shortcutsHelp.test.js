@@ -85,6 +85,16 @@ describe('the gesture rows', () => {
         const screen = gestureRows(true).find((r) => r[0] === 'stream.tcMoveCursor');
         expect(trackpad[1]).not.toBe(screen[1]);
     });
+
+    it('puts native touch’s line first, over the touch-screen rows it falls back to', () => {
+        const rows = gestureRows(true, false, true);
+        expect(rows[0]).toEqual(['stream.tcNativeTouch', 'stream.tcNativeTouchVal']);
+        expect(rows.slice(1)).toEqual(gestureRows(true));
+        expect(gestureRows(true).map((r) => r[0])).not.toContain('stream.tcNativeTouch');
+        expect(shortcutsGridHtml({ touch: true, touchScreen: true, nativeTouch: true })).toContain(
+            'stream.tcNativeTouchVal',
+        );
+    });
 });
 
 describe('the rendered grid', () => {

@@ -67,6 +67,7 @@ const char* describe(InputEvent::Type type)
     case InputEvent::Type::LockKeySync: return "lock-key sync";
     case InputEvent::Type::SecureAttention: return "Ctrl+Alt+Suppr";
     case InputEvent::Type::Pen: return "pen";
+    case InputEvent::Type::Touch: return "touch";
     }
     return "event";
 }
@@ -393,6 +394,9 @@ void CgInput::inject(const InputEvent& event)
     // No pen on macOS: takesPen() is false, so the page keeps its pen as the
     // mouse and none is sent here.
     case InputEvent::Type::Pen: break;
+    // macOS has no public way to inject touch: takesTouch() is false, so the
+    // page keeps its fingers as the mouse and none is sent here.
+    case InputEvent::Type::Touch: break;
     }
 }
 

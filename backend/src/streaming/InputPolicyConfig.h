@@ -60,4 +60,20 @@ inline bool policyGiven(const QJsonObject& cfg)
     return cfg.value(QStringLiteral("inputPolicy")).isObject();
 }
 
+/// The policy of a TV on plain HTTP (issue #42), as the worker starts it when
+/// its config says plainHttp: gamepad and keyboardMouse each as the config's
+/// inputPolicy grants them, never the HID passthrough, and plainHttp set, so
+/// that only the messages allowedPlainHttp() names act on the host. Reads the
+/// inputPolicy object only.
+inline Policy plainHttpPolicyFromConfig(const QJsonObject& cfg)
+{
+    const QJsonObject pol = cfg.value(QStringLiteral("inputPolicy")).toObject();
+    Policy policy;
+    policy.gamepad = pol.value(QStringLiteral("gamepad")).toBool(false);
+    policy.keyboardMouse = pol.value(QStringLiteral("keyboardMouse")).toBool(false);
+    policy.hid = false;
+    policy.plainHttp = true;
+    return policy;
+}
+
 } // namespace InputMsg

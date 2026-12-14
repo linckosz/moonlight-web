@@ -23,6 +23,7 @@
 #include "../WheelCarry.h"
 #include "GnomeNaturalScroll.h"
 #include "UinputPen.h"
+#include "UinputTouch.h"
 #include "X11Pointer.h"
 #include "XkbTextMap.h"
 
@@ -79,6 +80,12 @@ public:
     void setClickTrace(ClickTrace* trace) { m_ClickTrace = trace; }
     /// Whether start() made the host's pen (UinputPen.h).
     bool takesPen() override;
+    /// Whether start() made the host's touch screen (UinputTouch.h) AND the
+    /// captured display is the whole desktop: a direct device is tied to one
+    /// monitor, so on a host with several the page keeps its fingers as the
+    /// mouse.
+    bool takesTouch() override;
+    void setScreenCount(int count) override;
 
 private:
     /// Create one uinput device. @p absolute selects the pointer that reports
@@ -131,6 +138,30 @@ private:
     /// A pen event's position in the device's range: onto the captured
     /// display, then onto the desktop, as the absolute pointer's.
     void penPosition(const InputEvent& step, int32_t& absX, int32_t& absY) const;
+
+    /// The host's touch screen (UinputTouch.h), -1 when the kernel refused
+    /// it: then no touch, and the rest goes on as before. Under m_Mutex.
+    /// Like the other three, the kernel destroys it when its descriptor
+    /// closes, so a worker that dies takes it, and the contacts on it, along.
+    int m_Touch = -1;
+    TouchTrack m_TouchTrack;
+    uinputtouch::State m_TouchState;
+    /// Touch events that came while the display was not the whole desktop:
+    /// counted, never injected. Under m_Mutex.
+    uint64_t m_TouchDropped = 0;
+    /// The desktop's screens (setScreenCount), 0 unknown: touch only at 1.
+    int m_Screens = 0;
+
+    /// The touch screen, made beside the others. False with @p error.
+    bool createTouchDevice(int& fd, std::string& error);
+    /// Whether the captured display is the whole desktop. Under m_Mutex.
+    bool oneScreenLocked() const;
+    /// One touch event through TouchTrack, then onto the device. Under m_Mutex.
+    void injectTouchLocked(const InputEvent& event);
+    /// Every contact still down cancelled, for stop() and for a display or a
+    /// desktop that changed under the fingers. Under m_Mutex.
+    void releaseTouchLocked();
+    void emitTouchFrame(const TouchFrame& frame);
 
     /// Everything currently held down, so stop() can lift it. A session that
     /// ends mid-keypress would otherwise leave the host with a key stuck and

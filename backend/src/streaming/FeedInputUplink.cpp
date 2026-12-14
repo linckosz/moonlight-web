@@ -290,6 +290,11 @@ InputWatchdog::Sink FeedInputUplink::routed(InputWatchdog::Sink local,
         if (uplink()) return;
         if (local.liftPen) local.liftPen();
     };
+    // Like the pen: a guest that sends up the pipe opens no touch of its own.
+    sink.cancelTouch = [local, uplink]() {
+        if (uplink()) return;
+        if (local.cancelTouch) local.cancelTouch();
+    };
     sink.released = [local, uplink](bool includeHold, bool keepModifiers) {
         if (FeedInputUplink* up = uplink()) {
             if (!keepModifiers) up->release(includeHold);

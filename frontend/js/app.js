@@ -88,6 +88,7 @@ import { TvSignInView } from './ui/TvSignInView.js';
 import { qrDrawer } from './ui/qrSvg.js';
 import { lanHttpStatus } from './api/LanHttpApi.js';
 import { touchPadSettings } from './stream/TouchPadState.js';
+import { touchModeOf } from './stream/TouchInput.js';
 import { BackendClient, isLaunchKeyRefusal } from './api/BackendClient.js';
 import { Toast } from './ui/Toast.js';
 import { showAppLinkShortcut, closeAppLinkShortcut } from './ui/AppLinkShortcut.js';
@@ -5034,8 +5035,11 @@ export const MoonlightApp = {
             typeof streamingSettings.touch_sensitivity === 'number'
                 ? streamingSettings.touch_sensitivity
                 : 2.2;
-        // Mobile only: direct touch-screen input (absolute) instead of trackpad.
-        const touchScreen = streamingSettings.touch_screen === true;
+        // Mobile only: what a finger does (Touch input). Touch Screen Mode's
+        // absolute mouse for 'screen', and for 'native' too: native touch
+        // (issue #70) rides on it, for a host that takes no touch.
+        const touchMode = touchModeOf(streamingSettings);
+        const touchScreen = touchMode !== 'trackpad';
         // Allow tearing (default on): disables VSync pacing and presents frames
         // on decode via a desynchronized canvas (Chromium desktop only — forced
         // off elsewhere, where the flag is a no-op). resolveTearing also decides
@@ -5100,6 +5104,8 @@ export const MoonlightApp = {
                     : null,
             // A guest has no settings page: only what they chose in their dialog.
             touchPad: viewOpts.touchPad || touchPadSettings(streamingSettings),
+            // The fingers as the host's own touch, where it takes touch (#70).
+            nativeTouch: touchMode === 'native',
             // Click-to-photon probe: the host says whether it raises its flag
             // on every click (debug builds on Windows, setting on). Only then
             // does the view install its measuring side.

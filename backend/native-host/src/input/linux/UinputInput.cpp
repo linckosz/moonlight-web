@@ -46,6 +46,20 @@ static_assert(uinputpen::kBtnToolPen == BTN_TOOL_PEN &&
                   uinputpen::kBtnTouch == BTN_TOUCH && uinputpen::kBtnStylus == BTN_STYLUS &&
                   uinputpen::kBtnStylus2 == BTN_STYLUS2,
               "uinputpen's buttons drifted from evdev");
+static_assert(uinputtouch::kEvSyn == EV_SYN && uinputtouch::kEvKey == EV_KEY &&
+                  uinputtouch::kEvAbs == EV_ABS && uinputtouch::kSynReport == SYN_REPORT,
+              "uinputtouch's event types drifted from evdev");
+static_assert(uinputtouch::kAbsX == ABS_X && uinputtouch::kAbsY == ABS_Y &&
+                  uinputtouch::kAbsMtSlot == ABS_MT_SLOT &&
+                  uinputtouch::kAbsMtPositionX == ABS_MT_POSITION_X &&
+                  uinputtouch::kAbsMtPositionY == ABS_MT_POSITION_Y &&
+                  uinputtouch::kAbsMtToolType == ABS_MT_TOOL_TYPE &&
+                  uinputtouch::kAbsMtTrackingId == ABS_MT_TRACKING_ID &&
+                  uinputtouch::kAbsMtPressure == ABS_MT_PRESSURE,
+              "uinputtouch's axes drifted from evdev");
+static_assert(uinputtouch::kBtnTouch == BTN_TOUCH && uinputtouch::kMtToolFinger == MT_TOOL_FINGER &&
+                  uinputtouch::kMtToolPalm == MT_TOOL_PALM,
+              "uinputtouch's buttons and tools drifted from evdev");
 namespace {
 
 // ── The table is a kernel ABI, and this is where that claim is checked ──────
@@ -331,6 +345,110 @@ bool UinputInput::createPenDevice(int& fd, std::string& error)
     return true;
 }
 
+bool UinputInput::createTouchDevice(int& fd, std::string& error)
+{
+    fd = ::open("/dev/uinput", O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) {
+        error = "cannot open /dev/uinput (" + errnoText() + ")";
+        return false;
+    }
+    // A multi-touch screen as the kernel's type B protocol has one: ten
+    // slots, each with its tracking id, position, tool and pressure, plus
+    // the single-touch axes and BTN_TOUCH that go with them. Direct: the
+    // contacts land where they are on the screen, not as a touchpad's.
+    ::ioctl(fd, UI_SET_PROPBIT, INPUT_PROP_DIRECT);
+    ::ioctl(fd, UI_SET_EVBIT, EV_KEY);
+    ::ioctl(fd, UI_SET_KEYBIT, BTN_TOUCH);
+    ::ioctl(fd, UI_SET_EVBIT, EV_ABS);
+    for (uint16_t a : {ABS_X, ABS_Y, ABS_MT_SLOT, ABS_MT_POSITION_X, ABS_MT_POSITION_Y,
+                       ABS_MT_TOOL_TYPE, ABS_MT_TRACKING_ID, ABS_MT_PRESSURE})
+        ::ioctl(fd, UI_SET_ABSBIT, a);
+
+    uinput_setup setup = {};
+    setup.id.bustype = BUS_VIRTUAL;
+    setup.id.vendor = 0x1D6B;  // the same made-up pair as the other devices
+    setup.id.product = 0x0104; // see createDevice()
+    setup.id.version = 1;
+    std::snprintf(setup.name, sizeof(setup.name), "%s", "MoonlightWeb Touch");
+
+    const auto axis = [fd](uint16_t code, int32_t min, int32_t max, int32_t resolution) {
+        uinput_abs_setup abs = {};
+        abs.code = code;
+        abs.absinfo.minimum = min;
+        abs.absinfo.maximum = max;
+        abs.absinfo.resolution = resolution;
+        ::ioctl(fd, UI_ABS_SETUP, &abs);
+    };
+    // As the pen's: no physical size to give, a resolution all the same.
+    axis(ABS_X, 0, uinputtouch::kPosMax, 100);
+    axis(ABS_Y, 0, uinputtouch::kPosMax, 100);
+    axis(ABS_MT_POSITION_X, 0, uinputtouch::kPosMax, 100);
+    axis(ABS_MT_POSITION_Y, 0, uinputtouch::kPosMax, 100);
+    axis(ABS_MT_SLOT, 0, uinputtouch::kSlots - 1, 0);
+    axis(ABS_MT_TRACKING_ID, 0, uinputtouch::kTrackingIdMax, 0);
+    axis(ABS_MT_TOOL_TYPE, 0, MT_TOOL_MAX, 0);
+    axis(ABS_MT_PRESSURE, 0, uinputtouch::kPressureMax, 0);
+
+    if (::ioctl(fd, UI_DEV_SETUP, &setup) < 0 || ::ioctl(fd, UI_DEV_CREATE) < 0) {
+        error = "the kernel refused the virtual touch screen (" + errnoText() + ")";
+        ::close(fd);
+        fd = -1;
+        return false;
+    }
+    return true;
+}
+
+bool UinputInput::takesTouch()
+{
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    return m_Touch >= 0 && oneScreenLocked();
+}
+
+bool UinputInput::oneScreenLocked() const
+{
+    return uinputtouch::oneScreen(m_Screens, m_RectLeft, m_RectTop, m_RectWidth, m_RectHeight,
+                                  m_DeskLeft, m_DeskTop, m_DeskWidth, m_DeskHeight);
+}
+
+void UinputInput::setScreenCount(int count)
+{
+    std::lock_guard<std::mutex> lock(m_Mutex);
+    // A screen added or taken away under fingers still down (setDisplayRect).
+    if (count != m_Screens) releaseTouchLocked();
+    m_Screens = count;
+}
+
+void UinputInput::emitTouchFrame(const TouchFrame& frame)
+{
+    if (m_Touch < 0) return;
+    for (const uinputtouch::Event& e : uinputtouch::events(m_TouchState, frame))
+        emit(m_Touch, e.type, e.code, e.value);
+}
+
+void UinputInput::injectTouchLocked(const InputEvent& event)
+{
+    if (m_Touch < 0) return;
+    // No window gate on Linux, as for the mouse and the pen (injectPenLocked).
+    // What is checked at every finger that goes down or moves is the layout:
+    // a desktop that grew a second monitor since the page was told it may
+    // touch would put the contacts on a screen of the compositor's choosing.
+    // The first refusal cancels every contact, and the event is counted.
+    bool layoutRefused = false;
+    const TouchTrack::Gate gate = [this, &layoutRefused](const InputEvent::TouchPoint&) {
+        if (oneScreenLocked()) return true;
+        layoutRefused = true;
+        return false;
+    };
+    const TouchFrame frame = m_TouchTrack.apply(event, gate);
+    if (layoutRefused) ++m_TouchDropped;
+    emitTouchFrame(frame);
+}
+
+void UinputInput::releaseTouchLocked()
+{
+    emitTouchFrame(m_TouchTrack.cancelAll());
+}
+
 bool UinputInput::takesPen()
 {
     std::lock_guard<std::mutex> lock(m_Mutex);
@@ -417,6 +535,21 @@ bool UinputInput::start(std::string& error)
             log::info("[native] input: no pen: " + why);
     }
 
+    // The touch screen, best effort like the pen: a kernel that refuses it
+    // leaves the rest as it was, and the page keeps its fingers as the mouse.
+    // It reaches what the compositor shows, as the pointer above does, the
+    // lock screen included: no more than the mouse already reaches.
+    {
+        m_TouchTrack = TouchTrack{};
+        m_TouchState = uinputtouch::State{};
+        m_TouchDropped = 0;
+        std::string why;
+        if (createTouchDevice(m_Touch, why))
+            log::info("[native] input: uinput touch screen created");
+        else
+            log::info("[native] input: no touch screen: " + why);
+    }
+
     // Best effort, and never a reason to fail: without it relative motion is
     // exactly what it was before, which is right on the single-screen hosts
     // that are the common case.
@@ -451,8 +584,15 @@ void UinputInput::stop()
     if (m_PenTrack.rejected())
         log::info("[native] input: " + std::to_string(m_PenTrack.rejected()) +
                   " pen event(s) refused");
+    // The fingers too, before their device goes: each contact cancelled.
+    // Counts only: where they were is nobody's business in a log.
+    releaseTouchLocked();
+    if (m_Touch >= 0 && (m_TouchTrack.rejected() || m_TouchDropped))
+        log::info("[native] input: our touch screen let go: " +
+                  std::to_string(m_TouchTrack.rejected()) + " touch event(s) refused, " +
+                  std::to_string(m_TouchDropped) + " dropped with more than one screen");
 
-    for (int* fd : {&m_Keyboard, &m_Absolute, &m_Pen}) {
+    for (int* fd : {&m_Keyboard, &m_Absolute, &m_Pen, &m_Touch}) {
         if (*fd < 0) continue;
         ::ioctl(*fd, UI_DEV_DESTROY);
         ::close(*fd);
@@ -700,6 +840,12 @@ void UinputInput::injectText(const std::string& utf8)
 void UinputInput::setDisplayRect(int left, int top, int right, int bottom)
 {
     std::lock_guard<std::mutex> lock(m_Mutex);
+    // A display that moved or changed size under fingers still down: the
+    // contacts no longer mean where they were, so each is cancelled and
+    // stays dead until the page lifts it (TouchTrack).
+    if (left != m_RectLeft || top != m_RectTop || right - left != m_RectWidth ||
+        bottom - top != m_RectHeight)
+        releaseTouchLocked();
     m_RectLeft = left;
     m_RectTop = top;
     m_RectWidth = right - left;
@@ -713,6 +859,10 @@ void UinputInput::setDisplayRect(int left, int top, int right, int bottom)
 void UinputInput::setDesktopRect(int left, int top, int right, int bottom)
 {
     std::lock_guard<std::mutex> lock(m_Mutex);
+    // The desktop too (setDisplayRect): a second screen added or taken away.
+    if (left != m_DeskLeft || top != m_DeskTop || right - left != m_DeskWidth ||
+        bottom - top != m_DeskHeight)
+        releaseTouchLocked();
     m_DeskLeft = left;
     m_DeskTop = top;
     m_DeskWidth = right - left;
@@ -914,6 +1064,7 @@ void UinputInput::inject(const InputEvent& event)
     case Type::ControllerState:
     case Type::ControllerRemoval: break;
     case Type::Pen: injectPenLocked(event); break;
+    case Type::Touch: injectTouchLocked(event); break;
     }
 }
 
