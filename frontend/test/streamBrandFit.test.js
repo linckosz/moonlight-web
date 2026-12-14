@@ -193,6 +193,28 @@ describe('the mark on the bar', () => {
         expect(b.brand.style.maxWidth).toBe('');
     });
 
+    it('gives up its name when the buttons leave it no room', () => {
+        // A phone held upright: no Fullscreen button, so no limit, and the
+        // buttons beside the mark leave it nothing.
+        const b = bar();
+        at(b.brand, 104, 0);
+        Object.defineProperty(b.brand, 'scrollWidth', { value: 300 });
+        fitStreamBrand(b.brand, null);
+        expect(b.box.style.display).toBe('none');
+        expect(b.brand.style.visibility).toBe('hidden');
+    });
+
+    it('cuts the name to what the buttons leave it', () => {
+        const b = bar();
+        at(b.brand, 104, 16 + 50);
+        Object.defineProperty(b.brand, 'scrollWidth', { value: 300 });
+        fitStreamBrand(b.brand, null);
+        expect(b.title.style.display).toBe('none');
+        expect(b.box.style.display).toBe('');
+        expect(b.brand.style.maxWidth).toBe(`${16 + 50}px`);
+        expect(b.brand.style.visibility).toBe('');
+    });
+
     it('leaves a mark the CSS hides alone', () => {
         const b = bar();
         at(b.brand, 0, 0);

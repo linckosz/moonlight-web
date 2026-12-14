@@ -143,14 +143,18 @@ function fitOnce(brand, limit) {
     const bar = brand.parentElement;
     if (!titleEl || !bar) return null;
     const box = brand.getBoundingClientRect();
+    // The buttons keep their size and the mark takes what they leave, down to
+    // nothing (a phone held upright): its parts then run past its box.
+    const squeezed = brand.scrollWidth > Math.ceil(box.width);
     // Hidden by the CSS (a narrow bar) or the header gone (fullscreen).
-    if (!(box.width > 0)) return null;
+    if (!(box.width > 0) && !squeezed) return null;
     // The CSS's own 40 % cap cuts the name too, with or without a limit.
     const bs = getComputedStyle(bar);
     const barWidth =
         bar.clientWidth - (parseFloat(bs.paddingLeft) || 0) - (parseFloat(bs.paddingRight) || 0);
     let room = barWidth * 0.4;
     if (limit != null) room = Math.min(room, limit - box.left);
+    if (squeezed) room = Math.min(room, box.width);
     const cs = getComputedStyle(brand);
     const gap = parseFloat(cs.columnGap) || 0;
     let namePad = 0;
