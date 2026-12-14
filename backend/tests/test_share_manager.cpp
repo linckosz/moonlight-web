@@ -887,6 +887,45 @@ void test_revoking_one_hosts_guests()
     delete restarted;
 }
 
+void test_unused_invitations_are_revoked_alone()
+{
+    SECTION("share: the invitations no device came in by are revoked, the others stay");
+    ShareManager* mgr = freshManager();
+
+    QString tUnused, pUnused, tUsed, pUsed, seatToken, seatCookie;
+    ShareManager::SlotStatus st;
+    CHECK(mgr->activate(kSlot, kHost, kApp, kTtl, tUnused, pUnused, st));
+    CHECK(mgr->activate(kSlot + 1, kHost, kApp, kTtl, tUsed, pUsed, st));
+    const ShareManager::PinOutcome in =
+        mgr->redeemPin(tUsed, pUsed, "192.0.2.11", QStringLiteral("Mozilla/5.0 Chrome Windows"));
+    CHECK(in.result == ShareManager::PinResult::Ok);
+    CHECK(mgr->activateBound(ShareManager::kLastSlot, kHost, kApp, ShareManager::Permissions{},
+                             QStringLiteral("LAPTOP-SAM"), QStringLiteral("Mozilla/5.0"), seatToken,
+                             seatCookie));
+
+    CHECK_EQ(mgr->deactivateUnjoined(ShareManager::EndReason::OwnerToggle), 1);
+    CHECK(!mgr->tokenIsLive(tUnused));
+    CHECK(mgr->state(kSlot) == ShareManager::State::Off);
+    // Its PIN opens nothing any more.
+    CHECK(mgr->redeemPin(tUnused, pUnused, "192.0.2.12", QStringLiteral("Mozilla/5.0")).result !=
+          ShareManager::PinResult::Ok);
+    CHECK(mgr->tokenIsLive(tUsed));
+    CHECK_EQ(mgr->slotForCookie(in.cookie), kSlot + 1);
+    CHECK_EQ(mgr->slotForCookie(seatCookie), ShareManager::kLastSlot);
+
+    // Nothing left to revoke: nothing goes.
+    CHECK_EQ(mgr->deactivateUnjoined(ShareManager::EndReason::OwnerToggle), 0);
+    CHECK(mgr->tokenIsLive(tUsed));
+    delete mgr;
+
+    // What was revoked stays revoked.
+    auto* restarted = new ShareManager();
+    CHECK(!restarted->tokenIsLive(tUnused));
+    CHECK(restarted->tokenIsLive(tUsed));
+    restarted->deactivateAll(ShareManager::EndReason::OwnerStop);
+    delete restarted;
+}
+
 void test_a_booth_join_is_bound_at_once()
 {
     SECTION("share: a booth's stream PIN opens a free row, bound to its device at once");
@@ -1218,6 +1257,7 @@ void run_share_manager_tests()
     test_link_address_is_per_host_and_kept();
     test_each_opening_is_named();
     test_revoking_one_hosts_guests();
+    test_unused_invitations_are_revoked_alone();
     test_a_booth_join_is_bound_at_once();
     test_joins_fill_the_seats_above_the_invitation_rows();
     test_a_booth_join_is_never_saved();

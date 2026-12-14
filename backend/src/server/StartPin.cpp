@@ -165,17 +165,29 @@ std::optional<HttpResponse> StartPin::check(const Ask& ask, const QList<Key>& li
     // is looked at. A new stream asks whatever passes there are.
     if (asksSameStream(ask) && holdsPass(ask.key, live)) return std::nullopt;
 
-    const QString session = bucketKey(ask.key.owner);
-    if (const int held = m_Pins.heldFor(session, ask.addressKey); held > 0)
-        return rateLimited(held);
+    if (auto refused = askTyped(ask.key.owner, ask.expected, ask.body, ask.addressKey))
+        return refused;
+
+    grant(ask.key);
+    if (typedRight) *typedRight = true;
+    return std::nullopt;
+}
+
+std::optional<HttpResponse> StartPin::askTyped(const StreamOwner& owner, const QString& expected,
+                                               const QJsonObject& body, const QString& addressKey)
+{
+    if (expected.isEmpty()) return std::nullopt;
+
+    const QString session = bucketKey(owner);
+    if (const int held = m_Pins.heldFor(session, addressKey); held > 0) return rateLimited(held);
 
     // Nothing typed yet: the page is told to ask. Nothing was tried.
-    if (!ask.body.contains(QStringLiteral("pin"))) return pinRequired();
+    if (!body.contains(QStringLiteral("pin"))) return pinRequired();
 
     // A PIN is a JSON string; anything else is a wrong try.
-    const QJsonValue typed = ask.body.value(QStringLiteral("pin"));
+    const QJsonValue typed = body.value(QStringLiteral("pin"));
     const MultiSessionPin::Outcome outcome = m_Pins.check(
-        ask.expected, typed.isString() ? typed.toString() : QString(), session, ask.addressKey);
+        expected, typed.isString() ? typed.toString() : QString(), session, addressKey);
     if (outcome.shutForEveryone)
         Logger::warning(QStringLiteral("[JoinPin] too many wrong tries: starts held %1 s")
                             .arg(outcome.lockoutSeconds));
@@ -183,9 +195,6 @@ std::optional<HttpResponse> StartPin::check(const Ask& ask, const QList<Key>& li
         return rateLimited(outcome.lockoutSeconds);
     if (outcome.result != MultiSessionPin::Result::Ok)
         return pinInvalid(outcome.remainingAttempts, outcome.lockoutSeconds);
-
-    grant(ask.key);
-    if (typedRight) *typedRight = true;
     return std::nullopt;
 }
 

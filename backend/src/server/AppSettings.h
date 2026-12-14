@@ -350,6 +350,11 @@ public:
     /// matches nothing typed (MultiSessionPin::check), so a file edited by
     /// hand while the server runs shuts the door rather than opening it.
     QString multiSessionPin() const;
+    /// The same, or nullopt when the settings file could not be read whole
+    /// this time: a watcher of the PIN then sees no change.
+    std::optional<QString> multiSessionPinIfRead() const;
+    /// The PIN in force as @p obj, a whole settings object, says it.
+    static QString multiSessionPinOf(const QJsonObject& obj);
     /// multi_session_pin: whether the stream join PIN exists at all.
     bool multiSessionPinShown() const;
     /// Its switch (multi_session_pin_enabled).

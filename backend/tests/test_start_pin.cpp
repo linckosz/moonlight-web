@@ -546,6 +546,67 @@ void testSameStreamUnderLock()
     CHECK(!f.start.check(sameStream(held), {held}));
 }
 
+void testAskTyped()
+{
+    SECTION("StartPin: sharing asks the PIN typed each time, on a start's tries");
+    Fixture f;
+    const StreamOwner owner = session(QStringLiteral("tok-share"));
+    const QString address = QStringLiteral("10.9.0.1");
+    const QJsonObject none;
+    const QJsonObject wrong{{QStringLiteral("pin"), kWrong}};
+    const QJsonObject right{{QStringLiteral("pin"), kPin}};
+    const QJsonObject number{{QStringLiteral("pin"), 4829}};
+
+    // No PIN in force: nothing asked, nothing counted.
+    CHECK(!f.start.askTyped(owner, QString(), none, address));
+
+    // Not typed: asked for, and nothing counted however often.
+    for (int i = 0; i < 6; ++i) {
+        const auto r = f.start.askTyped(owner, kPin, none, address);
+        CHECK_EQ(r ? r->statusCode : 0, 401);
+        CHECK_EQ(errorOf(r), QStringLiteral("pin_required"));
+        CHECK(noStore(r));
+    }
+    CHECK_EQ(f.pins.heldFor(StartPin::bucketKey(owner), address), 0);
+
+    const auto bad = f.start.askTyped(owner, kPin, wrong, address);
+    CHECK_EQ(bad ? bad->statusCode : 0, 401);
+    CHECK_EQ(errorOf(bad), QStringLiteral("pin_invalid"));
+    CHECK(noStore(bad));
+    CHECK(!bad->body.contains(kPin.toUtf8()));
+    CHECK_EQ(errorOf(f.start.askTyped(owner, kPin, number, address)),
+             QStringLiteral("pin_invalid"));
+
+    CHECK(!f.start.askTyped(owner, kPin, right, address));
+    // The right PIN leaves no pass: the next request asks again.
+    CHECK_EQ(f.start.size(), 0);
+    CHECK_EQ(errorOf(f.start.askTyped(owner, kPin, none, address)), QStringLiteral("pin_required"));
+
+    // A start's pass opens nothing here.
+    const StartPin::Key k = key(owner);
+    CHECK(!f.start.check(ask(Action::Fresh, k, kPin, address), {}));
+    CHECK_EQ(f.start.size(), 1);
+    CHECK_EQ(errorOf(f.start.askTyped(owner, kPin, none, address)), QStringLiteral("pin_required"));
+}
+
+void testAskTypedUnderLock()
+{
+    SECTION("StartPin: with every try shut, sharing is shut too, the right PIN included");
+    Fixture f;
+    for (int i = 0; i < MultiSessionPin::kGlobalFailures; ++i) {
+        const StartPin::Key g = key(session(QStringLiteral("guess-%1").arg(i)));
+        CHECK_EQ(errorOf(f.start.check(
+                     ask(Action::Fresh, g, kWrong, QStringLiteral("10.7.0.%1").arg(i)), {})),
+                 QStringLiteral("pin_invalid"));
+    }
+    const auto shut =
+        f.start.askTyped(session(QStringLiteral("tok-share")), kPin,
+                         QJsonObject{{QStringLiteral("pin"), kPin}}, QStringLiteral("10.8.0.2"));
+    CHECK_EQ(shut ? shut->statusCode : 0, 429);
+    CHECK_EQ(errorOf(shut), QStringLiteral("rate_limited"));
+    CHECK(noStore(shut));
+}
+
 } // namespace
 
 void run_start_pin_tests()
@@ -562,4 +623,6 @@ void run_start_pin_tests()
     testBound();
     testSameStream();
     testSameStreamUnderLock();
+    testAskTyped();
+    testAskTypedUnderLock();
 }

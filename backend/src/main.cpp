@@ -3823,6 +3823,22 @@ int main(int argc, char* argv[])
     // Owns the share state machine (link + PIN + permissions per player slot);
     // the stream side of it lives here because only main.cpp drives workers.
     ShareManager shareManager;
+    // The stream PIN as the board's invitations last saw it in force. A PIN
+    // that comes into force, or changes, by any way (the admin page, the
+    // command line, the settings file) takes with it the invitations no device
+    // has come in by yet: an invitation lives under the PIN it was opened
+    // under. Empty at start, so a PIN in force when this run starts does so.
+    auto sharePinSeen = std::make_shared<QString>();
+    const auto revokeUnjoinedOnNewPin = [&appSettings, &shareManager, sharePinSeen]() {
+        // A read that failed says nothing about the PIN: no change seen.
+        const std::optional<QString> read = appSettings.multiSessionPinIfRead();
+        if (!read) return;
+        const QString pin = *read;
+        if (pin == *sharePinSeen) return;
+        if (!pin.isEmpty()) shareManager.deactivateUnjoined(ShareManager::EndReason::OwnerToggle);
+        *sharePinSeen = pin;
+    };
+    revokeUnjoinedOnNewPin();
     // The guests' shared feed of the native host (plan « flux commun des
     // invités »): one worker encodes the owner's display once for every guest.
     // Named per instance, so a --dev instance and the installed one never
@@ -8611,11 +8627,14 @@ int main(int argc, char* argv[])
         [&computerManager, &g_Pool, &g_LiveSunshineUids, &shareManager, &appSettings,
          &startsInFlight, &emptyJoinedSeats, &detachWorkerSlot, &noteEndedBy, &forceHostDown,
          &quitsPerDevice, &quitDeviceApp, &releaseSeatIfIdle, adminLocked, &server, &heldStreams,
-         &pruneHeldStreams, &joinedLevels, isOwnerSlot, &startPins, liveStartKeys]() {
+         &pruneHeldStreams, &joinedLevels, isOwnerSlot, &startPins, liveStartKeys,
+         revokeUnjoinedOnNewPin]() {
             const qint64 nowMs = InputActivity::monotonicMs();
             // The start passes: a stream that runs keeps its own; one gone
             // for more than StartPin::kGraceMs goes.
             startPins.sweep(liveStartKeys());
+            // A PIN put in the settings file by hand is seen here too.
+            revokeUnjoinedOnNewPin();
 
             // A level chosen for the devices that join a stream that is no
             // longer up, or is up under another owner now: gone. Up as the
@@ -9936,6 +9955,21 @@ int main(int argc, char* argv[])
     };
     auto ownerProofs = std::make_shared<OwnerProof>();
     shareDeps.proofs = ownerProofs;
+    // Sharing asks the stream PIN, typed each time, on the tries of a start
+    // and a join (StartPin::askTyped): no pass opens the board.
+    shareDeps.streamPinRefusal = [&appSettings, &startPins, revokeUnjoinedOnNewPin](
+                                     const HttpRequest& req, const QJsonObject& body) {
+        revokeUnjoinedOnNewPin();
+        const StreamOwner caller =
+            StreamOwner::of(req.isThisMachine, HttpServer::sessionTokenFromRequest(req));
+        return startPins.askTyped(
+            caller, appSettings.multiSessionPin(), body,
+            AuthManager::rateLimitKey(AuthManager::attemptAddress(req.clientAddress, req.headers)));
+    };
+    shareDeps.streamPinInForce = [&appSettings]() {
+        return !appSettings.multiSessionPin().isEmpty();
+    };
+    shareDeps.beforeGuestPin = revokeUnjoinedOnNewPin;
 
     registerShareRoutes(server, shareManager, shareDeps);
 
@@ -9975,17 +10009,27 @@ int main(int argc, char* argv[])
         return multiSession && appSettings.multiSessionPinShown();
     };
     joinPinDeps.enabled = [&appSettings]() { return appSettings.multiSessionPinEnabled(); };
-    joinPinDeps.setEnabled = [&appSettings, &startPins, liveStartKeys](bool on) {
-        // Turned on again: a pass of a stream that no longer runs goes.
-        if (on && !appSettings.multiSessionPinEnabled()) startPins.dropNotLive(liveStartKeys());
+    joinPinDeps.setEnabled = [&appSettings, &startPins, liveStartKeys, &shareManager,
+                              revokeUnjoinedOnNewPin](bool on) {
+        // Turned on again: a pass of a stream that no longer runs goes, and so
+        // does an invitation no device has come in by.
+        if (on && !appSettings.multiSessionPinEnabled()) {
+            startPins.dropNotLive(liveStartKeys());
+            shareManager.deactivateUnjoined(ShareManager::EndReason::OwnerToggle);
+        }
         appSettings.setMultiSessionPinEnabled(on);
+        revokeUnjoinedOnNewPin();
     };
     joinPinDeps.code = [&appSettings]() { return appSettings.ensureMultiSessionPinCode(); };
     joinPinDeps.regenerate = [&appSettings]() { return appSettings.regenerateMultiSessionPin(); };
-    joinPinDeps.resetEveryone = [&joinPins, &startPins, liveStartKeys]() {
+    joinPinDeps.resetEveryone = [&joinPins, &startPins, liveStartKeys, &shareManager,
+                                 revokeUnjoinedOnNewPin]() {
         joinPins.resetEveryone();
-        // A new PIN: the passes of streams that still run stay, the others go.
+        // A new PIN: the passes of streams that still run stay, the others go,
+        // and so does an invitation no device has come in by.
         startPins.dropNotLive(liveStartKeys());
+        shareManager.deactivateUnjoined(ShareManager::EndReason::OwnerToggle);
+        revokeUnjoinedOnNewPin();
     };
     registerJoinPinRoutes(*server.router(), joinPinDeps);
 

@@ -21,10 +21,12 @@
 #include "server/ShareManager.h"
 
 #include <QByteArray>
+#include <QJsonObject>
 #include <QString>
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <utility>
 
 class HttpServer;
@@ -148,6 +150,20 @@ struct ShareRoutesDeps
     /// a challenge drawn at /api/share/owner-proof is checked by the join route
     /// (JoinRoutes) too. A store of its own when none is given.
     std::shared_ptr<OwnerProof> proofs;
+
+    /// The stream PIN, asked of every board request that hands out a way into
+    /// a stream or widens one (activate, credentials, permissions, ttl):
+    /// nullopt when none is in force or the body's "pin" is the right one,
+    /// the refusal otherwise (StartPin::askTyped). Asked after the board's
+    /// other refusals and before anything is minted, read or changed.
+    std::function<std::optional<HttpResponse>(const HttpRequest& req, const QJsonObject& body)>
+        streamPinRefusal;
+    /// Whether that PIN is in force now, for the board to ask it first.
+    std::function<bool()> streamPinInForce;
+    /// Asked first by a guest's PIN at /api/share/player/pin: a stream PIN
+    /// that came into force or changed since the last look revokes the
+    /// invitations no device has come in by, before this one is redeemed.
+    std::function<void()> beforeGuestPin;
 };
 
 /// Register the share API. A no-op when ShareManager::kSessionSharingEnabled is

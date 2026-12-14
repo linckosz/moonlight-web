@@ -596,6 +596,22 @@ void ShareManager::deactivateForHost(const QString& hostUuid, EndReason reason)
     }
 }
 
+int ShareManager::deactivateUnjoined(EndReason reason)
+{
+    int count = 0;
+    for (int slot = kFirstSlot; slot <= kLastSlot; ++slot) {
+        const Activation& act = m_Slots[slot].activation;
+        if (!act.live() || act.booth || !act.cookieHashes.isEmpty()) continue;
+        Logger::info(QStringLiteral("[Share] Slot %1 revoked (%2)")
+                         .arg(slot)
+                         .arg(QLatin1String(reasonName(reason))));
+        clearActivation(slot, reason);
+        ++count;
+    }
+    if (count > 0) save();
+    return count;
+}
+
 QString ShareManager::opening(int slot)
 {
     pruneExpired();

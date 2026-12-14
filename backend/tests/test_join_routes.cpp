@@ -537,14 +537,15 @@ void testOnlyTheGuestRoutesWithoutASession()
     const auto none = [](const HttpRequest&) { return HttpResponse::json(QJsonObject()); };
     router.get(QStringLiteral("/api/share/status"), none);
     for (const char* path :
-         {"/api/share/owner-proof", "/api/share/link-address", "/api/share/slots/:n/activate",
-          "/api/share/slots/:n/credentials", "/api/share/slots/:n/permissions",
-          "/api/share/slots/:n/ttl", "/api/share/slots/:n/name", "/api/share/slots/:n/deactivate"})
+         {"/api/share/owner-proof", "/api/share/link-address", "/api/share/pin-check",
+          "/api/share/slots/:n/activate", "/api/share/slots/:n/credentials",
+          "/api/share/slots/:n/permissions", "/api/share/slots/:n/ttl", "/api/share/slots/:n/name",
+          "/api/share/slots/:n/deactivate"})
         router.post(QString::fromLatin1(path), none);
 
     for (const char* path :
          {"/api/share/status", "/api/share/owner-proof", "/api/share/link-address",
-          "/api/share/slots/2/activate", "/api/share/slots/2/credentials",
+          "/api/share/pin-check", "/api/share/slots/2/activate", "/api/share/slots/2/credentials",
           "/api/share/slots/2/permissions", "/api/share/slots/2/ttl", "/api/share/slots/2/name",
           "/api/share/slots/2/deactivate", "/api/share/player", "/api/shareplayer/x"})
         CHECK(!SessionGate::openWithoutSession(QString::fromLatin1(path)));
@@ -554,7 +555,8 @@ void testOnlyTheGuestRoutesWithoutASession()
     // it is spelled.
     for (const char* path :
          {"/api/share/player/../slots/2/activate", "/api/share/player/..%2Fslots/2/credentials",
-          "/api/share/player//../../share/status", "/api/share/player/../link-address"}) {
+          "/api/share/player//../../share/status", "/api/share/player/../link-address",
+          "/api/share/player/../pin-check"}) {
         const QString p = QString::fromLatin1(path);
         CHECK(SessionGate::openWithoutSession(p));
         CHECK(!router.hasRoute(QStringLiteral("GET"), p));

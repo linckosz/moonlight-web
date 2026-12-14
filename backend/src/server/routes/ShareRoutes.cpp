@@ -321,6 +321,10 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
         // goes — it only lets the board say so instead of letting an owner hand
         // out an address believing it is being answered.
         obj[QStringLiteral("remote_reachable")] = deps.remoteReachable && deps.remoteReachable();
+        // Whether the board asks the stream PIN before it shares: a yes or a
+        // no, never the PIN.
+        obj[QStringLiteral("share_pin_required")] =
+            deps.streamPinInForce && deps.streamPinInForce();
         // How this host's guests get their picture: on a native host they
         // share one feed, always in Auto.
         QString hostUuid = req.queryParams.value(QStringLiteral("host"));
@@ -373,6 +377,26 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
                      return HttpResponse::json(obj);
                  });
 
+    // The stream PIN, asked last of the refusals of a request that hands out a
+    // way into a stream or widens one, and before anything is minted, read or
+    // changed. Without the dep (a build with no such PIN) nothing is asked.
+    auto pinRefusal = [&deps](const HttpRequest& req,
+                              const QJsonObject& body) -> std::optional<HttpResponse> {
+        if (!deps.streamPinRefusal) return std::nullopt;
+        return deps.streamPinRefusal(req, body);
+    };
+
+    // POST /api/share/pin-check — {pin}: the stream PIN, typed before the board
+    // opens. It hands out nothing: each request of the board that does asks
+    // the PIN again. {ok:true} when none is in force.
+    router->post(QStringLiteral("/api/share/pin-check"), [pinRefusal](const HttpRequest& req) {
+        if (auto refused = pinRefusal(req, QJsonDocument::fromJson(req.body).object()))
+            return *refused;
+        HttpResponse resp = HttpResponse::json(QJsonObject{{QStringLiteral("ok"), true}});
+        resp.headers[QStringLiteral("Cache-Control")] = QStringLiteral("no-store");
+        return resp;
+    });
+
     // A device that joined the stream itself (multi_session_enabled) is
     // nobody's to manage: everyone on a stream has the same level, and nobody
     // ends somebody else's stream. It leaves by itself.
@@ -385,8 +409,8 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
     // POST /api/share/slots/:n/activate — open a row: mint its link + PIN. Never
     // over a joined device's seat, which opening the row again would end.
     router->post(QStringLiteral("/api/share/slots/:n/activate"),
-                 [&share, &deps, fillLink, ownerRefusal, joinedRefusal,
-                  levelRefusal](const HttpRequest& req) {
+                 [&share, &deps, fillLink, ownerRefusal, joinedRefusal, levelRefusal,
+                  pinRefusal](const HttpRequest& req) {
                      const int slot = slotParam(req, share);
                      if (slot < 0) return HttpResponse::error(404, "Unknown player slot");
                      if (auto refused = joinedRefusal(slot)) return *refused;
@@ -421,6 +445,7 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
                      if (auto refused = levelRefusal(req, hostUuid)) return *refused;
                      if (auto refused = ownerRefusal(req, body, QStringLiteral("activate"), slot))
                          return *refused;
+                     if (auto refused = pinRefusal(req, body)) return *refused;
 
                      const qint64 ttl = static_cast<qint64>(
                          body.value(QStringLiteral("ttl_secs")).toDouble(ShareManager::kTtlSecs));
@@ -447,44 +472,46 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
     // owner reopening the popin on a share that is already live. POST, not GET:
     // it hands out a credential, so it goes through the full CSRF/origin gate
     // rather than being reachable by a top-level navigation.
-    router->post(
-        QStringLiteral("/api/share/slots/:n/credentials"),
-        [&share, fillLink, ownerRefusal, joinedRefusal, levelRefusal](const HttpRequest& req) {
-            const int slot = slotParam(req, share);
-            if (slot < 0) return HttpResponse::error(404, "Unknown player slot");
-            if (auto refused = joinedRefusal(slot)) return *refused;
-            if (auto refused = levelRefusal(req, share.hostForSlot(slot))) return *refused;
-            if (auto refused = ownerRefusal(req, QJsonDocument::fromJson(req.body).object(),
-                                            QStringLiteral("credentials"), slot))
-                return *refused;
+    router->post(QStringLiteral("/api/share/slots/:n/credentials"),
+                 [&share, fillLink, ownerRefusal, joinedRefusal, levelRefusal,
+                  pinRefusal](const HttpRequest& req) {
+                     const int slot = slotParam(req, share);
+                     if (slot < 0) return HttpResponse::error(404, "Unknown player slot");
+                     if (auto refused = joinedRefusal(slot)) return *refused;
+                     if (auto refused = levelRefusal(req, share.hostForSlot(slot))) return *refused;
+                     const QJsonObject body = QJsonDocument::fromJson(req.body).object();
+                     if (auto refused =
+                             ownerRefusal(req, body, QStringLiteral("credentials"), slot))
+                         return *refused;
+                     if (auto refused = pinRefusal(req, body)) return *refused;
 
-            QString token;
-            QString pin;
-            QJsonObject obj;
-            // Which opening of the row this answer is about, so the
-            // board can tell when it no longer is (SlotStatus::opening).
-            const QString opening = share.opening(slot);
-            if (!opening.isEmpty()) obj[QStringLiteral("opening")] = opening;
-            if (!share.secrets(slot, token, pin)) {
-                // Either nothing is shared, or the process restarted
-                // since: the digests came back from share.json, the
-                // clear pair did not. The popin says so instead of
-                // pretending the link is gone.
-                obj[QStringLiteral("available")] = false;
-                return HttpResponse::json(obj);
-            }
-            obj[QStringLiteral("available")] = true;
-            fillLink(obj, token, share.hostForSlot(slot), req);
-            obj[QStringLiteral("pin")] = pin;
-            return HttpResponse::json(obj);
-        });
+                     QString token;
+                     QString pin;
+                     QJsonObject obj;
+                     // Which opening of the row this answer is about, so the
+                     // board can tell when it no longer is (SlotStatus::opening).
+                     const QString opening = share.opening(slot);
+                     if (!opening.isEmpty()) obj[QStringLiteral("opening")] = opening;
+                     if (!share.secrets(slot, token, pin)) {
+                         // Either nothing is shared, or the process restarted
+                         // since: the digests came back from share.json, the
+                         // clear pair did not. The popin says so instead of
+                         // pretending the link is gone.
+                         obj[QStringLiteral("available")] = false;
+                         return HttpResponse::json(obj);
+                     }
+                     obj[QStringLiteral("available")] = true;
+                     fillLink(obj, token, share.hostForSlot(slot), req);
+                     obj[QStringLiteral("pin")] = pin;
+                     return HttpResponse::json(obj);
+                 });
 
     // POST /api/share/slots/:n/permissions — at any time, including mid-stream.
     // ShareManager pushes the new policy down to the live worker; nothing here
     // freezes, so a guest is promoted or demoted without losing their picture.
     router->post(
         QStringLiteral("/api/share/slots/:n/permissions"),
-        [&share, ownerRefusal, joinedRefusal, levelRefusal](const HttpRequest& req) {
+        [&share, ownerRefusal, joinedRefusal, levelRefusal, pinRefusal](const HttpRequest& req) {
             const int slot = slotParam(req, share);
             if (slot < 0) return HttpResponse::error(404, "Unknown player slot");
             if (auto refused = joinedRefusal(slot)) return *refused;
@@ -493,6 +520,7 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
             const QJsonObject body = QJsonDocument::fromJson(req.body).object();
             if (auto refused = ownerRefusal(req, body, QStringLiteral("permissions"), slot))
                 return *refused;
+            if (auto refused = pinRefusal(req, body)) return *refused;
             ShareManager::Permissions perms = ShareManager::Permissions::fromJson(body);
             // Accepted whatever the row's state: shared, streaming, or not yet
             // started (where it records what START will be minted with).
@@ -503,14 +531,15 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
 
     // POST /api/share/slots/:n/ttl — how long this invitation lives. A joined
     // device's seat lives as long as the stream it joined, no shorter.
-    router->post(QStringLiteral("/api/share/slots/:n/ttl"), [&share, joinedRefusal,
-                                                             levelRefusal](const HttpRequest& req) {
+    router->post(QStringLiteral("/api/share/slots/:n/ttl"), [&share, joinedRefusal, levelRefusal,
+                                                             pinRefusal](const HttpRequest& req) {
         const int slot = slotParam(req, share);
         if (slot < 0) return HttpResponse::error(404, "Unknown player slot");
         if (auto refused = joinedRefusal(slot)) return *refused;
         if (auto refused = levelRefusal(req, share.hostForSlot(slot))) return *refused;
 
         const QJsonObject body = QJsonDocument::fromJson(req.body).object();
+        if (auto refused = pinRefusal(req, body)) return *refused;
         const qint64 ttl = static_cast<qint64>(body.value(QStringLiteral("ttl_secs")).toDouble(-1));
         if (!share.setTtl(slot, ttl)) return HttpResponse::error(400, "Unsupported lifetime");
         return HttpResponse::json(slotJson(share.status().at(slot - ShareManager::kFirstSlot)));
@@ -552,8 +581,11 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
     // the mw_player cookie, and feeds ConnectionGuard when that fails.
 
     // POST /api/share/player/pin — {token, pin} → the player cookie.
-    router->post(QStringLiteral("/api/share/player/pin"), [&share,
-                                                           &server](const HttpRequest& req) {
+    router->post(QStringLiteral("/api/share/player/pin"), [&share, &server,
+                                                           &deps](const HttpRequest& req) {
+        // A stream PIN new since the last look takes the unused invitations
+        // with it first: this one may be among them.
+        if (deps.beforeGuestPin) deps.beforeGuestPin();
         const QJsonObject body = QJsonDocument::fromJson(req.body).object();
         const QString token = body.value(QStringLiteral("token")).toString();
         const QString pin = body.value(QStringLiteral("pin")).toString();

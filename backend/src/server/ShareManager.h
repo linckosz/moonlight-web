@@ -329,6 +329,11 @@ public:
     /// that joined goes with StreamEnded, whatever @p reason says.
     void deactivateForHost(const QString& hostUuid, EndReason reason);
 
+    /// Revoke the board's invitations that no device has come in by yet:
+    /// their link and PIN die at once. A row a device came in by, and a seat a
+    /// device joined, stay. Returns how many went.
+    int deactivateUnjoined(EndReason reason);
+
     /// The opening a live slot carries right now (SlotStatus::opening), empty
     /// when Off. Handed out with the link and PIN, so the board knows which
     /// opening they belong to.

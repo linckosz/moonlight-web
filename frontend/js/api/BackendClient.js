@@ -172,6 +172,18 @@ function decodeBase64Url(text) {
     return decodeBase64(padded + '='.repeat((4 - (padded.length % 4)) % 4));
 }
 
+/**
+ * @p body with the stream PIN in it when there is one: a new object, @p body
+ * itself never written to.
+ * @param {object|undefined} body
+ * @param {string|null|undefined} pin
+ * @returns {object|undefined}
+ */
+function withPin(body, pin) {
+    if (!pin) return body;
+    return { ...(body || {}), pin };
+}
+
 export class BackendClient {
     /**
      * Told when a Stop or stop-session was refused for this browser's key
@@ -850,28 +862,43 @@ export class BackendClient {
      * says which host and app the guest's arrival should start.
      * @param {number} slot
      * @param {{host_uuid?: string, app_id?: number, ttl_secs?: number}} [target]
+     * @param {string|null} [pin] the stream PIN, when the server asks it to share
      */
-    static async shareActivate(slot, target) {
+    static async shareActivate(slot, target, pin) {
         console.log(
             "[Share] Whatever opens on this PC's main screen shows on a stream of it, " +
                 'to everyone watching',
         );
-        return this._sharePostProven('activate', slot, target);
+        return this._sharePostProven('activate', slot, withPin(target, pin));
     }
     /**
      * The link and PIN of a share that is already live, for an owner reopening
      * the board. Answers {available:false} when the backend restarted since:
      * only the digests are persisted.
+     * @param {number} slot
+     * @param {string|null} [pin] the stream PIN, when the server asks it to share
      */
-    static async shareCredentials(slot) {
-        return this._sharePostProven('credentials', slot);
+    static async shareCredentials(slot, pin) {
+        return this._sharePostProven('credentials', slot, withPin(undefined, pin));
     }
     /**
      * Move a player's input permissions. Accepted at any time — the backend
      * carries the change down to a running stream rather than freezing it.
+     * @param {number} slot
+     * @param {object} permissions
+     * @param {string|null} [pin] the stream PIN, when the server asks it to share
      */
-    static async sharePermissions(slot, permissions) {
-        return this._sharePostProven('permissions', slot, permissions);
+    static async sharePermissions(slot, permissions, pin) {
+        return this._sharePostProven('permissions', slot, withPin(permissions, pin));
+    }
+    /**
+     * The stream PIN, typed before the sharing board opens: resolves when it
+     * is the right one (or none is asked), rejects with the server's 401/429.
+     * Nothing is handed out: each request of the board asks it again.
+     * @param {string} pin
+     */
+    static async shareCheckPin(pin) {
+        return this.post('/api/share/pin-check', { pin });
     }
     /**
      * A board request that hands out a guest's way in — a link and PIN, or the
@@ -892,9 +919,14 @@ export class BackendClient {
         }
         return this.post(`/api/share/slots/${slot}/${action}`, payload);
     }
-    /** How long this invitation lives; 0 is unlimited. */
-    static async shareTtl(slot, ttlSecs) {
-        return this.post(`/api/share/slots/${slot}/ttl`, { ttl_secs: ttlSecs });
+    /**
+     * How long this invitation lives; 0 is unlimited.
+     * @param {number} slot
+     * @param {number} ttlSecs
+     * @param {string|null} [pin] the stream PIN, when the server asks it to share
+     */
+    static async shareTtl(slot, ttlSecs, pin) {
+        return this.post(`/api/share/slots/${slot}/ttl`, withPin({ ttl_secs: ttlSecs }, pin));
     }
     /** Label a player row. An empty name restores the default "Player N". */
     static async shareRename(slot, name) {

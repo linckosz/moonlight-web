@@ -1419,7 +1419,19 @@ QString AppSettings::drawMultiSessionPin()
 
 QString AppSettings::multiSessionPin() const
 {
-    const QJsonObject obj = readAll();
+    return multiSessionPinOf(readAll());
+}
+
+std::optional<QString> AppSettings::multiSessionPinIfRead() const
+{
+    bool complete = false;
+    const QJsonObject obj = readAll(&complete);
+    if (!complete) return std::nullopt;
+    return multiSessionPinOf(obj);
+}
+
+QString AppSettings::multiSessionPinOf(const QJsonObject& obj)
+{
     // Only real trues open it, as each getter reads them; its switch is on
     // unless it is a real false.
     if (!obj.value("multi_session_enabled").toBool(false)) return QString();

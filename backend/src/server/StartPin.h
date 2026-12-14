@@ -104,6 +104,14 @@ public:
     std::optional<HttpResponse> check(const Ask& ask, const QList<Key>& live,
                                       bool* typedRight = nullptr);
 
+    /// The PIN typed now, with no pass looked at and none left: what the
+    /// sharing board's requests ask before they hand out a way into a stream.
+    /// nullopt when @p expected is empty or @p body's "pin" is the right one;
+    /// otherwise the same answers as check. Its tries count in the same
+    /// buckets as a start's and a join's (bucketKey of @p owner).
+    std::optional<HttpResponse> askTyped(const StreamOwner& owner, const QString& expected,
+                                         const QJsonObject& body, const QString& addressKey);
+
     /// The right PIN was typed for this start before it reached startHost
     /// (check, Checked::Typed): the pass goes to the app it streams.
     void grant(const Key& key);

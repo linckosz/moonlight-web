@@ -2228,7 +2228,8 @@ export class HostListView {
         board.onClose = () => this.refresh();
         // False means the backend was built with sharing off: every share route
         // answers 404, so say nothing rather than showing an empty overlay.
-        if (!(await board.open())) Toast.show(t('sharing.unavailable'), 'error');
+        if (!(await board.open()) && !board.cancelled)
+            Toast.show(t('sharing.unavailable'), 'error');
     }
 
     async _renameHost(host) {

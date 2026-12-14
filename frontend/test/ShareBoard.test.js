@@ -28,8 +28,10 @@ vi.mock('../js/api/BackendClient.js', () => ({
         shareTtl: vi.fn(async () => ({})),
         shareRename: vi.fn(async () => ({})),
         shareLinkAddress: vi.fn(async (host, id) => ({ link_address: id })),
+        shareCheckPin: vi.fn(async () => ({ ok: true })),
     },
 }));
+vi.mock('../js/ui/Toast.js', () => ({ Toast: { show: vi.fn(), error: vi.fn() } }));
 // No locale is loaded in the TNR: render the key so the assertions can name it.
 vi.mock('../js/i18n/i18n.js', () => ({
     t: (key, params) => (params ? key + ' ' + JSON.stringify(params) : key),
@@ -80,6 +82,159 @@ describe('ShareBoard', () => {
     afterEach(() => {
         if (board) board.close();
         board = null;
+    });
+
+    describe('with the stream PIN asked to share', () => {
+        const PIN = '4829';
+        const refusal = (error, statusCode = 401, over = {}) =>
+            Object.assign(new Error(error), {
+                statusCode,
+                responseBody: { error, remaining: 2, lockout_seconds: 0, ...over },
+            });
+        const live = () =>
+            slot(2, {
+                state: 'binded',
+                streaming: true,
+                devices: [{ bound_at: 1, user_agent: 'Chrome' }],
+            });
+        const pinWindow = () => document.querySelector('.ms-join-overlay');
+        const typePin = (value) => {
+            const input = /** @type {HTMLInputElement} */ (
+                document.querySelector('.player-pin-input')
+            );
+            input.value = value;
+            input.dispatchEvent(new Event('input'));
+        };
+        /** Starts opening the board; the PIN window is then up. */
+        const startOpening = (rows) => {
+            BackendClient.getShareStatus.mockResolvedValue(
+                status(rows, { share_pin_required: true }),
+            );
+            board = new ShareBoard({ streaming: true, hostUuid: 'h', hostName: 'BENCH-DESK' });
+            return board.open();
+        };
+
+        it('shows nothing and reads nothing before the PIN is typed', async () => {
+            const opening = startOpening([live(), slot(3)]);
+            await vi.waitFor(() => expect(pinWindow()).not.toBeNull());
+            expect(document.querySelector('.share-board')).toBeNull();
+            expect(BackendClient.shareCredentials).not.toHaveBeenCalled();
+            expect(document.querySelector('.player-pin-input').getAttribute('autocomplete')).toBe(
+                'off',
+            );
+
+            typePin(PIN);
+            document.querySelector('.ms-join-btn').click();
+            expect(await opening).toBe(true);
+            expect(BackendClient.shareCheckPin).toHaveBeenCalledWith(PIN);
+            expect(pinWindow()).toBeNull();
+            expect(document.querySelector('.share-board')).not.toBeNull();
+            expect(BackendClient.shareCredentials).toHaveBeenCalledWith(2, PIN);
+        });
+
+        it('sends the PIN with every request that shares', async () => {
+            const opening = startOpening([live(), slot(3)]);
+            await vi.waitFor(() => expect(pinWindow()).not.toBeNull());
+            typePin(PIN);
+            document.querySelector('.ms-join-btn').click();
+            await opening;
+
+            const km = rowFor(2).querySelector('.share-perm-km');
+            km.checked = true;
+            km.dispatchEvent(new Event('change'));
+            await vi.waitFor(() =>
+                expect(BackendClient.sharePermissions).toHaveBeenCalledWith(
+                    2,
+                    { gamepad: false, keyboardMouse: true, hid: false },
+                    PIN,
+                ),
+            );
+
+            await board._openRow(3);
+            expect(BackendClient.shareActivate.mock.calls.at(-1)[2]).toBe(PIN);
+        });
+
+        it('keeps the PIN nowhere once the board is closed', async () => {
+            const opening = startOpening([live()]);
+            await vi.waitFor(() => expect(pinWindow()).not.toBeNull());
+            typePin(PIN);
+            document.querySelector('.ms-join-btn').click();
+            await opening;
+
+            board.close();
+            expect(board._pin).toBeNull();
+            expect(board._secrets.size).toBe(0);
+            expect(JSON.stringify({ ...localStorage })).not.toContain(PIN);
+            expect(JSON.stringify({ ...sessionStorage })).not.toContain(PIN);
+            board = null;
+        });
+
+        it('opens nothing when the PIN window is closed', async () => {
+            const opening = startOpening([live(), slot(3)]);
+            await vi.waitFor(() => expect(pinWindow()).not.toBeNull());
+            document.querySelector('.ms-join-cancel').click();
+
+            expect(await opening).toBe(false);
+            expect(board.cancelled).toBe(true);
+            expect(document.querySelector('.share-board')).toBeNull();
+            expect(BackendClient.shareCheckPin).not.toHaveBeenCalled();
+            expect(BackendClient.shareCredentials).not.toHaveBeenCalled();
+            expect(BackendClient.shareActivate).not.toHaveBeenCalled();
+            board = null;
+        });
+
+        it('says a wrong PIN in its window and opens nothing', async () => {
+            BackendClient.shareCheckPin.mockRejectedValueOnce(refusal('pin_invalid'));
+            const opening = startOpening([live()]);
+            await vi.waitFor(() => expect(pinWindow()).not.toBeNull());
+            typePin('1111');
+            document.querySelector('.ms-join-btn').click();
+
+            await vi.waitFor(() =>
+                expect(document.querySelector('.ms-join-msg').textContent).toContain(
+                    'multiSession.wrongPin',
+                ),
+            );
+            expect(document.querySelector('.player-pin-input').value).toBe('');
+            expect(document.querySelector('.share-board')).toBeNull();
+            expect(BackendClient.shareCredentials).not.toHaveBeenCalled();
+
+            document.querySelector('.ms-join-cancel').click();
+            expect(await opening).toBe(false);
+            board = null;
+        });
+
+        it('drops the PIN, what it read and the board when a request is refused for it', async () => {
+            const opening = startOpening([live()]);
+            await vi.waitFor(() => expect(pinWindow()).not.toBeNull());
+            typePin(PIN);
+            document.querySelector('.ms-join-btn').click();
+            await opening;
+            expect(board._secrets.size).toBe(1);
+
+            BackendClient.sharePermissions.mockRejectedValueOnce(refusal('pin_invalid'));
+            const km = rowFor(2).querySelector('.share-perm-km');
+            km.checked = true;
+            km.dispatchEvent(new Event('change'));
+
+            await vi.waitFor(() => expect(document.querySelector('.share-board')).toBeNull());
+            expect(board._pin).toBeNull();
+            expect(board._secrets.size).toBe(0);
+            board = null;
+        });
+
+        it('closes when the PIN is asked only after it opened', async () => {
+            await openBoard([live()]);
+            expect(document.querySelector('.share-board')).not.toBeNull();
+
+            BackendClient.getShareStatus.mockResolvedValue(
+                status([live()], { share_pin_required: true }),
+            );
+            await board.refresh();
+            expect(document.querySelector('.share-board')).toBeNull();
+            expect(board._secrets.size).toBe(0);
+            board = null;
+        });
     });
 
     it('reads the access badge off both boxes, not just the keyboard', async () => {

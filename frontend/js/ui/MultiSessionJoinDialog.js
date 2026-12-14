@@ -22,7 +22,8 @@
  * stream join PIN, its four digits first.
  *
  * The same window asks the stream join PIN of a stream this device starts
- * itself (purpose 'start'): which app on which host, the four digits, Start.
+ * itself (purpose 'start'): which app on which host, the four digits, Start;
+ * and before the sharing board opens (purpose 'share'): the four digits, Unlock.
  *
  * What the server refused is said in the window itself (MultiSessionText),
  * and a window held back for too many tries stays shut until it opens again.
@@ -37,9 +38,10 @@ const DIGITS = 4;
 
 /**
  * @param {object} o
- * @param {'join'|'start'} [o.purpose] 'start': the PIN of a stream this device
- *   starts (always asked, ownerName and joinOffered unread, a refused PIN
- *   empties the field); 'join' by default
+ * @param {'join'|'start'|'share'} [o.purpose] 'start': the PIN of a stream this
+ *   device starts (always asked, ownerName and joinOffered unread, a refused PIN
+ *   empties the field); 'share': the same, before the sharing board of hostName
+ *   opens (theirApp unread); 'join' by default
  * @param {string} o.hostName     the host in use
  * @param {string} [o.ownerName]  the machine streaming it
  * @param {string} o.theirApp     what they stream (for 'start': the app to start)
@@ -59,11 +61,15 @@ export function showMultiSessionJoinDialog(o) {
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
 
-    const starting = o.purpose === 'start';
+    const sharing = o.purpose === 'share';
+    // A PIN this device asks for itself, to start or to share: always asked.
+    const starting = o.purpose === 'start' || sharing;
     const title = document.createElement('h3');
-    title.textContent = starting
-        ? t('multiSession.startPinTitle')
-        : t('multiSession.inUseTitle', { host: o.hostName });
+    title.textContent = sharing
+        ? t('multiSession.sharePinTitle')
+        : starting
+          ? t('multiSession.startPinTitle')
+          : t('multiSession.inUseTitle', { host: o.hostName });
 
     // "LAPTOP-SAM is playing <b>Elden Ring</b>. …": built from text nodes, the
     // app's name set apart where the sentence has it.
@@ -71,16 +77,18 @@ export function showMultiSessionJoinDialog(o) {
     const askPin = starting || (offered && !!o.pinRequired);
     const body = document.createElement('p');
     body.className = 'pairing-instruction';
-    const sentence = starting
-        ? t('multiSession.startPinBody', { app: o.theirApp, host: o.hostName })
-        : t(
-              !offered
-                  ? 'multiSession.inUseSignIn'
-                  : askPin
-                    ? 'multiSession.inUsePin'
-                    : 'multiSession.inUsePlaying',
-              { owner: o.ownerName, app: o.theirApp },
-          );
+    const sentence = sharing
+        ? t('multiSession.sharePinBody', { host: o.hostName })
+        : starting
+          ? t('multiSession.startPinBody', { app: o.theirApp, host: o.hostName })
+          : t(
+                !offered
+                    ? 'multiSession.inUseSignIn'
+                    : askPin
+                      ? 'multiSession.inUsePin'
+                      : 'multiSession.inUsePlaying',
+                { owner: o.ownerName, app: o.theirApp },
+            );
     const at = o.theirApp ? sentence.lastIndexOf(o.theirApp) : -1;
     if (at >= 0) {
         const b = document.createElement('b');
@@ -112,7 +120,9 @@ export function showMultiSessionJoinDialog(o) {
     const joinBtn = document.createElement('button');
     joinBtn.type = 'button';
     joinBtn.className = 'btn btn-primary ms-join-btn';
-    joinBtn.textContent = t(starting ? 'multiSession.start' : 'multiSession.join');
+    joinBtn.textContent = t(
+        sharing ? 'multiSession.unlock' : starting ? 'multiSession.start' : 'multiSession.join',
+    );
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
     cancelBtn.className = 'btn btn-secondary ms-join-cancel';
