@@ -612,8 +612,11 @@ export function layoutTouchPad({
     };
 }
 
-/** Free space kept between the picture and the shoulders (11/12/2026). */
-export const PICTURE_ABOVE_SHOULDERS = 20;
+/**
+ * Free space kept between the picture and the shoulders: small, so the picture
+ * sits as low as it can without touching them, clear of the row on top.
+ */
+export const PICTURE_ABOVE_SHOULDERS = 6;
 
 /**
  * Where the picture goes on a phone held upright with the controller on

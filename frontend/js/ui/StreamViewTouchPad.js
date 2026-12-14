@@ -26,7 +26,12 @@
  */
 import { t } from '../i18n/i18n.js';
 import { touchEnabled, watchTouchEnabled, detectTv } from '../util/BrowserDetect.js';
-import { TouchPadState, pictureSeat } from '../stream/TouchPadState.js';
+import {
+    TouchPadState,
+    pictureSeat,
+    TOUCH_PAD_DEFAULT_SCALE,
+    TOUCH_PAD_DEFAULT_OPACITY,
+} from '../stream/TouchPadState.js';
 import { Icons } from './icons.js';
 import { placeGamepadButton } from './streamBarButtons.js';
 import { TouchPadView } from './TouchPadView.js';
@@ -71,15 +76,16 @@ export function padButtonAction({ guestUi, touchPadAvailable, physicalPad }) {
 export class StreamViewTouchPad {
     /**
      * What this viewer's settings say, with the defaults of a viewer who never
-     * opened them.
+     * opened them: the same as Settings gives (touchPadSettings), a guest's
+     * controller included.
      * @this {StreamViewInstance}
      */
     _touchPadPref(name) {
         const prefs = this._touchPadPrefs || {};
         const defaults = {
             mode: 'auto',
-            scale: 1,
-            opacity: 1,
+            scale: TOUCH_PAD_DEFAULT_SCALE,
+            opacity: TOUCH_PAD_DEFAULT_OPACITY,
             vibrate: true,
             outside: 'mouse',
             style: 'xbox',

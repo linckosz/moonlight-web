@@ -6,7 +6,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { StreamViewTouchPad, padButtonAction } from '../js/ui/StreamViewTouchPad.js';
 import { StreamViewTouch } from '../js/ui/StreamViewTouch.js';
 import { GamepadManager } from '../js/stream/GamepadManager.js';
-import { PAD } from '../js/stream/TouchPadState.js';
+import {
+    PAD,
+    TOUCH_PAD_DEFAULT_SCALE,
+    TOUCH_PAD_DEFAULT_OPACITY,
+} from '../js/stream/TouchPadState.js';
 
 const HTML = `
     <div class="stream-header"><button id="btn-stream-quit"></button></div>
@@ -329,6 +333,17 @@ describe('the on-screen controller in the stream', () => {
             expect(padEl(view).classList.contains('is-ignoring')).toBe(true);
             expect(view._touchPadState.vibrationActuator).toBeNull();
             delete navigator.vibrate;
+        });
+
+        it("gives a guest, who has only a mode, the Settings' size and see-through", async () => {
+            const view = makeView({ _touchPadPrefs: { mode: 'auto' } });
+            expect(view._touchPadPref('scale')).toBe(TOUCH_PAD_DEFAULT_SCALE);
+            expect(view._touchPadPref('opacity')).toBe(TOUCH_PAD_DEFAULT_OPACITY);
+            view._mountTouchPad();
+            await flush();
+            expect(padEl(view).style.getPropertyValue('--touch-pad-opacity')).toBe(
+                String(TOUCH_PAD_DEFAULT_OPACITY),
+            );
         });
 
         it('names the buttons after the pad chosen, and still declares an Xbox pad', async () => {

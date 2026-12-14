@@ -1020,7 +1020,11 @@ describe('pictureSeat', () => {
     });
 
     it('gives up when no room is left above the shoulders', () => {
-        const layout = { stacked: true, controls: [{ id: 'lb', y: 10 }] };
+        // The shoulders' top less than the gap from the screen's top.
+        const layout = {
+            stacked: true,
+            controls: [{ id: 'lb', y: PICTURE_ABOVE_SHOULDERS - 1 }],
+        };
         expect(
             pictureSeat({
                 layout,
