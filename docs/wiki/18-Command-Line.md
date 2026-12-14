@@ -29,8 +29,11 @@ Each one talks to the running server and exits: `0` when it was done, `1` otherw
 
 | Command | Effect | `server.json` |
 |---|---|---|
-| `--status` | Prints the server's local and LAN URLs, the remote entry link and whether its line is up, the access PIN, the Sunshine state, and while Internet Access is off whether a UPnP router answered. | — (read only) |
+| `--status` | Prints the server's local and LAN URLs, the remote entry link and whether its line is up, the access PIN, the stream join PIN when there is one, the Sunshine state, and while Internet Access is off whether a UPnP router answered. | — (read only) |
 | `--new-pin` | Issues a new access PIN for a remote browser and prints it. Sessions already signed in stay signed in. | — |
+| `--join-pin` | Prints the stream join PIN, asked to start or join a stream, and whether it is on ([Security §6.4d](06-Security.md#64d-several-devices-on-one-stream)). The four `--join-pin` commands work with `multi_session_enabled` and `multi_session_pin` only. Under `--noadmin`, the only one of the four that works. | — (read only) |
+| `--new-join-pin` | Draws a new stream join PIN and prints it. Streams already running keep going. | `multi_session_pin_code` |
+| `--join-pin-on` / `--join-pin-off` | Asks the stream join PIN to start or join a stream, or stops asking it. | `multi_session_pin_enabled` |
 | `--set-admin-password` | Sets the password another computer on the network uses to open the admin page. Read from standard input (typed twice on a terminal, or piped), never from the command line. | `admin_password` |
 | `--clear-admin-password` | Removes that password: only this machine opens the admin page, and the machines that had unlocked it are signed out of it. Asks for confirmation, or `--yes`. | `admin_password` |
 | `--enable-internet` | Turns the Internet link on: prints the consent text and asks for `yes` on the terminal, or `--yes`. Then says whether a UPnP router answered, or what to forward by hand. Refused on a LAN-only instance (`MW_LAN_ONLY`). | `internet_access_enabled`, `internet_consent` |
