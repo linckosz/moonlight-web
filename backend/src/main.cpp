@@ -5392,11 +5392,7 @@ int main(int argc, char* argv[])
         StreamOwner startRequester;
         if (req.multiSession) {
             using GateAction = MultiSessionGate::Action;
-            const GateAction action =
-                standby                                            ? GateAction::Standby
-                : !body.value("reconnect_of").toString().isEmpty() ? GateAction::Reconnect
-                : body.value("transport_index").toInt(0) > 0       ? GateAction::Fallback
-                                                                   : GateAction::Fresh;
+            const GateAction action = MultiSessionGate::startAction(body, standby);
             // Every stream of this host, but one this start leaves beside it:
             // another device's own session upstream, or another screen where
             // apps run side by side (the screen it captures, whatever app
@@ -7833,13 +7829,13 @@ int main(int argc, char* argv[])
                     streamPrimary(StartPin::Checked::No);
                     return;
                 }
-                // Bringing the session back ends Remote Desktop's: the stream
-                // join PIN is asked first, as for a new stream (StartPin),
-                // before the gate has looked. startHost then asks it no more.
+                // Bringing the session back ends Remote Desktop's: it asks
+                // the stream join PIN as a new stream does, whatever the page
+                // says (StartPin::asNewStream), before the gate has looked.
+                // startHost then asks it no more.
                 StartPin::Checked pinChecked = StartPin::Checked::No;
                 if (req.multiSession) {
                     StartPin::Ask pinAsk;
-                    pinAsk.action = MultiSessionGate::Action::Fresh;
                     pinAsk.key = StartPin::Key{
                         StreamOwner::of(req.isThisMachine, HttpServer::streamTokenFromRequest(req)),
                         req.pathParams.value("id"), appId};
@@ -7849,7 +7845,8 @@ int main(int argc, char* argv[])
                     pinAsk.addressKey = AuthManager::rateLimitKey(
                         AuthManager::attemptAddress(req.clientAddress, req.headers));
                     bool typed = false;
-                    if (auto refused = startPins.check(pinAsk, liveStartKeys(), &typed)) {
+                    if (auto refused = startPins.check(StartPin::asNewStream(pinAsk),
+                                                       liveStartKeys(), &typed)) {
                         respond(*refused);
                         return;
                     }

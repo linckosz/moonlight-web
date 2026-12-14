@@ -249,6 +249,14 @@ const char* whyName(Why why)
     return "unknown";
 }
 
+Action startAction(const QJsonObject& body, bool standby)
+{
+    if (standby) return Action::Standby;
+    if (!body.value(QStringLiteral("reconnect_of")).toString().isEmpty()) return Action::Reconnect;
+    if (body.value(QStringLiteral("transport_index")).toInt(0) > 0) return Action::Fallback;
+    return Action::Fresh;
+}
+
 const char* actionName(Action action)
 {
     switch (action) {

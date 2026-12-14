@@ -437,6 +437,115 @@ void testBound()
     CHECK(!f.start.check(ask(Action::Fallback, key(a, kHost, StartPin::kMaxPasses + 6)), {}));
 }
 
+/// A Fresh start the page makes again on its own, with @p same as its
+/// "same_stream".
+StartPin::Ask sameStream(const StartPin::Key& k, const QJsonValue& same = QJsonValue(true),
+                         const QJsonValue& pin = QJsonValue(),
+                         const QString& address = QStringLiteral("10.0.0.1"))
+{
+    StartPin::Ask a = ask(Action::Fresh, k, pin, address);
+    a.body.insert(QStringLiteral("same_stream"), same);
+    return a;
+}
+
+void testSameStream()
+{
+    SECTION("StartPin: a start the page makes again on its own goes on its pass");
+    Fixture f;
+    QStringList lines;
+    Logger::instance()->setTap(
+        [&lines](Logger::Level, const QString& line) { lines.append(line); });
+
+    const StreamOwner a = session(QStringLiteral("tok-a"));
+    const StartPin::Key k = key(a);
+    CHECK(!f.start.check(ask(Action::Fresh, k, kPin), {}));
+
+    // With its pass: nothing asked, running or shortly after.
+    CHECK(StartPin::asksSameStream(sameStream(k)));
+    CHECK(!f.start.check(sameStream(k), {k}));
+    f.advanceSecs(100);
+    CHECK(!f.start.check(sameStream(k), {}));
+    f.advanceSecs(121);
+    CHECK_EQ(errorOf(f.start.check(sameStream(k), {})), QStringLiteral("pin_required"));
+    CHECK(!f.start.check(ask(Action::Fresh, k, kPin), {}));
+
+    // A JSON true only: anything else is a new stream, which the pass spares not.
+    const QList<QJsonValue> notTrue = {
+        QJsonValue(QStringLiteral("true")),
+        QJsonValue(1),
+        QJsonValue(QJsonValue::Null),
+        QJsonValue(false),
+        QJsonValue(QJsonObject{{QStringLiteral("same_stream"), true}}),
+    };
+    for (const QJsonValue& v : notTrue) {
+        CHECK(!StartPin::asksSameStream(sameStream(k, v)));
+        CHECK_EQ(errorOf(f.start.check(sameStream(k, v), {k})), QStringLiteral("pin_required"));
+    }
+
+    // Another app, another host, another asker: no pass, asked as a new stream.
+    CHECK_EQ(errorOf(f.start.check(sameStream(key(a, kHost, 8)), {})),
+             QStringLiteral("pin_required"));
+    CHECK_EQ(errorOf(f.start.check(sameStream(key(a, kOtherHost)), {})),
+             QStringLiteral("pin_required"));
+    const StartPin::Key b = key(session(QStringLiteral("tok-b")));
+    CHECK_EQ(errorOf(f.start.check(sameStream(b), {k})), QStringLiteral("pin_required"));
+    // Asked, not tried: nothing counted.
+    CHECK_EQ(f.pins.heldFor(StartPin::bucketKey(b.owner), QStringLiteral("10.0.0.1")), 0);
+    // Typed there, it counts like any start: wrong, then right.
+    CHECK_EQ(errorOf(f.start.check(sameStream(b, QJsonValue(true), kWrong), {})),
+             QStringLiteral("pin_invalid"));
+    CHECK(!f.start.check(sameStream(b, QJsonValue(true), kPin), {}));
+    CHECK(!f.start.check(sameStream(b), {}));
+
+    // Bringing this PC's session back asks as a new stream does, whatever
+    // the body says: a pass spares it not.
+    const StartPin::Ask back = StartPin::asNewStream(sameStream(k));
+    CHECK(back.action == Action::Fresh);
+    CHECK(!back.body.contains(QStringLiteral("same_stream")));
+    CHECK(!StartPin::asksSameStream(back));
+    CHECK_EQ(errorOf(f.start.check(back, {k})), QStringLiteral("pin_required"));
+    StartPin::Ask fallbackBack = ask(Action::Fallback, k);
+    fallbackBack.body.insert(QStringLiteral("transport_index"), 1);
+    CHECK_EQ(errorOf(f.start.check(StartPin::asNewStream(fallbackBack), {k})),
+             QStringLiteral("pin_required"));
+    CHECK(!f.start.check(StartPin::asNewStream(sameStream(k, QJsonValue(true), kPin)), {k}));
+
+    // The gate reads none of it: the start stays Fresh for it.
+    using MultiSessionGate::startAction;
+    CHECK(startAction(sameStream(k).body, false) == Action::Fresh);
+    CHECK(startAction(QJsonObject{}, false) == Action::Fresh);
+    CHECK(startAction(QJsonObject{{QStringLiteral("transport_index"), 1}}, false) ==
+          Action::Fallback);
+    CHECK(startAction(QJsonObject{{QStringLiteral("reconnect_of"), QStringLiteral("s1")}}, false) ==
+          Action::Reconnect);
+    CHECK(startAction(QJsonObject{}, true) == Action::Standby);
+
+    Logger::instance()->setTap({});
+    for (const QString& line : lines)
+        CHECK(!line.contains(QLatin1String("same_stream")));
+}
+
+void testSameStreamUnderLock()
+{
+    SECTION("StartPin: with every try shut, a start again without a pass is shut too");
+    Fixture f;
+    const StartPin::Key held = key(session(QStringLiteral("tok-held")));
+    CHECK(!f.start.check(ask(Action::Fresh, held, kPin), {}));
+    for (int i = 0; i < MultiSessionPin::kGlobalFailures; ++i) {
+        const StartPin::Key g = key(session(QStringLiteral("guess-%1").arg(i)));
+        CHECK_EQ(errorOf(f.start.check(
+                     ask(Action::Fresh, g, kWrong, QStringLiteral("10.7.0.%1").arg(i)), {})),
+                 QStringLiteral("pin_invalid"));
+    }
+    const StartPin::Key newcomer = key(session(QStringLiteral("tok-new")));
+    const auto shut =
+        f.start.check(sameStream(newcomer, QJsonValue(true), kPin, QStringLiteral("10.8.0.1")), {});
+    CHECK_EQ(shut ? shut->statusCode : 0, 429);
+    CHECK(noStore(shut));
+    // The stream that has its pass goes on.
+    CHECK(!f.start.check(sameStream(held), {held}));
+}
+
 } // namespace
 
 void run_start_pin_tests()
@@ -451,4 +560,6 @@ void run_start_pin_tests()
     testBucketKeys();
     testForget();
     testBound();
+    testSameStream();
+    testSameStreamUnderLock();
 }

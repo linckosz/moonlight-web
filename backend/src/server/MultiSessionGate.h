@@ -20,6 +20,7 @@
 #include "server/StreamOwner.h"
 
 #include <QHash>
+#include <QJsonObject>
 #include <QList>
 #include <QSet>
 #include <QString>
@@ -122,6 +123,12 @@ struct Candidate
 /// A screen not worked out: it stands for every screen, so a stream on it is
 /// in reach of a start on any of them.
 inline constexpr char kAnyScreen[] = "*";
+
+/// What a start's body asks, as the gate reads it: the second leg of a
+/// quality switch (@p standby), a start again after a worker crash
+/// (reconnect_of), the next transport (transport_index > 0), and otherwise a
+/// Fresh start. Nothing else in the body counts here.
+Action startAction(const QJsonObject& body, bool standby);
 
 /// Whether the guests' streams count for @p action: for every request but a
 /// Quit, which takes only the asking device off the stream (MultiSessionEnd).

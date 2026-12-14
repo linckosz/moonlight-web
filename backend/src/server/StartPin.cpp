@@ -68,6 +68,20 @@ QString StartPin::bucketKey(const StreamOwner& owner)
     return QStringLiteral("unknown");
 }
 
+bool StartPin::asksSameStream(const Ask& ask)
+{
+    if (ask.action != MultiSessionGate::Action::Fresh) return true;
+    const QJsonValue same = ask.body.value(QStringLiteral("same_stream"));
+    return same.isBool() && same.toBool();
+}
+
+StartPin::Ask StartPin::asNewStream(Ask ask)
+{
+    ask.action = MultiSessionGate::Action::Fresh;
+    ask.body.remove(QStringLiteral("same_stream"));
+    return ask;
+}
+
 HttpResponse StartPin::pinRequired()
 {
     return noStore(QJsonObject{{QStringLiteral("error"), QStringLiteral("pin_required")}}, 401);
@@ -149,8 +163,7 @@ std::optional<HttpResponse> StartPin::check(const Ask& ask, const QList<Key>& li
 
     // The same stream again, shortly after: a pass is enough, and no bucket
     // is looked at. A new stream asks whatever passes there are.
-    if (ask.action != MultiSessionGate::Action::Fresh && holdsPass(ask.key, live))
-        return std::nullopt;
+    if (asksSameStream(ask) && holdsPass(ask.key, live)) return std::nullopt;
 
     const QString session = bucketKey(ask.key.owner);
     if (const int held = m_Pins.heldFor(session, ask.addressKey); held > 0)

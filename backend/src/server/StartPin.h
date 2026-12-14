@@ -40,7 +40,9 @@ class MultiSessionPin;
  * fallback, a standby or a reconnect goes without the PIN only on such a pass:
  * the same asker, the same host, the same app, while one of its streams runs
  * there and up to kGraceMs after (sweep). A new stream (Fresh) asks for the
- * PIN whether or not there is a pass.
+ * PIN whether or not there is a pass, unless the page starts the same stream
+ * again on its own and says so ("same_stream": true): that start goes on a
+ * pass like a fallback, here only; the gate still sees a Fresh start.
  *
  * The tries are MultiSessionPin's, the very ones of the join route: one count
  * for both. A pass looks at no bucket, so the lock-out after too many wrong
@@ -124,6 +126,16 @@ public:
     /// "session:" and its token, this machine's and an unknown asker's are
     /// fixed words without that prefix, which no token can give.
     static QString bucketKey(const StreamOwner& owner);
+
+    /// Whether @p ask is the same stream again, which a pass lets through:
+    /// any action but Fresh, or a Fresh start whose body says
+    /// "same_stream": true (a JSON true, nothing else).
+    static bool asksSameStream(const Ask& ask);
+
+    /// @p ask as a new stream, whatever its body says: a Fresh start with no
+    /// "same_stream". Bringing this PC's session back from Remote Desktop is
+    /// asked this way.
+    static Ask asNewStream(Ask ask);
 
     /// The answers a start is refused with (no-store).
     static HttpResponse pinRequired();
