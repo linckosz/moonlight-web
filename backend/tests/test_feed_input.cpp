@@ -1293,6 +1293,11 @@ void run_feed_input_tests()
         }
         CHECK(waitFor([&]() { return flood.closed(); }));
         CHECK(waitFor([&]() { return p.pub.subscribers() == 1; }));
+        // The publisher's thread says who left just after it lowers the count.
+        CHECK(waitFor([&]() {
+            std::lock_guard<std::mutex> lock(p.mutex);
+            return !p.left.empty();
+        }));
         {
             std::lock_guard<std::mutex> lock(p.mutex);
             CHECK(p.alives < sent); // cut before the flood was through
