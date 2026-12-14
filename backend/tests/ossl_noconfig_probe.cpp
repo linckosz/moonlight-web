@@ -14,6 +14,7 @@
 #include <openssl/evp.h>
 
 #include <cstdio>
+#include <cwchar>
 
 #ifdef _WIN32
 #include <windows.h>
