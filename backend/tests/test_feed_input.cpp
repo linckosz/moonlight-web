@@ -1271,15 +1271,31 @@ void run_feed_input_tests()
         const std::vector<uint8_t> msg =
             feed::message(h, reinterpret_cast<const uint8_t*>(json.constData()),
                           static_cast<size_t>(json.size()));
+        // The flood goes out in blocking steps until the publisher cuts it: a
+        // local socket's buffer can be small, so the bytes leave only as fast
+        // as the publisher reads them, which is far above the bucket's refill.
+        const int step = 500;
         std::vector<uint8_t> burst;
-        for (int i = 0; i < 4500; ++i)
+        for (int i = 0; i < step; ++i)
             burst.insert(burst.end(), msg.begin(), msg.end());
-        flood.sendBytes(burst);
+        int sent = 0;
+        QElapsedTimer spent;
+        spent.start();
+        while (flood.socket.state() == QLocalSocket::ConnectedState && sent < 40000 &&
+               spent.elapsed() < 20000) {
+            flood.socket.write(reinterpret_cast<const char*>(burst.data()),
+                               static_cast<qint64>(burst.size()));
+            while (flood.socket.bytesToWrite() > 0 &&
+                   flood.socket.state() == QLocalSocket::ConnectedState) {
+                if (!flood.socket.waitForBytesWritten(1000)) break;
+            }
+            sent += step;
+        }
         CHECK(waitFor([&]() { return flood.closed(); }));
         CHECK(waitFor([&]() { return p.pub.subscribers() == 1; }));
         {
             std::lock_guard<std::mutex> lock(p.mutex);
-            CHECK(p.alives < 4500); // cut before the burst was through
+            CHECK(p.alives < sent); // cut before the flood was through
             CHECK_EQ(p.left.size(), size_t(1));
         }
         const size_t before = p.inputCount();
