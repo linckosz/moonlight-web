@@ -40,6 +40,21 @@ describe('the bytes a booth’s stream PIN request is signed over (issue #68)', 
         );
     });
 
+    it('name the seat last when a device is sent away', () => {
+        // The same vector is pinned in backend/tests/test_owner_proof.cpp.
+        expect(
+            hex(boothDigestInput('H', new Uint8Array([1, 2, 3]), 'joined_send_away', 'U', '8')),
+        ).toBe(
+            '00000010' +
+                '4d572d42494e442d76317c626f6f7468' +
+                '0000000148' +
+                '00000003010203' +
+                '000000106a6f696e65645f73656e645f61776179' +
+                '0000000155' +
+                '0000000138',
+        );
+    });
+
     it('never match a board request’s, whatever the fields', () => {
         const nonce = new Uint8Array([1, 2, 3]);
         expect(hex(boothDigestInput('H', nonce, 'activate', '2'))).not.toBe(

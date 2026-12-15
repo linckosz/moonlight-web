@@ -1401,6 +1401,7 @@
         "streamEnded": "Their stream has just ended: you can start yours.",
         "signInFirst": "Sign in first to join a stream.",
         "needsPairing": "This device has to be paired again before it can join a stream.",
+        "sentAway": "The person streaming this PC sent this device away from their stream.",
         "notYourStream": "Only the device streaming this PC can end its stream.",
         "stopSessionRefused": "A device joined this stream: only the administrator can end it for everyone.",
         "streamEndedToast": "The stream on {{host}} has ended.",
@@ -1418,7 +1419,10 @@
         "plainHttpTag": "Plain HTTP",
         "peopleAboveCeiling": "{{level}} (above this server's limit)",
         "peopleRefused": "The level could not be changed.",
-        "peopleNeedsPairing": "This device has to be paired again before it can change the levels."
+        "peopleNeedsPairing": "This device has to be paired again before it can change the levels.",
+        "peopleSendAway": "Send away",
+        "peopleSendAwayNamed": "Send {{name}} away",
+        "peopleSendAwayRefused": "This device could not be sent away."
     },
     "player": {
         "loading": "Loading...",

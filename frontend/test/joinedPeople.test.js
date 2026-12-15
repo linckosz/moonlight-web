@@ -25,10 +25,12 @@ import {
 import { StreamView } from '../js/ui/StreamView.js';
 
 /**
- * In a booth with several devices on one stream (multi_session_enabled, issue
- * #68), whoever started the stream sets what the devices that join it may do:
- * a People button in their header, a window with the level of the next
- * devices and of each one already there, never above the server's limit.
+ * With several devices on one stream (multi_session_enabled, issue #68),
+ * whoever started the stream sets what the devices that join it may do: a
+ * People button in their header. In a booth, a window with the level of the
+ * next devices and of each one already there, never above the server's limit;
+ * elsewhere each one's level, never above the one it joined at, and a button
+ * that sends it away.
  */
 
 /** A BackendError as BackendClient throws it. */
@@ -74,7 +76,12 @@ describe("the levels' own rule", () => {
     });
 
     it('reads the answer field by field, and nothing else', () => {
-        expect(readLevels(null)).toEqual({ defaultLevel: 'viewer', ceiling: 'viewer', seats: [] });
+        expect(readLevels(null)).toEqual({
+            booth: true,
+            defaultLevel: 'viewer',
+            ceiling: 'viewer',
+            seats: [],
+        });
         const read = readLevels({
             default_level: 'root',
             ceiling: 'desktop',
@@ -82,19 +89,27 @@ describe("the levels' own rule", () => {
                 { slot: 9, label: 'A', level: 'full', token: 'x' },
                 { slot: '10', label: 'B', level: 'gamer' },
                 { slot: 11, label: 7, level: 'god', plain_http: 'yes' },
-                { slot: 12, label: 'TV', level: 'gamer', plain_http: true },
+                { slot: 12, label: 'TV', level: 'gamer', plain_http: true, entry_level: 'gamer' },
                 null,
             ],
         });
         expect(read).toEqual({
+            booth: true,
             defaultLevel: 'desktop',
             ceiling: 'desktop',
             seats: [
-                { slot: 9, label: 'A', level: 'full', plainHttp: false },
-                { slot: 11, label: '', level: 'viewer', plainHttp: false },
-                { slot: 12, label: 'TV', level: 'gamer', plainHttp: true },
+                { slot: 9, label: 'A', level: 'full', entryLevel: 'viewer', plainHttp: false },
+                { slot: 11, label: '', level: 'viewer', entryLevel: 'viewer', plainHttp: false },
+                { slot: 12, label: 'TV', level: 'gamer', entryLevel: 'gamer', plainHttp: true },
             ],
         });
+        // Only false says it is no booth; an entry that is no level is a viewer's.
+        expect(readLevels({ booth: false }).booth).toBe(false);
+        expect(readLevels({ booth: 'no' }).booth).toBe(true);
+        expect(
+            readLevels({ booth: false, seats: [{ slot: 9, entry_level: 'root' }] }).seats[0]
+                .entryLevel,
+        ).toBe('viewer');
     });
 
     it('says a refused key apart from any other refusal', () => {
@@ -146,6 +161,27 @@ describe('the requests', () => {
         await BackendClient.setJoinedLevel('host-A', 'full', 10);
         expect(post).toHaveBeenLastCalledWith('/api/hosts/host-A/joined/10/level', {
             level: 'full',
+        });
+        await BackendClient.sendJoinedAway('host-A', 10);
+        expect(post).toHaveBeenLastCalledWith('/api/hosts/host-A/joined/10/send-away', {});
+    });
+
+    it('sign a send-away for its seat, with its own action', async () => {
+        const post = vi
+            .spyOn(BackendClient, 'post')
+            .mockImplementation(async (path) =>
+                path === '/api/share/owner-proof' ? { nonce: 'N', host_id: 'HID' } : LEVELS_ANSWER,
+            );
+        await BackendClient.sendJoinedAway('host A', 9);
+        expect(signBoothProof).toHaveBeenLastCalledWith(
+            'HID',
+            'N',
+            'joined_send_away',
+            'host A',
+            '9',
+        );
+        expect(post).toHaveBeenLastCalledWith('/api/hosts/host%20A/joined/9/send-away', {
+            owner_proof: { nonce: 'N', sig: 'SIG' },
         });
     });
 });
@@ -292,6 +328,73 @@ describe('the People button and its window', () => {
         expect(head.querySelector('.stream-people')).toBeNull();
     });
 
+    it('outside a booth: no next ones, each level within its join, and Send away', async () => {
+        const head = await mounted({
+            booth: false,
+            default_level: 'full',
+            ceiling: 'full',
+            seats: [
+                { slot: 9, label: 'LAPTOP-SAM', level: 'viewer', entry_level: 'gamer' },
+                { slot: 10, label: 'TV', level: 'full', entry_level: 'full', plain_http: true },
+            ],
+        });
+        /** @type {HTMLElement} */ (head.querySelector('.stream-people')).click();
+        expect(document.querySelector('.ms-people-next')).toBeNull();
+        const rows = document.querySelectorAll('.ms-people-row');
+        expect(rows).toHaveLength(2);
+        // A row with a button in it is no label.
+        expect(rows[0].tagName).toBe('DIV');
+        const greyed = (row) =>
+            [.../** @type {HTMLSelectElement} */ (row.querySelector('select')).options]
+                .filter((o) => o.disabled)
+                .map((o) => o.value);
+        expect(greyed(rows[0])).toEqual(['desktop', 'full']);
+        expect(greyed(rows[1])).toEqual([]);
+        expect(rows[1].querySelector('.ms-plain-http-tag')).not.toBeNull();
+        const away = /** @type {HTMLButtonElement} */ (rows[0].querySelector('.ms-people-away'));
+        expect(away.textContent).toBe('multiSession.peopleSendAway');
+        expect(away.getAttribute('aria-label')).toBe(
+            'multiSession.peopleSendAwayNamed {"name":"LAPTOP-SAM"}',
+        );
+
+        const send = vi.spyOn(BackendClient, 'sendJoinedAway').mockResolvedValue({
+            booth: false,
+            ceiling: 'full',
+            seats: [{ slot: 10, label: 'TV', level: 'full', entry_level: 'full' }],
+        });
+        away.click();
+        await flush();
+        expect(send).toHaveBeenLastCalledWith('host-A', 9);
+        expect(document.querySelectorAll('.ms-people-row')).toHaveLength(1);
+        expect(head.querySelector('.stream-presence-count')?.textContent).toBe('1');
+    });
+
+    it('says a send-away the server refused', async () => {
+        const head = await mounted({ ...LEVELS_ANSWER, booth: false });
+        /** @type {HTMLElement} */ (head.querySelector('.stream-people')).click();
+        const send = vi
+            .spyOn(BackendClient, 'sendJoinedAway')
+            .mockRejectedValue(refusal(404, { error: 'not_found' }));
+        /** @type {HTMLElement} */ (document.querySelector('.ms-people-away')).click();
+        await flush();
+        expect(document.querySelector('.ms-people .ms-join-msg')?.textContent).toBe(
+            'multiSession.peopleSendAwayRefused',
+        );
+        send.mockRejectedValue(refusal(403, { error: 'owner_proof_refused' }));
+        /** @type {HTMLElement} */ (document.querySelector('.ms-people-away')).click();
+        await flush();
+        expect(document.querySelector('.ms-people .ms-join-msg')?.textContent).toBe(
+            'multiSession.peopleNeedsPairing',
+        );
+    });
+
+    it('in a booth: no Send away', async () => {
+        const head = await mounted();
+        /** @type {HTMLElement} */ (head.querySelector('.stream-people')).click();
+        expect(document.querySelector('.ms-people-away')).toBeNull();
+        expect(document.querySelector('.ms-people-next')).not.toBeNull();
+    });
+
     it("keeps the game's keys out of the window", async () => {
         const head = await mounted();
         /** @type {HTMLElement} */ (head.querySelector('.stream-people')).click();
@@ -313,10 +416,10 @@ describe('who gets the People button', () => {
         vi.restoreAllMocks();
     });
 
-    function view(playerMode = false) {
+    function view(playerMode = false, plainHttp = false) {
         return {
             _playerMode: playerMode,
-            _plainHttp: false,
+            _plainHttp: plainHttp,
             _joinedPeople: null,
             _rootEl: header(),
             host: { uuid: 'host-A' },
@@ -325,28 +428,32 @@ describe('who gets the People button', () => {
     }
     const mount = (v) => StreamView.prototype._mountJoinedPeople.call(v);
 
-    it("the stream's owner, in a booth where devices may join", async () => {
-        BackendClient.adminLocked = true;
-        BackendClient.multiSession = true;
-        const v = view();
-        mount(v);
-        await flush();
-        expect(v._joinedPeople).not.toBeNull();
-        expect(v._rootEl.querySelector('.stream-people')).not.toBeNull();
-        // The People button on the bar: the mark is fitted again beside it.
-        expect(v._positionGamingOverlay).toHaveBeenCalledTimes(1);
-        v._joinedPeople.destroy();
+    it("the stream's owner where devices may join, in a booth or not", async () => {
+        for (const adminLocked of [true, false]) {
+            BackendClient.adminLocked = adminLocked;
+            BackendClient.multiSession = true;
+            const v = view();
+            mount(v);
+            await flush();
+            expect(v._joinedPeople).not.toBeNull();
+            expect(v._rootEl.querySelector('.stream-people')).not.toBeNull();
+            // The People button on the bar: the mark is fitted again beside it.
+            expect(v._positionGamingOverlay).toHaveBeenCalledTimes(1);
+            v._joinedPeople.destroy();
+        }
     });
 
-    it('nobody outside a booth, without multi-session, or on a joined device', async () => {
-        for (const [adminLocked, multiSession, playerMode] of [
-            [false, true, false],
-            [true, false, false],
-            [true, true, true],
+    it('nobody without multi-session, on a joined device, or on a TV on plain HTTP', async () => {
+        for (const [adminLocked, multiSession, playerMode, plainHttp] of [
+            [true, false, false, false],
+            [false, false, false, false],
+            [true, true, true, false],
+            [false, true, true, false],
+            [false, true, false, true],
         ]) {
             BackendClient.adminLocked = adminLocked;
             BackendClient.multiSession = multiSession;
-            const v = view(playerMode);
+            const v = view(playerMode, plainHttp);
             mount(v);
             await flush();
             expect(v._joinedPeople).toBeNull();

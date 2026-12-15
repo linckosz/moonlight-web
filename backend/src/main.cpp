@@ -10075,6 +10075,13 @@ int main(int argc, char* argv[])
     joinDeps.pin = [&appSettings]() { return appSettings.multiSessionPin(); };
     joinDeps.ceiling = [&appSettings]() { return appSettings.multiSessionLevel(); };
     joinDeps.nowMs = []() { return QDateTime::currentMSecsSinceEpoch(); };
+    // Its stream first, then the seat, then a TV's kept cookie for it: the
+    // device cannot come back between the steps.
+    joinDeps.endSeat = [&shareManager, &shareDeps, &lanSeats](int slot) {
+        if (shareDeps.stopPlayerStream) shareDeps.stopPlayerStream(slot, true);
+        shareManager.deactivate(slot, ShareManager::EndReason::OwnerToggle);
+        lanSeats.releaseSlot(slot);
+    };
     registerJoinRoutes(*server.router(), shareManager, joinPins, *ownerProofs, joinedLevels,
                        joinDeps);
 

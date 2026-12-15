@@ -64,6 +64,8 @@ export function joinErrorText(err) {
             return { text: t('multiSession.streamEnded'), lockoutSeconds: 0 };
         case 'session_required':
             return { text: t('multiSession.signInFirst'), lockoutSeconds: 0 };
+        case 'sent_away':
+            return { text: t('multiSession.sentAway'), lockoutSeconds: 0 };
         case 'pairing_key_required':
         case 'owner_proof_required':
         case 'owner_proof_refused':

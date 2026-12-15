@@ -138,21 +138,26 @@ void OwnerProof::dropScope(const QString& scope)
 bool OwnerProof::isBoothAction(const QString& action)
 {
     // "booth_join": a join, a historical name (JoinRoutes). "joined_level":
-    // the level of the devices that join a booth's stream, set by its owner.
-    return action == QLatin1String("booth_join") || action == QLatin1String("joined_level");
+    // the level of the devices that join a stream, set by its owner.
+    // "joined_send_away": its owner sends one of them away, signed for its seat.
+    return action == QLatin1String("booth_join") || action == QLatin1String("joined_level") ||
+           action == QLatin1String(kSendAwayAction);
 }
 
 QByteArray OwnerProof::boothMessage(const QString& hostId, const QByteArray& nonce,
-                                    const QString& action, const QString& hostUuid)
+                                    const QString& action, const QString& hostUuid,
+                                    const QString& seat)
 {
-    return PairingCrypto::buildSignedMessage(
-        {QByteArray(kBoothLabel), hostId.toUtf8(), nonce, action.toUtf8(), hostUuid.toUtf8()});
+    QList<QByteArray> fields{QByteArray(kBoothLabel), hostId.toUtf8(), nonce, action.toUtf8(),
+                             hostUuid.toUtf8()};
+    if (!seat.isEmpty()) fields.append(seat.toUtf8());
+    return PairingCrypto::buildSignedMessage(fields);
 }
 
 OwnerProof::Result OwnerProof::checkBooth(const QString& session, const QByteArray& spki,
                                           const QString& hostId, const QString& action,
                                           const QString& hostUuid, const QJsonObject& proof,
-                                          qint64 nowMs)
+                                          qint64 nowMs, const QString& seat)
 {
     // Spent first, whatever comes next: a challenge never verifies twice.
     QByteArray nonce;
@@ -161,7 +166,10 @@ OwnerProof::Result OwnerProof::checkBooth(const QString& session, const QByteArr
     if (spki.isEmpty()) return Result::NoKey;
     if (taken != Result::Ok) return taken;
     if (!isBoothAction(action) || hostUuid.isEmpty()) return Result::Refused;
-    return PairingCrypto::verify(spki, boothMessage(hostId, nonce, action, hostUuid), sig)
+    // Sending a device away is signed for its seat, and only that action is.
+    const bool seatBound = action == QLatin1String(kSendAwayAction);
+    if (seatBound == seat.isEmpty()) return Result::Refused;
+    return PairingCrypto::verify(spki, boothMessage(hostId, nonce, action, hostUuid, seat), sig)
                ? Result::Ok
                : Result::Refused;
 }

@@ -1401,6 +1401,7 @@
         "streamEnded": "Dieser Stream wurde gerade beendet: Du kannst deinen starten.",
         "signInFirst": "Melde dich zuerst an, um einem Stream beizutreten.",
         "needsPairing": "Dieses Gerät muss erneut gekoppelt werden, bevor es einem Stream beitreten kann.",
+        "sentAway": "Die Person, die diesen PC streamt, hat dieses Gerät aus ihrem Stream entfernt.",
         "notYourStream": "Nur das Gerät, das diesen PC streamt, kann seinen Stream beenden.",
         "stopSessionRefused": "Ein Gerät ist diesem Stream beigetreten: Nur der Administrator kann ihn für alle beenden.",
         "streamEndedToast": "Der Stream auf {{host}} wurde beendet.",
@@ -1418,7 +1419,10 @@
         "plainHttpTag": "Einfaches HTTP",
         "peopleAboveCeiling": "{{level}} (über der Grenze dieses Servers)",
         "peopleRefused": "Die Stufe konnte nicht geändert werden.",
-        "peopleNeedsPairing": "Dieses Gerät muss erneut gekoppelt werden, bevor es die Stufen ändern kann."
+        "peopleNeedsPairing": "Dieses Gerät muss erneut gekoppelt werden, bevor es die Stufen ändern kann.",
+        "peopleSendAway": "Entfernen",
+        "peopleSendAwayNamed": "{{name}} entfernen",
+        "peopleSendAwayRefused": "Dieses Gerät konnte nicht entfernt werden."
     },
     "player": {
         "loading": "Laden...",

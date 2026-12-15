@@ -77,6 +77,9 @@ struct JoinRoutesDeps
     /// Keeps the player cookie of seat @p slot for the TV of @p token
     /// (LanSeats), which is never given it. false: not kept, no seat.
     std::function<bool(const QString& token, int slot, const QString& cookie)> keepLanSeat;
+    /// Ends joined seat @p slot at once: its stream first, then the seat,
+    /// then a TV's kept cookie for it. Without it, the seat alone is ended.
+    std::function<void(int slot)> endSeat;
 };
 
 /// The permissions a level names ("viewer", "gamer", "desktop", "full");
@@ -105,11 +108,20 @@ std::optional<HttpResponse> joinedLevelRefusal(ShareManager& share, const QStrin
 /// neither a proof nor the PIN: the answer names its seat and sets no cookie,
 /// the server keeps the seat's for it (JoinRoutesDeps::keepLanSeat).
 ///
-/// In booth mode only, for the one who started the stream on that host:
-///   GET  /api/hosts/:id/joined              → {default_level, ceiling, seats}
-///   POST /api/hosts/:id/joined/level        {level, owner_proof}: the next ones
+/// A session sent away from that stream, or a request from the address it
+/// joined from, is answered 403 {error:"sent_away"} while the stream lasts.
+///
+/// For the one who started the stream on that host, never for a TV on plain
+/// HTTP (403 {error:"plain_http"}); outside booth mode, only when a signed-in
+/// session started it:
+///   GET  /api/hosts/:id/joined              → {booth, default_level, ceiling, seats}
+///   POST /api/hosts/:id/joined/level        {level, owner_proof}: the next ones,
+///                                           booth mode only
 ///   POST /api/hosts/:id/joined/:slot/level  {level, owner_proof}: one seat, live
-/// The level is never above multi_session_level; the proof is made for the
-/// action "joined_level" on that host.
+///   POST /api/hosts/:id/joined/:slot/send-away  {owner_proof}: outside booth
+///                                           mode only, the seat ends at once
+/// A level is never above multi_session_level, and outside booth mode never
+/// above the seat's entry_level. The proof is made for the action
+/// "joined_level" on that host, or "joined_send_away" on that host and seat.
 void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin& pins,
                         OwnerProof& proofs, JoinedLevels& levels, JoinRoutesDeps deps);

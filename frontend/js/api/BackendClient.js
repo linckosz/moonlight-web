@@ -975,21 +975,26 @@ export class BackendClient {
      * what it needs).
      * @param {string} hostUuid
      * @param {string} action
+     * @param {string} [seat] the seat a 'joined_send_away' is signed for
      * @returns {Promise<{nonce: string, sig: string}|null>}
      */
-    static async _boothProof(hostUuid, action) {
+    static async _boothProof(hostUuid, action, seat = '') {
         const challenge = await this.post('/api/share/owner-proof', {});
         if (!challenge?.nonce) return null;
-        const sig = await signBoothProof(challenge.host_id, challenge.nonce, action, hostUuid);
+        // Only a send-away names a seat: every other proof is signed as before.
+        const sig = seat
+            ? await signBoothProof(challenge.host_id, challenge.nonce, action, hostUuid, seat)
+            : await signBoothProof(challenge.host_id, challenge.nonce, action, hostUuid);
         return sig ? { nonce: challenge.nonce, sig } : null;
     }
 
-    // In a booth, whoever started the stream on a host sets what the devices
-    // that join it may do: the next ones, and each one already there.
+    // Whoever started the stream on a host sets what the devices that join it
+    // may do: in a booth the next ones and each one already there; elsewhere
+    // each one already there, and sends one away.
 
     /**
      * The levels on this browser's stream of @p hostUuid.
-     * → {default_level, ceiling, seats: [{slot, label, level, streaming}]}
+     * → {booth, default_level, ceiling, seats: [{slot, label, level, entry_level, streaming, plain_http}]}
      * @param {string} hostUuid
      */
     static async joinedLevels(hostUuid) {
@@ -1010,6 +1015,22 @@ export class BackendClient {
         if (proof) body.owner_proof = proof;
         const base = `/api/hosts/${encodeURIComponent(hostUuid)}/joined`;
         return this.post(Number.isInteger(slot) ? `${base}/${slot}/level` : `${base}/level`, body);
+    }
+
+    /**
+     * Send the device on seat @p slot away from this browser's stream: its
+     * seat ends, and it may not join that stream again. Signed for that seat.
+     * → what joinedLevels says.
+     * @param {string} hostUuid
+     * @param {number} slot
+     */
+    static async sendJoinedAway(hostUuid, slot) {
+        /** @type {Record<string, unknown>} */
+        const body = {};
+        const proof = await this._boothProof(hostUuid, 'joined_send_away', String(slot));
+        if (proof) body.owner_proof = proof;
+        const base = `/api/hosts/${encodeURIComponent(hostUuid)}/joined`;
+        return this.post(`${base}/${slot}/send-away`, body);
     }
 
     // Player side: no session cookie, no admin key — the mw_player cookie the

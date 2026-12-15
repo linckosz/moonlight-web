@@ -692,7 +692,7 @@ export class StreamView {
         this._shareMenu = null;
         /** @type {GuestPresence|null} a guest's header count (issue #47) */
         this._presence = null;
-        /** @type {JoinedPeople|null} a booth owner's People button (issue #68) */
+        /** @type {JoinedPeople|null} a stream owner's People button (issue #68) */
         this._joinedPeople = null;
         this._shareExitOverlay = null;
         this._stallPopinOverlay = null;
@@ -4823,14 +4823,14 @@ export class StreamView {
     }
 
     /**
-     * In a booth where devices may join a stream, the People button of
-     * whoever started this one: what the devices that join it may do. Never
-     * on a device that joined, never outside a booth; the server answers for
-     * the rest (JoinedPeople.mount). Idempotent.
+     * Where devices may join a stream, the People button of whoever started
+     * this one: what the devices that join it may do. Never on a device that
+     * joined, never on a TV on plain HTTP; the server answers for the rest
+     * (JoinedPeople.mount). Idempotent.
      */
     _mountJoinedPeople() {
         if (this._playerMode || this._plainHttp || this._joinedPeople || !this._rootEl) return;
-        if (!BackendClient.adminLocked || !BackendClient.multiSession || !this.host?.uuid) return;
+        if (!BackendClient.multiSession || !this.host?.uuid) return;
         const header = /** @type {HTMLElement} */ (this._rootEl.querySelector('.stream-header'));
         if (!header) return;
         const quitBtn = /** @type {HTMLElement} */ (this._rootEl.querySelector('#btn-stream-quit'));

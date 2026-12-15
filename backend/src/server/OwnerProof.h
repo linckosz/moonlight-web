@@ -108,24 +108,33 @@ public:
 
     static constexpr char kBoothLabel[] = "MW-BIND-v1|booth";
 
-    /// What such a proof may be made for: "booth_join", a join, and
-    /// "joined_level", a booth stream owner setting the level of the devices
-    /// that join it. Anything else is refused unsigned. The action is part of
-    /// what is signed: a proof made for one never stands for the other.
+    /// The action of a stream owner sending a device away from it.
+    static constexpr char kSendAwayAction[] = "joined_send_away";
+
+    /// What such a proof may be made for: "booth_join", a join,
+    /// "joined_level", a stream owner setting the level of the devices that
+    /// join it, and "joined_send_away", the owner sending one away. Anything
+    /// else is refused unsigned. The action is part of what is signed: a proof
+    /// made for one never stands for another.
     static bool isBoothAction(const QString& action);
 
-    /// The bytes the browser signs for @p action on @p hostUuid's stream:
-    /// frontend/js/util/pairingCrypto.js builds the same, field for field.
+    /// The bytes the browser signs for @p action on @p hostUuid's stream, and
+    /// for @p seat when one is named: frontend/js/util/pairingCrypto.js builds
+    /// the same, field for field.
     static QByteArray boothMessage(const QString& hostId, const QByteArray& nonce,
-                                   const QString& action, const QString& hostUuid);
+                                   const QString& action, const QString& hostUuid,
+                                   const QString& seat = QString());
 
     /// Check @p proof for a booth @p action on @p hostUuid's stream. Unlike the
     /// board's, a session with no pairing key (@p spki empty) is not waved
     /// through: it is answered NoKey. The challenge is spent whatever the
     /// outcome.
+    /// @p seat names the seat a "joined_send_away" proof is for, and is
+    /// signed with it; it is empty for every other action, and a proof whose
+    /// action and seat do not go together is Refused.
     Result checkBooth(const QString& session, const QByteArray& spki, const QString& hostId,
                       const QString& action, const QString& hostUuid, const QJsonObject& proof,
-                      qint64 nowMs);
+                      qint64 nowMs, const QString& seat = QString());
 
     /// The bytes signed for this store: its label, @p hostId, @p nonce, then
     /// @p fields in order.

@@ -20,6 +20,7 @@
 #include "server/StreamOwner.h"
 
 #include <QHash>
+#include <QSet>
 #include <QString>
 
 #include <functional>
@@ -29,6 +30,7 @@
 /// multi_session_level, the administrator's ceiling, read again at each use.
 /// One choice per host, kept for the stream it was made on: it is gone once
 /// that stream ends or another owner's stream takes its place. In memory only.
+/// The devices its owner sent away from that stream are kept the same way.
 class JoinedLevels
 {
 public:
@@ -84,18 +86,59 @@ public:
         return it->level;
     }
 
-    /// The stream of @p hostUuid ended: its choice goes with it.
-    void forget(const QString& hostUuid) { m_Chosen.remove(hostUuid); }
+    /// The owner of @p hostUuid's stream sent a device away: its holder, and
+    /// the address it joined from, may not join that stream again while it
+    /// lasts. False, and nothing kept, for an owner nobody can tell apart or
+    /// nothing to keep.
+    bool sendAway(const QString& hostUuid, const StreamOwner& owner, const QString& holder,
+                  const QString& address)
+    {
+        if (hostUuid.isEmpty() || !owner.sameAs(owner)) return false;
+        if (holder.isEmpty() && address.isEmpty()) return false;
+        auto it = m_Away.find(hostUuid);
+        if (it == m_Away.end() || !it->owner.sameAs(owner))
+            it = m_Away.insert(hostUuid, Away{owner, {}, {}});
+        if (!holder.isEmpty()) it->holders.insert(holder);
+        if (!address.isEmpty()) it->addresses.insert(address);
+        return true;
+    }
 
-    /// Drops every choice whose stream @p stillUp no longer sees.
+    /// Whether @p holder, or @p address, was sent away from @p hostUuid's
+    /// stream of @p owner. Another owner's list is dropped on the way: their
+    /// stream is over.
+    bool isSentAway(const QString& hostUuid, const StreamOwner& owner, const QString& holder,
+                    const QString& address)
+    {
+        const auto it = m_Away.find(hostUuid);
+        if (it == m_Away.end()) return false;
+        if (!it->owner.sameAs(owner)) {
+            m_Away.erase(it);
+            return false;
+        }
+        return (!holder.isEmpty() && it->holders.contains(holder)) ||
+               (!address.isEmpty() && it->addresses.contains(address));
+    }
+
+    /// The stream of @p hostUuid ended: its choice, and who was sent away
+    /// from it, go with it.
+    void forget(const QString& hostUuid)
+    {
+        m_Chosen.remove(hostUuid);
+        m_Away.remove(hostUuid);
+    }
+
+    /// Drops every choice, and every list of who was sent away, whose stream
+    /// @p stillUp no longer sees.
     void
     prune(const std::function<bool(const QString& hostUuid, const StreamOwner& owner)>& stillUp)
     {
         for (auto it = m_Chosen.begin(); it != m_Chosen.end();)
             it = stillUp(it.key(), it->owner) ? std::next(it) : m_Chosen.erase(it);
+        for (auto it = m_Away.begin(); it != m_Away.end();)
+            it = stillUp(it.key(), it->owner) ? std::next(it) : m_Away.erase(it);
     }
 
-    bool isEmpty() const { return m_Chosen.isEmpty(); }
+    bool isEmpty() const { return m_Chosen.isEmpty() && m_Away.isEmpty(); }
 
 private:
     struct Choice
@@ -104,4 +147,11 @@ private:
         QString level;
     };
     QHash<QString, Choice> m_Chosen;
+    struct Away
+    {
+        StreamOwner owner;
+        QSet<QString> holders;
+        QSet<QString> addresses;
+    };
+    QHash<QString, Away> m_Away;
 };

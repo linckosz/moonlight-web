@@ -16,13 +16,14 @@
  */
 
 /**
- * In a booth (--noadmin) with several devices on one stream
- * (multi_session_enabled, issue #68), the People button in the header of
- * whoever started the stream: how many devices joined it, and a window that
- * sets what they may do. One level for the devices that join next, one for
- * each device already there, never above the server's own limit
- * (multi_session_level). Every change is signed by this browser's key, as a
- * join is.
+ * With several devices on one stream (multi_session_enabled, issue #68), the
+ * People button in the header of whoever started the stream: how many devices
+ * joined it, and a window that sets what they may do. In a booth (--noadmin),
+ * one level for the devices that join next and one for each device already
+ * there, never above the server's own limit (multi_session_level). Elsewhere,
+ * each device's level, which only comes down from the one it joined at, and
+ * a button that sends it away from the stream. Every change is signed by this
+ * browser's key, as a join is.
  *
  * A device's name comes from somebody else's machine: always set as text.
  */
@@ -67,9 +68,11 @@ export function levelErrorText(err) {
 }
 
 /**
- * The levels as the server sent them, every field checked.
+ * The levels as the server sent them, every field checked. Outside a booth
+ * (booth false) a seat's level stays within the one it joined at
+ * (entryLevel); a level the server did not name there is a viewer's.
  * @param {any} data
- * @returns {{defaultLevel: string, ceiling: string, seats: {slot: number, label: string, level: string, plainHttp: boolean}[]}}
+ * @returns {{booth: boolean, defaultLevel: string, ceiling: string, seats: {slot: number, label: string, level: string, entryLevel: string, plainHttp: boolean}[]}}
  */
 export function readLevels(data) {
     const ceiling = LEVELS.includes(data?.ceiling) ? data.ceiling : 'viewer';
@@ -79,11 +82,14 @@ export function readLevels(data) {
             slot: s.slot,
             label: typeof s.label === 'string' ? s.label : '',
             level: LEVELS.includes(s.level) ? s.level : 'viewer',
+            entryLevel: LEVELS.includes(s.entry_level) ? s.entry_level : 'viewer',
             // A TV on plain HTTP holds this seat: said beside its name.
             plainHttp: s.plain_http === true,
         }));
     const defaultLevel = LEVELS.includes(data?.default_level) ? data.default_level : ceiling;
-    return { defaultLevel, ceiling, seats };
+    // Nothing said is a booth's window: the one that sends nobody away.
+    const booth = data?.booth !== false;
+    return { booth, defaultLevel, ceiling, seats };
 }
 
 export class JoinedPeople {
@@ -110,8 +116,8 @@ export class JoinedPeople {
 
     /**
      * Insert the button. False, with nothing inserted, when the server has no
-     * such window for this browser: not a booth, devices cannot join, or this
-     * stream is not this browser's.
+     * such window for this browser: devices cannot join, or this stream is
+     * not this browser's.
      */
     async mount() {
         try {
@@ -196,8 +202,16 @@ export class JoinedPeople {
         this.btn.setAttribute('aria-label', title);
     }
 
-    /** One level picker: the four levels, those above the server's limit greyed. */
-    _picker(current, ceiling, label, onPick) {
+    /**
+     * One level picker: the four levels, those above the server's limit, or
+     * above @p entry when one is given, greyed.
+     * @param {string} current
+     * @param {string} ceiling
+     * @param {string} label
+     * @param {(level: string) => void} onPick
+     * @param {string|null} [entry]
+     */
+    _picker(current, ceiling, label, onPick, entry = null) {
         const select = document.createElement('select');
         select.className = 'settings-select ms-people-level';
         select.setAttribute('aria-label', label);
@@ -206,7 +220,8 @@ export class JoinedPeople {
             const option = document.createElement('option');
             option.value = level;
             const name = t(`sharing.access.${level}`);
-            const allowed = levelWithin(level, ceiling);
+            const allowed =
+                levelWithin(level, ceiling) && (entry === null || levelWithin(level, entry));
             option.textContent = allowed
                 ? name
                 : t('multiSession.peopleAboveCeiling', { level: name });
@@ -237,18 +252,24 @@ export class JoinedPeople {
         const title = document.createElement('h3');
         title.textContent = t('multiSession.peopleTitle');
 
-        const nextLabel = t('multiSession.peopleNext');
-        const next = document.createElement('label');
-        next.className = 'ms-people-row ms-people-next';
-        const nextText = document.createElement('span');
-        nextText.className = 'ms-people-name';
-        nextText.textContent = nextLabel;
-        next.append(
-            nextText,
-            this._picker(levels.defaultLevel, levels.ceiling, nextLabel, (level) =>
-                this._set(level, null),
-            ),
-        );
+        // The level of the next devices: a booth's only.
+        /** @type {HTMLElement[]} */
+        const next = [];
+        if (levels.booth) {
+            const nextLabel = t('multiSession.peopleNext');
+            const row = document.createElement('label');
+            row.className = 'ms-people-row ms-people-next';
+            const nextText = document.createElement('span');
+            nextText.className = 'ms-people-name';
+            nextText.textContent = nextLabel;
+            row.append(
+                nextText,
+                this._picker(levels.defaultLevel, levels.ceiling, nextLabel, (level) =>
+                    this._set(level, null),
+                ),
+            );
+            next.push(row);
+        }
 
         const list = document.createElement('div');
         list.className = 'ms-people-list';
@@ -260,7 +281,9 @@ export class JoinedPeople {
         }
         levels.seats.forEach((seat, index) => {
             const name = seat.label || t('sharing.playerN', { n: index + 1 });
-            const row = document.createElement('label');
+            // Outside a booth the row also holds a button: a label would hand
+            // its clicks to the picker.
+            const row = document.createElement(levels.booth ? 'label' : 'div');
             row.className = 'ms-people-row';
             row.dataset.slot = String(seat.slot);
             const text = document.createElement('span');
@@ -274,10 +297,24 @@ export class JoinedPeople {
             }
             row.append(
                 text,
-                this._picker(seat.level, levels.ceiling, name, (level) =>
-                    this._set(level, seat.slot),
+                this._picker(
+                    seat.level,
+                    levels.ceiling,
+                    name,
+                    (level) => this._set(level, seat.slot),
+                    levels.booth ? null : seat.entryLevel,
                 ),
             );
+            if (!levels.booth) {
+                const away = document.createElement('button');
+                away.type = 'button';
+                away.className = 'btn btn-secondary ms-people-away';
+                away.textContent = t('multiSession.peopleSendAway');
+                away.setAttribute('aria-label', t('multiSession.peopleSendAwayNamed', { name }));
+                away.disabled = this._busy;
+                away.addEventListener('click', () => this._sendAway(seat.slot));
+                row.append(away);
+            }
             list.append(row);
         });
 
@@ -293,7 +330,7 @@ export class JoinedPeople {
         closeBtn.disabled = this._busy;
         closeBtn.addEventListener('click', () => this.close());
 
-        dialog.append(title, next, list, msg, closeBtn);
+        dialog.append(title, ...next, list, msg, closeBtn);
         overlay.replaceChildren(dialog);
     }
 
@@ -312,6 +349,28 @@ export class JoinedPeople {
             );
         } catch (err) {
             this._msg = levelErrorText(err);
+        }
+        this._busy = false;
+        this._paintButton();
+        this._paintWindow();
+        if (this._msg) this.refresh();
+    }
+
+    /** Send the device on seat @p slot away from this stream. */
+    async _sendAway(slot) {
+        if (this._busy) return;
+        this._busy = true;
+        this._msg = '';
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        this._paintWindow();
+        try {
+            this._levels = readLevels(await BackendClient.sendJoinedAway(this.hostUuid, slot));
+        } catch (err) {
+            const code = (err && err.responseBody && err.responseBody.error) || '';
+            this._msg =
+                code.startsWith('owner_proof') || code === 'pairing_key_required'
+                    ? levelErrorText(err)
+                    : t('multiSession.peopleSendAwayRefused');
         }
         this._busy = false;
         this._paintButton();

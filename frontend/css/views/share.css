@@ -129,6 +129,13 @@
     flex: none;
 }
 
+/* Outside a booth: sends this device away from the stream. */
+.ms-people-away.btn {
+    flex: none;
+    padding: 6px 10px;
+    font-size: 12px;
+}
+
 .ms-people-none {
     font-size: 13px;
     color: var(--text-2);

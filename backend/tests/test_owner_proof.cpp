@@ -197,6 +197,19 @@ void run_owner_proof_tests()
                             "00000003010203"
                             "0000000a626f6f74685f6a6f696e"
                             "0000000155"));
+    // Sending a device away signs its seat too, last.
+    CHECK_EQ(QString::fromLatin1(OwnerProof::boothMessage(
+                                     QStringLiteral("H"), QByteArray("\x01\x02\x03", 3),
+                                     QStringLiteral("joined_send_away"), QStringLiteral("U"),
+                                     QStringLiteral("8"))
+                                     .toHex()),
+             QStringLiteral("00000010"
+                            "4d572d42494e442d76317c626f6f7468"
+                            "0000000148"
+                            "00000003010203"
+                            "000000106a6f696e65645f73656e645f61776179"
+                            "0000000155"
+                            "0000000138"));
 
     SECTION("booth proof — one action on one host's stream, once, and never a board's");
     {
@@ -258,6 +271,41 @@ void run_owner_proof_tests()
             CHECK(proofs.checkBooth(s, b.spki, kHostId, act, host, wrongHost, t0) == R::Refused);
             CHECK(proofs.checkBooth(s, b.spki, kHostId, act, QStringLiteral("other-host"),
                                     wrongHost, t0) == R::Refused);
+        }
+        // Sending a device away: its own action, signed for one seat on one
+        // host, once; a proof for one seat never stands for another.
+        {
+            const QString act = QStringLiteral("joined_send_away");
+            CHECK(OwnerProof::isBoothAction(act));
+            auto signSeat = [&](const QByteArray& nonce, const QString& seat,
+                                const QString& onHost = QStringLiteral("host-uuid-A")) {
+                const QByteArray sig = PairingCrypto::sign(
+                    b.pem, OwnerProof::boothMessage(kHostId, nonce, act, onHost, seat));
+                QJsonObject p;
+                p[QStringLiteral("nonce")] = QString::fromLatin1(nonce.toBase64());
+                p[QStringLiteral("sig")] = QString::fromLatin1(sig.toBase64());
+                return p;
+            };
+            const QString eight = QStringLiteral("8");
+            const QJsonObject p = signSeat(fresh(), eight);
+            CHECK(proofs.checkBooth(s, b.spki, kHostId, act, host, p, t0, eight) == R::Ok);
+            CHECK(proofs.checkBooth(s, b.spki, kHostId, act, host, p, t0, eight) == R::Refused);
+            CHECK(proofs.checkBooth(s, b.spki, kHostId, act, host, signSeat(fresh(), eight), t0,
+                                    QStringLiteral("9")) == R::Refused);
+            CHECK(proofs.checkBooth(s, b.spki, kHostId, act, host,
+                                    signSeat(fresh(), eight, QStringLiteral("host-uuid-B")), t0,
+                                    eight) == R::Refused);
+            // Never without its seat, and no other action takes one.
+            CHECK(proofs.checkBooth(s, b.spki, kHostId, act, host, signBooth(b, fresh(), act, host),
+                                    t0) == R::Refused);
+            CHECK(proofs.checkBooth(s, b.spki, kHostId, QStringLiteral("joined_level"), host,
+                                    signSeat(fresh(), eight), t0, eight) == R::Refused);
+            CHECK(proofs.checkBooth(s, b.spki, kHostId, QStringLiteral("joined_level"), host,
+                                    signBooth(b, fresh(), QStringLiteral("joined_level"), host),
+                                    t0, eight) == R::Refused);
+            // Another browser's key.
+            CHECK(proofs.checkBooth(s, other.spki, kHostId, act, host, signSeat(fresh(), eight),
+                                    t0, eight) == R::Refused);
         }
         // An action of the board's is no booth action, and the label keeps them
         // apart both ways: a board proof never opens a booth action, and the

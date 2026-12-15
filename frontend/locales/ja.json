@@ -1401,6 +1401,7 @@
         "streamEnded": "相手のストリームが終了しました: あなたのストリームを開始できます。",
         "signInFirst": "ストリームに参加するには、まずサインインしてください。",
         "needsPairing": "ストリームに参加するには、このデバイスを再度ペアリングする必要があります。",
+        "sentAway": "このPCをストリーミングしている人が、このデバイスをストリームから退出させました。",
         "notYourStream": "この PC のストリームを終了できるのは、この PC をストリーミングしているデバイスだけです。",
         "stopSessionRefused": "別のデバイスがこのストリームに参加しました: 全員に対して終了できるのは管理者だけです。",
         "streamEndedToast": "{{host}} のストリームが終了しました。",
@@ -1418,7 +1419,10 @@
         "plainHttpTag": "HTTP（暗号化なし）",
         "peopleAboveCeiling": "{{level}}（このサーバーの上限を超えています）",
         "peopleRefused": "レベルを変更できませんでした。",
-        "peopleNeedsPairing": "レベルを変更するには、このデバイスをもう一度ペアリングする必要があります。"
+        "peopleNeedsPairing": "レベルを変更するには、このデバイスをもう一度ペアリングする必要があります。",
+        "peopleSendAway": "退出させる",
+        "peopleSendAwayNamed": "{{name}} を退出させる",
+        "peopleSendAwayRefused": "このデバイスを退出させられませんでした。"
     },
     "player": {
         "loading": "読み込み中...",

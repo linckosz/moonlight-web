@@ -258,6 +258,16 @@ public:
     /// the one who started the stream. Runtime only, like the seat.
     void markPlainHttp(int slot);
     bool isPlainHttpSeat(int slot);
+    /// The level a joined seat got when it was opened, and the address key it
+    /// was opened from: set once, on a new seat only, gone with the seat.
+    /// Runtime only, never saved, never logged.
+    void markEntry(int slot, const QString& level, const QString& address);
+    /// The level @p slot's joined seat was opened at; empty for any other slot.
+    QString entryLevel(int slot);
+    /// The address key @p slot's joined seat was opened from; empty otherwise.
+    QString entryAddress(int slot);
+    /// Who holds @p slot's joined seat (markHolder); empty otherwise.
+    QString holderOf(int slot);
     int boothSeatOf(const QString& hostUuid, const QString& holder);
     /// Whether @p holder holds a joined seat below the "full" level on
     /// @p hostUuid, or on any host when @p hostUuid is empty. Read from the
@@ -494,6 +504,8 @@ private:
         QString label;
         QString holder;         ///< booth only: who joined (markHolder), a digest
         bool plainHttp = false; ///< booth only: a TV on plain HTTP (markPlainHttp)
+        QString entryLevel;     ///< booth only: the level it was opened at (markEntry)
+        QString entryAddress;   ///< booth only: the address key it was opened from
         /// The owner of the stream this seat is for (setSeatOwner). Runtime
         /// only, never saved.
         StreamOwner seatOwner;

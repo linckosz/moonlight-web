@@ -1401,6 +1401,7 @@
         "streamEnded": "Son stream vient de se terminer : vous pouvez lancer le vôtre.",
         "signInFirst": "Connectez-vous d'abord pour rejoindre un stream.",
         "needsPairing": "Cet appareil doit être appairé de nouveau pour rejoindre un stream.",
+        "sentAway": "La personne qui stream ce PC a renvoyé cet appareil de son stream.",
         "notYourStream": "Seul l'appareil qui streame ce PC peut arrêter son stream.",
         "stopSessionRefused": "Un appareil a rejoint ce stream : seul l'administrateur peut l'arrêter pour tout le monde.",
         "streamEndedToast": "Le stream sur {{host}} est terminé.",
@@ -1418,7 +1419,10 @@
         "plainHttpTag": "HTTP simple",
         "peopleAboveCeiling": "{{level}} (au-dessus de la limite du serveur)",
         "peopleRefused": "Le niveau n'a pas pu être changé.",
-        "peopleNeedsPairing": "Cet appareil doit être appairé de nouveau pour changer les niveaux."
+        "peopleNeedsPairing": "Cet appareil doit être appairé de nouveau pour changer les niveaux.",
+        "peopleSendAway": "Renvoyer",
+        "peopleSendAwayNamed": "Renvoyer {{name}}",
+        "peopleSendAwayRefused": "Cet appareil n'a pas pu être renvoyé."
     },
     "player": {
         "loading": "Chargement...",

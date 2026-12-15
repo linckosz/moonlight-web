@@ -1401,6 +1401,7 @@
         "streamEnded": "其串流刚刚结束：你可以开始自己的串流。",
         "signInFirst": "请先登录，再加入串流。",
         "needsPairing": "此设备需要重新配对才能加入串流。",
+        "sentAway": "正在串流此电脑的人已将此设备移出其串流。",
         "notYourStream": "只有正在串流此电脑的设备才能结束其串流。",
         "stopSessionRefused": "已有设备加入此串流：只有管理员可以为所有人结束它。",
         "streamEndedToast": "{{host}} 上的串流已结束。",
@@ -1418,7 +1419,10 @@
         "plainHttpTag": "普通 HTTP",
         "peopleAboveCeiling": "{{level}}（超出此服务器的上限）",
         "peopleRefused": "无法更改级别。",
-        "peopleNeedsPairing": "此设备需要重新配对才能更改级别。"
+        "peopleNeedsPairing": "此设备需要重新配对才能更改级别。",
+        "peopleSendAway": "移出",
+        "peopleSendAwayNamed": "移出 {{name}}",
+        "peopleSendAwayRefused": "无法移出此设备。"
     },
     "player": {
         "loading": "加载中...",

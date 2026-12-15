@@ -1401,6 +1401,7 @@
         "streamEnded": "Yayını az önce sona erdi: kendi yayınınızı başlatabilirsiniz.",
         "signInFirst": "Bir yayına katılmak için önce oturum açın.",
         "needsPairing": "Bu cihazın bir yayına katılabilmesi için yeniden eşleştirilmesi gerekiyor.",
+        "sentAway": "Bu bilgisayarı yayınlayan kişi bu cihazı yayınından çıkardı.",
         "notYourStream": "Bu bilgisayarın yayınını yalnızca onu yayınlayan cihaz sonlandırabilir.",
         "stopSessionRefused": "Bu yayına bir cihaz katıldı: yayını herkes için yalnızca yönetici sonlandırabilir.",
         "streamEndedToast": "{{host}} üzerindeki yayın sona erdi.",
@@ -1418,7 +1419,10 @@
         "plainHttpTag": "Düz HTTP",
         "peopleAboveCeiling": "{{level}} (bu sunucunun sınırının üstünde)",
         "peopleRefused": "Seviye değiştirilemedi.",
-        "peopleNeedsPairing": "Bu cihazın seviyeleri değiştirebilmesi için yeniden eşleştirilmesi gerekiyor."
+        "peopleNeedsPairing": "Bu cihazın seviyeleri değiştirebilmesi için yeniden eşleştirilmesi gerekiyor.",
+        "peopleSendAway": "Çıkar",
+        "peopleSendAwayNamed": "{{name}} cihazını çıkar",
+        "peopleSendAwayRefused": "Bu cihaz çıkarılamadı."
     },
     "player": {
         "loading": "Yükleniyor...",

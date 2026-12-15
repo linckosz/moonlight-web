@@ -377,6 +377,35 @@ bool ShareManager::isPlainHttpSeat(int slot)
     return s && s->activation.live() && s->activation.booth && s->activation.plainHttp;
 }
 
+void ShareManager::markEntry(int slot, const QString& level, const QString& address)
+{
+    Slot* s = slotFor(slot);
+    if (!s || !s->activation.live() || !s->activation.booth) return;
+    if (!s->activation.entryLevel.isEmpty() || !s->activation.entryAddress.isEmpty()) return;
+    s->activation.entryLevel = level;
+    s->activation.entryAddress = address;
+}
+
+QString ShareManager::entryLevel(int slot)
+{
+    Slot* s = slotFor(slot);
+    return s && s->activation.live() && s->activation.booth ? s->activation.entryLevel
+                                                            : QString();
+}
+
+QString ShareManager::entryAddress(int slot)
+{
+    Slot* s = slotFor(slot);
+    return s && s->activation.live() && s->activation.booth ? s->activation.entryAddress
+                                                            : QString();
+}
+
+QString ShareManager::holderOf(int slot)
+{
+    Slot* s = slotFor(slot);
+    return s && s->activation.live() && s->activation.booth ? s->activation.holder : QString();
+}
+
 void ShareManager::setSeatOwner(int slot, const StreamOwner& owner)
 {
     Slot* s = slotFor(slot);

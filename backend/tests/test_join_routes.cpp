@@ -70,6 +70,11 @@ struct Server
     QStringList liveTvs;
     QHash<QString, QPair<int, QString>> keptSeats;
     bool keepSeats = true;
+    /// The TVs' seats as the server keeps them (by token here), and the
+    /// seats ended by a send-away, each with whether it was already kept out
+    /// when its end began.
+    LanSeats lanSeats;
+    QList<QPair<int, bool>> ended;
 
     explicit Server(bool tvDeps = true)
     {
@@ -102,9 +107,18 @@ struct Server
             deps.keepLanSeat = [this](const QString& token, int slot, const QString& cookie) {
                 if (!keepSeats) return false;
                 keptSeats.insert(token, {slot, cookie});
+                lanSeats.hold(token, slot, cookie);
                 return true;
             };
         }
+        // As the server's: the stream, the seat, then a TV's kept cookie.
+        deps.endSeat = [this](int slot) {
+            const bool keptOut = levels.isSentAway(kHost, stream.owner, share->holderOf(slot),
+                                                   share->entryAddress(slot));
+            ended.append({slot, keptOut});
+            share->deactivate(slot, ShareManager::EndReason::OwnerToggle);
+            lanSeats.releaseSlot(slot);
+        };
         registerJoinRoutes(router, *share, pins, proofs, levels, deps);
     }
 
@@ -195,6 +209,49 @@ struct Server
                              (slot.isEmpty() ? QString() : slot + QLatin1Char('/')) +
                              QStringLiteral("level");
         return post(path, body, token);
+    }
+
+    /// The proof @p b makes for sending seat @p seat away on @p host.
+    QJsonObject seatProof(const Browser& b, const QString& token, const QString& seat,
+                          const QString& host = kHost)
+    {
+        const QByteArray nonce = proofs.issue(token, kNow);
+        const QByteArray sig = PairingCrypto::sign(
+            b.pem, OwnerProof::boothMessage(kHostKeyId, nonce, QStringLiteral("joined_send_away"),
+                                            host, seat));
+        QJsonObject p;
+        p[QStringLiteral("nonce")] = QString::fromLatin1(nonce.toBase64());
+        p[QStringLiteral("sig")] = QString::fromLatin1(sig.toBase64());
+        return p;
+    }
+
+    /// POST joined/:slot/send-away as @p token, with @p proof (none when empty).
+    HttpResponse sendAway(const QString& token, int slot, const QJsonObject& proof)
+    {
+        QJsonObject body;
+        if (!proof.isEmpty()) body[QStringLiteral("owner_proof")] = proof;
+        return post(QStringLiteral("/api/hosts/") + kHost + QStringLiteral("/joined/") +
+                        QString::number(slot) + QStringLiteral("/send-away"),
+                    body, token);
+    }
+
+    /// @p method @p path from a TV on plain HTTP holding @p token.
+    HttpResponse fromTv(const QString& method, const QString& path, const QString& token)
+    {
+        HttpRequest req;
+        req.method = method;
+        req.path = path;
+        req.body = QByteArrayLiteral("{}");
+        req.clientAddress = QStringLiteral("192.168.1.50");
+        req.multiSession = true;
+        req.lanHttp = true;
+        req.adminLocked = booth;
+        req.headers.insert(QStringLiteral("x-lan"), token);
+        req.headers.insert(QStringLiteral("x-session"), token);
+        HttpResponse reply;
+        reply.statusCode = 0;
+        router.dispatchAsync(req, [&reply](HttpResponse resp) { reply = std::move(resp); });
+        return reply;
     }
 };
 
@@ -629,18 +686,39 @@ struct Booth
     }
 };
 
-void testTheLevelRoutesOnlyInABooth()
+void testWhereTheLevelRoutesAnswer()
 {
-    SECTION("levels: only in a booth, with the key, for a host with a stream");
+    SECTION("levels: with the key, for a host with a stream; the next ones' in a booth only");
     Booth b;
     b.s.booth = false;
-    CHECK_EQ(b.s.seats(b.ownerToken).statusCode, 404);
-    CHECK(errorOf(b.s.seats(b.ownerToken)) == QStringLiteral("not_found"));
+    // Outside a booth: the list, saying so; the next devices' level is a
+    // booth's only.
+    const HttpResponse list = b.s.seats(b.ownerToken);
+    CHECK_EQ(list.statusCode, 200);
+    CHECK(!bodyOf(list).value(QStringLiteral("booth")).toBool(true));
     CHECK_EQ(b.s.setLevel(b.owner, b.ownerToken, QStringLiteral("viewer")).statusCode, 404);
+    CHECK(errorOf(b.s.setLevel(b.owner, b.ownerToken, QStringLiteral("viewer"))) ==
+          QStringLiteral("not_found"));
     CHECK_EQ(b.s.setLevel(b.owner, b.ownerToken, QStringLiteral("viewer"), QStringLiteral("8"))
                  .statusCode,
              404);
     CHECK(b.s.levels.isEmpty());
+    // A stream this machine started, outside a booth: any request from here is
+    // "this machine", so nobody's key stands for it there.
+    b.s.stream.owner = StreamOwner::of(true, QString());
+    const HttpResponse here =
+        b.s.post(kSeatsPath, QJsonObject(), b.ownerToken, QStringLiteral("127.0.0.1"), true, true,
+                 QStringLiteral("GET"));
+    CHECK_EQ(here.statusCode, 404);
+    CHECK(errorOf(here) == QStringLiteral("not_found"));
+    const HttpResponse hereAway =
+        b.s.post(kSeatsPath + QStringLiteral("/8/send-away"),
+                 QJsonObject{{QStringLiteral("owner_proof"),
+                              b.s.proof(b.owner, b.ownerToken, QStringLiteral("joined_send_away"),
+                                        kHost)}},
+                 b.ownerToken, QStringLiteral("127.0.0.1"), true, true);
+    CHECK_EQ(hereAway.statusCode, 404);
+    b.s.stream.owner = StreamOwner::of(false, b.ownerToken);
 
     b.s.booth = true;
     const HttpResponse off =
@@ -883,10 +961,16 @@ void testOneSeatsLevel()
         CHECK(a.headers == answers.first().headers);
     }
     CHECK(errorOf(answers.first()) == QStringLiteral("not_found"));
-    // And the off-booth 404 is that same answer too.
+    // And a send-away in a booth, and the next ones' level outside one, give
+    // that same answer too.
+    const HttpResponse inBooth = b.s.post(
+        kSeatsPath + QStringLiteral("/") + QString::number(slot) + QStringLiteral("/send-away"),
+        QJsonObject(), b.ownerToken);
+    CHECK(inBooth.body == answers.first().body);
+    CHECK(inBooth.headers == answers.first().headers);
+    CHECK(b.s.share->isBooth(slot));
     b.s.booth = false;
-    const HttpResponse offBooth =
-        b.s.setLevel(b.owner, b.ownerToken, QStringLiteral("viewer"), QString::number(slot));
+    const HttpResponse offBooth = b.s.setLevel(b.owner, b.ownerToken, QStringLiteral("viewer"));
     CHECK(offBooth.body == answers.first().body);
     CHECK(offBooth.headers == answers.first().headers);
     b.s.booth = true;
@@ -916,8 +1000,9 @@ void testWhatTheListSays()
     const QJsonObject o = bodyOf(r);
     QStringList keys = o.keys();
     keys.sort();
-    CHECK(keys == (QStringList{QStringLiteral("ceiling"), QStringLiteral("default_level"),
-                               QStringLiteral("seats")}));
+    CHECK(keys == (QStringList{QStringLiteral("booth"), QStringLiteral("ceiling"),
+                               QStringLiteral("default_level"), QStringLiteral("seats")}));
+    CHECK(o.value(QStringLiteral("booth")).toBool(false));
     CHECK(o.value(QStringLiteral("ceiling")).toString() == QStringLiteral("desktop"));
     CHECK(o.value(QStringLiteral("default_level")).toString() == QStringLiteral("desktop"));
     const QJsonArray seats = o.value(QStringLiteral("seats")).toArray();
@@ -927,16 +1012,18 @@ void testWhatTheListSays()
         const QJsonObject seat = seats.first().toObject();
         QStringList seatKeys = seat.keys();
         seatKeys.sort();
-        CHECK(seatKeys == (QStringList{QStringLiteral("label"), QStringLiteral("level"),
-                                       QStringLiteral("plain_http"), QStringLiteral("slot"),
-                                       QStringLiteral("streaming")}));
+        CHECK(seatKeys == (QStringList{QStringLiteral("entry_level"), QStringLiteral("label"),
+                                       QStringLiteral("level"), QStringLiteral("plain_http"),
+                                       QStringLiteral("slot"), QStringLiteral("streaming")}));
         CHECK_EQ(seat.value(QStringLiteral("slot")).toInt(), slot);
         CHECK(!seat.value(QStringLiteral("plain_http")).toBool(true));
         CHECK(seat.value(QStringLiteral("level")).toString() == QStringLiteral("desktop"));
+        CHECK(seat.value(QStringLiteral("entry_level")).toString() == QStringLiteral("desktop"));
         CHECK(seat.value(QStringLiteral("label")).toString() == QStringLiteral("PC-sam"));
     }
-    // No holder, no link, no PIN of anybody's.
+    // No holder, no address, no link, no PIN of anybody's.
     CHECK(!r.body.contains(multiSessionHolderOf(QStringLiteral("sam")).toUtf8()));
+    CHECK(!r.body.contains("192.0.2.20"));
     CHECK(!r.body.contains(token.toUtf8()));
     CHECK(!r.body.contains(pin.toUtf8()));
     CHECK(!r.body.contains("owner-token"));
@@ -1188,6 +1275,301 @@ void testATvInABooth()
     CHECK(seats.first().toObject().value(QStringLiteral("plain_http")).toBool(false));
 }
 
+/// Outside a booth, with the owner's stream up on kHost and its key bound.
+struct Outside : Booth
+{
+    Outside() { s.booth = false; }
+
+    /// Sam joins from @p address: the seat, its link and its cookie.
+    int samJoins(QString* link = nullptr, QString* cookie = nullptr,
+                 const QString& address = QStringLiteral("192.0.2.30"))
+    {
+        const HttpResponse r = s.join(sam, QStringLiteral("sam"), QString(), address);
+        if (r.statusCode != 200) return -1;
+        if (link) *link = linkOf(r);
+        if (cookie)
+            *cookie =
+                playerCookieIn(r.headers.value(QStringLiteral("Set-Cookie")).section(';', 0, 0));
+        return bodyOf(r).value(QStringLiteral("slot")).toInt(-1);
+    }
+};
+
+void testOneSeatsLevelOutsideABooth()
+{
+    SECTION("people: outside a booth a seat's level only comes down from its join's");
+    Outside o;
+    const int slot = o.samJoins();
+    CHECK(slot >= 0);
+    // Outside a booth a device joins with every input: that is its entry.
+    CHECK(o.s.share->entryLevel(slot) == QStringLiteral("full"));
+    const QJsonArray listed =
+        bodyOf(o.s.seats(o.ownerToken)).value(QStringLiteral("seats")).toArray();
+    CHECK_EQ(listed.size(), 1);
+    CHECK(listed.first().toObject().value(QStringLiteral("entry_level")).toString() ==
+          QStringLiteral("full"));
+
+    const QString n = QString::number(slot);
+    CHECK_EQ(o.s.setLevel(o.owner, o.ownerToken, QStringLiteral("viewer"), n).statusCode, 200);
+    CHECK(o.s.share->permissions(slot).accessLevel() == QStringLiteral("viewer"));
+    CHECK_EQ(o.s.setLevel(o.owner, o.ownerToken, QStringLiteral("gamer"), n).statusCode, 200);
+    CHECK(o.s.share->permissions(slot).accessLevel() == QStringLiteral("gamer"));
+    // The administrator's ceiling holds here too.
+    o.s.ceiling = QStringLiteral("desktop");
+    HttpResponse r = o.s.setLevel(o.owner, o.ownerToken, QStringLiteral("full"), n);
+    CHECK(errorOf(r) == QStringLiteral("above_ceiling"));
+    CHECK(o.s.share->permissions(slot).accessLevel() == QStringLiteral("gamer"));
+    o.s.ceiling = QStringLiteral("full");
+
+    // A seat that joined lower: never above it, gamepad and keys each.
+    const int low = seatAt(o.s, QStringLiteral("kim"), QStringLiteral("gamer"));
+    o.s.share->markEntry(low, QStringLiteral("gamer"), QStringLiteral("192.0.2.40"));
+    const QString l = QString::number(low);
+    for (const char* above : {"desktop", "full"}) {
+        r = o.s.setLevel(o.owner, o.ownerToken, QString::fromLatin1(above), l);
+        CHECK_EQ(r.statusCode, 400);
+        CHECK(errorOf(r) == QStringLiteral("above_join_level"));
+        CHECK(o.s.share->permissions(low).accessLevel() == QStringLiteral("gamer"));
+    }
+    CHECK_EQ(o.s.setLevel(o.owner, o.ownerToken, QStringLiteral("viewer"), l).statusCode, 200);
+    CHECK_EQ(o.s.setLevel(o.owner, o.ownerToken, QStringLiteral("gamer"), l).statusCode, 200);
+    // A seat with no entry known: a viewer's at most.
+    const int unknown = seatAt(o.s, QStringLiteral("lee"), QStringLiteral("viewer"));
+    r = o.s.setLevel(o.owner, o.ownerToken, QStringLiteral("gamer"), QString::number(unknown));
+    CHECK(errorOf(r) == QStringLiteral("above_join_level"));
+    // In a booth, the ceiling alone, as before.
+    o.s.booth = true;
+    CHECK_EQ(o.s.setLevel(o.owner, o.ownerToken, QStringLiteral("full"), l).statusCode, 200);
+    o.s.booth = false;
+
+    SECTION("people: a TV's seat stays a TV's on plain HTTP when its level changes");
+    o.s.liveTvs.append(QStringLiteral("tv"));
+    const int tv = bodyOf(o.s.tvJoin(QStringLiteral("tv"))).value(QStringLiteral("slot")).toInt(-1);
+    CHECK(tv >= 0);
+    CHECK_EQ(o.s.setLevel(o.owner, o.ownerToken, QStringLiteral("viewer"), QString::number(tv))
+                 .statusCode,
+             200);
+    CHECK(o.s.share->isPlainHttpSeat(tv));
+    bool tagged = false;
+    for (const QJsonValue& v :
+         bodyOf(o.s.seats(o.ownerToken)).value(QStringLiteral("seats")).toArray())
+        if (v.toObject().value(QStringLiteral("slot")).toInt() == tv)
+            tagged = v.toObject().value(QStringLiteral("plain_http")).toBool(false);
+    CHECK(tagged);
+}
+
+void testTheEntryIsSetOnce()
+{
+    SECTION("people: a seat's entry is set when it opens, never again, gone with it");
+    Outside o;
+    const int slot = o.samJoins(nullptr, nullptr, QStringLiteral("192.0.2.30"));
+    CHECK(o.s.share->entryAddress(slot) == QStringLiteral("192.0.2.30"));
+    // Handed back to its holder from elsewhere: the same entry.
+    CHECK_EQ(o.samJoins(nullptr, nullptr, QStringLiteral("192.0.2.31")), slot);
+    CHECK(o.s.share->entryAddress(slot) == QStringLiteral("192.0.2.30"));
+    CHECK(o.s.share->entryLevel(slot) == QStringLiteral("full"));
+    o.s.share->markEntry(slot, QStringLiteral("viewer"), QStringLiteral("192.0.2.99"));
+    CHECK(o.s.share->entryLevel(slot) == QStringLiteral("full"));
+    CHECK(o.s.share->entryAddress(slot) == QStringLiteral("192.0.2.30"));
+    // The seat ends: nothing of it is left for the next one in that slot.
+    o.s.share->deactivate(slot, ShareManager::EndReason::GuestLeft);
+    CHECK(o.s.share->entryLevel(slot).isEmpty());
+    CHECK(o.s.share->entryAddress(slot).isEmpty());
+    CHECK(o.s.share->holderOf(slot).isEmpty());
+    // In a booth, the level its owner chose when it joined.
+    Booth b;
+    CHECK_EQ(b.s.setLevel(b.owner, b.ownerToken, QStringLiteral("gamer")).statusCode, 200);
+    const int again = b.samJoins();
+    CHECK(again >= 0);
+    CHECK(b.s.share->entryLevel(again) == QStringLiteral("gamer"));
+    // And a new seat in the slot an ended one left starts from its own join.
+    Outside p;
+    const int first = p.samJoins(nullptr, nullptr, QStringLiteral("192.0.2.30"));
+    p.s.share->deactivate(first, ShareManager::EndReason::GuestLeft);
+    const Browser kim = newBrowser();
+    p.s.keys.insert(QStringLiteral("kim"), kim.spki);
+    const HttpResponse kimJoined =
+        p.s.join(kim, QStringLiteral("kim"), QString(), QStringLiteral("192.0.2.41"));
+    const int reused = bodyOf(kimJoined).value(QStringLiteral("slot")).toInt(-1);
+    CHECK_EQ(reused, first);
+    CHECK(p.s.share->entryAddress(reused) == QStringLiteral("192.0.2.41"));
+}
+
+void testWhoSendsADeviceAway()
+{
+    SECTION("people: only the stream's owner sends a device away, signed for that seat");
+    Outside o;
+    const int slot = o.samJoins();
+    CHECK(slot >= 0);
+    const QString n = QString::number(slot);
+    const QString samToken = QStringLiteral("sam");
+
+    // No proof, a spent one, one for another seat or host, another key.
+    HttpResponse r = o.s.sendAway(o.ownerToken, slot, QJsonObject());
+    CHECK(errorOf(r) == QStringLiteral("owner_proof_required"));
+    const QJsonObject other = o.s.seatProof(o.owner, o.ownerToken, QString::number(slot + 1));
+    r = o.s.sendAway(o.ownerToken, slot, other);
+    CHECK(errorOf(r) == QStringLiteral("owner_proof_refused"));
+    r = o.s.sendAway(o.ownerToken, slot,
+                     o.s.seatProof(o.owner, o.ownerToken, n, QStringLiteral("host-uuid-B")));
+    CHECK(errorOf(r) == QStringLiteral("owner_proof_refused"));
+    r = o.s.sendAway(o.ownerToken, slot, o.s.seatProof(o.sam, o.ownerToken, n));
+    CHECK(errorOf(r) == QStringLiteral("owner_proof_refused"));
+    // A level's proof never stands for it.
+    r = o.s.sendAway(o.ownerToken, slot,
+                     o.s.proof(o.owner, o.ownerToken, QStringLiteral("joined_level")));
+    CHECK(errorOf(r) == QStringLiteral("owner_proof_refused"));
+    // The device that joined, and a TV on plain HTTP.
+    r = o.s.sendAway(samToken, slot, o.s.seatProof(o.sam, samToken, n));
+    CHECK_EQ(r.statusCode, 403);
+    CHECK(errorOf(r) == QStringLiteral("not_owner"));
+    o.s.liveTvs.append(QStringLiteral("tv"));
+    const QString seatsPath = QStringLiteral("/api/hosts/") + kHost + QStringLiteral("/joined");
+    const QList<QPair<QString, QString>> tvAsks{
+        {QStringLiteral("GET"), seatsPath},
+        {QStringLiteral("POST"), QString(seatsPath + QStringLiteral("/level"))},
+        {QStringLiteral("POST"),
+         QString(seatsPath + QLatin1Char('/') + n + QStringLiteral("/level"))},
+        {QStringLiteral("POST"),
+         QString(seatsPath + QLatin1Char('/') + n + QStringLiteral("/send-away"))}};
+    for (const QPair<QString, QString>& ask : tvAsks) {
+        const HttpResponse tv = o.s.fromTv(ask.first, ask.second, QStringLiteral("tv"));
+        CHECK_EQ(tv.statusCode, 403);
+        CHECK(errorOf(tv) == QStringLiteral("plain_http"));
+    }
+    // Nothing happened on the way.
+    CHECK(o.s.share->isBooth(slot));
+    CHECK(o.s.ended.isEmpty());
+    CHECK(o.s.levels.isEmpty());
+
+    // The owner's proof for this seat: once.
+    const QJsonObject good = o.s.seatProof(o.owner, o.ownerToken, n);
+    r = o.s.sendAway(o.ownerToken, slot, good);
+    CHECK_EQ(r.statusCode, 200);
+    CHECK(o.s.sendAway(o.ownerToken, slot, good).statusCode != 200);
+    // Any other seat answers the same 404.
+    const int elsewhere =
+        seatAt(o.s, QStringLiteral("robin"), QStringLiteral("full"), QStringLiteral("host-uuid-B"));
+    const HttpResponse notHere = o.s.sendAway(
+        o.ownerToken, elsewhere, o.s.seatProof(o.owner, o.ownerToken, QString::number(elsewhere)));
+    CHECK_EQ(notHere.statusCode, 404);
+    CHECK(errorOf(notHere) == QStringLiteral("not_found"));
+    CHECK(o.s.share->isBooth(elsewhere));
+}
+
+void testADeviceSentAway()
+{
+    SECTION("people: a device sent away ends at once and does not come back on that stream");
+    Outside o;
+    o.s.pin = kPin;
+    QString link;
+    QString cookie;
+    const HttpResponse first =
+        o.s.join(o.sam, QStringLiteral("sam"), kPin, QStringLiteral("192.0.2.30"));
+    CHECK_EQ(first.statusCode, 200);
+    const int slot = bodyOf(first).value(QStringLiteral("slot")).toInt(-1);
+    link = linkOf(first);
+    cookie = playerCookieIn(first.headers.value(QStringLiteral("Set-Cookie")).section(';', 0, 0));
+    CHECK(!cookie.isEmpty());
+
+    const QJsonObject proof = o.s.seatProof(o.owner, o.ownerToken, QString::number(slot));
+    const HttpResponse r = o.s.sendAway(o.ownerToken, slot, proof);
+    CHECK_EQ(r.statusCode, 200);
+    // Kept out before its end began; ended once.
+    CHECK_EQ(o.s.ended.size(), 1);
+    if (!o.s.ended.isEmpty()) {
+        CHECK_EQ(o.s.ended.first().first, slot);
+        CHECK(o.s.ended.first().second);
+    }
+    CHECK(bodyOf(r).value(QStringLiteral("seats")).toArray().isEmpty());
+    // Its link and its cookie open nothing.
+    CHECK(!o.s.share->isBooth(slot));
+    CHECK_EQ(o.s.share->slotForToken(link), -1);
+    CHECK_EQ(o.s.share->slotForCookie(cookie), -1);
+
+    // Not again: its session, from anywhere, before the PIN and its count.
+    for (int i = 0; i < 6; ++i) {
+        const HttpResponse back =
+            o.s.join(o.sam, QStringLiteral("sam"), QStringLiteral("0000"),
+                     QStringLiteral("192.0.2.%1").arg(60 + i));
+        CHECK_EQ(back.statusCode, 403);
+        CHECK(errorOf(back) == QStringLiteral("sent_away"));
+    }
+    // A new session from the address it joined from (a new sign-in).
+    const Browser sam2 = newBrowser();
+    o.s.keys.insert(QStringLiteral("sam-again"), sam2.spki);
+    HttpResponse back =
+        o.s.join(sam2, QStringLiteral("sam-again"), kPin, QStringLiteral("192.0.2.30"));
+    CHECK(errorOf(back) == QStringLiteral("sent_away"));
+    // The PIN's count was not touched.
+    const Browser robin = newBrowser();
+    o.s.keys.insert(QStringLiteral("robin"), robin.spki);
+    const QString robinToken = QStringLiteral("robin");
+    const QString wrongPin = QStringLiteral("0000");
+    const QString robinAt = QStringLiteral("192.0.2.80");
+    const HttpResponse wrong = o.s.join(robin, robinToken, wrongPin, robinAt);
+    Server fresh;
+    fresh.pin = kPin;
+    fresh.keys.insert(robinToken, robin.spki);
+    const HttpResponse firstWrong = fresh.join(robin, robinToken, wrongPin, robinAt);
+    CHECK_EQ(wrong.statusCode, 401);
+    CHECK_EQ(bodyOf(wrong).value(QStringLiteral("remaining")).toInt(-1),
+             bodyOf(firstWrong).value(QStringLiteral("remaining")).toInt(-2));
+    // Another device, from elsewhere, still joins.
+    CHECK_EQ(o.s.join(robin, robinToken, kPin, QStringLiteral("192.0.2.81")).statusCode, 200);
+
+    SECTION("people: the stream ends, and with it who was sent away");
+    {
+        Outside p;
+        const int seat = p.samJoins();
+        CHECK_EQ(p.s.sendAway(p.ownerToken, seat,
+                              p.s.seatProof(p.owner, p.ownerToken, QString::number(seat)))
+                     .statusCode,
+                 200);
+        CHECK(errorOf(p.s.join(p.sam, QStringLiteral("sam"))) == QStringLiteral("sent_away"));
+        p.s.levels.forget(kHost);
+        CHECK(p.s.levels.isEmpty());
+        CHECK(p.samJoins() >= 0);
+    }
+    {
+        // Another owner's stream on that host: the list is not theirs.
+        Outside p;
+        const int seat = p.samJoins();
+        CHECK_EQ(p.s.sendAway(p.ownerToken, seat,
+                              p.s.seatProof(p.owner, p.ownerToken, QString::number(seat)))
+                     .statusCode,
+                 200);
+        p.s.stream.owner = StreamOwner::of(false, QStringLiteral("alex"));
+        CHECK(p.samJoins() >= 0);
+        CHECK(p.s.levels.isEmpty());
+    }
+}
+
+void testATvSentAway()
+{
+    SECTION("people: a TV sent away loses its kept cookie and does not come back");
+    Outside o;
+    o.s.liveTvs.append(QStringLiteral("tv"));
+    o.s.liveTvs.append(QStringLiteral("tv-new"));
+    const HttpResponse joined = o.s.tvJoin(QStringLiteral("tv"));
+    const int slot = bodyOf(joined).value(QStringLiteral("slot")).toInt(-1);
+    const QString link = linkOf(joined);
+    const QString cookie = o.s.keptSeats.value(QStringLiteral("tv")).second;
+    CHECK(o.s.lanSeats.seatOf(QStringLiteral("tv")).held());
+
+    CHECK_EQ(o.s.sendAway(o.ownerToken, slot,
+                          o.s.seatProof(o.owner, o.ownerToken, QString::number(slot)))
+                 .statusCode,
+             200);
+    CHECK(!o.s.lanSeats.seatOf(QStringLiteral("tv")).held());
+    CHECK_EQ(o.s.share->slotForToken(link), -1);
+    CHECK_EQ(o.s.share->slotForCookie(cookie), -1);
+    // Its page loaded again: the same session, refused. A new session at its
+    // address (approved again): refused too.
+    CHECK(errorOf(o.s.tvJoin(QStringLiteral("tv"))) == QStringLiteral("sent_away"));
+    CHECK(errorOf(o.s.tvJoin(QStringLiteral("tv-new"))) == QStringLiteral("sent_away"));
+    CHECK(!o.s.lanSeats.seatOf(QStringLiteral("tv-new")).held());
+}
+
 } // namespace
 
 void run_join_routes_tests()
@@ -1201,7 +1583,7 @@ void run_join_routes_tests()
     testEveryInputOutsideABooth();
     testTheBoardOfAJoinedDevice();
     testOnlyTheGuestRoutesWithoutASession();
-    testTheLevelRoutesOnlyInABooth();
+    testWhereTheLevelRoutesAnswer();
     testWhoSetsTheLevels();
     testTheLevelsAndTheCeiling();
     testTheChoiceEndsWithItsStream();
@@ -1213,4 +1595,9 @@ void run_join_routes_tests()
     testHttpsJoinsAsBefore();
     testATvInABooth();
     testATvReachesItsOwnSeatOnly();
+    testOneSeatsLevelOutsideABooth();
+    testTheEntryIsSetOnce();
+    testWhoSendsADeviceAway();
+    testADeviceSentAway();
+    testATvSentAway();
 }
