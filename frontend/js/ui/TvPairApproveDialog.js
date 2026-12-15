@@ -49,13 +49,51 @@ export function tvPairRequestFromPath(pathname) {
     return match ? match[1] : null;
 }
 
+/**
+ * Why this browser's own session may not let a TV in, as the host's fixed
+ * code says it; any other code is the one general answer.
+ * @param {unknown} reason
+ */
+export function notAllowedShortText(reason) {
+    switch (reason) {
+        case 'setting_off':
+            return t('tvPairing.whySettingOff');
+        case 'temporary':
+            return t('devicePairing.temporary');
+        case 'no_key':
+            return t('tvPairing.whyNoKey');
+        case 'held':
+            return t('tvPairing.whyHeld');
+        case 'origin':
+            return t('tvPairing.whyOrigin');
+        case 'booth':
+            return t('tvPairing.whyBooth');
+        case 'away':
+            return t('tvPairing.whyAway');
+        default:
+            return t('tvPairing.notAllowedShort');
+    }
+}
+
+/**
+ * The end of a short approval as the page says it: the time, with the day
+ * before it when it falls on another day than @p now's.
+ * @param {Date} end
+ * @param {Date} now
+ */
+export function untilText(end, now) {
+    const time = end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (end.toDateString() === now.toDateString()) return time;
+    return `${end.toLocaleDateString([], { weekday: 'short' })} ${time}`;
+}
+
 /** What the host's refusal says to the person. */
 function problemText(err) {
     const status = err?.statusCode || 0;
     const error = err?.responseBody?.error || '';
-    // One answer for every reason a paired device that is not the
-    // administrator cannot let this TV in: it never says which.
-    if (error === 'not_allowed_short') return t('tvPairing.notAllowedShort');
+    // A paired device that is not the administrator and cannot let this TV
+    // in is told why, when it is about its own session.
+    if (error === 'not_allowed_short') return notAllowedShortText(err?.responseBody?.reason);
     // The one exception: a device that could let it in, but was paired before
     // the host kept how each device was paired (v0.5.0). The TV keeps waiting.
     if (error === 'reappair_needed') return t('tvPairing.reappairNeeded');
@@ -153,17 +191,21 @@ export function openTvPairApprove(id) {
             let hint = `<p class="pair-approve-hint">${escapeHtml(t('tvPairing.hint'))}</p>`;
             let yes = t('devicePairing.approve');
             if (shown.short) {
-                const secs = Math.max(0, Number(shown.ends_in) || 0);
+                // The end the host will keep, as it said it: never worked out
+                // again here. An older host gave only how long.
+                const endsAt = Number(shown.ends_at) || 0;
+                const endMs =
+                    endsAt > 0
+                        ? endsAt * 1000
+                        : Date.now() + Math.max(0, Number(shown.ends_in) || 0) * 1000;
+                const secs = Math.max(0, Math.round((endMs - Date.now()) / 1000));
                 const hours = Math.max(1, Math.round(secs / 3600));
-                const until = new Date(Date.now() + secs * 1000).toLocaleTimeString([], {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                });
+                const until = untilText(new Date(endMs), new Date());
                 hint = `
                     <p class="pair-approve-hint">${escapeHtml(t('tvPairing.shortHint', { hours, until }))}</p>
                     <p class="pair-approve-hint">${escapeHtml(t('tvPairing.shortHintEarlier'))}</p>
                 `;
-                yes = t('tvPairing.shortApprove', { hours });
+                yes = t('tvPairing.shortApprove', { until });
             }
             body.innerHTML = `
                 <p class="pair-approve-lead">${escapeHtml(t('devicePairing.asks', { name: who }))}</p>

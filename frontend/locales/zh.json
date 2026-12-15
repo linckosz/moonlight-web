@@ -485,12 +485,18 @@
         "approved": "已批准。该设备会自行登录。",
         "wrongCode": "这不是该设备显示的代码。",
         "gone": "此请求已过期或已被处理。该设备会自动显示新代码：请重新扫描。",
-        "notAllowed": "只有管理员才能让此设备加入。",
+        "notAllowed": "此浏览器未登录 MoonlightWeb，因此无法让该设备加入。请在已登录的手机或电脑上打开此页面。",
         "notAllowedShort": "此浏览器无法让该设备加入。请联系此服务器的管理员。",
         "reappairNeeded": "此设备是在 0.5.0 版本之前配对的。请重新配对，才能让电视加入。",
+        "whySettingOff": "在此服务器上，只有管理员可以让电视加入。",
+        "whyNoKey": "此浏览器没有配对密钥：请重新配对后再让电视加入。",
+        "whyHeld": "此浏览器输入的错误代码过多。请稍后再试。",
+        "whyOrigin": "此浏览器的登录方式不能让电视加入。请用 PIN 或二维码配对后再试。",
+        "whyBooth": "此服务器处于展台模式：只有管理员可以让电视加入。",
+        "whyAway": "请用此家庭网络中的设备让它加入，而不是从外部。",
         "shortHint": "你不是管理员：这台电视将获准加入 {{hours}} 小时，直到 {{until}}。",
         "shortHintEarlier": "如果此设备退出登录，电视也会提前退出。管理员会收到通知，并可撤销其访问。",
-        "shortApprove": "允许加入 {{hours}} 小时"
+        "shortApprove": "允许加入至 {{until}}"
     },
     "settings": {
         "title": "串流设置",
@@ -1409,6 +1415,7 @@
         "peopleTitle": "您串流中的设备",
         "peopleNext": "之后加入的设备",
         "peopleNone": "还没有设备加入您的串流。",
+        "plainHttpTag": "普通 HTTP",
         "peopleAboveCeiling": "{{level}}（超出此服务器的上限）",
         "peopleRefused": "无法更改级别。",
         "peopleNeedsPairing": "此设备需要重新配对才能更改级别。"

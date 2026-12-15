@@ -485,12 +485,18 @@
         "approved": "Onaylandı. Cihaz kendi başına oturum açar.",
         "wrongCode": "Bu, bu cihazın gösterdiği kod değil.",
         "gone": "Bu isteğin süresi doldu veya zaten yanıtlandı. Cihaz kendiliğinden yeni bir kod gösterir: onu yeniden tarayın.",
-        "notAllowed": "Bu cihazı yalnızca yönetici içeri alabilir.",
+        "notAllowed": "Bu tarayıcı MoonlightWeb'de oturum açmamış, bu yüzden bu cihazı içeri alamaz. Bu sayfayı oturum açmış bir telefonda veya bilgisayarda açın.",
         "notAllowedShort": "Bu tarayıcı bu cihazı içeri alamaz. Bu sunucunun yöneticisine başvurun.",
         "reappairNeeded": "Bu cihaz 0.5.0 sürümünden önce eşleştirildi. Bir TV'yi içeri alabilmek için bu cihazı yeniden eşleştirin.",
+        "whySettingOff": "Bu sunucuda bir TV'yi yalnızca yönetici içeri alabilir.",
+        "whyNoKey": "Bu tarayıcının eşleştirme anahtarı yok: bir TV'yi içeri almak için yeniden eşleştirin.",
+        "whyHeld": "Bu tarayıcıdan çok fazla yanlış kod girildi. Bir süre sonra yeniden deneyin.",
+        "whyOrigin": "Bu tarayıcı, bir TV'yi içeri almaya izin vermeyen bir yolla oturum açtı. PIN veya QR koduyla eşleştirip yeniden deneyin.",
+        "whyBooth": "Bu sunucu fuar modunda: bir TV'yi yalnızca yöneticisi içeri alabilir.",
+        "whyAway": "Onu dışarıdan değil, bu ev ağındaki bir cihazdan içeri alın.",
         "shortHint": "Yönetici değilsiniz: bu TV {{hours}} saatliğine, {{until}} saatine kadar içeri alınacak.",
         "shortHintEarlier": "Bu cihaz oturumu kapatırsa TV daha erken çıkarılır. Yönetici bilgilendirilir ve bu erişimi iptal edebilir.",
-        "shortApprove": "{{hours}} saatliğine içeri al"
+        "shortApprove": "{{until}} saatine kadar içeri al"
     },
     "settings": {
         "title": "Yayın Ayarları",
@@ -1409,6 +1415,7 @@
         "peopleTitle": "Yayınınızdaki cihazlar",
         "peopleNext": "Bundan sonra katılan cihazlar",
         "peopleNone": "Yayınınıza henüz hiçbir cihaz katılmadı.",
+        "plainHttpTag": "Düz HTTP",
         "peopleAboveCeiling": "{{level}} (bu sunucunun sınırının üstünde)",
         "peopleRefused": "Seviye değiştirilemedi.",
         "peopleNeedsPairing": "Bu cihazın seviyeleri değiştirebilmesi için yeniden eşleştirilmesi gerekiyor."

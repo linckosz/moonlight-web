@@ -16,7 +16,12 @@ vi.mock('../js/api/LanHttpApi.js', () => ({
     lanHttpRefuse: vi.fn(),
 }));
 
-import { openTvPairApprove, tvPairRequestFromPath } from '../js/ui/TvPairApproveDialog.js';
+import {
+    notAllowedShortText,
+    openTvPairApprove,
+    tvPairRequestFromPath,
+    untilText,
+} from '../js/ui/TvPairApproveDialog.js';
 import { lanHttpApprove, lanHttpRefuse, lanHttpRequest } from '../js/api/LanHttpApi.js';
 
 const ID = 'AbCdEfGhIjKlMnOpQrStUv';
@@ -82,7 +87,10 @@ describe('TvPairApproveDialog', () => {
         expect(vars.hours).toBe(8);
         expect(vars.until).toMatch(/\d/);
         expect(second).toBe('tvPairing.shortHintEarlier');
-        expect($('[data-approve]').textContent).toBe('tvPairing.shortApprove:{"hours":8}');
+        // The button says until when, as the hint does.
+        expect($('[data-approve]').textContent).toBe(
+            `tvPairing.shortApprove:${JSON.stringify({ until: vars.until })}`,
+        );
         type('HJDS4X');
         $('[data-approve]').click();
         await settle();
@@ -94,7 +102,32 @@ describe('TvPairApproveDialog', () => {
         lanHttpRequest.mockResolvedValue({ ...SHORT, ends_in: 600 });
         openTvPairApprove(ID);
         await settle();
-        expect($('[data-approve]').textContent).toBe('tvPairing.shortApprove:{"hours":1}');
+        const [first] = hints();
+        expect(JSON.parse(first.slice('tvPairing.shortHint:'.length)).hours).toBe(1);
+    });
+
+    it('shows the end the host gives, never one worked out again (k1)', async () => {
+        // The host's end is its device's own, nearer than the setting.
+        const endsAt = Math.floor(Date.now() / 1000) + 2 * 3600;
+        lanHttpRequest.mockResolvedValue({ ...SHORT, ends_in: 8 * 3600, ends_at: endsAt });
+        openTvPairApprove(ID);
+        await settle();
+        const [first] = hints();
+        const vars = JSON.parse(first.slice('tvPairing.shortHint:'.length));
+        expect(vars.hours).toBe(2);
+        expect(vars.until).toBe(untilText(new Date(endsAt * 1000), new Date()));
+    });
+
+    it('says the day too when the end is on another day', () => {
+        const now = new Date(2026, 11, 15, 22, 0);
+        const tonight = new Date(2026, 11, 15, 23, 30);
+        const tomorrow = new Date(2026, 11, 16, 2, 30);
+        expect(untilText(tonight, now)).toBe(
+            tonight.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        );
+        expect(untilText(tomorrow, now)).toBe(
+            `${tomorrow.toLocaleDateString([], { weekday: 'short' })} ${tomorrow.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+        );
     });
 
     it('signs a no as it signs a yes', async () => {
@@ -107,12 +140,38 @@ describe('TvPairApproveDialog', () => {
         expect(lanHttpRefuse).toHaveBeenCalledWith(ID, SHORT);
     });
 
-    it('gives one sentence for every reason a device may not let the TV in', async () => {
+    it('gives the one sentence when the host says no more', async () => {
         lanHttpRequest.mockRejectedValue(refusal(403, 'not_allowed_short'));
         openTvPairApprove(ID);
         await settle();
         expect($('.pair-approve-body').textContent).toBe('tvPairing.notAllowedShort');
         expect(lanHttpApprove).not.toHaveBeenCalled();
+    });
+
+    it("says why this browser's own session may not let the TV in (k2)", async () => {
+        const said = {
+            setting_off: 'tvPairing.whySettingOff',
+            temporary: 'devicePairing.temporary',
+            no_key: 'tvPairing.whyNoKey',
+            held: 'tvPairing.whyHeld',
+            origin: 'tvPairing.whyOrigin',
+            booth: 'tvPairing.whyBooth',
+            away: 'tvPairing.whyAway',
+        };
+        for (const [reason, text] of Object.entries(said)) {
+            expect(notAllowedShortText(reason)).toBe(text);
+            document.body.innerHTML = '';
+            const err = refusal(403, 'not_allowed_short');
+            err.responseBody.reason = reason;
+            lanHttpRequest.mockRejectedValue(err);
+            openTvPairApprove(ID);
+            await settle();
+            expect($('.pair-approve-body').textContent).toBe(text);
+        }
+        // A code it does not know: the one sentence.
+        expect(notAllowedShortText('something_new')).toBe('tvPairing.notAllowedShort');
+        expect(notAllowedShortText(undefined)).toBe('tvPairing.notAllowedShort');
+        expect(notAllowedShortText({ toString: () => 'booth' })).toBe('tvPairing.notAllowedShort');
     });
 
     it('tells a device paired before v0.5.0 to pair again, after its answer', async () => {
@@ -144,6 +203,6 @@ describe('TvPairApproveDialog', () => {
         await settle();
         expect($('[data-error]').hidden).toBe(false);
         expect($('[data-code]').value).toBe('');
-        expect($('[data-approve]').textContent).toBe('tvPairing.shortApprove:{"hours":8}');
+        expect($('[data-approve]').textContent).toMatch(/^tvPairing\.shortApprove:\{"until":/);
     });
 });

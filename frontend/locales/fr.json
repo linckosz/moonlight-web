@@ -485,12 +485,18 @@
         "approved": "Accordé. L'appareil se connecte de lui-même.",
         "wrongCode": "Ce n'est pas le code affiché par cet appareil.",
         "gone": "Cette demande a expiré ou a déjà reçu une réponse. L'appareil affiche de lui-même un nouveau code : scannez-le à nouveau.",
-        "notAllowed": "Seul l'administrateur peut laisser entrer cet appareil.",
+        "notAllowed": "Ce navigateur n'est pas connecté à MoonlightWeb : il ne peut pas faire entrer cet appareil. Ouvrez cette page sur un téléphone ou un ordinateur qui l'est.",
         "notAllowedShort": "Ce navigateur ne peut pas faire entrer cet appareil. Demandez à l'administrateur de ce serveur.",
         "reappairNeeded": "Cet appareil a été appairé avant la version 0.5.0. Appairez-le à nouveau pour pouvoir laisser entrer une TV.",
+        "whySettingOff": "Sur ce serveur, seul l'administrateur peut faire entrer une TV.",
+        "whyNoKey": "Ce navigateur n'a pas de clé d'appairage : appairez-le à nouveau pour faire entrer une TV.",
+        "whyHeld": "Trop de codes erronés depuis ce navigateur. Réessayez dans un moment.",
+        "whyOrigin": "Ce navigateur a été connecté d'une façon qui ne permet pas de faire entrer une TV. Appairez-le avec un PIN ou un QR code, puis réessayez.",
+        "whyBooth": "Ce serveur est en mode borne : seul son administrateur peut faire entrer une TV.",
+        "whyAway": "Faites-la entrer depuis un appareil du réseau de la maison, pas depuis l'extérieur.",
         "shortHint": "Vous n'êtes pas administrateur : cette TV entrera pour {{hours}} h, jusqu'à {{until}}.",
         "shortHintEarlier": "Elle sera déconnectée plus tôt si cet appareil se déconnecte. L'administrateur en est informé et peut la révoquer.",
-        "shortApprove": "Laisser entrer pour {{hours}} h"
+        "shortApprove": "Laisser entrer jusqu'à {{until}}"
     },
     "settings": {
         "title": "Paramètres de streaming",
@@ -1409,6 +1415,7 @@
         "peopleTitle": "Appareils sur votre stream",
         "peopleNext": "Appareils qui rejoignent ensuite",
         "peopleNone": "Aucun appareil n'a encore rejoint votre stream.",
+        "plainHttpTag": "HTTP simple",
         "peopleAboveCeiling": "{{level}} (au-dessus de la limite du serveur)",
         "peopleRefused": "Le niveau n'a pas pu être changé.",
         "peopleNeedsPairing": "Cet appareil doit être appairé de nouveau pour changer les niveaux."

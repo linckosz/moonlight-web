@@ -485,12 +485,18 @@
         "approved": "Genehmigt. Das Gerät meldet sich selbst an.",
         "wrongCode": "Das ist nicht der Code, den dieses Gerät anzeigt.",
         "gone": "Diese Anfrage ist abgelaufen oder wurde bereits beantwortet. Das Gerät zeigt von selbst einen neuen Code an: Scanne ihn erneut.",
-        "notAllowed": "Nur der Administrator kann dieses Gerät hereinlassen.",
+        "notAllowed": "Dieser Browser ist nicht bei MoonlightWeb angemeldet und kann dieses Gerät nicht hereinlassen. Öffne diese Seite auf einem Telefon oder Computer, der angemeldet ist.",
         "notAllowedShort": "Dieser Browser kann dieses Gerät nicht hereinlassen. Frag den Administrator dieses Servers.",
         "reappairNeeded": "Dieses Gerät wurde vor Version 0.5.0 gekoppelt. Kopple es erneut, um einen Fernseher hereinlassen zu können.",
+        "whySettingOff": "Auf diesem Server kann nur der Administrator einen Fernseher hereinlassen.",
+        "whyNoKey": "Dieser Browser hat keinen Kopplungsschlüssel: Kopple ihn erneut, um einen Fernseher hereinzulassen.",
+        "whyHeld": "Zu viele falsche Codes von diesem Browser. Versuche es später noch einmal.",
+        "whyOrigin": "Dieser Browser wurde auf eine Weise angemeldet, mit der er keinen Fernseher hereinlassen kann. Kopple ihn mit einer PIN oder einem QR-Code und versuche es erneut.",
+        "whyBooth": "Dieser Server ist im Stand-Modus: Nur sein Administrator kann einen Fernseher hereinlassen.",
+        "whyAway": "Lass ihn von einem Gerät im Heimnetz herein, nicht von außerhalb.",
         "shortHint": "Du bist nicht der Administrator: Dieser Fernseher wird für {{hours}} h hereingelassen, bis {{until}}.",
         "shortHintEarlier": "Er wird früher abgemeldet, wenn dieses Gerät sich abmeldet. Der Administrator wird informiert und kann seinen Zugang widerrufen.",
-        "shortApprove": "Für {{hours}} h hereinlassen"
+        "shortApprove": "Bis {{until}} hereinlassen"
     },
     "settings": {
         "title": "Streaming-Einstellungen",
@@ -1409,6 +1415,7 @@
         "peopleTitle": "Geräte in deinem Stream",
         "peopleNext": "Geräte, die als Nächstes beitreten",
         "peopleNone": "Noch ist kein Gerät deinem Stream beigetreten.",
+        "plainHttpTag": "Einfaches HTTP",
         "peopleAboveCeiling": "{{level}} (über der Grenze dieses Servers)",
         "peopleRefused": "Die Stufe konnte nicht geändert werden.",
         "peopleNeedsPairing": "Dieses Gerät muss erneut gekoppelt werden, bevor es die Stufen ändern kann."

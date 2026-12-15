@@ -291,6 +291,18 @@ describe('the join', () => {
         await BackendClient.joinStream('host-A', 0, '');
         expect(post).toHaveBeenLastCalledWith('/api/hosts/host-A/join', {});
     });
+
+    it('from a TV on plain HTTP, asks no challenge and signs nothing', async () => {
+        signBoothProof.mockClear();
+        const post = vi
+            .spyOn(BackendClient, 'post')
+            .mockResolvedValue({ status: 'ok', slot: 8, url: '/p/tok' });
+        const answer = await BackendClient.joinStream('host-A', 7, '', { plainHttpTv: true });
+        expect(answer.url).toBe('/p/tok');
+        expect(post).toHaveBeenCalledTimes(1);
+        expect(post).toHaveBeenLastCalledWith('/api/hosts/host-A/join', { app_id: 7 });
+        expect(signBoothProof).not.toHaveBeenCalled();
+    });
 });
 
 describe("a joined device's seat", () => {

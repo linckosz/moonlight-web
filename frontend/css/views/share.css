@@ -108,6 +108,22 @@
     white-space: nowrap;
 }
 
+/* A TV on plain HTTP holds this seat: said beside its name, in People and on
+   the board. */
+.ms-plain-http-tag {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 6px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    vertical-align: middle;
+    color: var(--text-2);
+    background: var(--surface-3);
+    clip-path: var(--notch-sm);
+}
+
 .ms-people-level.settings-select {
     width: 170px;
     flex: none;

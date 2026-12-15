@@ -952,16 +952,19 @@ export class BackendClient {
      * Join the stream another device is watching on @p hostUuid, with the
      * server's PIN when it asks for one (multiSessionPinRequired).
      * → {status, slot, url} — the guest page to open; the cookie is set.
+     * A TV on plain HTTP (@p plainHttpTv) joins by its session alone: it has
+     * no key to sign with, and the server keeps its seat's cookie.
      * @param {string} hostUuid
      * @param {number|undefined} appId
      * @param {string} [pin]
+     * @param {{plainHttpTv?: boolean}} [opts]
      */
-    static async joinStream(hostUuid, appId, pin) {
+    static async joinStream(hostUuid, appId, pin, opts = {}) {
         const body = {};
         if (appId > 0) body.app_id = appId;
         if (pin) body.pin = pin;
         // The proof's action keeps its historical name (OwnerProof).
-        const proof = await this._boothProof(hostUuid, 'booth_join');
+        const proof = opts.plainHttpTv ? null : await this._boothProof(hostUuid, 'booth_join');
         if (proof) body.owner_proof = proof;
         return this.post(`/api/hosts/${encodeURIComponent(hostUuid)}/join`, body);
     }

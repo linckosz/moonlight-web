@@ -3726,12 +3726,17 @@ export const MoonlightApp = {
      */
     async _showJoinPrompt(host, info) {
         if (document.querySelector('.ms-join-overlay')) return;
+        // A TV on plain HTTP joins by its session alone: no PIN is asked of
+        // it, and it has no key to sign the join with.
+        const plainHttpTv = this._plainHttpTv === true;
         // Whether the server asks the PIN may have changed since this page
         // loaded (the admin turns it on or off): its word now, or the last one.
-        try {
-            await BackendClient.getAuthStatus();
-        } catch {
-            // The last word stands.
+        if (!plainHttpTv) {
+            try {
+                await BackendClient.getAuthStatus();
+            } catch {
+                // The last word stands.
+            }
         }
         if (document.querySelector('.ms-join-overlay')) return;
         const theirAppId = Number(info && info.app_id) || 0;
@@ -3746,7 +3751,7 @@ export const MoonlightApp = {
             ownerName:
                 (info && typeof info.owner === 'string' && info.owner) || t('multiSession.someone'),
             theirApp: theirs ? theirs.name : t('appRunning.unknownApp'),
-            pinRequired: BackendClient.multiSessionPinRequired === true,
+            pinRequired: !plainHttpTv && BackendClient.multiSessionPinRequired === true,
             // The server's word: no session on this PC, no Join it would take.
             joinOffered: !(info && info.join_offered === false),
             onJoin: async (pin) => {
@@ -3758,8 +3763,11 @@ export const MoonlightApp = {
                 this.transition('launching');
                 let token = '';
                 try {
-                    const joined = await BackendClient.joinStream(host.uuid, theirAppId, pin);
-                    // The seat's invitation ("/p/<token>"); its cookie is set.
+                    const joined = await BackendClient.joinStream(host.uuid, theirAppId, pin, {
+                        plainHttpTv,
+                    });
+                    // The seat's invitation ("/p/<token>"); its cookie is set
+                    // (on plain HTTP, the server keeps it for this TV).
                     token = seatTokenOf(joined && joined.url);
                     if (!token) throw new Error(t('launch.failed'));
                 } catch (err) {
@@ -3806,9 +3814,11 @@ export const MoonlightApp = {
             }
             settings = migratePreset(settings);
             // As an invitation's Join: a browser that cannot decode HEVC says
-            // so now, and the shared stream goes H.264 once.
+            // so now, and the shared stream goes H.264 once. A TV on plain
+            // HTTP shows it in its own <video>, in H.264, as its own launches.
             const codec =
-                info && info.shared_feed === true && !(await hevcClientDecodes())
+                this._plainHttpTv === true ||
+                (info && info.shared_feed === true && !(await hevcClientDecodes()))
                     ? 'h264'
                     : undefined;
             leg = {

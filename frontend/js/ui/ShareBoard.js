@@ -720,6 +720,13 @@ export class ShareBoard {
                 <span class="share-brow-state">${escapeHtml(t('sharing.state.joined'))}</span>
                 <span class="share-brow-id">
                     <span class="share-name-text">${escapeHtml(name)}</span>
+                    ${
+                        row.plain_http === true
+                            ? `<span class="ms-plain-http-tag">${escapeHtml(
+                                  t('multiSession.plainHttpTag'),
+                              )}</span>`
+                            : ''
+                    }
                     <span class="share-brow-hint">${escapeHtml(this._hintFor(row))}</span>
                 </span>
                 <span class="share-access-badge" data-level="${escapeHtml(level)}">${escapeHtml(

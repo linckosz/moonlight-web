@@ -69,7 +69,7 @@ export function levelErrorText(err) {
 /**
  * The levels as the server sent them, every field checked.
  * @param {any} data
- * @returns {{defaultLevel: string, ceiling: string, seats: {slot: number, label: string, level: string}[]}}
+ * @returns {{defaultLevel: string, ceiling: string, seats: {slot: number, label: string, level: string, plainHttp: boolean}[]}}
  */
 export function readLevels(data) {
     const ceiling = LEVELS.includes(data?.ceiling) ? data.ceiling : 'viewer';
@@ -79,6 +79,8 @@ export function readLevels(data) {
             slot: s.slot,
             label: typeof s.label === 'string' ? s.label : '',
             level: LEVELS.includes(s.level) ? s.level : 'viewer',
+            // A TV on plain HTTP holds this seat: said beside its name.
+            plainHttp: s.plain_http === true,
         }));
     const defaultLevel = LEVELS.includes(data?.default_level) ? data.default_level : ceiling;
     return { defaultLevel, ceiling, seats };
@@ -264,6 +266,12 @@ export class JoinedPeople {
             const text = document.createElement('span');
             text.className = 'ms-people-name';
             text.textContent = name;
+            if (seat.plainHttp) {
+                const tag = document.createElement('span');
+                tag.className = 'ms-plain-http-tag';
+                tag.textContent = t('multiSession.plainHttpTag');
+                text.append(' ', tag);
+            }
             row.append(
                 text,
                 this._picker(seat.level, levels.ceiling, name, (level) =>

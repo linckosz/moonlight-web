@@ -485,12 +485,18 @@
         "approved": "Approved. The device signs in by itself.",
         "wrongCode": "This is not the code this device shows.",
         "gone": "This request has expired or was already answered. The device shows a new code by itself: scan it again.",
-        "notAllowed": "Only the administrator can let this device in.",
+        "notAllowed": "This browser is not signed in to MoonlightWeb, so it cannot let this device in. Open this page on a phone or computer that is.",
         "notAllowedShort": "This browser cannot let this device in. Ask this server's administrator.",
         "reappairNeeded": "This device was paired before version 0.5.0. Pair it again to be able to let a TV in.",
+        "whySettingOff": "On this server, only the administrator can let a TV in.",
+        "whyNoKey": "This browser has no pairing key: pair it again to let a TV in.",
+        "whyHeld": "Too many wrong codes from this browser. Try again in a while.",
+        "whyOrigin": "This browser was signed in in a way that cannot let a TV in. Pair it with a PIN or a QR code, then try again.",
+        "whyBooth": "This server is in booth mode: only its administrator can let a TV in.",
+        "whyAway": "Let it in from a device on this home network, not from outside it.",
         "shortHint": "You are not the administrator: this TV will be let in for {{hours}} h, until {{until}}.",
         "shortHintEarlier": "It will be signed out earlier if this device signs out. The administrator is told and can revoke it.",
-        "shortApprove": "Let in for {{hours}} h"
+        "shortApprove": "Let in until {{until}}"
     },
     "settings": {
         "title": "Streaming Settings",
@@ -1409,6 +1415,7 @@
         "peopleTitle": "Devices on your stream",
         "peopleNext": "Devices that join next",
         "peopleNone": "No device has joined your stream yet.",
+        "plainHttpTag": "Plain HTTP",
         "peopleAboveCeiling": "{{level}} (above this server's limit)",
         "peopleRefused": "The level could not be changed.",
         "peopleNeedsPairing": "This device has to be paired again before it can change the levels."

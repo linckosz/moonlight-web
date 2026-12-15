@@ -81,7 +81,8 @@ describe("the levels' own rule", () => {
             seats: [
                 { slot: 9, label: 'A', level: 'full', token: 'x' },
                 { slot: '10', label: 'B', level: 'gamer' },
-                { slot: 11, label: 7, level: 'god' },
+                { slot: 11, label: 7, level: 'god', plain_http: 'yes' },
+                { slot: 12, label: 'TV', level: 'gamer', plain_http: true },
                 null,
             ],
         });
@@ -89,8 +90,9 @@ describe("the levels' own rule", () => {
             defaultLevel: 'desktop',
             ceiling: 'desktop',
             seats: [
-                { slot: 9, label: 'A', level: 'full' },
-                { slot: 11, label: '', level: 'viewer' },
+                { slot: 9, label: 'A', level: 'full', plainHttp: false },
+                { slot: 11, label: '', level: 'viewer', plainHttp: false },
+                { slot: 12, label: 'TV', level: 'gamer', plainHttp: true },
             ],
         });
     });
