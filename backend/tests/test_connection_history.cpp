@@ -68,7 +68,7 @@ void run_connection_history_tests()
         CH::Entry far = entry(t0, "Orvane", "203.0.113.24", CH::EndedBy::Server);
         far.internet = true;
         CHECK(CH::line(far).contains("\"203.0.113.24\",\"HTTPS (Internet)\",\"server\""));
-        CHECK(CH::line(entry(t0, "Leo", "192.168.1.66", CH::EndedBy::Tray))
+        CHECK(CH::line(entry(t0, "Quilla", "192.168.1.66", CH::EndedBy::Tray))
                   .contains("\"HTTPS\",\"tray\""));
     }
     // The name a device gave itself, as the tray shows it (ViewerNotices::nameOf).
@@ -120,7 +120,7 @@ void run_connection_history_tests()
         // No file yet: the header alone.
         CHECK_EQ(history.download(t0), CH::headerLine());
         CHECK(history.append(entry(t0, "Living room TV", "192.168.1.50")));
-        CHECK(history.append(entry(t0.addSecs(60), "Leo", "192.168.1.66")));
+        CHECK(history.append(entry(t0.addSecs(60), "Quilla", "192.168.1.66")));
         const QByteArray all = history.download(t0.addSecs(120));
         CHECK(all.startsWith(CH::headerLine()));
         CHECK_EQ(all.count("\r\n"), qsizetype(3)); // the header once, two lines
