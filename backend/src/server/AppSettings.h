@@ -848,6 +848,21 @@ public:
     QString virtualDisplayGpu() const;
     void setVirtualDisplayGpu(const QString& gpu);
 
+    // Key "display_encode_gpu": {"<display key, in lower case>": {"name",
+    // "number"}}, set from a physical display's card on a Windows PC with
+    // several GPUs: the GPU that encodes that display's streams, by its name
+    // and its rank among the GPUs of that name (NativeCapabilitiesJson::
+    // encodeGpuOptions). Absent: Auto, the engine's own rule. Read as each
+    // stream of that display starts; a ref that is not isEncodeGpuRef reads
+    // as absent.
+    QJsonObject displayEncodeGpu(const QString& displayKey) const;
+    /// Store @p ref for @p displayKey, or Auto when @p ref is empty or not
+    /// an isEncodeGpuRef.
+    void setDisplayEncodeGpu(const QString& displayKey, const QJsonObject& ref);
+    /// Whether @p ref is {"name", "number"} and nothing else: a name of 1 to
+    /// 128 characters, a whole number from 1 to 64.
+    static bool isEncodeGpuRef(const QJsonValue& ref);
+
     // ── The native host's display cards ─────────────────────────────────────
     //
     // A card per display, whose id a grid fetched earlier sends back: it has

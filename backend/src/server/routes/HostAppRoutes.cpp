@@ -25,6 +25,7 @@
 #include "server/HttpServer.h"
 #include "server/LauncherDetect.h"
 #include "server/RestRouter.h"
+#include "server/routes/DisplayGpuRoute.h"
 
 #include <QCoreApplication>
 #include <QJsonArray>
@@ -194,4 +195,20 @@ void registerHostAppRoutes(HttpServer& server, AppSettings& appSettings)
                                                        : gpu.toString()));
         return HttpResponse::json(QJsonObject{{"gpu", appSettings.virtualDisplayGpu()}});
     });
+
+    // The GPU that encodes a physical display, chosen on its card (Windows).
+    // The card's id resolved here, as a stream's start resolves it: the
+    // display's key never goes to the browser.
+    registerDisplayGpuRoute(
+        *server.router(), appSettings,
+        {NativeHostBackend::hostUuid(), NativeHostBackend::encodeGpuChoiceOffered,
+         [](int appId) -> std::optional<DisplayGpuDeps::Card> {
+             if (!NativeHostBackend::isDisplayCard(appId)) return std::nullopt;
+             QString why;
+             const QString key = NativeHostBackend::displayKeyForApp(appId, &why);
+             if (!why.isEmpty() || key.isEmpty()) return std::nullopt;
+             const std::optional<QJsonArray> options = NativeHostBackend::encodeGpuOptionsFor(key);
+             if (!options) return std::nullopt;
+             return DisplayGpuDeps::Card{key, *options};
+         }});
 }

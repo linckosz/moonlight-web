@@ -1736,6 +1736,44 @@ void AppSettings::setVirtualDisplayGpu(const QString& gpu)
     writeAll(obj);
 }
 
+static const char kDisplayEncodeGpuKey[] = "display_encode_gpu";
+
+bool AppSettings::isEncodeGpuRef(const QJsonValue& ref)
+{
+    if (!ref.isObject()) return false;
+    const QJsonObject obj = ref.toObject();
+    const QJsonValue name = obj.value("name");
+    const QJsonValue number = obj.value("number");
+    if (obj.size() != 2 || !name.isString() || !number.isDouble()) return false;
+    const QString text = name.toString();
+    const double n = number.toDouble();
+    return !text.isEmpty() && text.size() <= 128 && n >= 1 && n <= 64 && n == std::floor(n);
+}
+
+QJsonObject AppSettings::displayEncodeGpu(const QString& displayKey) const
+{
+    if (displayKey.isEmpty()) return {};
+    const QJsonValue ref =
+        readAll().value(kDisplayEncodeGpuKey).toObject().value(displayKey.toLower());
+    return isEncodeGpuRef(ref) ? ref.toObject() : QJsonObject{};
+}
+
+void AppSettings::setDisplayEncodeGpu(const QString& displayKey, const QJsonObject& ref)
+{
+    if (displayKey.isEmpty()) return;
+    QJsonObject obj = readAll();
+    QJsonObject chosen = obj.value(kDisplayEncodeGpuKey).toObject();
+    if (isEncodeGpuRef(ref))
+        chosen[displayKey.toLower()] = ref;
+    else
+        chosen.remove(displayKey.toLower());
+    if (chosen.isEmpty())
+        obj.remove(kDisplayEncodeGpuKey);
+    else
+        obj[kDisplayEncodeGpuKey] = chosen;
+    writeAll(obj);
+}
+
 // ── The native host's display cards ──────────────────────────────────────────
 
 static const char kDisplayAppIdsKey[] = "display_app_ids";

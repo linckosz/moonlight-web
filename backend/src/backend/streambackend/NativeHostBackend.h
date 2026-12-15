@@ -19,8 +19,11 @@
 
 #include "IStreamBackend.h"
 
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
+
+#include <optional>
 
 /**
  * @brief This machine, streamed by MoonlightWeb's own capture engine.
@@ -136,6 +139,18 @@ public:
     /// machine with several, while the driver's settings file is ours to write
     /// — the same test that puts the choice on the display's card.
     static bool virtualDisplayGpuChoosable(const QString& gpu);
+
+    /// Whether a physical display's card offers the GPU that encodes it
+    /// (device.gpuChoice): on Windows alone, where the copy from one GPU to
+    /// another the choice costs is the engine's own.
+    static bool encodeGpuChoiceOffered();
+
+    /// The GPUs the card of the physical display @p key (displayKeyForApp)
+    /// offers to encode it on, on this machine now
+    /// (NativeCapabilitiesJson::encodeGpuOptions; empty: no choice). Nothing
+    /// when no display has that key now, for our virtual display and the
+    /// entry gamescope's apps share, and where encodeGpuChoiceOffered is not.
+    static std::optional<QJsonArray> encodeGpuOptionsFor(const QString& key);
 
     /// The display an app id stands for, on this machine now, by its
     /// DisplayInfo::key — or empty with @p error saying why (the virtual

@@ -19,6 +19,7 @@
 
 #include "mw/native/Capabilities.h"
 
+#include <QJsonArray>
 #include <QJsonObject>
 
 /**
@@ -49,5 +50,13 @@ bool fromJson(const QJsonObject& obj, mw::native::Capabilities& out);
 /// a machine with a single GPU, where the line would say nothing, and for a
 /// @p gpuId that names none.
 QJsonObject displayGpu(const mw::native::Capabilities& caps, int gpuId);
+
+/// The GPUs a display card offers to encode its display on (device.gpuChoice):
+/// each GPU that has an encoder and a codec, as {"name", "number"} — number
+/// counts the GPUs of that name in the OS's order, from 1, as displayGpu and
+/// the stream's worker do (SessionConfig::encodeGpuName). Empty, and no
+/// choice on the card, on a machine with a single GPU or where no GPU but the
+/// one that draws the display (@p displayGpuId) has an encoder.
+QJsonArray encodeGpuOptions(const mw::native::Capabilities& caps, int displayGpuId);
 
 } // namespace NativeCapabilitiesJson

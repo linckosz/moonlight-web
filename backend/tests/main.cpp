@@ -148,6 +148,7 @@ void run_mic_uplink_tests();
 void run_phone_pairing_tests();
 void run_pair_request_routes_tests();
 void run_auth_status_route_tests();
+void run_display_gpu_route_tests();
 void run_host_key_route_tests();
 void run_launch_gate_tests();
 void run_local_channel_tests();
@@ -358,6 +359,7 @@ int main(int argc, char** argv)
     run_phone_pairing_tests();
     run_pair_request_routes_tests();
     run_auth_status_route_tests();
+    run_display_gpu_route_tests();
     run_host_key_route_tests();
     run_launch_gate_tests();
     run_local_channel_tests();

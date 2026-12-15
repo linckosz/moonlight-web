@@ -19,6 +19,8 @@
 
 #include <QJsonArray>
 
+#include <map>
+
 using namespace mw::native;
 
 namespace {
@@ -181,6 +183,22 @@ QJsonObject displayGpu(const Capabilities& caps, int gpuId)
     QJsonObject out{{QStringLiteral("gpu"), QString::fromStdString(gpu->name)}};
     if (namesakes > 1) out[QStringLiteral("gpuNumber")] = number;
     return out;
+}
+
+QJsonArray encodeGpuOptions(const Capabilities& caps, int displayGpuId)
+{
+    if (caps.gpus.size() < 2) return {};
+    QJsonArray options;
+    bool another = false;
+    std::map<std::string, int> seen;
+    for (const GpuInfo& g : caps.gpus) {
+        const int number = ++seen[g.name];
+        if (g.name.empty() || g.encoders.empty() || g.codecs.empty()) continue;
+        if (g.id != displayGpuId) another = true;
+        options.append(QJsonObject{{QStringLiteral("name"), QString::fromStdString(g.name)},
+                                   {QStringLiteral("number"), number}});
+    }
+    return another ? options : QJsonArray{};
 }
 
 } // namespace NativeCapabilitiesJson

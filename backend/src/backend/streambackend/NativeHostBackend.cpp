@@ -265,6 +265,26 @@ DriverSettings driverSettings()
 #endif
 }
 
+/// What a physical display's card offers to choose the GPU that encodes it
+/// with (device.gpuChoice): the choice stored for the display's @p key
+/// (displayKeys), null for Auto — and for a GPU stored that is no longer one
+/// of the options — and the GPUs that can encode. Never the key itself, a
+/// monitor's device path on Windows: the browser sends the card's app id back.
+/// Empty, and no list on the card, where none is offered.
+QJsonObject encodeGpuChoice(const mw::native::Capabilities& caps,
+                            const mw::native::DisplayInfo& display, const QString& key)
+{
+    if (!NativeHostBackend::encodeGpuChoiceOffered()) return {};
+    const QJsonArray options = NativeCapabilitiesJson::encodeGpuOptions(caps, display.gpuId);
+    if (options.isEmpty()) return {};
+    const QJsonObject chosen = AppSettings().displayEncodeGpu(key);
+    const bool listed = !chosen.isEmpty() && options.contains(chosen);
+    return QJsonObject{
+        {QStringLiteral("selected"), listed ? QJsonValue(chosen) : QJsonValue()},
+        {QStringLiteral("options"), options},
+    };
+}
+
 /// The virtual display's card. @p on is the display while it is on, which
 /// says the GPU that draws it; off, the card names the GPU it will be drawn by
 /// when one is set — and, where the settings file is ours, offers the choice
@@ -436,6 +456,31 @@ bool NativeHostBackend::virtualDisplayGpuChoosable(const QString& gpu)
     for (const mw::native::GpuInfo& known : caps.gpus)
         if (QString::fromStdString(known.name) == gpu) return true;
     return false;
+}
+
+bool NativeHostBackend::encodeGpuChoiceOffered()
+{
+#ifdef Q_OS_WIN
+    return true;
+#else
+    return false;
+#endif
+}
+
+std::optional<QJsonArray> NativeHostBackend::encodeGpuOptionsFor(const QString& key)
+{
+    if (!encodeGpuChoiceOffered() || key.isEmpty()) return std::nullopt;
+    const mw::native::Capabilities caps = probeEngine();
+    if (!caps.available) return std::nullopt;
+    const QStringList keys = displayKeys(caps);
+    for (size_t i = 0; i < caps.displays.size(); ++i) {
+        const mw::native::DisplayInfo& display = caps.displays[i];
+        if (keys.at(static_cast<int>(i)).compare(key, Qt::CaseInsensitive) != 0) continue;
+        if (display.key == mw::native::kGamescopeAppDisplayKey || VirtualDisplay::isOurs(display))
+            return std::nullopt;
+        return NativeCapabilitiesJson::encodeGpuOptions(caps, display.gpuId);
+    }
+    return std::nullopt;
 }
 
 bool NativeHostBackend::gamescopeAppFor(int appId, QString* name, QString* command)
@@ -834,6 +879,7 @@ void NativeHostBackend::getAppList(const QString& seatId, BackendAppListCallback
                      });
 
     const QList<int> ids = displayAppIds(caps);
+    const QStringList keys = displayKeys(caps);
     QVector<NvApp> apps;
     apps.reserve(caps.displays.size() + 1);
     QVector<NvApp> physical; // the displays' own cards, not ours nor an app's
@@ -854,7 +900,8 @@ void NativeHostBackend::getAppList(const QString& seatId, BackendAppListCallback
             const mw::native::GpuInfo* gpu = caps.gpuFor(display);
             return gpu && gpu->supports10Bit;
         }();
-        const int appId = ids.value(static_cast<int>(entry - caps.displays.data()));
+        const int rank = static_cast<int>(entry - caps.displays.data());
+        const int appId = ids.value(rank);
         // A key the settings could not number (or not keep): no card rather
         // than one that opens another screen.
         if (appId <= 0) continue;
@@ -874,6 +921,9 @@ void NativeHostBackend::getAppList(const QString& seatId, BackendAppListCallback
         };
         // And, on a PC with several GPUs, the one that draws this display.
         addGpu(device, NativeCapabilitiesJson::displayGpu(caps, display.gpuId));
+        // And the one that encodes it, the owner's to choose (Windows).
+        const QJsonObject gpuChoice = encodeGpuChoice(caps, display, keys.value(rank));
+        if (!gpuChoice.isEmpty()) device[QStringLiteral("gpuChoice")] = gpuChoice;
         app.setDevice(device);
         apps.append(app);
         physical.append(app);

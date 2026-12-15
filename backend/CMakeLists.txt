@@ -386,6 +386,7 @@ add_executable(mw-server
     src/server/SeatClaims.cpp
     src/server/routes/AuthRoutes.cpp
     src/server/routes/AuthStatusRoute.cpp
+    src/server/routes/DisplayGpuRoute.cpp
     src/server/routes/HostKeyRoute.cpp
     src/server/routes/LaunchGate.cpp
     src/server/routes/PinProofRoutes.cpp

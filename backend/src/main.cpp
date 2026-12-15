@@ -136,6 +136,7 @@
 #include "server/routes/JoinRoutes.h"
 #include "server/routes/HostRoutes.h"
 #include "server/routes/HostAppRoutes.h"
+#include "server/routes/DisplayGpuRoute.h"
 #include "server/routes/ShareRoutes.h"
 #include "server/routes/LaunchGate.h"
 #include "server/routes/SystemRoutes.h"
@@ -6404,6 +6405,16 @@ int main(int argc, char* argv[])
             // The admin's picture chain for a native Windows session.
             s->setNativeVideoPipeline(appSettings.nativeVideoPipeline());
             s->setCpuAfterCrash(cpuAfterCrash);
+            // The GPU the owner chose on the display's card, as the worker path.
+            if (host->backendType == NativeHostBackend::typeName() &&
+                NativeHostBackend::isDisplayCard(appId)) {
+                QString why;
+                QJsonObject chosen;
+                addEncodeGpu(chosen, appSettings, NativeHostBackend::displayKeyForApp(appId, &why),
+                             NativeHostBackend::encodeGpuChoiceOffered());
+                s->setEncodeGpu(chosen.value("encodeGpuName").toString(),
+                                chosen.value("encodeGpuNumber").toInt(1));
+            }
             // The bench's knobs, when someone added them to the settings file.
             s->setNativeTuning(nativeTuningSpec);
             s->setRtpVideo(rtpVideoSpec);
@@ -6625,6 +6636,11 @@ int main(int argc, char* argv[])
             cfg["nativeVideoPipeline"] = appSettings.nativeVideoPipeline();
             // Back after a crash: this one stream on the CPU (Linux).
             cfg["cpuAfterCrash"] = cpuAfterCrash;
+            // The GPU the owner chose on the display's card to encode it, from
+            // this settings file alone (Windows; absent = Auto).
+            addEncodeGpu(cfg, appSettings, cfg.value("displayKey").toString(),
+                         host->backendType == NativeHostBackend::typeName() &&
+                             NativeHostBackend::encodeGpuChoiceOffered());
             // The bench's knobs, read here: a SYSTEM worker's own AppData is
             // systemprofile's, where this settings file is not.
             cfg["nativeTuning"] = nativeTuningSpec;
