@@ -53,6 +53,7 @@ frontend/
 │   │   ├── GamepadRemapDialog.js / GamepadArt.js / DeviceArt.js  # Test & Remap: wizard, drawn pad, radio, flight stick, wheel
 │   │   ├── PairDialog.js / Toast.js / icons.js
 │   │   ├── TvSignInView.js / TvPairApproveDialog.js / qrSvg.js  # a TV on plain HTTP signs in by QR code (#42)
+│   │   ├── JoinedPeople.js  # the stream starter's People window: devices on the stream, Plain HTTP tag, Send away
 │   ├── net/                    # the tunnel's line and key; appLink.js / appIcon.js: #go= links, the page made a link's icon
 │   ├── models/                 # Host.js, App.js
 │   ├── util/                   # Mp4Muxer (NAL/avcC/hvcC/codec strings), Av1Utils (OBU parse),
