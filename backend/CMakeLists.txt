@@ -846,6 +846,9 @@ endif()
 if(MSVC)
     target_compile_options(mw-server PRIVATE $<$<CONFIG:Release>:/Zi>)
     target_link_options(mw-server PRIVATE $<$<CONFIG:Release>:/DEBUG /OPT:REF /OPT:ICF>)
+    # main.cpp wires every route into one object file: on arm64 it passes the
+    # default section limit of the COFF format, which /bigobj raises.
+    target_compile_options(mw-server PRIVATE /bigobj)
 endif()
 
 # ── AddressSanitizer (opt-in: -DMW_ASAN=ON) ────────────────────────────────
