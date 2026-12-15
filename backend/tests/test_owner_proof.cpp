@@ -198,10 +198,10 @@ void run_owner_proof_tests()
                             "0000000a626f6f74685f6a6f696e"
                             "0000000155"));
     // Sending a device away signs its seat too, last.
-    CHECK_EQ(QString::fromLatin1(OwnerProof::boothMessage(
-                                     QStringLiteral("H"), QByteArray("\x01\x02\x03", 3),
-                                     QStringLiteral("joined_send_away"), QStringLiteral("U"),
-                                     QStringLiteral("8"))
+    CHECK_EQ(QString::fromLatin1(OwnerProof::boothMessage(QStringLiteral("H"),
+                                                          QByteArray("\x01\x02\x03", 3),
+                                                          QStringLiteral("joined_send_away"),
+                                                          QStringLiteral("U"), QStringLiteral("8"))
                                      .toHex()),
              QStringLiteral("00000010"
                             "4d572d42494e442d76317c626f6f7468"
@@ -301,11 +301,11 @@ void run_owner_proof_tests()
             CHECK(proofs.checkBooth(s, b.spki, kHostId, QStringLiteral("joined_level"), host,
                                     signSeat(fresh(), eight), t0, eight) == R::Refused);
             CHECK(proofs.checkBooth(s, b.spki, kHostId, QStringLiteral("joined_level"), host,
-                                    signBooth(b, fresh(), QStringLiteral("joined_level"), host),
-                                    t0, eight) == R::Refused);
+                                    signBooth(b, fresh(), QStringLiteral("joined_level"), host), t0,
+                                    eight) == R::Refused);
             // Another browser's key.
-            CHECK(proofs.checkBooth(s, other.spki, kHostId, act, host, signSeat(fresh(), eight),
-                                    t0, eight) == R::Refused);
+            CHECK(proofs.checkBooth(s, other.spki, kHostId, act, host, signSeat(fresh(), eight), t0,
+                                    eight) == R::Refused);
         }
         // An action of the board's is no booth action, and the label keeps them
         // apart both ways: a board proof never opens a booth action, and the

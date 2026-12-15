@@ -393,8 +393,7 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
     router.post(QStringLiteral("/api/hosts/:id/joined/level"),
                 [&share, &proofs, &levels, deps](const HttpRequest& req) {
                     StreamOwnerCall call;
-                    if (auto refused =
-                            streamOwnerRefusal(req, deps, true, call, Where::BoothOnly))
+                    if (auto refused = streamOwnerRefusal(req, deps, true, call, Where::BoothOnly))
                         return *refused;
                     const QJsonObject body = QJsonDocument::fromJson(req.body).object();
                     if (auto refused = proofRefusal(proofs, deps, req, call.token, call.hostUuid,
@@ -441,35 +440,33 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
     // away: its seat ends at once, and neither its session nor its address
     // joins that stream again while it lasts. Only a seat of this owner's
     // stream on this host; any other answers the same 404.
-    router.post(QStringLiteral("/api/hosts/:id/joined/:slot/send-away"),
-                [&share, &proofs, &levels, deps](const HttpRequest& req) {
-                    StreamOwnerCall call;
-                    if (auto refused =
-                            streamOwnerRefusal(req, deps, true, call, Where::OutsideOnly))
-                        return *refused;
-                    const QJsonObject body = QJsonDocument::fromJson(req.body).object();
-                    const QString slotText = req.pathParams.value(QStringLiteral("slot"));
-                    // The proof is signed for this seat: one made for another
-                    // seat never holds here.
-                    if (auto refused =
-                            proofRefusal(proofs, deps, req, call.token, call.hostUuid, body,
-                                         QString::fromLatin1(OwnerProof::kSendAwayAction),
-                                         slotText))
-                        return *refused;
-                    const int slot = ownedSeat(share, slotText, call);
-                    if (slot < 0) return refusal(QStringLiteral("not_found"), 404);
-                    // Kept first: nothing can join again between the steps.
-                    if (!levels.sendAway(call.hostUuid, call.caller, share.holderOf(slot),
-                                         share.entryAddress(slot)))
-                        return refusal(QStringLiteral("not_found"), 404);
-                    if (deps.endSeat) {
-                        deps.endSeat(slot);
-                    } else {
-                        share.deactivate(slot, ShareManager::EndReason::OwnerToggle);
-                    }
-                    Logger::info(QStringLiteral("[Join] Slot %1 on host %2 sent away")
-                                     .arg(slot)
-                                     .arg(call.hostUuid));
-                    return levelsAnswer(share, levels, deps, call);
-                });
+    router.post(
+        QStringLiteral("/api/hosts/:id/joined/:slot/send-away"),
+        [&share, &proofs, &levels, deps](const HttpRequest& req) {
+            StreamOwnerCall call;
+            if (auto refused = streamOwnerRefusal(req, deps, true, call, Where::OutsideOnly))
+                return *refused;
+            const QJsonObject body = QJsonDocument::fromJson(req.body).object();
+            const QString slotText = req.pathParams.value(QStringLiteral("slot"));
+            // The proof is signed for this seat: one made for another
+            // seat never holds here.
+            if (auto refused =
+                    proofRefusal(proofs, deps, req, call.token, call.hostUuid, body,
+                                 QString::fromLatin1(OwnerProof::kSendAwayAction), slotText))
+                return *refused;
+            const int slot = ownedSeat(share, slotText, call);
+            if (slot < 0) return refusal(QStringLiteral("not_found"), 404);
+            // Kept first: nothing can join again between the steps.
+            if (!levels.sendAway(call.hostUuid, call.caller, share.holderOf(slot),
+                                 share.entryAddress(slot)))
+                return refusal(QStringLiteral("not_found"), 404);
+            if (deps.endSeat) {
+                deps.endSeat(slot);
+            } else {
+                share.deactivate(slot, ShareManager::EndReason::OwnerToggle);
+            }
+            Logger::info(
+                QStringLiteral("[Join] Slot %1 on host %2 sent away").arg(slot).arg(call.hostUuid));
+            return levelsAnswer(share, levels, deps, call);
+        });
 }

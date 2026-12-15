@@ -711,12 +711,11 @@ void testWhereTheLevelRoutesAnswer()
                  QStringLiteral("GET"));
     CHECK_EQ(here.statusCode, 404);
     CHECK(errorOf(here) == QStringLiteral("not_found"));
-    const HttpResponse hereAway =
-        b.s.post(kSeatsPath + QStringLiteral("/8/send-away"),
-                 QJsonObject{{QStringLiteral("owner_proof"),
-                              b.s.proof(b.owner, b.ownerToken, QStringLiteral("joined_send_away"),
-                                        kHost)}},
-                 b.ownerToken, QStringLiteral("127.0.0.1"), true, true);
+    const HttpResponse hereAway = b.s.post(
+        kSeatsPath + QStringLiteral("/8/send-away"),
+        QJsonObject{{QStringLiteral("owner_proof"),
+                     b.s.proof(b.owner, b.ownerToken, QStringLiteral("joined_send_away"), kHost)}},
+        b.ownerToken, QStringLiteral("127.0.0.1"), true, true);
     CHECK_EQ(hereAway.statusCode, 404);
     b.s.stream.owner = StreamOwner::of(false, b.ownerToken);
 
@@ -963,9 +962,9 @@ void testOneSeatsLevel()
     CHECK(errorOf(answers.first()) == QStringLiteral("not_found"));
     // And a send-away in a booth, and the next ones' level outside one, give
     // that same answer too.
-    const HttpResponse inBooth = b.s.post(
-        kSeatsPath + QStringLiteral("/") + QString::number(slot) + QStringLiteral("/send-away"),
-        QJsonObject(), b.ownerToken);
+    const HttpResponse inBooth = b.s.post(kSeatsPath + QStringLiteral("/") + QString::number(slot) +
+                                              QStringLiteral("/send-away"),
+                                          QJsonObject(), b.ownerToken);
     CHECK(inBooth.body == answers.first().body);
     CHECK(inBooth.headers == answers.first().headers);
     CHECK(b.s.share->isBooth(slot));
@@ -1488,9 +1487,8 @@ void testADeviceSentAway()
 
     // Not again: its session, from anywhere, before the PIN and its count.
     for (int i = 0; i < 6; ++i) {
-        const HttpResponse back =
-            o.s.join(o.sam, QStringLiteral("sam"), QStringLiteral("0000"),
-                     QStringLiteral("192.0.2.%1").arg(60 + i));
+        const HttpResponse back = o.s.join(o.sam, QStringLiteral("sam"), QStringLiteral("0000"),
+                                           QStringLiteral("192.0.2.%1").arg(60 + i));
         CHECK_EQ(back.statusCode, 403);
         CHECK(errorOf(back) == QStringLiteral("sent_away"));
     }

@@ -389,8 +389,7 @@ void ShareManager::markEntry(int slot, const QString& level, const QString& addr
 QString ShareManager::entryLevel(int slot)
 {
     Slot* s = slotFor(slot);
-    return s && s->activation.live() && s->activation.booth ? s->activation.entryLevel
-                                                            : QString();
+    return s && s->activation.live() && s->activation.booth ? s->activation.entryLevel : QString();
 }
 
 QString ShareManager::entryAddress(int slot)
