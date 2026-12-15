@@ -48,7 +48,7 @@ void run_owner_account_tests()
     CHECK(!same(QString(), me));
     CHECK(!same(QString(), QString()));
     // A name is not a SID, and neither is a SID with something after it
-    CHECK(!same(QStringLiteral("bruno"), QStringLiteral("bruno")));
+    CHECK(!same(QStringLiteral("orvane"), QStringLiteral("orvane")));
     CHECK(!same(me + QStringLiteral(" x"), me + QStringLiteral(" x")));
     CHECK(!same(me, me + QStringLiteral("-1")));
 
@@ -65,7 +65,7 @@ void run_owner_account_tests()
     // recorded, or an account that cannot be read.
     CHECK(startAs(false, system, me) == StartAs::OtherAccount);
     CHECK(startAs(false, QString(), me) == StartAs::OtherAccount);
-    CHECK(startAs(false, QStringLiteral("bruno"), me) == StartAs::OtherAccount);
+    CHECK(startAs(false, QStringLiteral("orvane"), me) == StartAs::OtherAccount);
     CHECK(startAs(false, me, QString()) == StartAs::OtherAccount);
     // The exit codes the installer reads.
     CHECK_EQ(static_cast<int>(StartAs::Yes), 0);
@@ -92,7 +92,7 @@ void run_owner_account_tests()
     CHECK(setupAccount(QStringLiteral("S-1-5-32-544")) == SetupAccount::Person);
     // What does not read is never a person: no SID, a name, a broken SID.
     for (const QString& bad :
-         {QString(), QStringLiteral("SYSTEM"), QStringLiteral("DUALRTX$"), QStringLiteral("S-1-5-"),
+         {QString(), QStringLiteral("SYSTEM"), QStringLiteral("TOWERX9$"), QStringLiteral("S-1-5-"),
           QStringLiteral("S-1-5-18x"), QStringLiteral("not a sid")})
         CHECK(setupAccount(bad) == SetupAccount::Unknown);
     // The exit codes the installer reads: 0 is a person's alone, and 18 the
@@ -130,7 +130,7 @@ void run_owner_account_tests()
     CHECK(recorded(store) == system);
     CHECK(!isOwner(store, token));
     // A record that is no SID names nobody
-    CHECK(write(L"bruno"));
+    CHECK(write(L"orvane"));
     CHECK(!isOwner(store, token));
     CHECK(write(L""));
     CHECK(!isOwner(store, token));

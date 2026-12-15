@@ -311,7 +311,7 @@ void run_viewer_notices_tests()
         StreamViewer tv = viewer("tv", "Living room TV");
         tv.lanHttp = true;
         tv.address = "192.168.1.50";
-        StreamViewer phone = viewer("phone", "Bruno");
+        StreamViewer phone = viewer("phone", "Orvane");
         phone.address = "192.168.1.177";
         // Notifications switched off: the phone is not told, the TV is.
         n.observe({tv, phone}, kT0.addSecs(10), false);
@@ -332,9 +332,9 @@ void run_viewer_notices_tests()
         CHECK_EQ(ViewerNotices::disconnectLabel(tv),
                  QStringLiteral("Disconnect Living room TV (plain HTTP)"));
         CHECK_EQ(ViewerNotices::whoOf(tv), QStringLiteral("Living room TV (192.168.1.50)"));
-        StreamViewer far = viewer("far", "Bruno");
+        StreamViewer far = viewer("far", "Orvane");
         far.address = "Internet";
-        CHECK_EQ(ViewerNotices::whoOf(far), QStringLiteral("Bruno (Internet)"));
+        CHECK_EQ(ViewerNotices::whoOf(far), QStringLiteral("Orvane (Internet)"));
         CHECK_EQ(ViewerNotices::whoOf(viewer("me", "Host machine", true)),
                  QStringLiteral("This computer"));
         // A name is the device's own: "&" is no shortcut, a control, a bidi
@@ -405,7 +405,7 @@ void run_viewer_notices_tests()
         StreamViewer old = viewer("old", "Browser at 192.168.1.52");
         old.lanHttp = true;
         old.address = "192.168.1.52";
-        StreamViewer phone = viewer("phone", "Bruno");
+        StreamViewer phone = viewer("phone", "Orvane");
         phone.address = "192.168.1.177";
         const QStringList lines = ViewerNotices::disconnectLabels({a, b, den, old, phone});
         CHECK_EQ(lines.size(), qsizetype(5));
@@ -415,7 +415,7 @@ void run_viewer_notices_tests()
                  QStringLiteral("Disconnect mitv-mosr4 (192.168.1.175, plain HTTP)"));
         CHECK_EQ(lines.value(2), QStringLiteral("Disconnect Den TV (plain HTTP)"));
         CHECK_EQ(lines.value(3), QStringLiteral("Disconnect 192.168.1.52 (plain HTTP)"));
-        CHECK_EQ(lines.value(4), QStringLiteral("Disconnect Bruno (192.168.1.177)"));
+        CHECK_EQ(lines.value(4), QStringLiteral("Disconnect Orvane (192.168.1.177)"));
         // Alone, a name needs no address.
         CHECK_EQ(ViewerNotices::disconnectLabels({a, phone}).value(0),
                  QStringLiteral("Disconnect MiTV-MOSR4 (plain HTTP)"));
@@ -424,7 +424,7 @@ void run_viewer_notices_tests()
     SECTION("ViewerNotices: the tray's tooltip, within Windows' 127 characters");
     {
         CHECK_EQ(ViewerNotices::tooltip("MoonlightWeb", {}), QStringLiteral("MoonlightWeb"));
-        StreamViewer phone = viewer("phone", "Bruno");
+        StreamViewer phone = viewer("phone", "Orvane");
         phone.address = "192.168.1.177";
         CHECK_EQ(ViewerNotices::tooltip("MoonlightWeb", {phone}),
                  QStringLiteral("MoonlightWeb\nStreaming (1)"));
@@ -481,14 +481,14 @@ void run_viewer_notices_tests()
 
         CHECK_EQ(StreamActivity::shownAddress("192.168.1.50"), QStringLiteral("192.168.1.50"));
         CHECK_EQ(StreamActivity::shownAddress("::ffff:10.0.0.7"), QStringLiteral("10.0.0.7"));
-        CHECK_EQ(StreamActivity::shownAddress("82.64.10.20"), QStringLiteral("Internet"));
+        CHECK_EQ(StreamActivity::shownAddress("203.0.113.80"), QStringLiteral("Internet"));
         CHECK_EQ(StreamActivity::shownAddress("2a01:e0a::1"), QStringLiteral("Internet"));
         CHECK_EQ(StreamActivity::shownAddress("100.64.0.9"), QStringLiteral("Internet"));
         CHECK(StreamActivity::shownAddress("").isEmpty());
 
         QList<StreamSlotFacts> live;
-        live.append({0, "tokenA", "Bruno", false, "s0", "82.64.10.20", false});
-        live.append({1, "tokenA", "Bruno", false, "s1", "82.64.10.20", false}); // its standby
+        live.append({0, "tokenA", "Orvane", false, "s0", "203.0.113.80", false});
+        live.append({1, "tokenA", "Orvane", false, "s1", "203.0.113.80", false}); // its standby
         live.append({5, "tokenTv", "Living room TV", false, "s5", "192.168.1.50", true});
         live.append({6, "", "", true, "s6", "127.0.0.1", false});
         const QList<StreamViewer> viewers = StreamActivity::viewersOf(live, 2, salt);
@@ -512,7 +512,7 @@ void run_viewer_notices_tests()
         CHECK_EQ(back.viewers[1].slot, 5);
         const QByteArray wire = QJsonDocument(a.toJson()).toJson();
         CHECK(!wire.contains("tokenTv"));
-        CHECK(!wire.contains("82.64.10.20"));
+        CHECK(!wire.contains("203.0.113.80"));
     }
 
     SECTION("StreamActivity: who may end a stream from the tray");

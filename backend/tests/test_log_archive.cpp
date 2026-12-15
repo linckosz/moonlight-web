@@ -415,16 +415,16 @@ void run_log_scrubber_tests()
     LogScrubber::Names names;
     // This PC: its LAN card, VirtualBox, Tailscale (v4 and v6) and a Hyper-V
     // switch; one host with its LAN address.
-    names.thisMachine = {{"DUALRTX"},
-                         {"192.168.1.66", "192.168.56.1", "100.116.41.43", "172.24.208.1",
-                          "fd7a:115c:a1e0::c036:292d"}};
-    names.hosts = {{{"DualRTX"}, {}},
-                   {{"Luka-MacBook-Pro"}, {}},
-                   {{"leos-macbook-pro2.home"}, {}},
+    names.thisMachine = {{"TOWERX9"},
+                         {"192.168.1.66", "192.168.56.1", "100.101.7.12", "172.24.208.1",
+                          "fd7a:115c:a1e0::ab12:3c4d"}};
+    names.hosts = {{{"TowerX9"}, {}},
+                   {{"Nilo-MacBook-Pro"}, {}},
+                   {{"zefs-macbook-pro2.home"}, {}},
                    {{"Wolf"}, {}},
-                   {{"UM790Pro"}, {"192.168.1.9"}}};
+                   {{"MiniBox7"}, {"192.168.1.9"}}};
     names.instance = "Salon";
-    names.user = "bruno";
+    names.user = "orvane";
     LogScrubber s(names);
 
     // Secrets: rikey and the client id through Qt's error string, which quotes
@@ -624,21 +624,21 @@ void run_log_scrubber_tests()
              QString(R"~(join body {"token":"(hidden)"})~"));
     CHECK_EQ(s.scrubLine("SSL certificate loaded from source: CN=8f3b2aa.moonlightweb.top"),
              QString("SSL certificate loaded from source: CN=instance.moonlightweb.top"));
-    CHECK_EQ(s.scrubLine("Untrusted Host 'dualrtx.tailbea5b3.ts.net' refused"),
+    CHECK_EQ(s.scrubLine("Untrusted Host 'towerx9.tailq7x2k9.ts.net' refused"),
              QString("Untrusted Host '{A}.tailnet.ts.net' refused"));
 
     // Machines: one capital letter each, by name and by address, {A} being
-    // this PC; letters given in order of appearance (UM790Pro's address came
+    // this PC; letters given in order of appearance (MiniBox7's address came
     // first, in the candidate line: {B}); generic words left alone.
-    CHECK_EQ(s.scrubLine("[NETWORK] DualRTX is online (192.168.1.12:47989)"),
+    CHECK_EQ(s.scrubLine("[NETWORK] TowerX9 is online (192.168.1.12:47989)"),
              QString("[NETWORK] {A} is online (192.168.x.{a3}:47989)"));
-    CHECK_EQ(s.scrubLine("[NETWORK] UM790Pro is online (192.168.1.9:47989)"),
+    CHECK_EQ(s.scrubLine("[NETWORK] MiniBox7 is online (192.168.1.9:47989)"),
              QString("[NETWORK] {B} is online (192.168.x.{B}:47989)"));
-    CHECK_EQ(s.scrubLine("Host updated: Luka-MacBook-Pro, then luka-macbook-pro again"),
+    CHECK_EQ(s.scrubLine("Host updated: Nilo-MacBook-Pro, then nilo-macbook-pro again"),
              QString("Host updated: {C}, then {C} again"));
-    CHECK_EQ(s.scrubLine("mDNS host discovered: leos-macbook-pro2.local."),
+    CHECK_EQ(s.scrubLine("mDNS host discovered: zefs-macbook-pro2.local."),
              QString("mDNS host discovered: {D}.local."));
-    CHECK_EQ(s.scrubLine("[WolfApi] Wolf answered; UM790Pro did not"),
+    CHECK_EQ(s.scrubLine("[WolfApi] Wolf answered; MiniBox7 did not"),
              QString("[WolfApi] Wolf answered; {B} did not"));
     // A machine the host list does not know, by its LAN name, is a machine
     // too; Chrome's random mDNS names stay.
@@ -650,21 +650,21 @@ void run_log_scrubber_tests()
     // {A2}; an address of no known machine is a small letter and a number.
     CHECK_EQ(
         s.scrubLine(
-            R"~([InternetAccess] Local LAN IP: "192.168.1.66" — all reachable: QList("192.168.1.66", "100.116.41.43", "192.168.56.1", "172.24.208.1", "172.29.128.1"))~"),
+            R"~([InternetAccess] Local LAN IP: "192.168.1.66" — all reachable: QList("192.168.1.66", "100.101.7.12", "192.168.56.1", "172.24.208.1", "172.29.128.1"))~"),
         QString(
             R"~([InternetAccess] Local LAN IP: "192.168.x.{A}" — all reachable: QList("192.168.x.{A}", "100.x.x.{A}", "192.168.x.{A2}", "172.24.x.{A}", "172.29.x.{c1}"))~"));
     CHECK_EQ(
         s.scrubLine(
-            R"~(Selected candidate pair: local "host fd7a:115c:a1e0::c036:292d:48550/UDP" -> remote "prflx 192.168.1.20:50000/UDP")~"),
+            R"~(Selected candidate pair: local "host fd7a:115c:a1e0::ab12:3c4d:48550/UDP" -> remote "prflx 192.168.1.20:50000/UDP")~"),
         QString(
             R"~(Selected candidate pair: local "host fd::{A}:48550/UDP" -> remote "prflx 192.168.x.{a2}:50000/UDP")~"));
     CHECK_EQ(s.scrubLine("[Settings] instance name: Salon"),
              QString("[Settings] instance name: instance-name"));
-    CHECK_EQ(s.scrubLine("[CERT] Found private key: file=C:/Users/bruno/AppData/cert/key.pem"),
+    CHECK_EQ(s.scrubLine("[CERT] Found private key: file=C:/Users/orvane/AppData/cert/key.pem"),
              QString("[CERT] Found private key: file=C:/Users/user/AppData/cert/key.pem"));
-    CHECK_EQ(s.scrubLine(R"~(dir "C:\\Users\\Mimi\\AppData" and /home/minis/x and /Users/leo/y)~"),
+    CHECK_EQ(s.scrubLine(R"~(dir "C:\\Users\\Pibu\\AppData" and /home/quarn/x and /Users/quix/y)~"),
              QString(R"~(dir "C:\\Users\\user\\AppData" and /home/user/x and /Users/user/y)~"));
-    CHECK_EQ(s.scrubLine("Worker spawned in the console session as \"bruno (elevated)\""),
+    CHECK_EQ(s.scrubLine("Worker spawned in the console session as \"orvane (elevated)\""),
              QString("Worker spawned in the console session as \"user (elevated)\""));
 
     // Addresses: public ones by a number under a prefix no address has; LAN,
@@ -698,7 +698,7 @@ void run_log_scrubber_tests()
                  QString("192.168.x.{a1} -> 192.168.x.{a2}, then 192.168.x.{a1} again"));
         CHECK_EQ(lan.scrubLine("SSDP 192.168.1.255 on 192.168.1.0/24 via 239.255.255.250"),
                  QString("SSDP 192.168.x.{a255} on 192.168.x.{a0}/24 via 239.255.255.250"));
-        CHECK_EQ(lan.scrubLine("100.116.41.43 192.168.56.1 172.24.208.1 172.29.128.1"),
+        CHECK_EQ(lan.scrubLine("100.101.7.12 192.168.56.1 172.24.208.1 172.29.128.1"),
                  QString("100.x.x.{b1} 192.168.x.{c1} 172.24.x.{d1} 172.29.x.{e1}"));
         QString last;
         for (int i = 0; i < 21; ++i) // f to z
@@ -711,7 +711,7 @@ void run_log_scrubber_tests()
         LogScrubber pair;
         CHECK_EQ(
             pair.scrubLine(
-                R"~(Selected candidate pair: local "host fd7a:115c:a1e0::c036:292d:48550/UDP" -> remote "prflx fd7a:115c:a1e0::c036:292d:63433/UDP")~"),
+                R"~(Selected candidate pair: local "host fd7a:115c:a1e0::ab12:3c4d:48550/UDP" -> remote "prflx fd7a:115c:a1e0::ab12:3c4d:63433/UDP")~"),
             QString(
                 R"~(Selected candidate pair: local "host fd::{a1}:48550/UDP" -> remote "prflx fd::{a1}:63433/UDP")~"));
         CHECK_EQ(pair.scrubLine("srflx 3fff:abc:abc:de0:aaaa:bbbb:1:2:5000/UDP at 10:00:00.123"),
@@ -729,10 +729,10 @@ void run_log_scrubber_tests()
         QTemporaryDir tmp;
         const QByteArray log = "[Auth] PIN changed: 482913\n"
                                "[UPNP] External IP address: 88.12.34.56\n"
-                               "[NETWORK] UM790Pro is online (192.168.1.9:47989)\n";
+                               "[NETWORK] MiniBox7 is online (192.168.1.9:47989)\n";
         touch(tmp.path() + "/moonlightweb.log", log, QDateTime::currentDateTime());
         LogArchive archive;
-        CHECK(archive.start(tmp.path(), QString(), "Settings file: /home/bruno/s.json\n",
+        CHECK(archive.start(tmp.path(), QString(), "Settings file: /home/orvane/s.json\n",
                             "logs.zip", LogScrubber(names)));
         QElapsedTimer t;
         t.start();

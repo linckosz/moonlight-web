@@ -52,7 +52,7 @@ describe('i18n', () => {
         const lang = await init();
         expect(lang).toBe('fr');
         expect(getLanguage()).toBe('fr');
-        expect(t('hello', { name: 'Bruno' })).toBe('Bonjour Bruno');
+        expect(t('hello', { name: 'Orvane' })).toBe('Bonjour Orvane');
     });
 
     it('falls back to English then to the key for missing entries', async () => {

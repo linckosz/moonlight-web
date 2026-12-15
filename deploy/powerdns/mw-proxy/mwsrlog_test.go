@@ -108,7 +108,7 @@ func TestMwsrNothingAboutThePersonGoesAnywhere(t *testing.T) {
 	// Everything a forged client could try: extra fields and hostile values too.
 	body := `{"v":1,"ip":"198.51.100.9","lang":"fr-FR","userAgent":"Mozilla secret","referrer":"https://x.example",
 "timezone":"Europe/Paris","picture":"my holiday photo.png","page":"<script>","gpuVendor":"apple",
-"results":[{"k":"mwsr","name":"bruno"}]}`
+"results":[{"k":"mwsr","name":"orvane"}]}`
 	postMwsr(t, s, body)
 	line := readMwsrLog(t, s)
 	c := <-got
@@ -116,7 +116,7 @@ func TestMwsrNothingAboutThePersonGoesAnywhere(t *testing.T) {
 	for _, where := range []string{line, string(sent)} {
 		for _, bad := range []string{
 			"203.0.113.7", "198.51.100.9", "fr-FR", "secret", "x.example", "elsewhere",
-			"Europe", "holiday", "script", "bruno",
+			"Europe", "holiday", "script", "orvane",
 		} {
 			if strings.Contains(where, bad) {
 				t.Errorf("%q went through: %s", bad, where)

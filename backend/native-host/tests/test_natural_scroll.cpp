@@ -48,13 +48,13 @@ void run_natural_scroll_tests()
         // The stream worker's environment, as moonlightweb-launch builds it.
         const std::vector<std::string> env = gsettingsEnvironment(
             {"HOME=/nonexistent", "XDG_CONFIG_HOME=/nonexistent", "XDG_RUNTIME_DIR=/run/user/1000",
-             "MW_USER_HOME=/home/bruno", "XDG_CURRENT_DESKTOP=ubuntu:GNOME"});
+             "MW_USER_HOME=/home/orvane", "XDG_CURRENT_DESKTOP=ubuntu:GNOME"});
         auto has = [&](const char* e) {
             for (const std::string& s : env)
                 if (s == e) return true;
             return false;
         };
-        CHECK(has("HOME=/home/bruno"));
+        CHECK(has("HOME=/home/orvane"));
         CHECK(!has("HOME=/nonexistent"));
         CHECK(!has("XDG_CONFIG_HOME=/nonexistent"));
         CHECK(has("XDG_RUNTIME_DIR=/run/user/1000"));
@@ -64,10 +64,10 @@ void run_natural_scroll_tests()
     {
         // No launcher: the environment goes as it is, XDG_CONFIG_HOME included.
         const std::vector<std::string> env =
-            gsettingsEnvironment({"HOME=/home/bruno", "XDG_CONFIG_HOME=/home/bruno/.cfg"});
+            gsettingsEnvironment({"HOME=/home/orvane", "XDG_CONFIG_HOME=/home/orvane/.cfg"});
         CHECK(env.size() == 2);
-        CHECK(env[0] == "HOME=/home/bruno");
-        CHECK(env[1] == "XDG_CONFIG_HOME=/home/bruno/.cfg");
+        CHECK(env[0] == "HOME=/home/orvane");
+        CHECK(env[1] == "XDG_CONFIG_HOME=/home/orvane/.cfg");
     }
     // A home that is not an absolute path free of ".." is not taken.
     CHECK(gsettingsEnvironment({"HOME=/nonexistent", "MW_USER_HOME=home/x"})[0] ==

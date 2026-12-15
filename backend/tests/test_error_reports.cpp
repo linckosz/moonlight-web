@@ -128,41 +128,41 @@ void run_error_reports_tests()
     {
         Harness h([]() {
             LogScrubber::Names n;
-            n.thisMachine.names << QStringLiteral("DUALRTX");
+            n.thisMachine.names << QStringLiteral("TOWERX9");
             LogScrubber::Machine kid;
             kid.names << QStringLiteral("Kids-PC");
             kid.addresses << QStringLiteral("192.168.1.50");
             n.hosts << kid;
-            n.user = QStringLiteral("bruno");
+            n.user = QStringLiteral("orvane");
             n.apps << QStringLiteral("Cyberpunk 2077");
-            n.devices << QStringLiteral("iPhone de Bruno");
-            n.guests << QStringLiteral("Léo Martin");
-            n.cities << QStringLiteral("Clermont-Ferrand");
+            n.devices << QStringLiteral("iPhone de Orvane");
+            n.guests << QStringLiteral("Ysolde Okafor");
+            n.cities << QStringLiteral("Valmoreau");
             return n;
         });
         h.reports.tap(Logger::Error,
                       QStringLiteral("[Launch] Cyberpunk 2077 failed on Kids-PC (192.168.1.50) "
-                                     "from DUALRTX, C:\\Users\\bruno\\x, pin=1234"));
+                                     "from TOWERX9, C:\\Users\\orvane\\x, pin=1234"));
         QJsonObject page =
             pageBody(kNow, {{kNow - 2000, QStringLiteral("decoder error on Kids-PC")}});
         h.reports.addPage(QStringLiteral("owner"), QString::fromLatin1(kChromeUa), page);
         // What people are called, in a WARN line: the paired device, the guest.
         h.reports.tap(Logger::Warning,
-                      QStringLiteral("[Share] Léo Martin joined from iPhone de Bruno"));
-        h.reports.tap(Logger::Warning, QStringLiteral("[Auth] new session near Clermont-Ferrand"));
+                      QStringLiteral("[Share] Ysolde Okafor joined from iPhone de Orvane"));
+        h.reports.tap(Logger::Warning, QStringLiteral("[Auth] new session near Valmoreau"));
         CHECK(h.reports.flushForTests());
         const QByteArray all = QJsonDocument(h.sent.first()).toJson();
         const QString text = QString::fromUtf8(all);
-        CHECK(!text.contains(QStringLiteral("Léo")));
+        CHECK(!text.contains(QStringLiteral("Ysolde")));
         CHECK(!text.contains(QStringLiteral("iPhone")));
         CHECK(text.contains(QStringLiteral("[Share] guest joined from device")));
-        CHECK(!text.contains(QStringLiteral("Clermont")));
+        CHECK(!text.contains(QStringLiteral("Valmoreau")));
         CHECK(text.contains(QStringLiteral("[Auth] new session near city")));
         CHECK(!all.contains("Cyberpunk"));
         CHECK(!all.contains("Kids-PC"));
         CHECK(!all.contains("192.168.1.50"));
-        CHECK(!all.contains("DUALRTX"));
-        CHECK(!all.contains("bruno"));
+        CHECK(!all.contains("TOWERX9"));
+        CHECK(!all.contains("orvane"));
         CHECK(!all.contains("1234"));
         CHECK(all.contains("app failed on {B}"));
         // One scrubber for the whole report: the page names the same machine.

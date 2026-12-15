@@ -26,7 +26,7 @@ describe('AdminView: a TV on plain HTTP in Active Sessions', () => {
         const view = new AdminView(document.body, () => {});
         const html = view._buildSessionsTableHtml([
             { token: 'a', machine_name: 'Living room TV', ip: '192.168.1.50', lan_http: true },
-            { token: 'b', machine_name: 'Bruno', ip: '192.168.1.177' },
+            { token: 'b', machine_name: 'Orvane', ip: '192.168.1.177' },
         ]);
         document.body.innerHTML = html;
         const rows = document.querySelectorAll('tbody tr');

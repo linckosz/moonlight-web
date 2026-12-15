@@ -94,7 +94,7 @@ void run_launch_env_tests()
     SECTION("Launcher: the environment of a handed mode");
 
     // Kept by exact name or by prefix, with a value.
-    CHECK(mw_launch_env_kept("USER=bruno"));
+    CHECK(mw_launch_env_kept("USER=orvane"));
     CHECK(mw_launch_env_kept("WAYLAND_DISPLAY=wayland-0"));
     CHECK(mw_launch_env_kept("XAUTHORITY=/run/user/1000/gdm/Xauthority"));
     CHECK(mw_launch_env_kept("DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"));
