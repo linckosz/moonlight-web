@@ -365,7 +365,10 @@
         "gpuAuto": "Auto",
         "gpuChoiceAria": "GPU qui dessine {{name}}",
         "gpuChoiceHint": "Pris en compte au prochain allumage de l'écran virtuel",
-        "gpuSaveFailed": "Impossible de changer le GPU de l'écran virtuel."
+        "gpuSaveFailed": "Impossible de changer le GPU de l'écran virtuel.",
+        "encodeGpuAria": "GPU qui encode {{name}}",
+        "encodeGpuHint": "Pris en compte au prochain stream de cet écran",
+        "encodeGpuSaveFailed": "Impossible de changer le GPU qui encode cet écran."
     },
     "appLink": {
         "menuTouch": "Créer une app d’accueil",

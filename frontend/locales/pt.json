@@ -365,7 +365,10 @@
         "gpuAuto": "Auto",
         "gpuChoiceAria": "GPU que renderiza {{name}}",
         "gpuChoiceHint": "Usada a partir da próxima inicialização da tela virtual",
-        "gpuSaveFailed": "Não foi possível mudar a GPU da tela virtual."
+        "gpuSaveFailed": "Não foi possível mudar a GPU da tela virtual.",
+        "encodeGpuAria": "GPU que codifica {{name}}",
+        "encodeGpuHint": "Usada a partir da próxima transmissão desta tela",
+        "encodeGpuSaveFailed": "Não foi possível mudar a GPU que codifica esta tela."
     },
     "appLink": {
         "menuTouch": "Criar app na tela inicial",

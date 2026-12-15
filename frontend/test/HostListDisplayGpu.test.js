@@ -7,7 +7,9 @@
  * the line names the GPU, numbered between namesakes, and only where the host
  * sent one; on the virtual display's card its administrator picks the GPU in
  * a list, "Auto" first, which neither launches the stream nor stays on a
- * choice the server refused; anyone else sees the line only.
+ * choice the server refused; anyone else sees the line only. On a
+ * physical display's card (Windows) the list picks the GPU that encodes
+ * it, sent back as { name, number } with the card's app id.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
@@ -16,6 +18,7 @@ vi.mock('../js/api/BackendClient.js', () => ({
         adminLocked: false,
         getAppList: vi.fn(),
         setVirtualDisplayGpu: vi.fn(),
+        setDisplayEncodeGpu: vi.fn(),
     },
 }));
 vi.mock('../js/i18n/i18n.js', () => ({
@@ -53,6 +56,14 @@ const virtualDisplay = (extra = {}) => ({
         ...extra,
     },
 });
+
+const encoders = [
+    { name: RTX, number: 1 },
+    { name: RTX, number: 2 },
+    { name: AMD, number: 1 },
+];
+const physical = (selected = null) =>
+    display({ gpu: RTX, gpuNumber: 1, gpuChoice: { selected, options: encoders } });
 
 describe('the GPU under a native display card', () => {
     let view;
@@ -172,6 +183,100 @@ apps.gpuChoiceHint`);
         select.dispatchEvent(new Event('change', { bubbles: true }));
         await vi.waitFor(() => expect(Toast.error).toHaveBeenCalledWith('apps.gpuSaveFailed'));
         expect(select.value).toBe('');
+        expect(select.disabled).toBe(false);
+        expect(BackendClient.getAppList).not.toHaveBeenCalled();
+    });
+
+    it('offers its administrator the GPUs that encode a display, Auto first', () => {
+        view.canAdminister = true;
+        const select = paint([physical()]).querySelector('.app-card-gpu-select--encode');
+        expect([...select.options].map((o) => o.value)).toEqual([
+            '',
+            `1:${RTX}`,
+            `2:${RTX}`,
+            `1:${AMD}`,
+        ]);
+        expect(select.value).toBe('');
+        // Auto is the display's own GPU; namesakes carry their number.
+        expect([...select.options].map((o) => o.textContent)).toEqual([
+            'apps.gpuAuto · RTX 5060 Ti · n° 1',
+            'RTX 5060 Ti · n° 1',
+            'RTX 5060 Ti · n° 2',
+            'Radeon Graphics',
+        ]);
+        expect(select.getAttribute('aria-label')).toBe('apps.encodeGpuAria');
+        expect(select.closest('label').title).toBe(`${RTX} · n° 1
+apps.encodeGpuHint`);
+    });
+
+    it('shows the saved GPU, and Auto for one the host no longer offers', () => {
+        view.canAdminister = true;
+        let select = paint([physical({ name: RTX, number: 2 })]).querySelector('select');
+        expect(select.value).toBe(`2:${RTX}`);
+        expect(select.closest('label').title).toBe(`${RTX} · n° 2
+apps.encodeGpuHint`);
+        select = paint([physical({ name: RTX, number: 3 })]).querySelector('select');
+        expect(select.value).toBe('');
+    });
+
+    it('shows anyone else, and a booth, the line only on a display', () => {
+        expect(paint([physical()]).querySelector('select')).toBe(null);
+        view.canAdminister = true;
+        BackendClient.adminLocked = true;
+        expect(paint([physical()]).querySelector('select')).toBe(null);
+    });
+
+    it('never stands a list of anything else for the virtual display', () => {
+        view.canAdminister = true;
+        const odd = display({ gpu: RTX, gpuChoice: { selected: null, options: [{ name: RTX }] } });
+        const cont = paint([odd]);
+        expect(cont.querySelector('select')).toBe(null);
+        expect(cont.querySelector('.app-card-gpu').textContent).toBe('RTX 5060 Ti');
+    });
+
+    it('never starts the stream from the encoding list', () => {
+        view.canAdminister = true;
+        view.onLaunchApp = vi.fn();
+        const select = paint([physical()]).querySelector('select');
+        select.click();
+        select.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        expect(view.onLaunchApp).not.toHaveBeenCalled();
+    });
+
+    it("saves the encoding GPU with the card's id, then asks for the card again", async () => {
+        view.canAdminister = true;
+        BackendClient.setDisplayEncodeGpu.mockResolvedValue({ appId: 1, gpu: encoders[1] });
+        BackendClient.getAppList.mockReturnValue(new Promise(() => {}));
+        const select = paint([physical()]).querySelector('select');
+        select.value = `2:${RTX}`;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        expect(BackendClient.setDisplayEncodeGpu).toHaveBeenCalledWith(UUID, 1, {
+            name: RTX,
+            number: 2,
+        });
+        expect(BackendClient.setVirtualDisplayGpu).not.toHaveBeenCalled();
+        await vi.waitFor(() => expect(BackendClient.getAppList).toHaveBeenCalledWith(UUID));
+    });
+
+    it('sends null to give the display back to Auto', () => {
+        view.canAdminister = true;
+        BackendClient.setDisplayEncodeGpu.mockReturnValue(new Promise(() => {}));
+        const select = paint([physical({ name: AMD, number: 1 })]).querySelector('select');
+        select.value = '';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        expect(BackendClient.setDisplayEncodeGpu).toHaveBeenCalledWith(UUID, 1, null);
+    });
+
+    it('goes back to the encoding GPU it showed when the server refuses', async () => {
+        view.canAdminister = true;
+        BackendClient.setDisplayEncodeGpu.mockRejectedValue(new Error('409'));
+        const select = paint([physical({ name: AMD, number: 1 })]).querySelector('select');
+        select.value = `1:${RTX}`;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        await vi.waitFor(() =>
+            expect(Toast.error).toHaveBeenCalledWith('apps.encodeGpuSaveFailed'),
+        );
+        expect(select.value).toBe(`1:${AMD}`);
         expect(select.disabled).toBe(false);
         expect(BackendClient.getAppList).not.toHaveBeenCalled();
     });

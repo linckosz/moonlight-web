@@ -365,7 +365,10 @@
         "gpuAuto": "Otomatik",
         "gpuChoiceAria": "{{name}} uygulamasını çizen GPU",
         "gpuChoiceHint": "Sanal ekranın bir sonraki başlatılmasından itibaren kullanılır",
-        "gpuSaveFailed": "Sanal ekranın GPU'su değiştirilemedi."
+        "gpuSaveFailed": "Sanal ekranın GPU'su değiştirilemedi.",
+        "encodeGpuAria": "{{name}} ekranını kodlayan GPU",
+        "encodeGpuHint": "Bu ekranın bir sonraki yayınından itibaren kullanılır",
+        "encodeGpuSaveFailed": "Bu ekranı kodlayan GPU değiştirilemedi."
     },
     "appLink": {
         "menuTouch": "Ana ekran uygulaması oluştur",

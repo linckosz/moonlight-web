@@ -365,7 +365,10 @@
         "gpuAuto": "自動",
         "gpuChoiceAria": "{{name}} を描画する GPU",
         "gpuChoiceHint": "仮想ディスプレイの次回起動時から使用されます",
-        "gpuSaveFailed": "仮想ディスプレイの GPU を変更できませんでした。"
+        "gpuSaveFailed": "仮想ディスプレイの GPU を変更できませんでした。",
+        "encodeGpuAria": "{{name}} をエンコードする GPU",
+        "encodeGpuHint": "このディスプレイの次回のストリームから使用されます",
+        "encodeGpuSaveFailed": "このディスプレイをエンコードする GPU を変更できませんでした。"
     },
     "appLink": {
         "menuTouch": "ホーム画面にアプリを作成",

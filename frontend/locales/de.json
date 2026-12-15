@@ -365,7 +365,10 @@
         "gpuAuto": "Auto",
         "gpuChoiceAria": "GPU, die {{name}} zeichnet",
         "gpuChoiceHint": "Wird ab dem nächsten Start des virtuellen Bildschirms verwendet",
-        "gpuSaveFailed": "Die GPU des virtuellen Bildschirms konnte nicht geändert werden."
+        "gpuSaveFailed": "Die GPU des virtuellen Bildschirms konnte nicht geändert werden.",
+        "encodeGpuAria": "GPU, die {{name}} codiert",
+        "encodeGpuHint": "Wird ab dem nächsten Stream dieses Bildschirms verwendet",
+        "encodeGpuSaveFailed": "Die GPU, die diesen Bildschirm codiert, konnte nicht geändert werden."
     },
     "appLink": {
         "menuTouch": "Home-App erstellen",

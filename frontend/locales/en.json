@@ -365,7 +365,10 @@
         "gpuAuto": "Auto",
         "gpuChoiceAria": "GPU that draws {{name}}",
         "gpuChoiceHint": "Used from the virtual display's next start",
-        "gpuSaveFailed": "Could not change the virtual display's GPU."
+        "gpuSaveFailed": "Could not change the virtual display's GPU.",
+        "encodeGpuAria": "GPU that encodes {{name}}",
+        "encodeGpuHint": "Used from this display's next stream",
+        "encodeGpuSaveFailed": "Could not change the GPU that encodes this display."
     },
     "appLink": {
         "menuTouch": "Create home app",

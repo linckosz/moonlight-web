@@ -433,6 +433,12 @@ export class BackendClient {
     static async setVirtualDisplayGpu(uuid, gpu) {
         return this.post(`/api/hosts/${encodeURIComponent(uuid)}/virtual-display-gpu`, { gpu });
     }
+    /** The GPU that encodes the physical display of card @p appId from its
+     *  next stream, `{ name, number }` as the card offers it; null is Auto,
+     *  the display's own GPU. Admin only, Windows only. */
+    static async setDisplayEncodeGpu(uuid, appId, gpu) {
+        return this.post(`/api/hosts/${encodeURIComponent(uuid)}/display-gpu`, { appId, gpu });
+    }
     static async startPairing(hostId) {
         return this.post(`/api/hosts/${hostId}/pair/start`);
     }

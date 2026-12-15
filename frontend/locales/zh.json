@@ -365,7 +365,10 @@
         "gpuAuto": "自动",
         "gpuChoiceAria": "绘制 {{name}} 的 GPU",
         "gpuChoiceHint": "虚拟显示器下次启动时生效",
-        "gpuSaveFailed": "无法更改虚拟显示器的 GPU。"
+        "gpuSaveFailed": "无法更改虚拟显示器的 GPU。",
+        "encodeGpuAria": "编码 {{name}} 的 GPU",
+        "encodeGpuHint": "此显示器下次串流时生效",
+        "encodeGpuSaveFailed": "无法更改编码此显示器的 GPU。"
     },
     "appLink": {
         "menuTouch": "创建主屏幕应用",
