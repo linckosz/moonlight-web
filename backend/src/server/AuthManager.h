@@ -326,6 +326,9 @@ public:
     /// empty when there is none or the session is not valid. For an audit
     /// line; never a credential.
     QString sessionMachineName(const QString& token) const;
+    /// The same for a TV's live session (liveLanHttpAddress): the name it was
+    /// let in under, or the one given it in the devices' list.
+    QString lanHttpMachineName(const QString& token) const;
 
     // ── TVs on plain HTTP (issue #42) ──────────────────────────────────────
     /// A TV's session, once an administrator approved the code it showed
@@ -350,6 +353,9 @@ public:
     /// The address a TV's session is bound to, live or not; empty when the
     /// token is no TV's. Tells "another address" from "ran out" (LanHttp::Key).
     QString lanHttpBoundIp(const QString& token) const;
+    /// The address the TV whose session id is @p id is bound to, while that
+    /// session holds as lanHttpSessionId() would say; empty otherwise.
+    QString liveLanHttpAddress(const QString& id) const;
 
     /// Days without a visit after which a TV on plain HTTP is signed out (D3).
     static constexpr qint64 LAN_HTTP_SESSION_TTL_SECS = 30LL * 24 * 3600;
@@ -385,6 +391,11 @@ public:
         Refused
     };
     ShortApproval shortApprovalState(const QString& token) const;
+    /// Why shortApprovalState() refuses the valid session @p token, as a fixed
+    /// code the page words: "setting_off", "temporary", "no_key", "held",
+    /// "origin". Empty when it does not refuse, or for a session that is not
+    /// valid (never told why).
+    QString shortApprovalRefusal(const QString& token) const;
     /// Whether the administrator lets paired devices let TVs in for a short
     /// while (lan_http_short_approval; off without settings), and for how
     /// many hours (lan_http_short_hours, at most SHORT_TV_MAX_HOURS).
@@ -972,6 +983,10 @@ private:
     /// saves, then announces (announceEnded), so that the file holds the
     /// revocation before any listener acts on it (security review, 20/11).
     void takeSession(const QString& id, QList<EndedSession>& out);
+    /// Ends the TVs let in for a short while by the sessions other than @p id
+    /// that hold the pairing key @p key (the same browser, paired again);
+    /// how many went.
+    int endTvsOfEarlierSessions(const QString& id, const QByteArray& key);
     /// Tells of the sessions @p ended, once each, in order: sessionDestroyed,
     /// the log lines, and streamingSessionRevoked, which ends their streams.
     void announceEnded(const QList<EndedSession>& ended, EndReason reason);

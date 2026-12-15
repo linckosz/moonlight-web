@@ -2253,7 +2253,17 @@ void HttpServer::serveLanHttp(HttpRequest req, ResponseCallback respond)
     // mw_session or a mw_player a client sent in clear. And it is never this
     // machine, never its owner's browser, never an administrator.
     req.headers.remove("cookie");
-    if (!gate.cookieHeader.isEmpty()) req.headers["cookie"] = gate.cookieHeader;
+    // The seat this TV holds on somebody else's stream, if it holds one: its
+    // player cookie, which the server keeps for it, on the player routes only
+    // (LanSeats). The key was proved above; nothing the TV sent is kept.
+    QString cookieHeader = gate.cookieHeader;
+    if (m_LanHttpSeatCookie && m_AuthManager && LanHttp::seatRoute(req.path)) {
+        const QString sessionId = m_AuthManager->lanHttpSessionId(token, req.clientAddress);
+        if (!sessionId.isEmpty())
+            cookieHeader =
+                LanHttp::withSeatCookie(cookieHeader, req.path, m_LanHttpSeatCookie(sessionId));
+    }
+    if (!cookieHeader.isEmpty()) req.headers["cookie"] = cookieHeader;
     req.isLocal = false;
     req.isHostMachine = false;
     req.isThisMachine = false;
@@ -2262,9 +2272,11 @@ void HttpServer::serveLanHttp(HttpRequest req, ResponseCallback respond)
     req.tunnelKey.clear();
     req.adminLocked = m_AdminLocked;
     req.boothShare = false;
-    // A join is proved with a browser's pairing key, which a device on plain
-    // HTTP has none of: it starts and stops its own stream, and joins nobody's.
-    req.multiSession = false;
+    // Several devices on one stream, as on HTTPS: the multi-session gate
+    // decides its starts and its stops, and it may join a stream somebody
+    // else is watching. Its session stands for the key proof it cannot make
+    // (JoinRoutes).
+    req.multiSession = m_MultiSession;
 
     if (m_AdminLocked && RequestGuard::lockedByNoAdmin(req.method, req.path, false)) {
         QJsonObject obj;
@@ -2281,8 +2293,19 @@ void HttpServer::serveLanHttp(HttpRequest req, ResponseCallback respond)
     m_Router->dispatchAsync(req, [respond](const HttpResponse& resp) {
         HttpResponse out = resp;
         if (!out.headers.contains("Cache-Control")) out.headers["Cache-Control"] = "no-store";
+        // A seat's player cookie stays with the server: a TV is never given
+        // one, whichever route made it.
+        if (LanHttp::setsSeatCookie(out.headers.value("Set-Cookie")))
+            out.headers.remove("Set-Cookie");
         respond(out);
     });
+}
+
+bool HttpServer::lanHttpListed(const QString& address)
+{
+    if (!m_LanHttpClients) return false;
+    refreshLanHttpView();
+    return LanHttp::admits(address, m_LanHttpUsable, m_OwnAddresses);
 }
 
 void HttpServer::upgradeLanHttp(QTcpSocket* clientSocket, const QByteArray& requestData,

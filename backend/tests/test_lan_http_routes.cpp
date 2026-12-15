@@ -459,6 +459,10 @@ void run_lan_http_routes_tests()
         CHECK_EQ(p.value("host_id").toString(), s.hostId());
         const qint64 endsIn = p.value("ends_in").toInteger();
         CHECK(endsIn > 8 * 3600 - 60 && endsIn <= 8 * 3600);
+        // The end itself, as the server will end it (k1).
+        const qint64 endsAt = p.value("ends_at").toInteger();
+        CHECK_EQ(endsAt, s.auth->shortApprovalEndsAt(s.auth->sessionIdForToken(phone)));
+        CHECK(endsAt - QDateTime::currentSecsSinceEpoch() <= 8 * 3600);
         CHECK(!page.body.contains(code.toLatin1()));
 
         CHECK_EQ(s.send(s.signedYes(id, code, phone, key)).statusCode, 200);
@@ -640,58 +644,67 @@ void run_lan_http_routes_tests()
         const QJsonObject a = s.ask();
         const QString id = a.value("request").toString();
         const QString path = "/api/lan-http/approve/" + id;
-        // Each is told the one sentence, never why, and is not counted.
-        const auto turnedAway = [&](const HttpRequest& req) {
+        // Each is told the one answer, with why its own session may not as a
+        // fixed code (k2), never anything of the request, and is not counted.
+        const auto turnedAway = [&](const HttpRequest& req, const QString& reason) {
             const HttpResponse r = s.send(req);
             CHECK_EQ(r.statusCode, 403);
             CHECK_EQ(errorOf(r), QStringLiteral("not_allowed_short"));
+            const QJsonObject o = bodyOf(r);
+            CHECK_EQ(o.value("reason").toString(), reason);
+            CHECK(o.size() == (reason.isEmpty() ? 1 : 2));
         };
 
         // Ways in that are not a person of the house's.
         for (SessionOrigin origin :
              {SessionOrigin::Certificate, SessionOrigin::HomeScreen, SessionOrigin::HostKey}) {
             const QString t = s.device(origin, key);
-            turnedAway(s.phone("GET", path, t));
-            turnedAway(s.signedYes(id, a.value("code").toString(), t, key));
+            turnedAway(s.phone("GET", path, t), QStringLiteral("origin"));
+            turnedAway(s.signedYes(id, a.value("code").toString(), t, key),
+                       QStringLiteral("origin"));
             CHECK(s.auth->shortApprovalState(t) == AuthManager::ShortApproval::Refused);
         }
         // A session not remembered.
-        turnedAway(s.phone("GET", path, s.device(SessionOrigin::Pin, key, "Guest", true)));
+        turnedAway(s.phone("GET", path, s.device(SessionOrigin::Pin, key, "Guest", true)),
+                   QStringLiteral("temporary"));
         // A session without a pairing key.
         turnedAway(
-            s.phone("GET", path, s.auth->createSession(SessionOrigin::Pin, kPhone, "No key")));
+            s.phone("GET", path, s.auth->createSession(SessionOrigin::Pin, kPhone, "No key")),
+            QStringLiteral("no_key"));
         // The host machine's session.
         const QString host = s.auth->createSession(SessionOrigin::HostKey, kPhone, "Host", true);
         s.auth->bindSessionKey(host, key.spki);
-        turnedAway(s.phone("GET", path, host));
+        turnedAway(s.phone("GET", path, host), QStringLiteral("origin"));
 
         const QString phone = s.device(SessionOrigin::Pin, key);
         // Not from the house: the internet, this very machine, a proxy, a
-        // public name, the local channel, a booth, a locked admin page.
-        turnedAway(s.phone("GET", path, phone, {}, QStringLiteral("203.0.113.9")));
-        turnedAway(s.phone("GET", path, phone, {}, QStringLiteral("192.168.1.10")));
+        // public name, the local channel; a booth, a locked admin page.
+        const QString away = QStringLiteral("away");
+        turnedAway(s.phone("GET", path, phone, {}, QStringLiteral("203.0.113.9")), away);
+        turnedAway(s.phone("GET", path, phone, {}, QStringLiteral("192.168.1.10")), away);
         HttpRequest req = s.phone("GET", path, phone);
         req.headers[QStringLiteral("x-forwarded-for")] = QStringLiteral("192.168.1.83");
-        turnedAway(req);
+        turnedAway(req, away);
         req = s.phone("GET", path, phone);
         req.headers[QStringLiteral("host")] = QStringLiteral("stream.example.test");
-        turnedAway(req);
+        turnedAway(req, away);
         req = s.phone("GET", path, phone);
         req.localChannel = true;
-        turnedAway(req);
+        turnedAway(req, away);
         req = s.phone("GET", path, phone);
         req.boothShare = true;
-        turnedAway(req);
+        turnedAway(req, QStringLiteral("booth"));
         req = s.phone("GET", path, phone);
         req.adminLocked = true;
-        turnedAway(req);
+        turnedAway(req, QStringLiteral("booth"));
         // The administrator turned it off.
         s.settings.setLanHttpShortApproval(false);
-        turnedAway(s.phone("GET", path, phone));
+        turnedAway(s.phone("GET", path, phone), QStringLiteral("setting_off"));
         s.settings.setLanHttpShortApproval(true);
-        // Without a host key, no device may sign for it.
+        // Without a host key, no device may sign for it: nothing of its own
+        // session to tell.
         s.hostKey.clear();
-        turnedAway(s.signedYes(id, a.value("code").toString(), phone, key));
+        turnedAway(s.signedYes(id, a.value("code").toString(), phone, key), QString());
         CHECK(s.guarded.isEmpty());
         CHECK_EQ(s.book.pending(s.clock), 1);
     }

@@ -106,6 +106,11 @@ public:
     /// alone just once ("192.168.1.174").
     static QString whoOf(const StreamViewer& v);
 
+    /// When a TV let in for a short while goes, as a notice says it: the time
+    /// in @p locale's short format, with the day before it when @p end is not
+    /// on @p today (past midnight). @p end is the server's own end for it.
+    static QString letInUntil(const QDateTime& end, const QDate& today, const QLocale& locale);
+
     /// A line of the tray's menu, every "&" doubled, which Qt would otherwise
     /// read as a shortcut: "Disconnect " + whoOf(), and for a TV on plain HTTP
     /// "Disconnect <name> (plain HTTP)", with its address before "plain HTTP"

@@ -209,6 +209,32 @@ struct Gate
     QString cookieHeader;
 };
 
+/// What a start from a TV on plain HTTP is refused for at one live stream of
+/// the server: "one_stream_per_device" for the TV's own (@p mine) on another
+/// host; "in_use_elsewhere" for another device's on an owner's slot of the
+/// same host (@p ownerSlot, @p sameHost) while several devices on one stream
+/// is off (@p multiSession). With it on, that one is the multi-session gate's
+/// to answer: it offers the Join, and never lets a start end or take over
+/// somebody else's stream. Empty: nothing in the way at that stream.
+QString startConflict(bool multiSession, bool mine, bool ownerSlot, bool sameHost);
+
+/// The name of a seat's player cookie (ShareManager::kPlayerCookie).
+constexpr const char* kSeatCookieName = "mw_player";
+
+/// Whether @p path is a player route a TV asks for the seat it holds on
+/// somebody else's stream ("/api/share/player/<route>"): the only requests
+/// the seat's cookie is added to (HttpServer::serveLanHttp).
+bool seatRoute(const QString& path);
+
+/// @p cookieHeader, the gate's (its mw_lan_http alone), with the seat's
+/// player cookie @p seatCookie added on a seatRoute(); unchanged on any other
+/// path, or without a seat.
+QString withSeatCookie(const QString& cookieHeader, const QString& path, const QString& seatCookie);
+
+/// Whether a Set-Cookie value sets the player cookie: never sent on plain
+/// HTTP, whatever route made it.
+bool setsSeatCookie(const QString& setCookie);
+
 /// The decision serveLanHttp applies, without a socket: @p guardRefused is
 /// RequestGuard::evaluate's refusal (another site, a body that is not JSON);
 /// @p hostAllowed says whether a host a route names may be reached

@@ -535,4 +535,19 @@ void run_viewer_notices_tests()
         CHECK(!SA::mayDisconnect(true, false, false, false, false, true));
         CHECK(!SA::mayDisconnect(false, true, false, true, true, true));
     }
+
+    SECTION("ViewerNotices: a TV let in says until when, with the day past midnight");
+    {
+        const QLocale c(QLocale::C);
+        const QDate today(2026, 12, 15);
+        const QDateTime tonight(today, QTime(22, 30));
+        const QDateTime tomorrow(today.addDays(1), QTime(2, 30));
+        // Today: the time alone, as the server ends it.
+        CHECK_EQ(ViewerNotices::letInUntil(tonight, today, c),
+                 c.toString(QTime(22, 30), QLocale::ShortFormat));
+        // Past midnight: the day is said too, never the time alone.
+        const QString later = ViewerNotices::letInUntil(tomorrow, today, c);
+        CHECK_EQ(later, c.toString(tomorrow, QLocale::ShortFormat));
+        CHECK(later != c.toString(QTime(2, 30), QLocale::ShortFormat));
+    }
 }

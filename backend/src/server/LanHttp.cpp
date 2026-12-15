@@ -184,6 +184,16 @@ const Route kRoutes[] = {
     {"POST", "/api/hosts/*/stop-session"},
     {"POST", "/api/hosts/*/launch-proof"},
     {"POST", "/api/hosts/*/quit-ticket"},
+    // Join the stream somebody else is watching on this machine's host
+    // (multi_session_enabled), and follow it and leave it from that seat:
+    // the seat this TV's session holds and no other (seatRoute).
+    {"POST", "/api/hosts/*/join"},
+    {"GET", "/api/share/player/info"},
+    {"POST", "/api/share/player/join"},
+    {"GET", "/api/share/player/stream-state"},
+    {"GET", "/api/share/player/presence"},
+    {"POST", "/api/share/player/leave"},
+    {"POST", "/api/share/player/log"},
     {"GET", "/api/settings/streaming"},
     {"GET", "/api/lan-http/status"},
     {"POST", "/api/lan-http/pair"},
@@ -215,6 +225,33 @@ bool route(const QString& method, const QString& path)
     for (const Route& r : kRoutes)
         if (method == QLatin1String(r.method) && matches(QLatin1String(r.path), path)) return true;
     return false;
+}
+
+QString startConflict(bool multiSession, bool mine, bool ownerSlot, bool sameHost)
+{
+    if (mine && !sameHost) return QStringLiteral("one_stream_per_device");
+    if (!multiSession && !mine && ownerSlot && sameHost) return QStringLiteral("in_use_elsewhere");
+    return QString();
+}
+
+bool seatRoute(const QString& path)
+{
+    static const QString kPrefix = QStringLiteral("/api/share/player/");
+    if (!path.startsWith(kPrefix)) return false;
+    const QString rest = path.mid(kPrefix.size());
+    return !rest.isEmpty() && !rest.contains(QLatin1Char('/'));
+}
+
+QString withSeatCookie(const QString& cookieHeader, const QString& path, const QString& seatCookie)
+{
+    if (seatCookie.isEmpty() || !seatRoute(path)) return cookieHeader;
+    const QString seat = QLatin1String(kSeatCookieName) + QLatin1Char('=') + seatCookie;
+    return cookieHeader.isEmpty() ? seat : cookieHeader + QStringLiteral("; ") + seat;
+}
+
+bool setsSeatCookie(const QString& setCookie)
+{
+    return setCookie.trimmed().startsWith(QLatin1String(kSeatCookieName) + QLatin1Char('='));
 }
 
 int webSocketSlot(const QString& path)

@@ -854,6 +854,17 @@ void lanHttpSessionTests()
         CHECK_EQ(auth.lanHttpBoundIp(tv), QStringLiteral("192.168.1.50"));
         CHECK(auth.lanHttpBoundIp(phone).isEmpty());
         CHECK(auth.lanHttpBoundIp("bogus-token").isEmpty());
+        // By its session id, while it holds: what keeps a seat it took on
+        // somebody else's stream. Never an HTTPS session's.
+        CHECK_EQ(auth.liveLanHttpAddress(auth.sessionIdForToken(tv)),
+                 QStringLiteral("192.168.1.50"));
+        CHECK(auth.liveLanHttpAddress(approver).isEmpty());
+        CHECK(auth.liveLanHttpAddress(QString()).isEmpty());
+        CHECK(auth.liveLanHttpAddress(QStringLiteral("unknown-id")).isEmpty());
+        // The name it was let in under, for its seat; none for an HTTPS one.
+        CHECK_EQ(auth.lanHttpMachineName(tv), tvName);
+        CHECK(auth.lanHttpMachineName(phone).isEmpty());
+        CHECK(auth.lanHttpMachineName(QString()).isEmpty());
 
         // Its cookie lasts 30 days; an HTTPS token has no such cookie.
         CHECK_EQ(auth.lanHttpCookieMaxAge(tv), 30 * day);
@@ -883,6 +894,28 @@ void lanHttpSessionTests()
         setStoredTimes(tvName, 31, 31);
         auth.loadSessions();
         CHECK(!auth.validateLanHttpSession(tv, "192.168.1.50"));
+        // Out of time: no address by its id either.
+        CHECK(auth.liveLanHttpAddress(auth.sessionIdForToken(tv)).isEmpty());
+        CHECK(auth.lanHttpMachineName(tv).isEmpty());
+        auth.destroyAllSessions();
+    }
+
+    // Revoked, or its approver revoked: no address by its id from then on.
+    {
+        AuthManager auth(&settings);
+        auth.destroyAllSessions();
+        const QString phone = auth.createSession(SessionOrigin::Unknown, "192.168.1.30", "Phone");
+        const QString approver = auth.sessionIdForToken(phone);
+        const QString tv = auth.createLanHttpSession("192.168.1.50", tvName, approver);
+        const QString tvId = auth.sessionIdForToken(tv);
+        CHECK(!auth.liveLanHttpAddress(tvId).isEmpty());
+        auth.destroySession(approver);
+        CHECK(auth.liveLanHttpAddress(tvId).isEmpty());
+        const QString tv2 = auth.createLanHttpSession("192.168.1.51", tvName, {});
+        const QString tv2Id = auth.sessionIdForToken(tv2);
+        CHECK(!auth.liveLanHttpAddress(tv2Id).isEmpty());
+        auth.destroySession(tv2Id);
+        CHECK(auth.liveLanHttpAddress(tv2Id).isEmpty());
         auth.destroyAllSessions();
     }
 
@@ -1198,6 +1231,51 @@ void shortTvTests()
         CHECK(byName.value("A TV") == SessionOrigin::Tv);
         auth.destroyAllSessions();
         auth.saveSessions();
+    }
+
+    SECTION("Short approval — a device paired again takes its earlier TVs along");
+
+    {
+        QStringList ended; // before auth: it outlives every signal auth sends
+        AuthManager auth(&settings);
+        auth.destroyAllSessions();
+        const QByteArray key = deviceKey();
+        const QString phone = auth.createSession(SessionOrigin::Pin, "192.168.1.30", "Phone");
+        CHECK(auth.bindSessionKey(phone, key));
+        const QString phoneId = auth.sessionIdForToken(phone);
+        const QString tablet = auth.createSession(SessionOrigin::Pin, "192.168.1.31", "Tablet");
+        CHECK(auth.bindSessionKey(tablet, deviceKey()));
+        const QString tabletId = auth.sessionIdForToken(tablet);
+        const QString tv = auth.createShortLanHttpSession("192.168.1.60", "TV", phoneId);
+        const QString otherTv = auth.createShortLanHttpSession("192.168.1.61", "TV", tabletId);
+        CHECK(auth.validateLanHttpSession(tv, "192.168.1.60"));
+        CHECK(auth.validateLanHttpSession(otherTv, "192.168.1.61"));
+        const QString tvId = auth.sessionIdForToken(tv);
+        QObject::connect(
+            &auth, &AuthManager::sessionEnded,
+            [&ended](const QString& id, AuthManager::SessionEnd) { ended.append(id); });
+
+        // Another key on a new session: nothing goes.
+        const QString fresh = auth.createSession(SessionOrigin::Pin, "192.168.1.30", "Phone");
+        CHECK(auth.bindSessionKey(fresh, deviceKey()));
+        CHECK(auth.validateLanHttpSession(tv, "192.168.1.60"));
+        CHECK(ended.isEmpty());
+        // The same key again on its own session: nothing goes either.
+        CHECK(auth.bindSessionKey(phone, key));
+        CHECK(auth.validateLanHttpSession(tv, "192.168.1.60"));
+
+        // The same browser paired again, its key on a new session: its TV
+        // goes at once, told as an end; the earlier session itself stays, and
+        // another device's TV is not touched.
+        const QString again = auth.createSession(SessionOrigin::Pin, "192.168.1.30", "Phone");
+        CHECK(auth.bindSessionKey(again, key));
+        CHECK(!auth.validateLanHttpSession(tv, "192.168.1.60"));
+        CHECK(auth.liveLanHttpAddress(tvId).isEmpty());
+        CHECK_EQ(ended, QStringList{tvId});
+        CHECK(auth.validateSession(phone));
+        CHECK(auth.validateLanHttpSession(otherTv, "192.168.1.61"));
+        CHECK(auth.validateSession(tablet));
+        auth.destroyAllSessions();
     }
 
     SECTION("Short approval — who may let a TV in, and until when");

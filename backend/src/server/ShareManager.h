@@ -189,6 +189,8 @@ public:
         /// Opened by a booth's stream PIN (activateBound) rather than by the
         /// board: its name is the joining machine's, and it ends with its stream.
         bool booth = false;
+        /// A joined seat a TV on plain HTTP holds (markPlainHttp).
+        bool plainHttp = false;
     };
 
     explicit ShareManager(QObject* parent = nullptr);
@@ -252,6 +254,10 @@ public:
     /// one seat per host: boothSeatOf() finds it, so a second join hands the
     /// same seat back instead of filling the room.
     void markHolder(int slot, const QString& holder);
+    /// A joined seat that a TV on plain HTTP holds: said on the board and to
+    /// the one who started the stream. Runtime only, like the seat.
+    void markPlainHttp(int slot);
+    bool isPlainHttpSeat(int slot);
     int boothSeatOf(const QString& hostUuid, const QString& holder);
     /// Whether @p holder holds a joined seat below the "full" level on
     /// @p hostUuid, or on any host when @p hostUuid is empty. Read from the
@@ -486,7 +492,8 @@ private:
         /// named after the machine that joined, never saved.
         bool booth = false;
         QString label;
-        QString holder; ///< booth only: who joined (markHolder), a digest
+        QString holder;         ///< booth only: who joined (markHolder), a digest
+        bool plainHttp = false; ///< booth only: a TV on plain HTTP (markPlainHttp)
         /// The owner of the stream this seat is for (setSeatOwner). Runtime
         /// only, never saved.
         StreamOwner seatOwner;

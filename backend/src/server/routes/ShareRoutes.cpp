@@ -84,6 +84,8 @@ QJsonObject slotJson(const ShareManager::SlotStatus& st)
     // A signed-in device that joined the stream (multi_session_enabled, issue
     // #68): the panel lists it, and nobody manages it from there.
     if (st.booth) obj[QStringLiteral("joined")] = true;
+    // A TV on plain HTTP holds that seat: said to whoever reads the board.
+    if (st.plainHttp) obj[QStringLiteral("plain_http")] = true;
 
     // The event an owner had no way of seeing before: someone else opened this
     // link with the right PIN and was turned away.

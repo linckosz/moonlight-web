@@ -116,6 +116,7 @@
 #include "server/RequestGuard.h"
 #include "server/IdleSweep.h"
 #include "server/JoinedLevels.h"
+#include "server/LanSeats.h"
 #include "server/MultiSessionEnd.h"
 #include "server/SharedStream.h"
 #include "server/MultiSessionGate.h"
@@ -3832,6 +3833,9 @@ int main(int argc, char* argv[])
     // Owns the share state machine (link + PIN + permissions per player slot);
     // the stream side of it lives here because only main.cpp drives workers.
     ShareManager shareManager;
+    // The seats TVs on plain HTTP hold on somebody else's stream, each with
+    // its player cookie, kept here for them (server/LanSeats.h).
+    LanSeats lanSeats;
     // The stream PIN as the board's invitations last saw it in force. A PIN
     // that comes into force, or changes, by any way (the admin page, the
     // command line, the settings file) takes with it the invitations no device
@@ -4200,8 +4204,11 @@ int main(int argc, char* argv[])
     // picture, and a promotion must not cost them a reconnect. A slot with no
     // worker needs nothing: the policy travels in its config when it starts.
     QObject::connect(&shareManager, &ShareManager::permissionsChanged, qApp,
-                     [&g_Pool, &sharedFeed](int slot, bool gamepad, bool keyboardMouse, bool hid) {
+                     [&g_Pool, &sharedFeed, &shareManager](int slot, bool gamepad,
+                                                           bool keyboardMouse, bool hid) {
                          if (slot < kOwnerSlots || slot >= kTotalSlots) return;
+                         // A TV on plain HTTP has no HID device, at any level.
+                         if (shareManager.isPlainHttpSeat(slot)) hid = false;
                          if (auto* worker = g_Pool.workerAs<StreamWorkerHost>(slot))
                              worker->setInputPolicy(gamepad, keyboardMouse, hid);
                          // A GameStream host's feed plays this guest's input:
@@ -5134,8 +5141,9 @@ int main(int argc, char* argv[])
 
             call.decision = MultiSessionGate::decide(in);
             call.inReach = in.inReach;
+            // Its session holds the seat: a TV's on plain HTTP, too.
             call.joinOffered =
-                MultiSessionGate::joinOffered(HttpServer::sessionTokenFromRequest(req));
+                MultiSessionGate::joinOffered(HttpServer::streamTokenFromRequest(req));
             if (call.decision.firstOther >= 0)
                 call.ownerName = streamOwnerName(in.inReach.at(call.decision.firstOther).owner);
             int unwritten = 0;
@@ -5237,19 +5245,17 @@ int main(int argc, char* argv[])
                 for (int i = 0; i < g_Pool.size() && refusal.isEmpty(); ++i) {
                     if (!g_Pool.live(i)) continue;
                     const SessionPool::Slot& sl = g_Pool.at(i);
-                    const bool mine = sl.sessionToken == lanHttpToken;
-                    // Its stream of another host: one stream per TV.
-                    if (mine && sl.hostUuid != host->uuid) {
-                        refusal = QStringLiteral("one_stream_per_device");
-                        status = 409;
-                    }
-                    // Another device of the owner on this host (an invited
-                    // player's slot is never taken over by a launch).
+                    // Its own stream of another host, or another device's
+                    // here (an invited player's slot is never taken over by
+                    // a launch). With several devices on one stream, the
+                    // multi-session gate answers that one instead, below: it
+                    // offers the Join and never lets the TV take a stream
+                    // over (LanHttp::startConflict).
                     const bool ownerSlot = i < kOwnerSlots || i >= kTotalSlots;
-                    if (!mine && ownerSlot && sl.hostUuid == host->uuid) {
-                        refusal = QStringLiteral("in_use_elsewhere");
-                        status = 409;
-                    }
+                    refusal =
+                        LanHttp::startConflict(req.multiSession, sl.sessionToken == lanHttpToken,
+                                               ownerSlot, sl.hostUuid == host->uuid);
+                    if (!refusal.isEmpty()) status = 409;
                 }
             }
             if (!refusal.isEmpty()) {
@@ -9280,6 +9286,11 @@ int main(int argc, char* argv[])
                                 streamClientKind(req), req.viaTunnel);
         const bool wants443 = streamWants443(QJsonDocument::fromJson(req.body).object(),
                                              streamClientKind(req), req.viaTunnel);
+        // A TV on plain HTTP, as on its own stream: a <video> picture and its
+        // input on that stream's data channel, nothing else (plainHttp).
+        if (req.lanHttp)
+            chain.removeIf(
+                [](const QString& m) { return !m.startsWith(QLatin1String("webrtc-media-")); });
         if (chain.isEmpty()) {
             respond(HttpResponse::error(502, "No usable transport"));
             return;
@@ -9478,6 +9489,16 @@ int main(int argc, char* argv[])
         // What this player may send. Enforced in the worker, where a forged
         // datachannel message cannot get around it.
         cfg["inputPolicy"] = perms.toJson();
+        // A TV on plain HTTP that joined somebody's stream, as on its own
+        // (the owner path): no HID device whatever its level, and plainHttp,
+        // by which the worker keeps it to a whitelist of messages, to its
+        // data channel and to the user's own desktop.
+        if (req.lanHttp) {
+            QJsonObject policy = perms.toJson();
+            policy["hid"] = false;
+            cfg["inputPolicy"] = policy;
+            cfg["plainHttp"] = true;
+        }
         cfg["guest"] = true;
         // A device that joined the owner's stream (multi_session_enabled) may
         // send its microphone as the owner does, when its page asks with
@@ -9496,7 +9517,7 @@ int main(int argc, char* argv[])
         // settings file (share_guests_admin_windows, wiki Security §6.4c). The
         // policy above still decides whether they have a keyboard and a mouse
         // at all; this only lifts the "policy" gate for those who do.
-        cfg["viewerAdmin"] = appSettings.shareGuestsAdminWindows();
+        cfg["viewerAdmin"] = !req.lanHttp && appSettings.shareGuestsAdminWindows();
         // See the owner path. The consent belongs to the MACHINE, not to the
         // viewer, so an invited player's session replays it too — otherwise
         // the host's own screen would raise a dialog nobody is there to answer.
@@ -10015,7 +10036,28 @@ int main(int argc, char* argv[])
         return authManager.sessionPairingKey(token);
     };
     joinDeps.machineName = [&authManager](const QString& token) {
-        return authManager.sessionMachineName(token);
+        const QString name = authManager.sessionMachineName(token);
+        return name.isEmpty() ? authManager.lanHttpMachineName(token) : name;
+    };
+    joinDeps.lanHttpToken = [&authManager](const HttpRequest& req) {
+        if (!req.lanHttp) return QString();
+        const QString token = HttpServer::streamTokenFromRequest(req);
+        return authManager.validateLanHttpSession(token, req.clientAddress) ? token : QString();
+    };
+    // One seat per TV: a seat it held before, on another host's stream, goes
+    // first, its cookie ended with it.
+    joinDeps.keepLanSeat = [&authManager, &lanSeats, &shareManager,
+                            &shareDeps](const QString& token, int slot, const QString& cookie) {
+        const QString id = authManager.sessionIdForToken(token);
+        if (id.isEmpty()) return false;
+        const LanSeats::Seat before = lanSeats.seatOf(id);
+        if (before.held() && before.slot != slot && shareManager.isBooth(before.slot) &&
+            shareManager.slotForCookie(before.cookie) == before.slot) {
+            if (shareDeps.stopPlayerStream) shareDeps.stopPlayerStream(before.slot, true);
+            shareManager.deactivate(before.slot, ShareManager::EndReason::GuestLeft);
+        }
+        lanSeats.hold(id, slot, cookie);
+        return lanSeats.seatOf(id).slot == slot;
     };
     joinDeps.hostKeyId = [&appSettings]() {
         return PairingCrypto::keyId(appSettings.hostSigningPublicKey());
@@ -10035,6 +10077,52 @@ int main(int argc, char* argv[])
     joinDeps.nowMs = []() { return QDateTime::currentMSecsSinceEpoch(); };
     registerJoinRoutes(*server.router(), shareManager, joinPins, *ownerProofs, joinedLevels,
                        joinDeps);
+
+    // A TV's seat on somebody else's stream lasts as long as the TV may be
+    // here: its session live (not revoked, not out of time, its approver still
+    // there) and its address still on lan_http_clients. Ended at once when
+    // its session goes; the list, read from the settings file, is looked at
+    // every 15 seconds. The seat's cookie ends with it.
+    LanSeats::Sweep lanSeatsSweep;
+    lanSeatsSweep.liveAddress = [&authManager](const QString& id) {
+        return authManager.liveLanHttpAddress(id);
+    };
+    lanSeatsSweep.listed = [&server](const QString& address) {
+        return server.lanHttpListed(address);
+    };
+    lanSeatsSweep.seatLive = [&shareManager](const LanSeats::Seat& seat) {
+        return shareManager.isBooth(seat.slot) &&
+               shareManager.slotForCookie(seat.cookie) == seat.slot;
+    };
+    lanSeatsSweep.close = [&shareManager, &shareDeps](int slot) {
+        if (shareDeps.stopPlayerStream) shareDeps.stopPlayerStream(slot, true);
+        shareManager.deactivate(slot, ShareManager::EndReason::OwnerToggle);
+    };
+    const auto closeLanSeats = [&lanSeats, lanSeatsSweep](const QString& goneId) {
+        const int ended = lanSeats.sweep(goneId, lanSeatsSweep);
+        if (ended > 0)
+            Logger::info(QStringLiteral("[LanHttp] %1 seat(s) on another stream ended: the TV "
+                                        "may no longer be here")
+                             .arg(ended));
+    };
+    QObject::connect(
+        &authManager, &AuthManager::sessionEnded, qApp,
+        [closeLanSeats](const QString& id, AuthManager::SessionEnd) { closeLanSeats(id); });
+    // A seat that changed (left, sent away, its stream ended, another device
+    // on it since): a TV's row no longer good is forgotten at once.
+    QObject::connect(&shareManager, &ShareManager::slotChanged, qApp,
+                     [closeLanSeats, &lanSeats](int) {
+                         if (lanSeats.size() > 0) closeLanSeats(QString());
+                     });
+    // Every session at once (an empty id): every seat is looked at now.
+    QObject::connect(&authManager, &AuthManager::streamingSessionRevoked, qApp,
+                     [closeLanSeats](const QString& id) { closeLanSeats(id); });
+    QTimer lanSeatsTimer;
+    lanSeatsTimer.setInterval(15000);
+    QObject::connect(&lanSeatsTimer, &QTimer::timeout, qApp, [closeLanSeats, &lanSeats]() {
+        if (lanSeats.size() > 0) closeLanSeats(QString());
+    });
+    lanSeatsTimer.start();
 
     // The stream join PIN on the admin page and the command line.
     JoinPinRoutesDeps joinPinDeps;
@@ -10754,13 +10842,29 @@ int main(int argc, char* argv[])
                                     NativeHostBackend::typeName(), LanHttp::kStreamsThisPc);
     });
     // A TV opens the signalling socket of its own stream's slot, and no other.
-    server.setLanHttpSlotAuthorizer([&authManager, &g_Pool](const QString& token, int slot) {
-        const QString id = authManager.sessionIdForToken(token);
-        if (id.isEmpty()) return false;
-        return g_Pool
-            .slotsOfSession([&id](const QString& t) { return AuthManager::isTokenOf(t, id); })
-            .contains(slot);
-    });
+    // A seat a TV holds on somebody else's stream, while that seat is still
+    // the one its cookie names: anything else is forgotten, never served.
+    const auto lanSeatOf = [&lanSeats, &shareManager](const QString& id) {
+        const LanSeats::Seat seat = lanSeats.seatOf(id);
+        if (!seat.held()) return LanSeats::Seat{};
+        if (!shareManager.isBooth(seat.slot) ||
+            shareManager.slotForCookie(seat.cookie) != seat.slot) {
+            lanSeats.release(id);
+            return LanSeats::Seat{};
+        }
+        return seat;
+    };
+    server.setLanHttpSeatCookie([lanSeatOf](const QString& id) { return lanSeatOf(id).cookie; });
+    server.setLanHttpSlotAuthorizer(
+        [&authManager, &g_Pool, lanSeatOf](const QString& token, int slot) {
+            const QString id = authManager.sessionIdForToken(token);
+            if (id.isEmpty()) return false;
+            // Its own stream's slot, or the seat it holds on somebody else's.
+            if (lanSeatOf(id).slot == slot) return true;
+            return g_Pool
+                .slotsOfSession([&id](const QString& t) { return AuthManager::isTokenOf(t, id); })
+                .contains(slot);
+        });
 
     // ── The application, carried to a browser that cannot reach us ───────────
     //

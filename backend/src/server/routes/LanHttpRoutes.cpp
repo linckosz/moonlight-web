@@ -82,6 +82,18 @@ HttpResponse notAllowedShort()
     return refusal(403, "not_allowed_short");
 }
 
+/// The same answer to a paired device whose own session may not let a TV in,
+/// with why, as a fixed code the page words (AuthManager::shortApprovalRefusal,
+/// and "booth", "away"): about that device alone, never about a request.
+HttpResponse notAllowedShort(const QString& reason)
+{
+    if (reason.isEmpty()) return notAllowedShort();
+    QJsonObject obj;
+    obj["error"] = QStringLiteral("not_allowed_short");
+    obj["reason"] = reason;
+    return HttpResponse::json(obj, 403);
+}
+
 /// Wrong codes over the hour (AuthManager::codeLockSeconds): the same answer
 /// whichever bucket is full, and whatever the code typed, only Retry-After
 /// telling how long.
@@ -132,15 +144,15 @@ Approver approverOf(Context& c, const HttpRequest& req)
         return {refusal(403, "not_allowed")};
     }
     const HouseLink::Links links{c.deps.localSubnets, c.deps.thisMachine};
-    if (req.localChannel || req.adminLocked || req.boothShare ||
-        !HouseLink::fromThisHousesLink(links, req))
-        return {notAllowedShort()};
+    if (req.adminLocked || req.boothShare) return {notAllowedShort(QStringLiteral("booth"))};
+    if (req.localChannel || !HouseLink::fromThisHousesLink(links, req))
+        return {notAllowedShort(QStringLiteral("away"))};
     switch (c.auth.shortApprovalState(token)) {
     case AuthManager::ShortApproval::Allowed: return {std::nullopt, false, token};
     case AuthManager::ShortApproval::ReappairNeeded: return {std::nullopt, false, token, true};
     case AuthManager::ShortApproval::Refused: break;
     }
-    return {notAllowedShort()};
+    return {notAllowedShort(c.auth.shortApprovalRefusal(token))};
 }
 
 /// This host's key id, what a paired device signs with the request (R1).
@@ -293,8 +305,12 @@ void registerLanHttpRoutes(RestRouter& router, AuthManager& authManager, LanHttp
             obj["short"] = true;
             // What the device signs its answer for (R1), as MW-PAIR-v1's page.
             obj["host_id"] = hostIdOf(*c);
-            obj["ends_in"] = static_cast<qint64>(std::max<qint64>(
-                0, c->auth.shortApprovalEndsAt(approverId) - QDateTime::currentSecsSinceEpoch()));
+            // And when, as the server ends it: the nearer of the setting and
+            // this device's own end, which the page shows as it is.
+            const qint64 endsAt = c->auth.shortApprovalEndsAt(approverId);
+            obj["ends_in"] = static_cast<qint64>(
+                std::max<qint64>(0, endsAt - QDateTime::currentSecsSinceEpoch()));
+            obj["ends_at"] = endsAt;
         }
         return HttpResponse::json(obj);
     });

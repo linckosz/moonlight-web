@@ -141,7 +141,8 @@ HttpResponse levelsAnswer(ShareManager& share, JoinedLevels& levels, const JoinR
         seats.append(QJsonObject{{QStringLiteral("slot"), row.slot},
                                  {QStringLiteral("label"), row.name},
                                  {QStringLiteral("level"), row.permissions.accessLevel()},
-                                 {QStringLiteral("streaming"), row.streaming}});
+                                 {QStringLiteral("streaming"), row.streaming},
+                                 {QStringLiteral("plain_http"), row.plainHttp}});
     }
     return answer(QJsonObject{
         {QStringLiteral("default_level"), levels.levelFor(call.hostUuid, call.caller, ceiling)},
@@ -227,7 +228,14 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
         if (!stream.supported) return refusal(QStringLiteral("multi_session_unsupported"), 409);
         if (!stream.live) return refusal(QStringLiteral("no_stream"), 409);
 
-        const QString token = deps.sessionToken ? deps.sessionToken(req) : QString();
+        // A TV on plain HTTP holds its seat by its own session, and the
+        // server keeps the seat's cookie for it: without either, no seat.
+        const bool lanHttp = req.lanHttp;
+        if (lanHttp && (!deps.lanHttpToken || !deps.keepLanSeat))
+            return refusal(QStringLiteral("not_found"), 404);
+        const QString token = lanHttp             ? deps.lanHttpToken(req)
+                              : deps.sessionToken ? deps.sessionToken(req)
+                                                  : QString();
         // A seat is held by a session: this machine without one, or a
         // caller with none, has nothing to hold it by. The gate's answer
         // offers a Join by the same test (MultiSessionGate::joinOffered).
@@ -241,9 +249,14 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
         // one count for both.
         const QString bucket = StartPin::bucketKey(caller);
         if (const int held = pins.heldFor(bucket, address); held > 0) return rateLimited(held);
-        if (auto refused = proofRefusal(proofs, deps, req, token, hostUuid, body)) return *refused;
+        // Its key proves a browser; a TV's session, valid at its address on
+        // the list, stands for it, and the PIN is not asked of it.
+        if (!lanHttp) {
+            if (auto refused = proofRefusal(proofs, deps, req, token, hostUuid, body))
+                return *refused;
+        }
 
-        const QString pin = deps.pin ? deps.pin() : QString();
+        const QString pin = deps.pin && !lanHttp ? deps.pin() : QString();
         if (!pin.isEmpty()) {
             const MultiSessionPin::Outcome outcome =
                 pins.check(pin, body.value(QStringLiteral("pin")).toString(), bucket, address);
@@ -287,9 +300,11 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
                                      multiSessionPermissionsFor(level), label, agent, link, cookie))
                 return refusal(QStringLiteral("room_full"), 503);
             share.markHolder(slot, holder);
-            Logger::info(QStringLiteral("[Join] Slot %1 joined the stream on host %2 (%3)")
-                             .arg(slot)
-                             .arg(hostUuid, level));
+            if (lanHttp) share.markPlainHttp(slot);
+            Logger::info(
+                QStringLiteral("[Join] Slot %1 joined the stream on host %2 (%3%4)")
+                    .arg(slot)
+                    .arg(hostUuid, level, lanHttp ? QStringLiteral(", plain HTTP") : QString()));
         }
         // Whose stream the seat is on, for the multi-session gate.
         share.setSeatOwner(slot, stream.owner);
@@ -298,6 +313,15 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
         obj[QStringLiteral("status")] = QStringLiteral("ok");
         obj[QStringLiteral("slot")] = slot;
         obj[QStringLiteral("url")] = QStringLiteral("/p/") + link;
+        if (lanHttp) {
+            // The seat's cookie stays with the server, for this TV's own
+            // requests; kept nowhere, the seat goes at once.
+            if (!deps.keepLanSeat(token, slot, cookie)) {
+                share.deactivate(slot, ShareManager::EndReason::GuestLeft);
+                return refusal(QStringLiteral("room_full"), 503);
+            }
+            return answer(obj);
+        }
         HttpResponse resp = answer(obj);
         // As a guest's link sets it (ShareRoutes), for as long as this browser
         // runs: the seat itself ends with the stream.

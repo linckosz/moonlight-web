@@ -972,15 +972,21 @@ QString AuthManager::lanHttpSessionId(const QString& token, const QString& peer)
     const QString bound = LanHttp::normalizePeer(peer);
     if (bound.isEmpty()) return {};
     const QString id = hashToken(token);
+    return liveLanHttpAddress(id) == bound ? id : QString();
+}
+
+QString AuthManager::liveLanHttpAddress(const QString& id) const
+{
+    if (id.isEmpty()) return {};
     auto it = m_sessions.constFind(id);
-    if (it == m_sessions.cend() || !it->lanHttp || it->boundIp != bound) return {};
+    if (it == m_sessions.cend() || !it->lanHttp) return {};
     const qint64 now = QDateTime::currentSecsSinceEpoch();
     if (expired(*it, now)) return {};
     // Let in for a short while: over at its end by either clock, and gone
     // with its approver, whatever has not yet taken it out of the map (S5).
     if (it->approverBound && (shortTimeUp(id, now) || !m_sessions.contains(it->approvedBy)))
         return {};
-    return id;
+    return it->boundIp;
 }
 
 QString AuthManager::lanHttpBoundIp(const QString& token) const
@@ -1058,6 +1064,23 @@ AuthManager::ShortApproval AuthManager::shortApprovalState(const QString& token)
     // outside the list (a certificate, the home screen, the host key) is not.
     return s.origin == SessionOrigin::Unknown ? ShortApproval::ReappairNeeded
                                               : ShortApproval::Refused;
+}
+
+QString AuthManager::shortApprovalRefusal(const QString& token) const
+{
+    if (!validateSession(token)) return {};
+    if (shortApprovalState(token) != ShortApproval::Refused) return {};
+    if (!shortApprovalAllowed()) return QStringLiteral("setting_off");
+    const QString id = hashToken(token);
+    const SessionInfo& s = *m_sessions.constFind(id);
+    if (s.ephemeral) return QStringLiteral("temporary");
+    if (s.pairingKey.isEmpty()) return QStringLiteral("no_key");
+    const auto held = m_shortApproverFailures.constFind(id);
+    if (held != m_shortApproverFailures.cend() && held->heldUntil > rateNow())
+        return QStringLiteral("held");
+    // A host's or an administrator's session takes the administrator's way,
+    // and any other origin outside the list cannot let a TV in.
+    return QStringLiteral("origin");
 }
 
 bool AuthManager::mayLetInShortly(const QString& token) const
@@ -1277,6 +1300,13 @@ QString AuthManager::sessionMachineName(const QString& token) const
     return it != m_sessions.end() ? it->machineName : QString();
 }
 
+QString AuthManager::lanHttpMachineName(const QString& token) const
+{
+    const QString id = token.isEmpty() ? QString() : hashToken(token);
+    if (liveLanHttpAddress(id).isEmpty()) return QString();
+    return m_sessions.value(id).machineName;
+}
+
 bool AuthManager::promoteSessionToAdmin(const QString& token)
 {
     if (!validateSession(token)) return false;
@@ -1355,7 +1385,37 @@ bool AuthManager::bindKey(const QString& token, const QByteArray& spkiDer, const
     if (!it->ephemeral) saveSessions();
     Logger::info(QStringLiteral("[AuthManager] Bound pairing key %1 to a session%2")
                      .arg(PairingCrypto::keyId(spkiDer).left(12), note));
+    // The same browser, paired again: what its earlier sessions let in for a
+    // short while goes now. The pairing itself stands whatever comes of it.
+    const QString boundId = it.key(); // a copy: the map changes below
+    endTvsOfEarlierSessions(boundId, spkiDer);
     return true;
+}
+
+int AuthManager::endTvsOfEarlierSessions(const QString& id, const QByteArray& key)
+{
+    if (id.isEmpty() || key.isEmpty()) return 0;
+    QSet<QString> earlier;
+    for (auto s = m_sessions.cbegin(); s != m_sessions.cend(); ++s)
+        if (s.key() != id && !s->lanHttp && s->pairingKey == key) earlier.insert(s.key());
+    if (earlier.isEmpty()) return 0;
+    QStringList tvs;
+    for (auto s = m_sessions.cbegin(); s != m_sessions.cend(); ++s)
+        if (s->lanHttp && s->approverBound && earlier.contains(s->approvedBy)) tvs.append(s.key());
+    if (tvs.isEmpty()) return 0;
+    // As a newer approval replaces one: out of the map and off the disk
+    // first, then told, which ends their streams and seats.
+    QList<EndedSession> ended;
+    for (const QString& tv : std::as_const(tvs))
+        takeSession(tv, ended);
+    saveSessions();
+    announceEnded(ended, EndReason::Replaced);
+    armShortTimer();
+    emit sessionsChanged();
+    Logger::info(QStringLiteral("[LanHttp] %1 TV(s) ended: the device that let them in "
+                                "was paired again")
+                     .arg(tvs.size()));
+    return int(tvs.size());
 }
 
 AuthManager::LineKeyAdoption

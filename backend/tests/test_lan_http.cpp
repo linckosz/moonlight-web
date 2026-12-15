@@ -9,6 +9,10 @@
 #include "backend/streambackend/NativeHostBackend.h"
 #include "server/HomeScreenShell.h"
 #include "server/LanHttp.h"
+#include "server/LanSeats.h"
+#include "server/ShareManager.h"
+
+#include <algorithm>
 
 #include <QJsonArray>
 #include <QJsonObject>
@@ -170,10 +174,23 @@ void run_lan_http_tests()
     CHECK(route("GET", "/api/lan-http/pair/0123456789abcdef"));
     // Signing a TV out is done in Active Sessions, not by the TV.
     CHECK(!route("POST", "/api/lan-http/logout"));
-    // Joining someone's stream (issue #68) is proved with a browser's pairing
-    // key, which a TV on plain HTTP has none of: never on its path.
-    CHECK(!route("POST", "/api/hosts/abc-123/join"));
+    // Joining someone's stream (issue #68), by its session, and following it
+    // from the seat it holds. Never an invitation's PIN, never the board.
+    CHECK(route("POST", "/api/hosts/abc-123/join"));
+    CHECK(!route("GET", "/api/hosts/abc-123/join"));
     CHECK(!route("POST", "/api/booth/join"));
+    CHECK(route("GET", "/api/share/player/info"));
+    CHECK(route("POST", "/api/share/player/join"));
+    CHECK(route("GET", "/api/share/player/stream-state"));
+    CHECK(route("GET", "/api/share/player/presence"));
+    CHECK(route("POST", "/api/share/player/leave"));
+    CHECK(route("POST", "/api/share/player/log"));
+    CHECK(!route("POST", "/api/share/player/pin"));
+    CHECK(!route("GET", "/api/share/status"));
+    CHECK(!route("POST", "/api/share/slots/2/activate"));
+    CHECK(!route("POST", "/api/share/slots/2/deactivate"));
+    CHECK(!route("GET", "/api/hosts/abc-123/joined"));
+    CHECK(!route("POST", "/api/hosts/abc-123/joined/level"));
     // Static files are read, never written.
     CHECK(!route("POST", "/index.html"));
     CHECK(!route("PUT", "/js/app.js"));
@@ -211,7 +228,7 @@ void run_lan_http_tests()
     CHECK(!route("POST", "/api/hosts/scan"));
     CHECK(!route("POST", "/api/hosts/abc-123/wol"));
     CHECK(!route("POST", "/api/share/slots/2/activate"));
-    CHECK(!route("POST", "/api/share/player/join"));
+    CHECK(!route("POST", "/api/share/owner-proof"));
     CHECK(!route("GET", "/api/logs/archive"));
     CHECK(!route("POST", "/api/update/start"));
     CHECK(!route("POST", "/api/internet/enable"));
@@ -339,20 +356,174 @@ void run_lan_http_tests()
     SECTION("LanHttp — the list of routes, as it stands");
 
     // Exactly this list: a route added to LanHttp.cpp shows in this test's diff.
-    CHECK_EQ(routeTable(),
-             QStringList({"GET /api/health", "GET /api/server/hostname", "GET /api/hosts",
-                          "GET /api/hosts/*/apps", "GET /api/hosts/*/running-app",
-                          "GET /api/hosts/*/stream-state", "POST /api/hosts/*/start",
-                          "POST /api/hosts/*/quit", "POST /api/hosts/*/stop-session",
-                          "POST /api/hosts/*/launch-proof", "POST /api/hosts/*/quit-ticket",
-                          "GET /api/settings/streaming", "GET /api/lan-http/status",
-                          "POST /api/lan-http/pair", "GET /api/lan-http/pair/*"}));
+    CHECK_EQ(routeTable(), QStringList({"GET /api/health",
+                                        "GET /api/server/hostname",
+                                        "GET /api/hosts",
+                                        "GET /api/hosts/*/apps",
+                                        "GET /api/hosts/*/running-app",
+                                        "GET /api/hosts/*/stream-state",
+                                        "POST /api/hosts/*/start",
+                                        "POST /api/hosts/*/quit",
+                                        "POST /api/hosts/*/stop-session",
+                                        "POST /api/hosts/*/launch-proof",
+                                        "POST /api/hosts/*/quit-ticket",
+                                        "POST /api/hosts/*/join",
+                                        "GET /api/share/player/info",
+                                        "POST /api/share/player/join",
+                                        "GET /api/share/player/stream-state",
+                                        "GET /api/share/player/presence",
+                                        "POST /api/share/player/leave",
+                                        "POST /api/share/player/log",
+                                        "GET /api/settings/streaming",
+                                        "GET /api/lan-http/status",
+                                        "POST /api/lan-http/pair",
+                                        "GET /api/lan-http/pair/*"}));
     CHECK(openRoute("/api/health"));
     CHECK(openRoute("/api/lan-http/status"));
     CHECK(openRoute("/api/lan-http/pair"));
     CHECK(openRoute("/api/lan-http/pair/0123456789abcdef"));
     CHECK(!openRoute("/api/hosts"));
     CHECK(!openRoute("/api/lan-http/pair/a/b"));
+
+    SECTION(
+        "LanHttp — what a TV's start is refused for, with several devices on one stream or not");
+
+    {
+        // Another device's stream on this host's owner slot: refused as before
+        // with the key off; with it on, the multi-session gate answers (Join).
+        CHECK_EQ(startConflict(false, false, true, true), QStringLiteral("in_use_elsewhere"));
+        CHECK(startConflict(true, false, true, true).isEmpty());
+        // Its own stream on another host: one stream per TV, the key on or off.
+        CHECK_EQ(startConflict(false, true, true, false), QStringLiteral("one_stream_per_device"));
+        CHECK_EQ(startConflict(true, true, true, false), QStringLiteral("one_stream_per_device"));
+        // Its own stream here, an invited player's slot, another host's
+        // stream: nothing in the way at that stream.
+        for (bool key : {false, true}) {
+            CHECK(startConflict(key, true, true, true).isEmpty());
+            CHECK(startConflict(key, false, false, true).isEmpty());
+            CHECK(startConflict(key, false, true, false).isEmpty());
+        }
+    }
+
+    SECTION("LanHttp — a seat's cookie, added by the server on the player routes only");
+
+    {
+        CHECK_EQ(QString::fromLatin1(kSeatCookieName),
+                 QString::fromLatin1(ShareManager::kPlayerCookie));
+        CHECK(seatRoute("/api/share/player/info"));
+        CHECK(seatRoute("/api/share/player/join"));
+        CHECK(!seatRoute("/api/share/player/"));
+        CHECK(!seatRoute("/api/share/player/info/x"));
+        CHECK(!seatRoute("/api/share/status"));
+        CHECK(!seatRoute("/api/hosts/h/join"));
+        CHECK(!seatRoute("/p/abc"));
+        const QString lan = QStringLiteral("mw_lan_http=T");
+        CHECK_EQ(withSeatCookie(lan, "/api/share/player/info", "C"),
+                 QStringLiteral("mw_lan_http=T; mw_player=C"));
+        CHECK_EQ(withSeatCookie(QString(), "/api/share/player/info", "C"),
+                 QStringLiteral("mw_player=C"));
+        // Anywhere else, or without a seat: unchanged.
+        CHECK_EQ(withSeatCookie(lan, "/api/hosts", "C"), lan);
+        CHECK_EQ(withSeatCookie(lan, "/api/hosts/h/join", "C"), lan);
+        CHECK_EQ(withSeatCookie(lan, "/api/share/player/info", QString()), lan);
+        // Whatever sets it is never sent on plain HTTP.
+        CHECK(setsSeatCookie("mw_player=abc; HttpOnly; Secure; Path=/; SameSite=Strict"));
+        CHECK(setsSeatCookie(" mw_player=abc"));
+        CHECK(!setsSeatCookie("mw_lan_http=abc; HttpOnly; Path=/"));
+        CHECK(!setsSeatCookie(QString()));
+        // The gate keeps a mw_player the TV sent out of the request: only the
+        // server's is ever added.
+        const QMap<QString, QString> h{{"cookie", "mw_player=FORGED; mw_lan_http=T"}};
+        const Gate g = gate("GET", "/api/share/player/info", h, QStringLiteral("192.168.1.10:8080"),
+                            Key::Valid, false);
+        CHECK(g.verdict == Verdict::Serve);
+        CHECK_EQ(g.cookieHeader, lan);
+        CHECK_EQ(withSeatCookie(g.cookieHeader, "/api/share/player/info", QString()), lan);
+    }
+
+    SECTION("LanSeats — one seat per TV, one TV per seat");
+
+    {
+        LanSeats seats;
+        CHECK(!seats.seatOf(QStringLiteral("tv1")).held());
+        seats.hold(QStringLiteral("tv1"), 7, QStringLiteral("c1"));
+        CHECK_EQ(seats.seatOf(QStringLiteral("tv1")).slot, 7);
+        CHECK_EQ(seats.seatOf(QStringLiteral("tv1")).cookie, QStringLiteral("c1"));
+        // The same TV again: its new seat replaces the old.
+        seats.hold(QStringLiteral("tv1"), 6, QStringLiteral("c2"));
+        CHECK_EQ(seats.seatOf(QStringLiteral("tv1")).slot, 6);
+        CHECK_EQ(seats.size(), 1);
+        // Another TV on that seat: the first one no longer holds it.
+        seats.hold(QStringLiteral("tv2"), 6, QStringLiteral("c3"));
+        CHECK(!seats.seatOf(QStringLiteral("tv1")).held());
+        CHECK_EQ(seats.seatOf(QStringLiteral("tv2")).cookie, QStringLiteral("c3"));
+        // Nothing held without a session, a slot or a cookie.
+        seats.hold(QString(), 5, QStringLiteral("c"));
+        seats.hold(QStringLiteral("tv3"), -1, QStringLiteral("c"));
+        seats.hold(QStringLiteral("tv4"), 5, QString());
+        CHECK_EQ(seats.size(), 1);
+        CHECK(!seats.seatOf(QString()).held());
+        // The lapsed are taken out, with their cookies; the others stay.
+        seats.hold(QStringLiteral("tv5"), 5, QStringLiteral("c5"));
+        const QList<LanSeats::Seat> lapsed = seats.takeLapsed(
+            [](const QString& id, const LanSeats::Seat&) { return id != QStringLiteral("tv5"); });
+        CHECK_EQ(lapsed.size(), 1);
+        CHECK_EQ(lapsed.value(0).slot, 5);
+        CHECK_EQ(lapsed.value(0).cookie, QStringLiteral("c5"));
+        CHECK(!seats.seatOf(QStringLiteral("tv5")).held());
+        CHECK(seats.seatOf(QStringLiteral("tv2")).held());
+        seats.release(QStringLiteral("tv2"));
+        CHECK_EQ(seats.size(), 0);
+    }
+
+    SECTION("LanSeats — a TV's seat ends with its right to be here, at once");
+
+    {
+        // tv-a: all good. tv-b: its session ended. tv-c: its session no longer
+        // live. tv-d: its address off the list. tv-e: its seat taken since.
+        LanSeats seats;
+        seats.hold(QStringLiteral("tv-a"), 2, QStringLiteral("ca"));
+        seats.hold(QStringLiteral("tv-b"), 3, QStringLiteral("cb"));
+        seats.hold(QStringLiteral("tv-c"), 4, QStringLiteral("cc"));
+        seats.hold(QStringLiteral("tv-d"), 5, QStringLiteral("cd"));
+        seats.hold(QStringLiteral("tv-e"), 6, QStringLiteral("ce"));
+        QList<int> closed;
+        LanSeats::Sweep s;
+        s.liveAddress = [](const QString& id) {
+            if (id == QStringLiteral("tv-c")) return QString();
+            if (id == QStringLiteral("tv-d")) return QStringLiteral("192.168.1.54");
+            return QStringLiteral("192.168.1.50");
+        };
+        s.listed = [](const QString& address) { return address == QStringLiteral("192.168.1.50"); };
+        s.seatLive = [](const LanSeats::Seat& seat) { return seat.cookie != QStringLiteral("ce"); };
+        s.close = [&closed](int slot) { closed.append(slot); };
+
+        CHECK_EQ(seats.sweep(QStringLiteral("tv-b"), s), 3);
+        std::sort(closed.begin(), closed.end());
+        CHECK_EQ(closed, (QList<int>{3, 4, 5}));
+        // Taken since: forgotten, its old cookie gives nothing, never closed.
+        CHECK(!seats.seatOf(QStringLiteral("tv-e")).held());
+        CHECK(!closed.contains(6));
+        // The one still here stays.
+        CHECK_EQ(seats.size(), 1);
+        CHECK_EQ(seats.seatOf(QStringLiteral("tv-a")).slot, 2);
+        // Again: nothing more.
+        closed.clear();
+        CHECK_EQ(seats.sweep(QString(), s), 0);
+        CHECK(closed.isEmpty());
+
+        // A question it cannot ask is a no: forgotten, and closed only when the
+        // seat is known to be the TV's.
+        LanSeats::Sweep blind;
+        CHECK_EQ(seats.sweep(QString(), blind), 0);
+        CHECK_EQ(seats.size(), 0);
+        seats.hold(QStringLiteral("tv-a"), 2, QStringLiteral("ca"));
+        LanSeats::Sweep offList = s;
+        offList.listed = [](const QString&) { return false; };
+        CHECK_EQ(seats.sweep(QString(), offList), 1);
+        CHECK_EQ(closed, (QList<int>{2}));
+        CHECK_EQ(seats.size(), 0);
+    }
 
     SECTION("LanHttp — the gate of a request, end to end");
 
@@ -478,8 +649,8 @@ void run_lan_http_tests()
             ++named;
         }
         // apps, running-app, stream-state, start, quit, stop-session,
-        // launch-proof, quit-ticket.
-        CHECK_EQ(named, 8);
+        // launch-proof, quit-ticket, join.
+        CHECK_EQ(named, 9);
     }
 
     SECTION("LanHttp — this machine's own host, on Windows, Linux and macOS, and no other (#42)");

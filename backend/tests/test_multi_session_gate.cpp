@@ -522,6 +522,36 @@ void testWhoMayStopTheHeldStream()
     CHECK(!offered(kAlex, false, heldByGuests, invitationOnly));
 }
 
+void testATvOnPlainHttpNeverEndsAnothersStream()
+{
+    SECTION("multi-session gate: a TV on plain HTTP is told to join, and ends nobody's stream");
+    // A TV holds its own session token; it is never the administrator
+    // (SeatClaims::adminEscape is false for plain HTTP, test_seat_claims).
+    const StreamOwner tv = StreamOwner::of(false, QStringLiteral("tv-token"));
+    CHECK(!tv.sameAs(kSam));
+    for (const Action a : kAll) {
+        MultiSessionGate::Input in = samStreams(a, tv);
+        in.administrator = false;
+        const auto d = MultiSessionGate::decide(in);
+        if (a == Action::Fresh || a == Action::Fallback) {
+            // Its start where Sam streams: the Join, nothing started over it.
+            CHECK(d.verdict == Verdict::Join);
+            CHECK(d.code() == QStringLiteral("stream_in_use"));
+        } else {
+            // A second leg, a start again, a Stop or a stop-session that
+            // would reach Sam's stream: refused.
+            CHECK(d.verdict == Verdict::Refuse);
+        }
+        CHECK(!d.allowed());
+    }
+    // Its own stream, or nobody's: through, as for anyone.
+    for (const Action a : kAll) {
+        MultiSessionGate::Input own = samStreams(a, tv);
+        own.inReach = {{tv, 7, 2}};
+        CHECK(MultiSessionGate::decide(own).allowed());
+    }
+}
+
 } // namespace
 
 void run_multi_session_gate_tests()
@@ -547,4 +577,5 @@ void run_multi_session_gate_tests()
     testWhomItConcerns();
     testHowManyOthers();
     testWhoMayStopTheHeldStream();
+    testATvOnPlainHttpNeverEndsAnothersStream();
 }

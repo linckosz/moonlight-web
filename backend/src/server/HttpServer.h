@@ -128,6 +128,19 @@ public:
         m_LanHttpSlotAuth = std::move(fn);
     }
 
+    /// The player cookie of the seat the TV with session id @p sessionId
+    /// holds on somebody else's stream (LanSeats), empty when it holds none.
+    /// Added to that TV's own requests to the player routes, once every cookie
+    /// it sent is gone. Null: none ever.
+    void setLanHttpSeatCookie(std::function<QString(const QString& sessionId)> fn)
+    {
+        m_LanHttpSeatCookie = std::move(fn);
+    }
+
+    /// Whether @p address is one of lan_http_clients as the server reads it
+    /// now: a TV that left the list keeps no seat.
+    bool lanHttpListed(const QString& address);
+
     /// Slots at or above this index belong to players, not to the owner.
     void setFirstPlayerSlot(int slot) { m_FirstPlayerSlot = slot; }
 
@@ -469,6 +482,7 @@ private:
     /// And the one host they reach (see setLanHttpHostCheck).
     std::function<bool(const QString& hostId)> m_LanHttpHostCheck;
     std::function<bool(const QString& token, int slot)> m_LanHttpSlotAuth;
+    std::function<QString(const QString& sessionId)> m_LanHttpSeatCookie;
     QSet<QString> m_LanHttpUsable;
     QSet<QString> m_OwnAddresses;
     QSet<QString> m_OwnIpv4;

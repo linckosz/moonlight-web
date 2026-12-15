@@ -165,6 +165,12 @@ static QString noticeName(const StreamViewer& v)
     return v.lanHttp ? ViewerNotices::whoOf(v) : ViewerNotices::nameOf(v);
 }
 
+QString ViewerNotices::letInUntil(const QDateTime& end, const QDate& today, const QLocale& locale)
+{
+    if (end.date() == today) return locale.toString(end.time(), QLocale::ShortFormat);
+    return locale.toString(end, QLocale::ShortFormat);
+}
+
 void ViewerNotices::queueLetIn(const QString& id, const QString& text)
 {
     Pending p;

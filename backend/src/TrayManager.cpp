@@ -422,8 +422,8 @@ void TrayManager::pollActivity()
         m_LetInAt = l.at;
         m_LetInSeq = l.seq;
         const QString by = l.by.isEmpty() ? tr("a paired device") : l.by;
-        const QString until = QLocale().toString(QDateTime::fromSecsSinceEpoch(l.endsAt).time(),
-                                                 QLocale::ShortFormat);
+        const QString until = ViewerNotices::letInUntil(QDateTime::fromSecsSinceEpoch(l.endsAt),
+                                                        QDate::currentDate(), QLocale());
         m_Notices.queueLetIn(QString::number(l.at) + QLatin1Char('|') + QString::number(l.seq),
                              tr("Browser at %1 let in by %2 until %3, over unencrypted HTTP. You "
                                 "can revoke it in Active sessions.")

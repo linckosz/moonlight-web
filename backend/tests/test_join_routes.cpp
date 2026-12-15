@@ -14,6 +14,8 @@
 #include "server/OwnerProof.h"
 #include "server/RestRouter.h"
 #include "server/SessionGate.h"
+#include "server/LanHttp.h"
+#include "server/LanSeats.h"
 #include "server/ShareManager.h"
 #include "server/routes/JoinRoutes.h"
 
@@ -63,8 +65,13 @@ struct Server
     bool booth = false; ///< --noadmin: what every request says (adminLocked)
     JoinedLevels levels;
     JoinRoutesDeps deps;
+    /// TVs on plain HTTP: the tokens whose sessions hold, and the seats kept
+    /// for them (token → slot, cookie).
+    QStringList liveTvs;
+    QHash<QString, QPair<int, QString>> keptSeats;
+    bool keepSeats = true;
 
-    Server()
+    explicit Server(bool tvDeps = true)
     {
         QFile::remove(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
                       QStringLiteral("/share.json"));
@@ -87,7 +94,41 @@ struct Server
         deps.pin = [this]() { return pin; };
         deps.ceiling = [this]() { return ceiling; };
         deps.nowMs = []() { return kNow; };
+        if (tvDeps) {
+            deps.lanHttpToken = [this](const HttpRequest& req) {
+                const QString token = req.headers.value(QStringLiteral("x-lan"));
+                return req.lanHttp && liveTvs.contains(token) ? token : QString();
+            };
+            deps.keepLanSeat = [this](const QString& token, int slot, const QString& cookie) {
+                if (!keepSeats) return false;
+                keptSeats.insert(token, {slot, cookie});
+                return true;
+            };
+        }
         registerJoinRoutes(router, *share, pins, proofs, levels, deps);
+    }
+
+    /// POST /api/hosts/:id/join from a TV on plain HTTP holding @p token:
+    /// no proof, the PIN only when @p typed is given.
+    HttpResponse tvJoin(const QString& token, const QString& typed = QString(),
+                        const QString& host = kHost)
+    {
+        HttpRequest req;
+        req.method = QStringLiteral("POST");
+        req.path = QStringLiteral("/api/hosts/") + host + QStringLiteral("/join");
+        QJsonObject body{{QStringLiteral("app_id"), 7}};
+        if (!typed.isNull()) body[QStringLiteral("pin")] = typed;
+        req.body = QJsonDocument(body).toJson(QJsonDocument::Compact);
+        req.clientAddress = QStringLiteral("192.168.1.50");
+        req.multiSession = true;
+        req.lanHttp = true;
+        req.adminLocked = booth;
+        if (!token.isEmpty()) req.headers.insert(QStringLiteral("x-lan"), token);
+        req.headers.insert(QStringLiteral("user-agent"), QStringLiteral("Mozilla/5.0 TV"));
+        HttpResponse reply;
+        reply.statusCode = 0;
+        router.dispatchAsync(req, [&reply](HttpResponse resp) { reply = std::move(resp); });
+        return reply;
     }
 
     QJsonObject proof(const Browser& b, const QString& token,
@@ -887,8 +928,10 @@ void testWhatTheListSays()
         QStringList seatKeys = seat.keys();
         seatKeys.sort();
         CHECK(seatKeys == (QStringList{QStringLiteral("label"), QStringLiteral("level"),
-                                       QStringLiteral("slot"), QStringLiteral("streaming")}));
+                                       QStringLiteral("plain_http"), QStringLiteral("slot"),
+                                       QStringLiteral("streaming")}));
         CHECK_EQ(seat.value(QStringLiteral("slot")).toInt(), slot);
+        CHECK(!seat.value(QStringLiteral("plain_http")).toBool(true));
         CHECK(seat.value(QStringLiteral("level")).toString() == QStringLiteral("desktop"));
         CHECK(seat.value(QStringLiteral("label")).toString() == QStringLiteral("PC-sam"));
     }
@@ -897,6 +940,252 @@ void testWhatTheListSays()
     CHECK(!r.body.contains(token.toUtf8()));
     CHECK(!r.body.contains(pin.toUtf8()));
     CHECK(!r.body.contains("owner-token"));
+}
+
+void testATvOnPlainHttpJoins()
+{
+    SECTION("join: a TV on plain HTTP joins by its session, without a proof or the PIN");
+    Server s;
+    s.pin = kPin;
+    s.liveTvs.append(QStringLiteral("tv"));
+
+    const HttpResponse r = s.tvJoin(QStringLiteral("tv"));
+    CHECK_EQ(r.statusCode, 200);
+    const int slot = bodyOf(r).value(QStringLiteral("slot")).toInt(-1);
+    CHECK_EQ(slot, ShareManager::kLastSlot);
+    CHECK(bodyOf(r).value(QStringLiteral("url")).toString().startsWith(QStringLiteral("/p/")));
+    // No cookie for the TV: the server keeps the seat's.
+    CHECK(!r.headers.contains(QStringLiteral("Set-Cookie")));
+    CHECK(s.keptSeats.contains(QStringLiteral("tv")));
+    const QPair<int, QString> kept = s.keptSeats.value(QStringLiteral("tv"));
+    CHECK_EQ(kept.first, slot);
+    CHECK(!kept.second.isEmpty());
+    CHECK_EQ(s.share->slotForCookie(kept.second), slot);
+    CHECK(!r.body.contains(kept.second.toUtf8()));
+    // Every input outside a booth, marked as a TV's on plain HTTP.
+    CHECK(s.share->permissions(slot).accessLevel() == QStringLiteral("full"));
+    CHECK(!s.share->permissions(slot).hid);
+    CHECK(s.share->isPlainHttpSeat(slot));
+    // The PIN's count was not touched: a device on HTTPS still has every try.
+    const Browser sam = newBrowser();
+    s.keys.insert(QStringLiteral("sam"), sam.spki);
+    const HttpResponse wrong = s.join(sam, QStringLiteral("sam"), QStringLiteral("0000"));
+    CHECK_EQ(wrong.statusCode, 401);
+    Server fresh;
+    fresh.pin = kPin;
+    fresh.keys.insert(QStringLiteral("sam"), sam.spki);
+    const HttpResponse first = fresh.join(sam, QStringLiteral("sam"), QStringLiteral("0000"));
+    CHECK_EQ(bodyOf(wrong).value(QStringLiteral("remaining")).toInt(-1),
+             bodyOf(first).value(QStringLiteral("remaining")).toInt(-2));
+
+    // Again: the same seat, a fresh cookie, the old one no longer good.
+    const HttpResponse again = s.tvJoin(QStringLiteral("tv"));
+    CHECK_EQ(again.statusCode, 200);
+    CHECK_EQ(bodyOf(again).value(QStringLiteral("slot")).toInt(-1), slot);
+    CHECK(s.keptSeats.value(QStringLiteral("tv")).second != kept.second);
+    CHECK_EQ(s.share->slotForCookie(kept.second), -1);
+}
+
+void testATvWithoutAGoodSession()
+{
+    SECTION("join: a TV on plain HTTP without a live session gets no seat");
+    Server s;
+    s.liveTvs.append(QStringLiteral("tv"));
+    // No cookie, a session that no longer holds (revoked, out of time, its
+    // approver gone, another address, off the list): all the same here.
+    for (const QString& token : {QString(), QStringLiteral("stale")}) {
+        const HttpResponse r = s.tvJoin(token);
+        CHECK_EQ(r.statusCode, 403);
+        CHECK(errorOf(r) == QStringLiteral("session_required"));
+    }
+    CHECK_EQ(s.share->freeSlot(), ShareManager::kLastSlot);
+    CHECK(s.keptSeats.isEmpty());
+
+    // Its own stream: nothing to join.
+    s.stream.owner = StreamOwner::of(false, QStringLiteral("tv"));
+    const HttpResponse own = s.tvJoin(QStringLiteral("tv"));
+    CHECK_EQ(own.statusCode, 409);
+    CHECK(errorOf(own) == QStringLiteral("own_stream"));
+    CHECK_EQ(s.share->freeSlot(), ShareManager::kLastSlot);
+}
+
+void testATvSeatThatCannotBeKept()
+{
+    SECTION("join: a TV's seat the server cannot keep is no seat (fail closed)");
+    {
+        Server s;
+        s.liveTvs.append(QStringLiteral("tv"));
+        s.keepSeats = false;
+        const HttpResponse r = s.tvJoin(QStringLiteral("tv"));
+        CHECK_EQ(r.statusCode, 503);
+        CHECK(!r.headers.contains(QStringLiteral("Set-Cookie")));
+        CHECK_EQ(s.share->freeSlot(), ShareManager::kLastSlot);
+    }
+    {
+        // A server that keeps no seats for TVs: no such route for them.
+        Server s(false);
+        const HttpResponse r = s.tvJoin(QStringLiteral("tv"));
+        CHECK_EQ(r.statusCode, 404);
+        CHECK_EQ(s.share->freeSlot(), ShareManager::kLastSlot);
+    }
+}
+
+void testHttpsJoinsAsBefore()
+{
+    SECTION("join: on HTTPS, the proof and the PIN are asked as before, a TV's token or not");
+    Server s;
+    s.pin = kPin;
+    s.liveTvs.append(QStringLiteral("tv"));
+    // Not on plain HTTP: the TV's token stands for nothing, the proof is asked.
+    HttpRequest req;
+    req.method = QStringLiteral("POST");
+    req.path = kJoinPath;
+    req.body =
+        QJsonDocument(QJsonObject{{QStringLiteral("app_id"), 7}}).toJson(QJsonDocument::Compact);
+    req.clientAddress = QStringLiteral("192.168.1.50");
+    req.multiSession = true;
+    req.headers.insert(QStringLiteral("x-lan"), QStringLiteral("tv"));
+    req.headers.insert(QStringLiteral("x-session"), QStringLiteral("tv"));
+    HttpResponse reply;
+    s.router.dispatchAsync(req, [&reply](HttpResponse resp) { reply = std::move(resp); });
+    CHECK_EQ(reply.statusCode, 403);
+    CHECK(errorOf(reply) == QStringLiteral("pairing_key_required"));
+    // A browser with its key: still the PIN.
+    const Browser sam = newBrowser();
+    s.keys.insert(QStringLiteral("sam"), sam.spki);
+    CHECK(errorOf(s.join(sam, QStringLiteral("sam"))) == QStringLiteral("pin_invalid"));
+    const HttpResponse ok = s.join(sam, QStringLiteral("sam"), kPin);
+    CHECK_EQ(ok.statusCode, 200);
+    CHECK(ok.headers.value(QStringLiteral("Set-Cookie"))
+              .startsWith(QLatin1String(ShareManager::kPlayerCookie)));
+    CHECK(!s.share->isPlainHttpSeat(bodyOf(ok).value(QStringLiteral("slot")).toInt(-1)));
+    CHECK(s.keptSeats.isEmpty());
+}
+
+/// The value of mw_player in a Cookie header, empty without one.
+QString playerCookieIn(const QString& header)
+{
+    const QString name = QString::fromLatin1(ShareManager::kPlayerCookie) + QLatin1Char('=');
+    for (const QString& part : header.split(QLatin1Char(';'))) {
+        const QString p = part.trimmed();
+        if (p.startsWith(name)) return p.mid(name.size());
+    }
+    return QString();
+}
+
+/// The seat token of a join's answer ("/p/<token>").
+QString linkOf(const HttpResponse& r)
+{
+    return bodyOf(r).value(QStringLiteral("url")).toString().mid(3);
+}
+
+void testATvReachesItsOwnSeatOnly()
+{
+    SECTION("join: on plain HTTP, the player routes reach this TV's own seat and none other");
+    Server s;
+    s.liveTvs.append(QStringLiteral("tv"));
+    const HttpResponse tvJoined = s.tvJoin(QStringLiteral("tv"));
+    CHECK_EQ(tvJoined.statusCode, 200);
+    const int tvSlot = bodyOf(tvJoined).value(QStringLiteral("slot")).toInt(-1);
+    const QString tvLink = linkOf(tvJoined);
+    const QString tvCookie = s.keptSeats.value(QStringLiteral("tv")).second;
+    // Another device's seat on the same stream.
+    const Browser sam = newBrowser();
+    s.keys.insert(QStringLiteral("sam"), sam.spki);
+    const HttpResponse samJoined = s.join(sam, QStringLiteral("sam"));
+    CHECK_EQ(samJoined.statusCode, 200);
+    const int samSlot = bodyOf(samJoined).value(QStringLiteral("slot")).toInt(-1);
+    const QString samLink = linkOf(samJoined);
+    const QString samCookie =
+        playerCookieIn(samJoined.headers.value(QStringLiteral("Set-Cookie")).section(';', 0, 0));
+    CHECK(tvSlot != samSlot && !samCookie.isEmpty());
+
+    // What the server keeps: this TV's session holds its own seat.
+    LanSeats seats;
+    seats.hold(QStringLiteral("tv-session"), tvSlot, tvCookie);
+    const QString host = QStringLiteral("192.168.1.10:8080");
+    const QString path = QStringLiteral("/api/share/player/join");
+    // As HttpServer::serveLanHttp: the gate first, then the seat's cookie of
+    // the session the key proved, on the player routes only. nullopt: refused.
+    const auto cookieSent = [&](const QString& sent, LanHttp::Key key,
+                                const QString& sessionId) -> std::optional<QString> {
+        QMap<QString, QString> headers{
+            {QStringLiteral("cookie"), sent},
+            {QStringLiteral("origin"), QStringLiteral("http://") + host}};
+        const LanHttp::Gate g =
+            LanHttp::gate(QStringLiteral("POST"), path, headers, host, key, false);
+        if (g.verdict != LanHttp::Verdict::Serve) return std::nullopt;
+        return playerCookieIn(
+            LanHttp::withSeatCookie(g.cookieHeader, path, seats.seatOf(sessionId).cookie));
+    };
+    // The player route's own two factors (ShareRoutes, player/join): the
+    // link names a live seat, and the cookie names that same seat.
+    const auto routeLets = [&](const QString& link, const std::optional<QString>& cookie) {
+        if (!cookie) return false;
+        const int slot = s.share->slotForToken(link);
+        return slot >= 0 && s.share->slotForCookie(*cookie) == slot;
+    };
+    const QString lanOnly = QStringLiteral("mw_lan_http=T");
+
+    // z1: a TV's valid session that holds no seat: no cookie, no seat.
+    const auto none = cookieSent(lanOnly, LanHttp::Key::Valid, QStringLiteral("other-tv"));
+    CHECK(none.has_value() && none->isEmpty());
+    CHECK(!routeLets(tvLink, none));
+    CHECK(!routeLets(samLink, none));
+    // z2: without a valid session: refused at the gate, whatever is sent.
+    for (LanHttp::Key key :
+         {LanHttp::Key::None, LanHttp::Key::Expired, LanHttp::Key::OtherAddress}) {
+        CHECK(!cookieSent(lanOnly + QStringLiteral("; mw_player=") + tvCookie, key,
+                          QStringLiteral("tv-session"))
+                   .has_value());
+    }
+    // z3: a mw_player the client sends is never the one that goes on: not
+    // without a seat, and not in place of the TV's own.
+    const QString forged = lanOnly + QStringLiteral("; mw_player=") + samCookie;
+    const auto withoutSeat = cookieSent(forged, LanHttp::Key::Valid, QStringLiteral("other-tv"));
+    CHECK(withoutSeat.has_value() && withoutSeat->isEmpty());
+    CHECK(!routeLets(samLink, withoutSeat));
+    const auto withSeat = cookieSent(forged, LanHttp::Key::Valid, QStringLiteral("tv-session"));
+    CHECK(withSeat.has_value() && *withSeat == tvCookie);
+    CHECK(!routeLets(samLink, withSeat));
+    // z4: another seat, by its link or its socket: refused. Its own: let through.
+    const auto own = cookieSent(lanOnly, LanHttp::Key::Valid, QStringLiteral("tv-session"));
+    CHECK(!routeLets(samLink, own));
+    CHECK(routeLets(tvLink, own));
+    const auto ownSeat = [&](int slot) {
+        return seats.seatOf(QStringLiteral("tv-session")).slot == slot;
+    };
+    const QString origin = QStringLiteral("http://") + host;
+    CHECK_EQ(LanHttp::webSocketGate(origin, host, QStringLiteral("/ws%1").arg(samSlot),
+                                    LanHttp::Key::Valid, ownSeat)
+                 .status,
+             403);
+    CHECK_EQ(LanHttp::webSocketGate(origin, host, QStringLiteral("/ws%1").arg(tvSlot),
+                                    LanHttp::Key::Valid, ownSeat)
+                 .status,
+             0);
+    // Once the TV's seat ends, its cookie opens nothing, even kept.
+    s.share->deactivate(tvSlot, ShareManager::EndReason::OwnerToggle);
+    CHECK(!routeLets(tvLink, own));
+}
+
+void testATvInABooth()
+{
+    SECTION("join: a TV on plain HTTP in a booth gets the booth's level, never above it");
+    Server s;
+    s.booth = true;
+    s.ceiling = QStringLiteral("gamer");
+    s.liveTvs.append(QStringLiteral("tv"));
+    const HttpResponse r = s.tvJoin(QStringLiteral("tv"));
+    CHECK_EQ(r.statusCode, 200);
+    const int slot = bodyOf(r).value(QStringLiteral("slot")).toInt(-1);
+    CHECK(s.share->permissions(slot).gamepad);
+    CHECK(!s.share->permissions(slot).keyboardMouse);
+    // Its owner's list says it is a TV on plain HTTP.
+    const QJsonArray seats =
+        bodyOf(s.seats(QStringLiteral("owner-token"))).value(QStringLiteral("seats")).toArray();
+    CHECK_EQ(seats.size(), 1);
+    CHECK(seats.first().toObject().value(QStringLiteral("plain_http")).toBool(false));
 }
 
 } // namespace
@@ -918,4 +1207,10 @@ void run_join_routes_tests()
     testTheChoiceEndsWithItsStream();
     testOneSeatsLevel();
     testWhatTheListSays();
+    testATvOnPlainHttpJoins();
+    testATvWithoutAGoodSession();
+    testATvSeatThatCannotBeKept();
+    testHttpsJoinsAsBefore();
+    testATvInABooth();
+    testATvReachesItsOwnSeatOnly();
 }

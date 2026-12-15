@@ -207,6 +207,7 @@ QList<ShareManager::SlotStatus> ShareManager::status()
         // label, which stays the owner's for the next invitation.
         st.name = s->activation.booth ? s->activation.label : s->name;
         st.booth = s->activation.booth;
+        st.plainHttp = s->activation.booth && s->activation.plainHttp;
         if (!s->activation.live()) {
             st.state = State::Off;
             // Off rows still show a choice: the one this player had last time.
@@ -362,6 +363,18 @@ void ShareManager::markHolder(int slot, const QString& holder)
     Slot* s = slotFor(slot);
     if (s && s->activation.live() && s->activation.booth && s->activation.holder.isEmpty())
         s->activation.holder = holder;
+}
+
+void ShareManager::markPlainHttp(int slot)
+{
+    Slot* s = slotFor(slot);
+    if (s && s->activation.live() && s->activation.booth) s->activation.plainHttp = true;
+}
+
+bool ShareManager::isPlainHttpSeat(int slot)
+{
+    Slot* s = slotFor(slot);
+    return s && s->activation.live() && s->activation.booth && s->activation.plainHttp;
 }
 
 void ShareManager::setSeatOwner(int slot, const StreamOwner& owner)

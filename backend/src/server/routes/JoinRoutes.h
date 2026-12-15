@@ -70,6 +70,13 @@ struct JoinRoutesDeps
     std::function<QString()> ceiling;
     /// Milliseconds since the epoch, for the proofs' challenges.
     std::function<qint64()> nowMs;
+    /// The token of a TV on plain HTTP (HttpRequest::lanHttp) whose session
+    /// holds at the address it asks from, empty otherwise: what its seat is
+    /// held by. It has no pairing key to prove, and is not asked the PIN.
+    std::function<QString(const HttpRequest&)> lanHttpToken;
+    /// Keeps the player cookie of seat @p slot for the TV of @p token
+    /// (LanSeats), which is never given it. false: not kept, no seat.
+    std::function<bool(const QString& token, int slot, const QString& cookie)> keepLanSeat;
 };
 
 /// The permissions a level names ("viewer", "gamer", "desktop", "full");
@@ -94,6 +101,9 @@ std::optional<HttpResponse> joinedLevelRefusal(ShareManager& share, const QStrin
 /// host, and with the stream join PIN while it is on. The PIN only ever travels
 /// in the POST body, never in a URL, a log or an answer. Its seat has every
 /// input, or in booth mode the level of @p levels.
+/// A TV on plain HTTP (HttpRequest::lanHttp) joins by its session alone, with
+/// neither a proof nor the PIN: the answer names its seat and sets no cookie,
+/// the server keeps the seat's for it (JoinRoutesDeps::keepLanSeat).
 ///
 /// In booth mode only, for the one who started the stream on that host:
 ///   GET  /api/hosts/:id/joined              → {default_level, ceiling, seats}
