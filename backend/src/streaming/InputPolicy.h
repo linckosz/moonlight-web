@@ -28,7 +28,12 @@
 // someone else and can send whatever JSON it likes. Deliberately dependency-free
 // so both the relays and the codec helpers can hold one.
 
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QString>
+
+#include <atomic>
+#include <optional>
 
 namespace InputMsg {
 
@@ -67,7 +72,7 @@ inline bool allowedPlainHttp(const QString& type)
         // its own stream
         "ping", "requestidr", "request_idr", "invalidateref", "framefloor", "clientrefresh",
         "clientbitrate", "clientfpscap", "clientstats", "linkstats", "decodequeue", "vsyncgrid",
-        "fpsstep", "aroadnack", "aroadack"};
+        "fpsstep", "aroadnack", "aroadack", "codec_fallback"};
     for (const char* t : kTypes)
         if (type == QLatin1String(t)) return true;
     return false;
@@ -82,7 +87,8 @@ inline bool allowedPlainHttp(const QString& type)
 /// player watching, which is about their own view and not about acting on the
 /// host — a view-only guest reading a document is precisely who needs it. The
 /// 'inputstate' heartbeat carries both worlds, so it passes here and is
-/// filtered field by field (see InputMessageCodec.h's filterHeldState).
+/// filtered field by field (see InputMessageCodec.h's filterHeldState). A
+/// page's codec_fallback passes too: it only goes in the log (CodecFallbackLog).
 inline bool allowed(const QString& type, const Policy& p)
 {
     if (p.plainHttp && !allowedPlainHttp(type)) return false;
@@ -94,7 +100,7 @@ inline bool allowed(const QString& type, const Policy& p)
         type == QLatin1String("framefloor") || type == QLatin1String("clientrefresh") ||
         type == QLatin1String("clientbitrate") || type == QLatin1String("clientfpscap") ||
         type == QLatin1String("decodequeue") || type == QLatin1String("vsyncgrid") ||
-        type == QLatin1String("fpsstep"))
+        type == QLatin1String("fpsstep") || type == QLatin1String("codec_fallback"))
         return true;
     if (type == QLatin1String("inputstate")) return true;
     return p.keyboardMouse; // key*, mouse*, wheel, textinput, locksync, clipboard
@@ -114,5 +120,47 @@ inline bool touchCaps(const Policy& p, bool hostTakesTouch)
 {
     return hostTakesTouch && allowed(QStringLiteral("touch"), p);
 }
+
+/// A codec named in a page's codec_fallback, as the host logs it: one of the
+/// codecs it streams, or "other" for anything else.
+inline QString codecFallbackWord(const QJsonValue& v)
+{
+    const QString s = v.toString();
+    for (const char* c : {"h264", "hevc", "av1"})
+        if (s == QLatin1String(c)) return QString::fromLatin1(c);
+    return QStringLiteral("other");
+}
+
+/// The log line for a page's codec_fallback ({from, to, hdr}): the codec it
+/// leaves, the one it comes back in, and HDR only for a JSON true. Empty when
+/// from or to is not a string, or hdr is there and not a bool.
+inline QString codecFallbackLine(const QJsonObject& msg)
+{
+    const QJsonValue from = msg.value(QLatin1String("from"));
+    const QJsonValue to = msg.value(QLatin1String("to"));
+    const QJsonValue hdr = msg.value(QLatin1String("hdr"));
+    if (!from.isString() || !to.isString() || !(hdr.isBool() || hdr.isUndefined())) return {};
+    return codecFallbackWord(from) + QLatin1String(" -> ") + codecFallbackWord(to) +
+           (hdr == QJsonValue(true) ? QLatin1String(" HDR") : QLatin1String(" SDR"));
+}
+
+/// A relay's record of a page's codec fallback: one line in its whole life.
+/// The first message uses it up, a malformed one included, so a page sending
+/// more cannot fill the log. Nothing else is done with the message.
+class CodecFallbackLog
+{
+public:
+    /// The line to log for @p msg, or nothing.
+    std::optional<QString> take(const QJsonObject& msg)
+    {
+        if (m_Used.exchange(true)) return std::nullopt;
+        QString line = codecFallbackLine(msg);
+        if (line.isEmpty()) return std::nullopt;
+        return line;
+    }
+
+private:
+    std::atomic<bool> m_Used{false};
+};
 
 } // namespace InputMsg

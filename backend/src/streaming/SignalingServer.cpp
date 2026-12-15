@@ -1070,6 +1070,16 @@ void SignalingServer::handleWsFallbackInput(const QString& message)
     // Somebody using the stream, for the idle timeout (InputActivity).
     InputActivity::noteIfActivity(type);
 
+    // A page coming back in another codec says which: the relay's one line in
+    // the log, and nothing else done with it.
+    if (type == QLatin1String("codec_fallback")) {
+        if (m_Relay) {
+            if (const auto line = m_Relay->codecFallbackLog().take(msg))
+                qInfo().noquote() << "[SignalingServer] Page codec fallback:" << *line;
+        }
+        return;
+    }
+
     // Same input handling as DataChannelRelay::onInputMessage
     if (type == "keydown" || type == "keyup") {
         bool down = (type == "keydown");

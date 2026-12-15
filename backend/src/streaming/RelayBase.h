@@ -143,6 +143,9 @@ public:
         if (keyboardMouseMoved) onKeyboardMousePolicyChanged();
     }
     const InputMsg::Policy& inputPolicy() const { return m_InputPolicy; }
+    /// The signalling fallback logs a page's codec fallback through this one,
+    /// so the relay's single line covers both paths.
+    InputMsg::CodecFallbackLog& codecFallbackLog() { return m_CodecFallbackLog; }
 
     /// The viewer's microphone (MicUplink.h), already started: the audio
     /// section is then offered sendrecv and what the browser sends on it is
@@ -325,6 +328,9 @@ protected:
     /// thread, read-only afterwards — same lifetime discipline as
     /// m_ClipboardEnabled.
     InputMsg::Policy m_InputPolicy;
+
+    /// A page's codec fallback, logged once in the relay's life.
+    InputMsg::CodecFallbackLog m_CodecFallbackLog;
 
     /// See setMicUplink. Null: no microphone, the audio section sendonly.
     std::shared_ptr<MicUplink> m_Mic;

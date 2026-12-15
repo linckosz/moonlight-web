@@ -159,6 +159,8 @@ private:
     // Same lifetime discipline as m_ClipboardEnabled: written before the move
     // to the relay thread, read-only afterwards.
     InputMsg::Policy m_InputPolicy;
+    /// A page's codec fallback, logged once in the relay's life.
+    InputMsg::CodecFallbackLog m_CodecFallbackLog;
     std::shared_ptr<MicUplink> m_Mic;
     bool m_UseVideoFragmentation =
         false;              // WSS fragmentation OFF — full frames sent as single WS messages

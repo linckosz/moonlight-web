@@ -1966,6 +1966,14 @@ void DataChannelRelay::onInputMessage(const std::string& message, int64_t recvUs
     // Somebody using the stream, for the idle timeout (InputActivity).
     InputActivity::noteIfActivity(type);
 
+    // A page coming back in another codec says which: one line in the log,
+    // and nothing else done with it — no answer, stamped or not.
+    if (type == QLatin1String("codec_fallback")) {
+        if (const auto line = m_CodecFallbackLog.take(msg))
+            qInfo().noquote() << "[DataChannelRelay] Page codec fallback:" << *line;
+        return;
+    }
+
     // A message the client stamped (the click → flag probe, the uplink bench)
     // is answered once handled, whatever its type: when it arrived, and, by the
     // reply's own time, when its handling (the injection) ended. Measurement

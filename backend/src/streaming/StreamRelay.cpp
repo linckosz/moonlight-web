@@ -698,6 +698,14 @@ void StreamRelay::onWsTextMessage(const QString& message)
     // Somebody using the stream, for the idle timeout (InputActivity).
     InputActivity::noteIfActivity(type);
 
+    // A page coming back in another codec says which: one line in the log,
+    // and nothing else done with it.
+    if (type == QLatin1String("codec_fallback")) {
+        if (const auto line = m_CodecFallbackLog.take(msg))
+            qInfo().noquote() << "[StreamRelay] Page codec fallback:" << *line;
+        return;
+    }
+
     if (type == "keydown" || type == "keyup") {
         bool down = (type == "keydown");
         // Shared codec, so this transport resolves IntlBackslash/IntlRo and the
