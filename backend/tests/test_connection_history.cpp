@@ -65,7 +65,7 @@ void run_connection_history_tests()
         CHECK_EQ(CH::line(tv),
                  QByteArray("\"2026-11-13 21:04:12\",\"2026-11-13 22:47:55\",\"1:43:43\","
                             "\"Living room TV\",\"192.168.1.50\",\"Plain HTTP\",\"client\"\r\n"));
-        CH::Entry far = entry(t0, "Orvane","203.0.113.24", CH::EndedBy::Server);
+        CH::Entry far = entry(t0, "Orvane", "203.0.113.24", CH::EndedBy::Server);
         far.internet = true;
         CHECK(CH::line(far).contains("\"203.0.113.24\",\"HTTPS (Internet)\",\"server\""));
         CHECK(CH::line(entry(t0, "Leo", "192.168.1.66", CH::EndedBy::Tray))
