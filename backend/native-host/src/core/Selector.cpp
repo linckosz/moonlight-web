@@ -68,6 +68,19 @@ bool hasCodec(const std::vector<Codec>& codecs, Codec codec)
     return std::find(codecs.begin(), codecs.end(), codec) != codecs.end();
 }
 
+/// The `number`-th GPU called `name`, in the probe's order — the rank the
+/// display cards show next to a name two GPUs share. Null when there is none.
+const GpuInfo* gpuByNameAndRank(const Capabilities& caps, const std::string& name, int number)
+{
+    if (name.empty() || number < 1) return nullptr;
+    int rank = 0;
+    for (const GpuInfo& gpu : caps.gpus) {
+        if (gpu.name != name) continue;
+        if (++rank == number) return &gpu;
+    }
+    return nullptr;
+}
+
 } // namespace
 
 /// Hardware before software, then the platform probe's own order.
@@ -158,6 +171,29 @@ bool select(const Capabilities& caps, const SessionConfig& config, Selection& ou
             log::warning("[native] encoder GPU forced to '" + forced->name +
                          "' (bench) — a cross-GPU copy per frame");
         out.gpu = forced;
+    }
+
+    // The owner's choice on the display's card: another GPU encodes this
+    // display, for the same declared copy. Unlike the bench's, it never fails
+    // a session — a GPU that is gone, or no longer encodes, leaves the rule
+    // above in place. The bench's choice wins when both are set.
+    if (!forcedEncodeGpu && !config.encodeGpuName.empty()) {
+        const GpuInfo* chosen =
+            gpuByNameAndRank(caps, config.encodeGpuName, config.encodeGpuNumber);
+        // It must also produce a codec the client decodes: a choice the
+        // client cannot watch would fail the session the rule above saves.
+        const bool clientDecodes =
+            chosen && std::any_of(config.clientCodecs.begin(), config.clientCodecs.end(),
+                                  [&](Codec c) { return hasCodec(chosen->codecs, c); });
+        if (chosen && !chosen->encoders.empty() && clientDecodes) {
+            out.crossGpuCopy = out.gpu != chosen;
+            if (out.crossGpuCopy)
+                log::info("[native] encoder GPU chosen on the card: '" + chosen->name +
+                          "' — a cross-GPU copy per frame");
+            out.gpu = chosen;
+        } else {
+            log::info("[native] card's encoder GPU cannot encode for this client now — Auto");
+        }
     }
 
     // Same rule as the fallback below: an encoder with no codec cannot encode,

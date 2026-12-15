@@ -351,6 +351,9 @@ void NativeMediaEngine::startCapture(const StartParams& params)
     // still wins over it with its pipeline= key (VideoPipelineChoice.h).
     config.videoPipeline = params.videoPipeline;
     config.cpuAfterCrash = params.cpuAfterCrash;
+    // The owner's encoder GPU for this display, if one was chosen on its card.
+    config.encodeGpuName = params.encodeGpuName.toStdString();
+    config.encodeGpuNumber = params.encodeGpuNumber;
     // The client's screen: what /start carried, unless a `clientrefresh`
     // message already said otherwise (a session that starts after the
     // client's window moved).

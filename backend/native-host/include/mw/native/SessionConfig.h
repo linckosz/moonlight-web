@@ -395,6 +395,15 @@ struct SessionConfig
     /// stream only: the next one tries the GPU again. Ignored off Linux.
     bool cpuAfterCrash = false;
 
+    /// The GPU the owner chose on this display's card to ENCODE it, as the
+    /// card names it: the GPU's name and its rank among the GPUs of that name
+    /// (1 when it is the only one). Empty name = Auto, the Selector's own rule.
+    /// The Selector looks the GPU up in this process's own probe; a GPU that is
+    /// gone, or no longer encodes, means Auto — never a failed session. The
+    /// bench's encodeGpuId, when set, wins over it.
+    std::string encodeGpuName;
+    int encodeGpuNumber = 1;
+
     // ── Bench-only, below this line ─────────────────────────────────────────
     //
     // Neither field is ever set by a session a browser started. They exist so

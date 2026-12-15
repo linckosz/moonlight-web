@@ -784,6 +784,9 @@ void StreamSession::onLaunchResult(bool ok, const BackendError& err, const Media
                                        nativeParams.videoPipeline);
         // Back after a crash: this one stream on the CPU (Linux).
         nativeParams.cpuAfterCrash = m_CpuAfterCrash;
+        // The encoder GPU the owner chose on the display's card, if any.
+        nativeParams.encodeGpuName = m_EncodeGpuName;
+        nativeParams.encodeGpuNumber = m_EncodeGpuNumber;
         // The bench's knobs from the settings file, when someone added them.
         nativeParams.tuningSpec = m_NativeTuning;
         // A guest on the shared feed: the pictures come down its pipe.

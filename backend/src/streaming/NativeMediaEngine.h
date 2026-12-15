@@ -190,6 +190,10 @@ public:
         /// This stream starts again after a crash — see SessionConfig::
         /// cpuAfterCrash. False unless the server says so.
         bool cpuAfterCrash = false;
+        /// The GPU the owner chose on the display's card to encode it — see
+        /// SessionConfig::encodeGpuName. Empty unless the server says so.
+        QString encodeGpuName;
+        int encodeGpuNumber = 1;
         /// The bench's keys from the settings file, as the server read them at
         /// /start (AppSettings::nativeTuning): the way to a session the
         /// environment cannot reach. Taken only when MW_NATIVE_TUNING is absent
