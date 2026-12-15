@@ -307,6 +307,32 @@ feed::InputRecord aPad()
     return r;
 }
 
+/// Writes @p msg over and over in blocking steps until the publisher cuts
+/// @p flood, with a cap on the messages and on the time. A local socket's
+/// buffer can be small, so the bytes leave only as fast as the publisher reads
+/// them, which is far above the bucket's refill. Returns how many were sent.
+int floodUntilCut(RawSub& flood, const std::vector<uint8_t>& msg)
+{
+    const int step = 500;
+    std::vector<uint8_t> burst;
+    for (int i = 0; i < step; ++i)
+        burst.insert(burst.end(), msg.begin(), msg.end());
+    int sent = 0;
+    QElapsedTimer spent;
+    spent.start();
+    while (flood.socket.state() == QLocalSocket::ConnectedState && sent < 40000 &&
+           spent.elapsed() < 20000) {
+        flood.socket.write(reinterpret_cast<const char*>(burst.data()),
+                           static_cast<qint64>(burst.size()));
+        while (flood.socket.bytesToWrite() > 0 &&
+               flood.socket.state() == QLocalSocket::ConnectedState) {
+            if (!flood.socket.waitForBytesWritten(1000)) break;
+        }
+        sent += step;
+    }
+    return sent;
+}
+
 } // namespace
 
 void run_feed_input_tests()
@@ -820,21 +846,18 @@ void run_feed_input_tests()
         flood.hello(tokenA);
         calm.hello(tokenB);
         CHECK(waitFor([&]() { return p.pub.subscribers() == 2; }));
-        // Past what the bucket holds, in one go: far faster than it fills.
+        // Past what the bucket holds, far faster than it fills.
         feed::InputRecord move = of(feed::InputType::MouseMove);
         move.x = 1;
-        std::vector<uint8_t> burst;
         feed::Header h;
         h.kind = feed::Kind::Input;
         const std::vector<uint8_t> one = feed::encodeInput(move);
         const std::vector<uint8_t> msg = feed::message(h, one.data(), one.size());
-        for (int i = 0; i < 4500; ++i)
-            burst.insert(burst.end(), msg.begin(), msg.end());
-        flood.sendBytes(burst);
+        const int sent = floodUntilCut(flood, msg);
         CHECK(waitFor([&]() { return flood.closed(); }));
         CHECK(waitFor([&]() { return p.pub.subscribers() == 1; }));
         const size_t before = p.inputCount();
-        CHECK(before < size_t(4500)); // cut before the burst was through
+        CHECK(before < size_t(sent)); // cut before the flood was through
         calm.input(aKey());
         CHECK(waitFor([&]() { return p.inputCount() == before + 1; }));
         p.pub.stop();
@@ -854,18 +877,15 @@ void run_feed_input_tests()
         flood.hello(tokenA);
         calm.hello(tokenB);
         CHECK(waitFor([&]() { return p.pub.subscribers() == 2; }));
-        std::vector<uint8_t> burst;
         feed::Header h;
         h.kind = feed::Kind::Input;
         const std::vector<uint8_t> one = feed::encodeInput(aPad());
         const std::vector<uint8_t> msg = feed::message(h, one.data(), one.size());
-        for (int i = 0; i < 4500; ++i)
-            burst.insert(burst.end(), msg.begin(), msg.end());
-        flood.sendBytes(burst);
+        const int sent = floodUntilCut(flood, msg);
         CHECK(waitFor([&]() { return flood.closed(); }));
         CHECK(waitFor([&]() { return p.pub.subscribers() == 1; }));
         const size_t before = p.inputCount();
-        CHECK(before < size_t(4500));
+        CHECK(before < size_t(sent));
         calm.input(aPad());
         CHECK(waitFor([&]() { return p.inputCount() == before + 1; }));
         p.pub.stop();
