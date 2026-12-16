@@ -18,9 +18,9 @@
 #include "TrayManager.h"
 #include "Autostart.h"
 #include "common/Edition.h"
-#include "common/DetachedProcess.h"
 #include "common/OpenInBrowser.h"
 #include "server/HttpServer.h"
+#include "server/ServerRestart.h"
 
 #include <QApplication>
 #include <QStyle>
@@ -696,20 +696,12 @@ void TrayManager::onRestart()
         return;
     }
 
+    // This tray belongs to the server itself: restart it the way the admin
+    // page does. The new copy waits for this one to be gone before it takes
+    // the lock and the ports; under a supervisor this one exits to be respawned.
     qInfo() << "[TrayManager] Restarting application...";
-
-    // Launch a new instance with the same arguments, then quit this one
-    QString appPath = QCoreApplication::applicationFilePath();
-    QStringList args = QCoreApplication::arguments();
-    if (!args.isEmpty()) args.removeFirst(); // argv[0] is the app path, startDetached handles it
-
-    if (!mw::startDetached(appPath, args)) {
+    if (!mw::restart::now(QStringLiteral("tray")))
         qWarning() << "[TrayManager] Restart failed — could not launch new process";
-        return;
-    }
-
-    qInfo() << "[TrayManager] New instance launched, quitting this one";
-    QApplication::quit();
 }
 
 void TrayManager::onQuit()
