@@ -221,9 +221,7 @@ apps.gpuChoiceHint`);
         storePick(UUID, 1, { name: AMD, number: 1 });
         const select = paint([physical({ encodeGpuNow: { name: RTX } })]).querySelector('select');
         expect(select.disabled).toBe(true);
-        expect([...select.options].map((o) => o.textContent)).toEqual([
-            'Streaming on RTX 5060 Ti',
-        ]);
+        expect([...select.options].map((o) => o.textContent)).toEqual(['Streaming on RTX 5060 Ti']);
         expect(select.closest('label').title).toBe(`${RTX}
 apps.gpuRunningHint`);
     });
@@ -241,9 +239,7 @@ apps.gpuRunningHint`);
         expect(window.__gpuHit).toBeUndefined();
         const running = paint([physical({ encodeGpuNow: { name: odd } })]);
         expect(running.querySelector('img[src="x"]')).toBe(null);
-        expect(running.querySelector('select').options[0].textContent).toBe(
-            `Streaming on ${odd}`,
-        );
+        expect(running.querySelector('select').options[0].textContent).toBe(`Streaming on ${odd}`);
     });
 
     it('never stands a mixed list for either choice', () => {

@@ -2077,11 +2077,14 @@ export class HostListView {
      * sends (util/encodeGpuPick.js).
      */
     _fillGpuLists(cont, uuid, apps, devices = []) {
+        const cards = new Map(
+            [...cont.querySelectorAll('.app-card')].map((c) => [c.dataset.appId, c]),
+        );
         for (const app of apps) {
             const offer = gpuOffer(app.device && app.device.gpuChoice);
             rememberOffer(uuid, app.id, offer ? offer.options : []);
             if (!offer) continue;
-            const card = cont.querySelector(`.app-card[data-app-id="${CSS.escape(String(app.id))}"]`);
+            const card = cards.get(String(app.id));
             const select = card && card.querySelector('.app-card-gpu-select');
             if (select) this._fillGpuList(select, uuid, app, offer, devices);
         }
@@ -2104,9 +2107,7 @@ export class HostListView {
             return namesakes(nameOf(g)) ? t('apps.gpuNumbered', { name: n, n: g.number }) : n;
         };
         const full = (g) =>
-            namesakes(nameOf(g))
-                ? t('apps.gpuNumbered', { name: g.name, n: g.number })
-                : nameOf(g);
+            namesakes(nameOf(g)) ? t('apps.gpuNumbered', { name: g.name, n: g.number }) : nameOf(g);
         const add = (value, label, title) => {
             const option = document.createElement('option');
             option.value = value;
