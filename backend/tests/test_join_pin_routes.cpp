@@ -9,6 +9,8 @@
 #include "common/Logger.h"
 #include "common/Types.h"
 #include "server/RestRouter.h"
+#include "server/StartPin.h"
+#include "server/StreamOwner.h"
 #include "server/routes/JoinPinRoutes.h"
 
 #include <QJsonDocument>
@@ -89,6 +91,16 @@ struct Server
     }
 
     HttpResponse get(Caller who) { return ask(who, QStringLiteral("GET"), kPath); }
+    /// GET of the PIN by @p req as it stands, on this route.
+    HttpResponse read(HttpRequest req)
+    {
+        req.method = QStringLiteral("GET");
+        req.path = kPath;
+        HttpResponse reply;
+        reply.statusCode = 0;
+        router.dispatchAsync(req, [&reply](HttpResponse resp) { reply = std::move(resp); });
+        return reply;
+    }
     HttpResponse set(Caller who, const QByteArray& body)
     {
         return ask(who, QStringLiteral("POST"), kPath, body);
@@ -292,10 +304,43 @@ void testTheLog()
     }
 }
 
+void testWhoTypesNoPinMayReadIt()
+{
+    SECTION("join PIN: whoever goes without typing the PIN may read it here");
+    Server s;
+    const QList<StreamOwner> callers{StreamOwner::of(false, QStringLiteral("tok-a")),
+                                     StreamOwner::of(true, QStringLiteral("tok-b")),
+                                     StreamOwner::of(true, QString()),
+                                     StreamOwner::of(false, QString())};
+    int waived = 0;
+    for (int bits = 0; bits < 64; ++bits) {
+        HttpRequest req;
+        req.clientAddress = QStringLiteral("192.168.1.34");
+        req.isLocal = (bits & 1) != 0;
+        req.adminLocked = (bits & 2) != 0;
+        req.boothShare = (bits & 4) != 0;
+        req.localChannel = (bits & 8) != 0;
+        req.lanHttp = (bits & 16) != 0;
+        req.isThisMachine = (bits & 32) != 0;
+        for (const StreamOwner& caller : callers) {
+            for (const bool ephemeral : {false, true}) {
+                if (!StartPin::waivedFor(req, caller, ephemeral)) continue;
+                ++waived;
+                const HttpResponse r = s.read(req);
+                CHECK_EQ(r.statusCode, 200);
+                CHECK_EQ(bodyOf(r).value(QStringLiteral("pin")).toString(), s.code);
+            }
+        }
+    }
+    // Some are: the administrator's sessions.
+    CHECK(waived > 0);
+}
+
 } // namespace
 
 void run_join_pin_routes_tests()
 {
+    testWhoTypesNoPinMayReadIt();
     testTheAdministrator();
     testWhoMayNot();
     testHiddenAndUnsaved();

@@ -295,6 +295,10 @@ public:
      *  Max-Age on the refresh would silently promote it back to a remembered
      *  session's lifetime. */
     bool isEphemeralSession(const QString& token) const;
+    /// True when the raw cookie token belongs to a valid session kept across
+    /// visits ("remember me"): false for an ephemeral one, an expired one, or
+    /// a token that matches none.
+    bool isLastingSession(const QString& token) const;
 
     /// Days a remembered session lasts without a visit: remember_me_days as read
     /// at startup (AppSettings::rememberMeDays), 90 without settings.

@@ -285,6 +285,10 @@ add_executable(run_tests
     # What a browser may do here, asked before and after a PIN: the route, driven
     # the same way.
     ${_src}/src/server/routes/AuthStatusRoute.cpp
+    # Whether the stream join PIN is asked of the caller (StartPin::waivedFor),
+    # and the tries it is held to.
+    ${_src}/src/server/StartPin.cpp
+    ${_src}/src/server/MultiSessionPin.cpp
     # The GPU that encodes a display, chosen on its card: the route, driven
     # the same way.
     ${_src}/src/server/routes/DisplayGpuRoute.cpp

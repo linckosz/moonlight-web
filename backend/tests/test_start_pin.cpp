@@ -697,10 +697,100 @@ void testTypedForLiveThisMachine()
     CHECK(!f.start.typedForLive(session(QStringLiteral("tok-x")), kHost, kPin, {k}));
 }
 
+/// A request with the administrator's privilege outside a booth, over a socket.
+HttpRequest adminRequest()
+{
+    HttpRequest req;
+    req.isLocal = true;
+    req.clientAddress = QStringLiteral("192.168.1.34");
+    return req;
+}
+
+void testWaivedFor()
+{
+    SECTION("StartPin: the administrator's session types no PIN, and no one else");
+    const StreamOwner admin = session(QStringLiteral("tok-admin"));
+    // The administrator, by an authenticated session.
+    CHECK(StartPin::waivedFor(adminRequest(), admin, false));
+    // A paired device that is not the administrator.
+    HttpRequest notAdmin = adminRequest();
+    notAdmin.isLocal = false;
+    CHECK(!StartPin::waivedFor(notAdmin, admin, false));
+    // A booth, with or without sharing.
+    for (const bool share : {false, true}) {
+        HttpRequest booth = adminRequest();
+        booth.adminLocked = true;
+        booth.boothShare = share;
+        CHECK(!StartPin::waivedFor(booth, admin, false));
+    }
+    // The command line, over the local channel.
+    HttpRequest cli = adminRequest();
+    cli.localChannel = true;
+    CHECK(!StartPin::waivedFor(cli, admin, false));
+    // A TV on plain HTTP.
+    HttpRequest tv = adminRequest();
+    tv.lanHttp = true;
+    CHECK(!StartPin::waivedFor(tv, admin, false));
+    // This machine with no session, and an unknown asker.
+    CHECK(!StartPin::waivedFor(adminRequest(), StreamOwner::of(true, QString()), false));
+    CHECK(!StartPin::waivedFor(adminRequest(), StreamOwner::of(true, QStringLiteral("tok-x")),
+                               false));
+    CHECK(!StartPin::waivedFor(adminRequest(), StreamOwner::of(false, QString()), false));
+    // An ephemeral session, a guest's included.
+    CHECK(!StartPin::waivedFor(adminRequest(), admin, true));
+
+    // As a start asks it: no test of an ephemeral session, nobody goes
+    // without the PIN; with one, the administrator's lasting session only.
+    Fixture f;
+    CHECK(!f.start.waives(adminRequest(), admin));
+    f.start.setEphemeralTest([](const QString& token) { return token == "tok-brief"; });
+    CHECK(f.start.waives(adminRequest(), admin));
+    CHECK(!f.start.waives(adminRequest(), session(QStringLiteral("tok-brief"))));
+}
+
+void testWaivedStart()
+{
+    SECTION("StartPin: the administrator starts without the PIN, held by a lock-out as anyone");
+    Fixture f;
+    const StartPin::Key admin = key(session(QStringLiteral("tok-admin")));
+    StartPin::Ask a = ask(Action::Fresh, admin);
+    a.waived = true;
+    bool typed = true;
+    CHECK(!f.start.check(a, {}, &typed));
+    // Nothing typed, no pass left.
+    CHECK(!typed);
+    CHECK_EQ(f.start.size(), 0);
+    // A wrong PIN in the body counts nothing: it is not read.
+    a.body.insert(QStringLiteral("pin"), kWrong);
+    for (int i = 0; i < 5; ++i)
+        CHECK(!f.start.check(a, {}));
+    a.body.remove(QStringLiteral("pin"));
+
+    // A session that is not the administrator's is still asked.
+    const StartPin::Key phone = key(session(QStringLiteral("tok-phone")));
+    CHECK_EQ(errorOf(f.start.check(ask(Action::Fresh, phone), {})), QStringLiteral("pin_required"));
+    for (int i = 0; i < 3; ++i)
+        CHECK_EQ(errorOf(f.start.check(ask(Action::Fresh, phone, kWrong), {})),
+                 QStringLiteral("pin_invalid"));
+    CHECK_EQ(errorOf(f.start.check(ask(Action::Fresh, phone, kPin), {})),
+             QStringLiteral("rate_limited"));
+
+    // Every try shut: the administrator is held too.
+    for (int i = 0; i < MultiSessionPin::kGlobalFailures; ++i) {
+        const StartPin::Key k = key(session(QStringLiteral("guess-%1").arg(i)));
+        f.start.check(ask(Action::Fresh, k, kWrong, QStringLiteral("10.3.0.%1").arg(i)), {});
+    }
+    const auto held = f.start.check(a, {});
+    CHECK_EQ(held ? held->statusCode : 0, 429);
+    CHECK_EQ(errorOf(held), QStringLiteral("rate_limited"));
+}
+
 } // namespace
 
 void run_start_pin_tests()
 {
+    testWaivedFor();
+    testWaivedStart();
     testNoPinInForce();
     testFresh();
     testShape();

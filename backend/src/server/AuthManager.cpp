@@ -1241,6 +1241,13 @@ bool AuthManager::isEphemeralSession(const QString& token) const
     return it != m_sessions.end() && it->ephemeral;
 }
 
+bool AuthManager::isLastingSession(const QString& token) const
+{
+    if (!validateSession(token)) return false;
+    auto it = m_sessions.find(hashToken(token));
+    return it != m_sessions.end() && !it->ephemeral;
+}
+
 qint64 AuthManager::cookieMaxAgeFor(const QString& token) const
 {
     if (!token.isEmpty()) {

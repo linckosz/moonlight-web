@@ -62,7 +62,9 @@ struct Server
     QStringList reported;            ///< addresses fed to ConnectionGuard
     QString ceiling = QStringLiteral("full");
     QString pin;
-    bool booth = false; ///< --noadmin: what every request says (adminLocked)
+    bool booth = false;    ///< --noadmin: what every request says (adminLocked)
+    bool admin = false;    ///< what every request says of isLocal (the administrator)
+    QStringList ephemeral; ///< session tokens of ephemeral sessions
     JoinedLevels levels;
     JoinRoutesDeps deps;
     /// TVs on plain HTTP: the tokens whose sessions hold, and the seats kept
@@ -89,6 +91,7 @@ struct Server
             return req.headers.value(QStringLiteral("x-session"));
         };
         deps.pairingKey = [this](const QString& token) { return keys.value(token); };
+        deps.isEphemeral = [this](const QString& token) { return ephemeral.contains(token); };
         deps.machineName = [](const QString& token) { return QStringLiteral("PC-") + token; };
         deps.hostKeyId = []() { return kHostKeyId; };
         deps.addressKey = [](const HttpRequest& req) { return req.clientAddress; };
@@ -171,6 +174,7 @@ struct Server
         req.multiSession = multiSession;
         req.isThisMachine = thisMachine;
         req.adminLocked = booth;
+        req.isLocal = admin;
         if (!token.isEmpty()) req.headers.insert(QStringLiteral("x-session"), token);
         const QString agent = QStringLiteral("Mozilla/5.0 test");
         req.headers.insert(QStringLiteral("user-agent"), agent);
@@ -459,6 +463,76 @@ void testThePin()
     const Browser robin = newBrowser();
     open.keys.insert(QStringLiteral("robin"), robin.spki);
     CHECK_EQ(open.join(robin, QStringLiteral("robin"), QStringLiteral("whatever")).statusCode, 200);
+}
+
+void testTheAdministratorTypesNoPin()
+{
+    SECTION("join: the stream join PIN is asked of the devices that are not the administrator's");
+    {
+        // The administrator's session, outside a booth: in without the PIN.
+        Server s;
+        s.pin = kPin;
+        s.admin = true;
+        const Browser sam = newBrowser();
+        s.keys.insert(QStringLiteral("sam"), sam.spki);
+        const HttpResponse r = s.join(sam, QStringLiteral("sam"));
+        CHECK_EQ(r.statusCode, 200);
+        CHECK(!r.body.contains(kPin.toUtf8()));
+    }
+    {
+        // Still its key's proof, before the PIN would be.
+        Server s;
+        s.pin = kPin;
+        s.admin = true;
+        s.keys.insert(QStringLiteral("sam"), newBrowser().spki);
+        const HttpResponse r =
+            s.post(QStringLiteral("/api/hosts/") + kHost + QStringLiteral("/join"),
+                   QJsonObject{{QStringLiteral("app_id"), 7}}, QStringLiteral("sam"));
+        CHECK_EQ(r.statusCode, 403);
+        CHECK(errorOf(r) == QStringLiteral("owner_proof_required"));
+    }
+    {
+        // An ephemeral session with the same privilege: asked.
+        Server s;
+        s.pin = kPin;
+        s.admin = true;
+        s.ephemeral.append(QStringLiteral("sam"));
+        const Browser sam = newBrowser();
+        s.keys.insert(QStringLiteral("sam"), sam.spki);
+        CHECK_EQ(s.join(sam, QStringLiteral("sam")).statusCode, 401);
+        CHECK_EQ(s.join(sam, QStringLiteral("sam"), kPin).statusCode, 200);
+    }
+    {
+        // No session, on this machine or not: no seat, as before.
+        Server s;
+        s.pin = kPin;
+        s.admin = true;
+        const QString path = QStringLiteral("/api/hosts/") + kHost + QStringLiteral("/join");
+        const QJsonObject body{{QStringLiteral("app_id"), 7}};
+        HttpResponse r = s.post(path, body, QString(), QStringLiteral("127.0.0.1"), true, true);
+        CHECK_EQ(r.statusCode, 403);
+        CHECK(errorOf(r) == QStringLiteral("session_required"));
+        r = s.post(path, body, QString());
+        CHECK_EQ(r.statusCode, 403);
+        CHECK(errorOf(r) == QStringLiteral("session_required"));
+    }
+    {
+        // Every try shut: the administrator is held too.
+        Server s;
+        s.pin = kPin;
+        for (int i = 0; i < MultiSessionPin::kGlobalFailures; ++i) {
+            const QString token = QStringLiteral("guess-%1").arg(i);
+            const Browser b = newBrowser();
+            s.keys.insert(token, b.spki);
+            s.join(b, token, QStringLiteral("1111"), QStringLiteral("192.0.3.%1").arg(i));
+        }
+        s.admin = true;
+        const Browser sam = newBrowser();
+        s.keys.insert(QStringLiteral("sam"), sam.spki);
+        const HttpResponse r = s.join(sam, QStringLiteral("sam"));
+        CHECK_EQ(r.statusCode, 429);
+        CHECK(errorOf(r) == QStringLiteral("rate_limited"));
+    }
 }
 
 void testRoomFull()
@@ -1293,6 +1367,34 @@ struct Outside : Booth
     }
 };
 
+void testTheAdministratorInABoothOrSentAway()
+{
+    SECTION("join: the administrator types the PIN in a booth, and is refused once sent away");
+    {
+        // In a booth: asked, the administrator's privilege or not.
+        Booth b;
+        b.s.pin = kPin;
+        b.s.admin = true;
+        CHECK_EQ(b.s.join(b.sam, QStringLiteral("sam")).statusCode, 401);
+        CHECK_EQ(b.s.join(b.sam, QStringLiteral("sam"), kPin).statusCode, 200);
+    }
+    {
+        // Sent away by the stream's owner: refused before anything else.
+        Outside p;
+        p.s.admin = true;
+        const int seat = p.samJoins();
+        CHECK(seat >= 0);
+        p.s.admin = false;
+        CHECK_EQ(p.s.sendAway(p.ownerToken, seat,
+                              p.s.seatProof(p.owner, p.ownerToken, QString::number(seat)))
+                     .statusCode,
+                 200);
+        p.s.pin = kPin;
+        p.s.admin = true;
+        CHECK(errorOf(p.s.join(p.sam, QStringLiteral("sam"))) == QStringLiteral("sent_away"));
+    }
+}
+
 void testOneSeatsLevelOutsideABooth()
 {
     SECTION("people: outside a booth a seat's level only comes down from its join's");
@@ -1577,6 +1679,8 @@ void run_join_routes_tests()
     testWhoMayJoin();
     testAJoinAndItsSeat();
     testThePin();
+    testTheAdministratorTypesNoPin();
+    testTheAdministratorInABoothOrSentAway();
     testRoomFull();
     testEveryInputOutsideABooth();
     testTheBoardOfAJoinedDevice();

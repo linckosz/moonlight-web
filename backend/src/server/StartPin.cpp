@@ -100,6 +100,24 @@ QString StartPin::bucketKey(const StreamOwner& owner)
     return QStringLiteral("unknown");
 }
 
+bool StartPin::waivedFor(const HttpRequest& req, const StreamOwner& caller, bool ephemeral)
+{
+    // isLocal is what GET /api/admin/join-pin lets read outside a booth: a
+    // caller waived here could read the PIN and type it.
+    return !req.adminLocked && req.isLocal && !req.localChannel && !req.lanHttp &&
+           caller.kind == StreamOwner::Kind::Session && !caller.token.isEmpty() && !ephemeral;
+}
+
+void StartPin::setEphemeralTest(std::function<bool(const QString& token)> test)
+{
+    m_IsEphemeral = std::move(test);
+}
+
+bool StartPin::waives(const HttpRequest& req, const StreamOwner& caller) const
+{
+    return waivedFor(req, caller, !m_IsEphemeral || m_IsEphemeral(caller.token));
+}
+
 bool StartPin::asksSameStream(const Ask& ask)
 {
     if (ask.action != MultiSessionGate::Action::Fresh) return true;
@@ -205,6 +223,14 @@ std::optional<HttpResponse> StartPin::check(const Ask& ask, const QList<Key>& li
     // The same stream again, shortly after: a pass is enough, and no bucket
     // is looked at. A new stream asks whatever passes there are.
     if (asksSameStream(ask) && holdsPass(ask.key, live)) return std::nullopt;
+
+    // The administrator types nothing, but a lock-out holds it as anyone.
+    // Nothing is counted and no pass is left.
+    if (ask.waived) {
+        if (const int held = m_Pins.heldFor(bucketKey(ask.key.owner), ask.addressKey); held > 0)
+            return rateLimited(held);
+        return std::nullopt;
+    }
 
     if (auto refused = askTyped(ask.key.owner, ask.expected, ask.body, ask.addressKey))
         return refused;

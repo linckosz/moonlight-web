@@ -64,6 +64,10 @@ struct JoinRoutesDeps
     std::function<Stream(const QString& hostUuid, int appId)> ownerStream;
     /// The stream join PIN: empty while none is asked (AppSettings::multiSessionPin).
     std::function<QString()> pin;
+    /// Whether a token is an ephemeral session (AuthManager::isEphemeralSession)
+    /// or no live session: never waived the PIN (StartPin::waivedFor). Unset:
+    /// every token is.
+    std::function<bool(const QString& token)> isEphemeral;
     /// multi_session_level (AppSettings::multiSessionLevel): in booth mode the
     /// most a device that joins gets, read again at each use. Outside booth
     /// mode a device that joins has every input, whatever it says.

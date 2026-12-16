@@ -3331,6 +3331,9 @@ int main(int argc, char* argv[])
     // The same PIN when a stream starts, on the same tries (StartPin): a new
     // stream asks for it, the same stream again shortly after goes on a pass.
     StartPin startPins(joinPins);
+    // A token that is no live session is taken as an ephemeral one: no waiver.
+    startPins.setEphemeralTest(
+        [&authManager](const QString& token) { return !authManager.isLastingSession(token); });
     // What runs now, for those passes: each owner's stream, by host and app.
     const auto liveStartKeys = [&g_Pool, isOwnerSlot]() {
         QList<StartPin::Key> keys;
@@ -5463,6 +5466,7 @@ int main(int argc, char* argv[])
                 pinAsk.action = action;
                 pinAsk.key = pinKey;
                 pinAsk.lanHttp = req.lanHttp;
+                pinAsk.waived = startPins.waives(req, call.requester);
                 pinAsk.expected = appSettings.multiSessionPin();
                 pinAsk.body = body;
                 pinAsk.addressKey = AuthManager::rateLimitKey(
@@ -7888,6 +7892,7 @@ int main(int argc, char* argv[])
                         StreamOwner::of(req.isThisMachine, HttpServer::streamTokenFromRequest(req)),
                         req.pathParams.value("id"), appId};
                     pinAsk.lanHttp = req.lanHttp;
+                    pinAsk.waived = startPins.waives(req, pinAsk.key.owner);
                     pinAsk.expected = appSettings.multiSessionPin();
                     pinAsk.body = body;
                     pinAsk.addressKey = AuthManager::rateLimitKey(
@@ -10034,6 +10039,9 @@ int main(int argc, char* argv[])
     };
     joinDeps.pairingKey = [&authManager](const QString& token) {
         return authManager.sessionPairingKey(token);
+    };
+    joinDeps.isEphemeral = [&authManager](const QString& token) {
+        return !authManager.isLastingSession(token);
     };
     joinDeps.machineName = [&authManager](const QString& token) {
         const QString name = authManager.sessionMachineName(token);

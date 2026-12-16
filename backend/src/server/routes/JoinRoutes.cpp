@@ -304,7 +304,10 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
                 return *refused;
         }
 
-        const QString pin = deps.pin && !lanHttp ? deps.pin() : QString();
+        // This server's administrator types no PIN, after every check above.
+        const bool ephemeral = !deps.isEphemeral || deps.isEphemeral(token);
+        const bool waived = StartPin::waivedFor(req, caller, ephemeral);
+        const QString pin = deps.pin && !lanHttp && !waived ? deps.pin() : QString();
         if (!pin.isEmpty()) {
             const MultiSessionPin::Outcome outcome =
                 pins.check(pin, body.value(QStringLiteral("pin")).toString(), bucket, address);

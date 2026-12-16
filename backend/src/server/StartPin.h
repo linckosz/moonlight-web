@@ -86,6 +86,9 @@ public:
         QJsonObject body;
         /// AuthManager::rateLimitKey of the caller's address.
         QString addressKey;
+        /// The asker is this server's administrator (waivedFor): nothing to
+        /// type, but a lock-out after too many wrong tries still holds it.
+        bool waived = false;
     };
 
     /// Where a request stands with the PIN when startHost takes it.
@@ -147,6 +150,21 @@ public:
     /// fixed words without that prefix, which no token can give.
     static QString bucketKey(const StreamOwner& owner);
 
+    /// Whether @p req, asked by @p caller, goes without typing the PIN: this
+    /// server's administrator (HttpRequest::isLocal) outside a booth, by an
+    /// authenticated session that is not an ephemeral one (@p ephemeral).
+    /// Never the local channel, a TV on plain HTTP, this machine without a
+    /// session or an unknown asker. Every such caller may read the PIN
+    /// (GET /api/admin/join-pin): the one test for a join, a start and
+    /// /api/auth/status alike.
+    static bool waivedFor(const HttpRequest& req, const StreamOwner& caller, bool ephemeral);
+    /// Which tokens are ephemeral sessions (AuthManager::isEphemeralSession),
+    /// or no live session at all. Unset: every token is, and nobody goes
+    /// without the PIN.
+    void setEphemeralTest(std::function<bool(const QString& token)> test);
+    /// waivedFor, with this one's test of an ephemeral session.
+    bool waives(const HttpRequest& req, const StreamOwner& caller) const;
+
     /// Whether @p ask is the same stream again, which a pass lets through:
     /// any action but Fresh, or a Fresh start whose body says
     /// "same_stream": true (a JSON true, nothing else).
@@ -185,6 +203,7 @@ private:
     MultiSessionPin& m_Pins;
     QList<Pass> m_Passes;
     std::function<qint64()> m_Clock;
+    std::function<bool(const QString& token)> m_IsEphemeral;
     QByteArray m_Salt;
     quint64 m_Epoch = 0;
 };

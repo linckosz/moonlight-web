@@ -269,6 +269,40 @@ void testSeveralDevicesOnOneStream()
     }
 }
 
+void testThePinIsAskedOfAllButTheAdministrator()
+{
+    SECTION("auth status: the join PIN is asked of the devices that are not the administrator's");
+    Server s;
+    s.pinSet = true;
+    const QString admin = s.auth->createSession(SessionOrigin::Unknown, "192.168.1.34", "Admin PC");
+    const QString phone = s.auth->createSession(SessionOrigin::Unknown, "192.168.1.30", "Phone");
+    const QString kiosk =
+        s.auth->createSession(SessionOrigin::Unknown, "127.0.0.1", "Kiosk", false, true);
+    const auto asked = [&s](const QString& token, bool isLocal, bool adminLocked,
+                            const QString& address = QStringLiteral("192.168.1.34")) {
+        HttpRequest req = direct(address);
+        req.multiSession = true;
+        req.isLocal = isLocal;
+        req.adminLocked = adminLocked;
+        if (!token.isEmpty())
+            req.headers.insert(QStringLiteral("cookie"), QStringLiteral("mw_session=") + token);
+        return s.status(req).value("multi_session_pin_required").toBool(false);
+    };
+    // The administrator's session: nothing to type.
+    CHECK(!asked(admin, true, false));
+    // A paired device that is not the administrator: asked.
+    CHECK(asked(phone, false, false));
+    // A booth: asked, whatever else holds.
+    CHECK(asked(admin, true, true));
+    // An ephemeral session, even on this machine under a local name: asked.
+    CHECK(asked(kiosk, true, false, QStringLiteral("127.0.0.1")));
+    // The administrator's privilege with no session: asked.
+    CHECK(asked(QString(), true, false));
+    // No PIN set: asked of nobody.
+    s.pinSet = false;
+    CHECK(!asked(phone, false, false));
+}
+
 } // namespace
 
 void run_auth_status_route_tests()
@@ -278,4 +312,5 @@ void run_auth_status_route_tests()
     testASessionIsReadAsBefore();
     testABoothSaysWhatItOffers();
     testSeveralDevicesOnOneStream();
+    testThePinIsAskedOfAllButTheAdministrator();
 }

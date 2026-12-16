@@ -1954,6 +1954,11 @@ void run_auth_manager_tests()
     const QString kept = auth.createSession(SessionOrigin::Unknown, "198.51.100.43", "Home PC");
     CHECK(!auth.isEphemeralSession(kept));
     CHECK(!auth.isEphemeralSession("bogus-token"));
+    // Lasting: the remembered session only, never a token that matches none.
+    CHECK(auth.isLastingSession(kept));
+    CHECK(!auth.isLastingSession(temp));
+    CHECK(!auth.isLastingSession("bogus-token"));
+    CHECK(!auth.isLastingSession(QString()));
 
     // The round-trip is the assertion: only the remembered session comes back.
     auth.saveSessions();

@@ -20,6 +20,8 @@
 #include "server/AuthManager.h"
 #include "server/RestRouter.h"
 #include "server/SessionCookie.h"
+#include "server/StartPin.h"
+#include "server/StreamOwner.h"
 
 #include <QJsonObject>
 #include <QStringList>
@@ -100,9 +102,19 @@ void registerAuthStatusRoute(RestRouter& router, AuthManager& authManager, AuthS
         // caller who may stream here, never the PIN itself.
         if (obj["authenticated"].toBool()) {
             obj["multi_session"] = req.multiSession;
-            if (req.multiSession)
+            if (req.multiSession) {
+                // Asked of everyone but this server's administrator, by the
+                // test the join and the start make (StartPin::waivedFor).
+                QString token = authedToken;
+                if (token.isEmpty() && deps.sessionToken) {
+                    token = deps.sessionToken(req);
+                    if (!authManager.validateSession(token)) token.clear();
+                }
+                const StreamOwner caller = StreamOwner::of(req.isThisMachine, token);
                 obj["multi_session_pin_required"] =
-                    deps.multiSessionPinSet && deps.multiSessionPinSet();
+                    deps.multiSessionPinSet && deps.multiSessionPinSet() &&
+                    !StartPin::waivedFor(req, caller, !authManager.isLastingSession(token));
+            }
         }
         obj["active_sessions"] = authManager.activeSessionCount();
         obj["cert_auth_enabled"] = authManager.certAuthEnabled();
