@@ -1151,6 +1151,7 @@
         "enhancerPassthrough": "オフ（1:1）",
         "iosFullscreenHint": "本当の全画面にするには: 共有 → ホーム画面に追加 を選び、アイコンから起動してください。",
         "fsHandle": "操作パネルを表示",
+        "headerPill": "ヘッダー",
         "fsThreeFingerHint": "3 本指でタップすると操作パネルが表示されます。",
         "fsDroppedHint": "ブラウザーが全画面を終了しました: もう一度「全画面」をタップしてください。",
         "fsRefusedHint": "全画面が拒否されました: もう一度「全画面」をタップしてください。",

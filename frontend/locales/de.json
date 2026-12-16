@@ -1151,6 +1151,7 @@
         "enhancerPassthrough": "Aus (1:1)",
         "iosFullscreenHint": "Für echtes Vollbild: Teilen → Zum Home-Bildschirm, dann Moonlight über das Symbol starten.",
         "fsHandle": "Steuerelemente anzeigen",
+        "headerPill": "Kopfleiste",
         "fsThreeFingerHint": "Tippe mit drei Fingern, um die Steuerelemente anzuzeigen.",
         "fsDroppedHint": "Der Browser hat das Vollbild verlassen: Tippe erneut auf „Vollbild“.",
         "fsRefusedHint": "Das Vollbild wurde verweigert: Tippe erneut auf „Vollbild“.",

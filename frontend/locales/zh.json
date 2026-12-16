@@ -1151,6 +1151,7 @@
         "enhancerPassthrough": "关闭 (1:1)",
         "iosFullscreenHint": "要获得真正的全屏：分享 → 添加到主屏幕，然后从图标启动 Moonlight。",
         "fsHandle": "显示控制栏",
+        "headerPill": "顶栏",
         "fsThreeFingerHint": "用三根手指轻点即可显示控制栏。",
         "fsDroppedHint": "浏览器退出了全屏：请再次点按“全屏”。",
         "fsRefusedHint": "全屏被拒绝：请再次点按“全屏”。",

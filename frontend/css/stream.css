@@ -2106,6 +2106,19 @@ body.streaming-active::after {
     border-bottom: 1.5px solid rgba(255, 255, 255, 0.7);
     transform: translateX(-50%) rotate(45deg);
 }
+/* In mouse gaming mode it says the header's combo instead, since the captured
+   mouse cannot click it: a pill as wide as its words, without the chevron. */
+.stream-fs-handle.is-pill {
+    width: auto;
+    padding: 0 10px;
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 11px;
+    line-height: 18px;
+    white-space: nowrap;
+}
+.stream-fs-handle.is-pill::after {
+    display: none;
+}
 .stream-css-fs .stream-fs-handle,
 .stream-touch-fs .stream-fs-handle,
 .stream-win-bar .stream-fs-handle {

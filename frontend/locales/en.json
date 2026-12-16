@@ -1151,6 +1151,7 @@
         "enhancerPassthrough": "Off (1:1)",
         "iosFullscreenHint": "For true fullscreen: Share → Add to Home Screen, then launch Moonlight from the icon.",
         "fsHandle": "Show the controls",
+        "headerPill": "Header",
         "fsThreeFingerHint": "Tap with three fingers to show the controls.",
         "fsDroppedHint": "The browser left full screen: tap Fullscreen again.",
         "fsRefusedHint": "Full screen was refused: tap Fullscreen again.",

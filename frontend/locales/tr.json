@@ -1151,6 +1151,7 @@
         "enhancerPassthrough": "Kapalı (1:1)",
         "iosFullscreenHint": "Gerçek tam ekran için: Paylaş → Ana Ekrana Ekle, ardından Moonlight'ı simgeden başlatın.",
         "fsHandle": "Denetimleri göster",
+        "headerPill": "Üst çubuk",
         "fsThreeFingerHint": "Denetimleri göstermek için üç parmakla dokunun.",
         "fsDroppedHint": "Tarayıcı tam ekrandan çıktı: Tam ekran düğmesine yeniden dokunun.",
         "fsRefusedHint": "Tam ekran reddedildi: Tam ekran düğmesine yeniden dokunun.",

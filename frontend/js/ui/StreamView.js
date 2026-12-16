@@ -12451,6 +12451,14 @@ export class StreamView {
                 this._exitGamingMode();
                 return;
             }
+            // Header down: Ctrl+Alt+Shift+H (Win) / Cmd+Option+Ctrl+H (Mac).
+            // Frees the mouse and brings the header over the picture, where
+            // the handle has it; a mouse in gaming mode cannot reach the handle.
+            if (chk('h', 'KeyH')) {
+                e.preventDefault();
+                if (!e.repeat) this._bringHeaderDown();
+                return;
+            }
             // Mouse mode toggle: Ctrl+Alt+Shift+M (Win) / Cmd+Option+Ctrl+M (Mac)
             if (chk('m', 'KeyM')) {
                 e.preventDefault();
@@ -14247,6 +14255,8 @@ export class StreamView {
         // keyboard lock; entering it keeps the overlay hidden until capture.
         this._updateGamingOverlay();
         this._syncKeyboardLock();
+        // The header's handle says its combo in gaming mode, as a pill.
+        this._syncFsHandlePill();
         // What a still screen is worth changed with the mode. The input beat
         // would carry it within 100 ms anyway; sending it here means the mode
         // the viewer just chose is the mode the next frame is paced for.

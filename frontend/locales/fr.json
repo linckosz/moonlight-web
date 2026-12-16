@@ -1151,6 +1151,7 @@
         "enhancerPassthrough": "Désactivé (1:1)",
         "iosFullscreenHint": "Pour un vrai plein écran : Partager → Sur l'écran d'accueil, puis lancez Moonlight depuis l'icône.",
         "fsHandle": "Afficher les commandes",
+        "headerPill": "En-tête",
         "fsThreeFingerHint": "Touchez avec trois doigts pour afficher les commandes.",
         "fsDroppedHint": "Le navigateur a quitté le plein écran : touchez encore Plein écran.",
         "fsRefusedHint": "Le plein écran a été refusé : touchez encore Plein écran.",

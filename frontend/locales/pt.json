@@ -1151,6 +1151,7 @@
         "enhancerPassthrough": "Desativado (1:1)",
         "iosFullscreenHint": "Para uma tela cheia de verdade: Compartilhar → Adicionar à Tela de Início, depois abra o Moonlight pelo ícone.",
         "fsHandle": "Mostrar os controles",
+        "headerPill": "Cabeçalho",
         "fsThreeFingerHint": "Toque com três dedos para mostrar os controles.",
         "fsDroppedHint": "O navegador saiu da tela cheia: toque em Tela cheia de novo.",
         "fsRefusedHint": "A tela cheia foi recusada: toque em Tela cheia de novo.",

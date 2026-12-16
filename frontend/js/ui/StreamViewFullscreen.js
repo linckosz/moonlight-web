@@ -664,8 +664,6 @@ export class StreamViewFullscreen {
             handle.type = 'button';
             handle.className = 'stream-fs-handle';
             if (IS_MOBILE) handle.classList.add('is-phone');
-            handle.title = t('stream.fsHandle');
-            handle.setAttribute('aria-label', t('stream.fsHandle'));
             handle.addEventListener('click', (e) => {
                 e.stopPropagation();
                 // The click that ends a slide is not a tap.
@@ -679,7 +677,40 @@ export class StreamViewFullscreen {
             area.appendChild(handle);
             this._fsHandleEl = handle;
         }
+        this._syncFsHandlePill();
+    }
+
+    /**
+     * The handle in mouse gaming mode: a pill that says the header's combo,
+     * since the captured mouse cannot click it. Out of gaming mode, the small
+     * arrow again. Its tooltip says the combo either way.
+     * @this {StreamViewInstance}
+     */
+    _syncFsHandlePill() {
+        const handle = this._fsHandleEl;
+        if (!handle) return;
+        // In words on a Mac too: the pill is read, not pressed.
+        const combo = /Mac/.test(navigator.platform) ? 'Ctrl+Option+Cmd+H' : 'Shift+Ctrl+Alt+H';
+        const pill = !!this._gamingMode;
+        handle.classList.toggle('is-pill', pill);
+        handle.textContent = pill ? `${t('stream.headerPill')} · ${combo}` : '';
+        const label = `${t('stream.fsHandle')} (${combo})`;
+        handle.title = label;
+        handle.setAttribute('aria-label', label);
         this._placeFsHandle();
+    }
+
+    /**
+     * The header-down combo: the mouse is let go, and the header comes down
+     * over the picture where the handle would bring it (nothing more: it holds
+     * the buttons it always holds).
+     * @this {StreamViewInstance}
+     */
+    _bringHeaderDown() {
+        if (this.inputEl && document.pointerLockElement === this.inputEl) {
+            document.exitPointerLock();
+        }
+        this._showFsBar();
     }
 
     /**
