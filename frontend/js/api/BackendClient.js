@@ -676,6 +676,8 @@ export class BackendClient {
             mwsr_map: mwsrMapWanted(),
             ...streamingSettings,
         };
+        // Hiding the header is this browser's own choice: the host never gets it.
+        delete body.hide_header;
         if (extra && typeof extra.pin === 'string' && extra.pin) body.pin = extra.pin;
         if (extra && extra.sameStream === true) body.same_stream = true;
         const proof = await this._launchProof(hostId, startProofFields(hostId, body));

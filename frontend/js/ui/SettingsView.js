@@ -328,6 +328,9 @@ export class SettingsView {
         // Enter fullscreen at launch (off by default): asked on the launch
         // click, the only moment a browser lets a page go fullscreen.
         this._fullscreenOnStart = false;
+        // Out of fullscreen the header slides up and the picture fills the
+        // page (off by default). This browser's own: never sent to the host.
+        this._hideHeader = false;
         this._hideFsHandle = false;
         this._touchSensitivity = 2.2;
         this._mouseSensitivity = 1;
@@ -863,6 +866,7 @@ export class SettingsView {
         this._quitAppOnStop = data.quit_app_on_stop === true;
         this._othersOff = typeof data.others_off === 'boolean' ? data.others_off : null;
         this._fullscreenOnStart = data.fullscreen_on_start === true;
+        this._hideHeader = data.hide_header === true;
         this._hideFsHandle = data.hide_fs_handle === true;
         this._touchSensitivity =
             typeof data.touch_sensitivity === 'number' && data.touch_sensitivity > 0
@@ -1272,6 +1276,7 @@ export class SettingsView {
             invert_wheel: this._invertWheel,
             cmd_ctrl_swap: this._cmdCtrlSwap,
             fullscreen_all_keys: this._fullscreenAllKeys,
+            hide_header: this._hideHeader,
             hide_fs_handle: this._hideFsHandle,
             touch_pad_mode: this._touchPad.mode,
             touch_pad_scale: this._touchPad.scale,
@@ -1310,6 +1315,8 @@ export class SettingsView {
             if (shared.video_codec === CODEC_PYROWAVE) delete shared.video_codec;
             // Nor is turning the host's screens off: each browser chooses it.
             delete shared.others_off;
+            // Nor is hiding the header: it stays on this browser.
+            delete shared.hide_header;
             try {
                 await BackendClient.saveStreamingSettings(shared);
             } catch (err) {
@@ -1942,6 +1949,7 @@ export class SettingsView {
         // display: true/false once chosen here, null before (util/OthersOff.js).
         this._othersOff = null;
         this._fullscreenOnStart = false;
+        this._hideHeader = false;
         this._hideFsHandle = false;
         this._touchSensitivity = 2.2;
         this._mouseSensitivity = 1;
@@ -2843,9 +2851,21 @@ export class SettingsView {
                         </label>
                         <span class="setting-desc">${t('settings.fullscreenOnStartDesc')}</span>
                     </div>
-                    <!-- Every device: out of fullscreen the stream starts with the
-                         handle there too (#83); hidden, the header stays above
-                         the picture. -->
+                    <!-- Every device: out of fullscreen the header slides up and
+                         the picture fills the page (#83); left unchecked, the
+                         header stays above the picture. -->
+                    <div class="settings-field">
+                        <label class="settings-checkbox-label">
+                            <input type="checkbox" id="settings-hide-header"
+                                ${this._hideHeader ? 'checked' : ''} />
+                            <span class="settings-checkbox-text">
+                                <strong>${t('settings.hideHeader')}</strong>
+                            </span>
+                        </label>
+                        <span class="setting-desc">${t('settings.hideHeaderDesc')}</span>
+                    </div>
+                    <!-- Every device: the handle that brings the header down,
+                         in fullscreen and with the header hidden. -->
                     <div class="settings-field">
                         <label class="settings-checkbox-label">
                             <input type="checkbox" id="settings-hide-fs-handle"
@@ -3572,6 +3592,13 @@ export class SettingsView {
         if (fullscreenCheck)
             fullscreenCheck.addEventListener('change', () => {
                 this._fullscreenOnStart = fullscreenCheck.checked;
+                this._autoSave();
+            });
+
+        const hideHeaderCheck = this.container.querySelector('#settings-hide-header');
+        if (hideHeaderCheck)
+            hideHeaderCheck.addEventListener('change', () => {
+                this._hideHeader = hideHeaderCheck.checked;
                 this._autoSave();
             });
 

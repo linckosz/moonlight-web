@@ -817,15 +817,16 @@ export class StreamViewFullscreen {
     }
 
     /**
-     * Out of fullscreen, the header gives its height back to the picture and a
-     * handle brings it down, as in fullscreen (#83), on every device. Not when
-     * the settings hide the handle: the header then stays above the picture.
+     * Out of fullscreen, when the settings hide the header, it gives its
+     * height back to the picture and comes down as in fullscreen (#83): by the
+     * handle, unless the settings hide that too, by the combo or by a
+     * three-finger tap. Left unchecked, the header stays above the picture.
      * Nor when a window held upright shows a picture lying down: the black
      * bands above and below leave the header room of its own.
      * @this {StreamViewInstance}
      */
     _winBarWanted() {
-        if (!this._rootEl || this._hideFsHandle) return false;
+        if (!this._rootEl || !this._hideHeader) return false;
         if (this._cssFullscreen || this._touchFullscreen) return false;
         const doc = /** @type {any} */ (document);
         if (doc.fullscreenElement || doc.webkitFullscreenElement) return false;

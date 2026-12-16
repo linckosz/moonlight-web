@@ -7,14 +7,15 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { StreamView } from '../js/ui/StreamView.js';
 
 /**
- * #83: out of fullscreen the stream starts without its header, which gives
- * its height back to the picture. The handle at the top brings it down for
- * 4 s, as in fullscreen (#62). Not when the settings hide the handle (the
- * header then stays as it was), nor in a window held upright showing a
- * picture lying down. The handle slides along the top and stays where it
+ * #83: with « Hide the header » ticked, out of fullscreen the stream starts
+ * without its header, which gives its height back to the picture. The handle
+ * at the top brings it down for 4 s, as in fullscreen (#62), unless the
+ * settings hide the handle too: the combo then brings it. Left unticked, the
+ * header stays above the picture; so it does in a window held upright showing
+ * a picture lying down. The handle slides along the top and stays where it
  * was left.
  */
-function view({ hideHandle = false, picture = [1920, 1080] } = {}) {
+function view({ hideHeader = true, hideHandle = false, picture = [1920, 1080] } = {}) {
     const root = document.createElement('div');
     root.innerHTML = `
         <div class="stream-header"><button id="btn-stream-quit">Stop</button></div>
@@ -29,6 +30,7 @@ function view({ hideHandle = false, picture = [1920, 1080] } = {}) {
         _fsHandleSlid: false,
         _quitting: false,
         _installHintShown: true,
+        _hideHeader: hideHeader,
         _hideFsHandle: hideHandle,
         _fsHandleEl: null,
         _fsBarTimer: null,
@@ -109,13 +111,48 @@ describe('the handle out of fullscreen (#83)', () => {
         expect(v._fsBarShown()).toBe(false);
     });
 
-    it('keeps the header where it was when the settings hide the handle', () => {
+    for (const hideHandle of [false, true]) {
+        it(`keeps the header above the picture when the settings leave it (handle hidden: ${hideHandle})`, () => {
+            windowSize(1280, 800);
+            const v = view({ hideHeader: false, hideHandle });
+            v._syncWinBar();
+            expect(v._rootEl.classList.contains('stream-win-bar')).toBe(false);
+            expect(v._rootEl.querySelector('.stream-fs-handle')).toBeNull();
+            expect(v._fsBarAllowed()).toBe(false);
+        });
+    }
+
+    it('lets the combo only free the mouse when the header stays above the picture', () => {
+        windowSize(1280, 800);
+        const v = view({ hideHeader: false });
+        v.inputEl = document.createElement('div');
+        // jsdom has no pointer lock: the mouse as a locked page holds it.
+        Object.defineProperty(document, 'pointerLockElement', {
+            value: v.inputEl,
+            configurable: true,
+        });
+        const exit = vi.fn();
+        Object.defineProperty(document, 'exitPointerLock', { value: exit, configurable: true });
+        try {
+            v._syncWinBar();
+            v._bringHeaderDown();
+            expect(exit).toHaveBeenCalledTimes(1);
+            expect(v._fsBarShown()).toBe(false);
+        } finally {
+            delete document.pointerLockElement;
+            delete document.exitPointerLock;
+        }
+    });
+
+    it('puts the header away with no handle when the settings hide both', () => {
         windowSize(1280, 800);
         const v = view({ hideHandle: true });
         v._syncWinBar();
-        expect(v._rootEl.classList.contains('stream-win-bar')).toBe(false);
+        expect(v._rootEl.classList.contains('stream-win-bar')).toBe(true);
         expect(v._rootEl.querySelector('.stream-fs-handle')).toBeNull();
-        expect(v._fsBarAllowed()).toBe(false);
+        // The combo brings it down.
+        v._bringHeaderDown();
+        expect(v._fsBarShown()).toBe(true);
     });
 
     it('keeps the header in a window held upright that shows a picture lying down', () => {

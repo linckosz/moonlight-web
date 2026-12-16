@@ -274,6 +274,14 @@ describe('BackendClient', () => {
         expect(localStorage.getItem('mw_client_uniqueid')).toBe(id);
     });
 
+    it('launchApp keeps hiding the header on this browser', async () => {
+        const fetchMock = mockFetch(jsonResponse({ started: true }));
+        await BackendClient.launchApp('host1', 42, { bitrate: 20000, hide_header: true });
+        const body = JSON.parse(fetchMock.apiCalls()[0][1].body);
+        expect(body.bitrate).toBe(20000);
+        expect('hide_header' in body).toBe(false);
+    });
+
     it('launchApp includes the client unique id and streaming settings', async () => {
         const fetchMock = mockFetch(jsonResponse({ started: true }));
         await BackendClient.launchApp('host1', 42, { bitrate: 20000 });

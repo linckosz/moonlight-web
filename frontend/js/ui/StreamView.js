@@ -650,6 +650,9 @@ export class StreamView {
         // "Hide the full-screen handle" (settings, phones and tablets) — see
         // _mountFsHandle. A three-finger tap still brings the header down.
         this._hideFsHandle = opts.hideFsHandle === true;
+        // "Hide the header" (settings, off by default): out of fullscreen the
+        // picture then fills the page — see _winBarWanted.
+        this._hideHeader = opts.hideHeader === true;
         // Backend stream slot this view runs on (0 = /ws ports, 1 = /ws1) and
         // the uniqueid it launched with — quit() scopes its /quit with them so
         // retiring one leg of a dual stream never cancels the other.

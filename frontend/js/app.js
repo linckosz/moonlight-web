@@ -5164,6 +5164,8 @@ export const MoonlightApp = {
             fullscreenOnStart: streamingSettings.fullscreen_on_start === true,
             // "Hide the full-screen handle": a phone's or tablet's own choice.
             hideFsHandle: streamingSettings.hide_fs_handle === true,
+            // "Hide the header": this browser's own choice, kept on it.
+            hideHeader: streamingSettings.hide_header === true,
             // Its encoder heals a lost frame with a delta (reference
             // invalidation): the view then decodes through a gap.
             refInvalidation: result.ref_invalidation === true,
