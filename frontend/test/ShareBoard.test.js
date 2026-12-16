@@ -929,7 +929,7 @@ describe('ShareBoard', () => {
             await openBoard([slot(2), slot(3), slot(4)]);
             const input = rowFor(2).querySelector('.share-name-input');
             input.focus();
-            input.value = 'Léo';
+            input.value = 'Dana';
             BackendClient.getShareStatus.mockClear();
 
             vi.advanceTimersByTime(6000);

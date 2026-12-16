@@ -41,24 +41,24 @@ const toasts = () => Toast.info.mock.calls.map((c) => c[0]);
 
 describe('SharePresence, the people of one look', () => {
     it("names a guest as the board does: the owner's label, else Player N", () => {
-        expect(guestName({ slot: 3, name: 'Léo' })).toBe('Léo');
+        expect(guestName({ slot: 3, name: 'Dana' })).toBe('Dana');
         expect(guestName({ slot: 2, name: '' })).toBe('sharing.playerN {"n":1}');
     });
 
     it('the owner counts the guests streaming, not the links out', () => {
         const people = ownerSidePeople([
-            { slot: 2, state: 'binded', streaming: true, name: 'Léo' },
+            { slot: 2, state: 'binded', streaming: true, name: 'Dana' },
             { slot: 3, state: 'shared', streaming: false },
             { slot: 4, state: 'binded', streaming: true },
         ]);
-        expect([...people.values()]).toEqual(['Léo', 'sharing.playerN {"n":3}']);
+        expect([...people.values()]).toEqual(['Dana', 'sharing.playerN {"n":3}']);
     });
 
     it('a guest counts the host when watching, then every guest', () => {
         const people = guestSidePeople({
             self: 3,
             owner: true,
-            players: [{ slot: 2, name: 'Léo' }, { slot: 3 }],
+            players: [{ slot: 2, name: 'Dana' }, { slot: 3 }],
         });
         expect([...people.keys()]).toEqual(['owner', 'p2', 'p3']);
         expect(people.get('owner')).toBe('sharing.presenceHost');
@@ -67,10 +67,10 @@ describe('SharePresence, the people of one look', () => {
     it('tells who came and who went, never the one skipped', () => {
         const before = new Map([
             ['owner', 'Host'],
-            ['p2', 'Léo'],
+            ['p2', 'Dana'],
         ]);
         const after = new Map([
-            ['p2', 'Léo'],
+            ['p2', 'Dana'],
             ['p3', 'Sam'],
             ['p4', 'Me'],
         ]);
@@ -100,7 +100,7 @@ describe('GuestPresence, a guest’s header', () => {
         BackendClient.playerPresence.mockResolvedValueOnce({
             self: 3,
             owner: true,
-            players: [{ slot: 2, name: 'Léo' }, { slot: 3 }],
+            players: [{ slot: 2, name: 'Dana' }, { slot: 3 }],
         });
         const p = new GuestPresence(header, quit);
         p.mount();
@@ -113,7 +113,7 @@ describe('GuestPresence, a guest’s header', () => {
         expect(btn.title.split('\n')).toEqual([
             'sharing.presenceCount {"count":3}',
             'sharing.presenceHost',
-            'Léo',
+            'Dana',
             'sharing.presenceYou {"name":"sharing.playerN {\\"n\\":2}"}',
         ]);
         // Who was there first is the scene, not news.
@@ -128,7 +128,7 @@ describe('GuestPresence, a guest’s header', () => {
         expect(toasts()).toEqual([
             'sharing.presenceJoined {"name":"Sam"}',
             'sharing.presenceLeft {"name":"sharing.presenceHost"}',
-            'sharing.presenceLeft {"name":"Léo"}',
+            'sharing.presenceLeft {"name":"Dana"}',
         ]);
         expect(btn.querySelector('.stream-presence-count').textContent).toBe('2');
 
@@ -165,7 +165,7 @@ describe("ShareMenu, the owner's header", () => {
         const quit = document.createElement('button');
         header.appendChild(quit);
         BackendClient.getShareStatus.mockResolvedValueOnce({
-            slots: [{ slot: 2, state: 'binded', streaming: true, name: 'Léo' }],
+            slots: [{ slot: 2, state: 'binded', streaming: true, name: 'Dana' }],
         });
         const menu = new ShareMenu(header, quit, { uuid: 'h' });
         await menu.mount();
@@ -173,20 +173,20 @@ describe("ShareMenu, the owner's header", () => {
         expect(btn.title.split('\n')).toEqual([
             'sharing.presenceCount {"count":2}',
             'sharing.presenceYouHost',
-            'Léo',
+            'Dana',
         ]);
         expect(Toast.info).not.toHaveBeenCalled();
 
         BackendClient.getShareStatus.mockResolvedValueOnce({
             slots: [
-                { slot: 2, state: 'binded', streaming: false, name: 'Léo' },
+                { slot: 2, state: 'binded', streaming: false, name: 'Dana' },
                 { slot: 3, state: 'binded', streaming: true },
             ],
         });
         await menu.refresh();
         expect(toasts()).toEqual([
             'sharing.presenceJoined {"name":"sharing.playerN {\\"n\\":2}"}',
-            'sharing.presenceLeft {"name":"Léo"}',
+            'sharing.presenceLeft {"name":"Dana"}',
         ]);
 
         BackendClient.getShareStatus.mockResolvedValueOnce({ slots: [] });
