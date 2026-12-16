@@ -35,6 +35,7 @@ function view(overrides = {}) {
         _playPowerOff: (done) => done(),
         _handleSessionEnded: P._handleSessionEnded,
         _handleHostEnded: P._handleHostEnded,
+        _handleHostLost: P._handleHostLost,
         _handleCalmExit: P._handleCalmExit,
         _handleForcedExit: vi.fn(),
         ...overrides,
@@ -89,5 +90,30 @@ describe('a viewer the host stopped', () => {
         const overlay = document.querySelector('.stream-takeover-overlay.is-quit');
         expect(overlay?.textContent).toContain('stream.hostEndedTitle');
         expect(overlay?.textContent).toContain('stream.hostEndedBody');
+    });
+
+    it('names the end it shows in the log, by its title key alone', () => {
+        const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            view()._handleSessionEnded();
+            view({ _playerMode: true })._handleSessionEnded();
+            view()._handleHostEnded();
+            const lost = view();
+            lost._handleHostLost();
+            expect(info.mock.calls).toEqual([
+                ['[StreamView] Exit shown: stream.stoppedOnHostTitle'],
+                ['[StreamView] Exit shown: player.endedTitle'],
+                ['[StreamView] Exit shown: stream.hostEndedTitle'],
+            ]);
+            expect(warn.mock.calls).toEqual([['[StreamView] Exit shown: stream.hostLostTitle']]);
+            expect(lost._handleForcedExit).toHaveBeenCalledWith(
+                'stream.hostLostTitle',
+                'stream.hostLostBody',
+            );
+        } finally {
+            info.mockRestore();
+            warn.mockRestore();
+        }
     });
 });

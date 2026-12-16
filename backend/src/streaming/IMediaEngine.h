@@ -54,6 +54,24 @@ struct CharKeyHints
     bool hold = false;
 };
 
+/// IMediaEngine::connectionTerminated's code for a session of the guests'
+/// shared feed that ends because the feed said it ends: a stream stopped on
+/// the host on purpose, though its app may still run. Outside the range the
+/// GameStream library uses (0 and -100 to -104).
+inline constexpr int kEndedWithSharedFeed = -1000;
+
+/// The exit notice a relay sends the browser for IMediaEngine::
+/// connectionTerminated's @p code: "host-ended" for 0 (the GameStream
+/// library's graceful termination: the app was closed there),
+/// "session-ended" for kEndedWithSharedFeed, and "host-lost" for anything
+/// else: the host side failing while the browser link is fine.
+inline const char* exitNoticeForTermination(int code)
+{
+    if (code == 0) return "host-ended";
+    if (code == kEndedWithSharedFeed) return "session-ended";
+    return "host-lost";
+}
+
 /**
  * How this host can be made to type the character the client's keyboard layout
  * produced, rather than whatever its own layout puts at that key's position.

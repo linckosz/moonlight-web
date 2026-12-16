@@ -14551,9 +14551,11 @@ export class StreamView {
                 );
                 return;
             }
+            console.info('[StreamView] Exit shown: stream.stoppedOnHostTitle');
             this._handleCalmExit(t('stream.stoppedOnHostTitle'), t('stream.stoppedOnHostBody'));
             return;
         }
+        console.info('[StreamView] Exit shown: player.endedTitle');
         this._sessionEndedByOwner = true;
         // The page after it (PlayerJoinView, or a joined device's app list)
         // says why.
@@ -14572,6 +14574,7 @@ export class StreamView {
         if (this._quitting || this._takenOver || this._manualQuitting) return;
         // A hidden standby leg keeps its own failure path (retire, no toast).
         if (this._standby) return;
+        console.warn('[StreamView] Exit shown: stream.hostLostTitle');
         this.webrtc.markStopping();
         this._handleForcedExit(t('stream.hostLostTitle'), t('stream.hostLostBody'));
     }
@@ -14593,6 +14596,7 @@ export class StreamView {
             this._handleSessionEnded();
             return;
         }
+        console.info('[StreamView] Exit shown: stream.hostEndedTitle');
         this._handleCalmExit(t('stream.hostEndedTitle'), t('stream.hostEndedBody'));
     }
 

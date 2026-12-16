@@ -848,7 +848,8 @@ void MediaTrackRelay::onShimConnectionTerminated(int errorCode)
     // the browser reads the close as a connection error. Any other code is
     // the host side failing (Sunshine crashed, its encoder hung the GPU, the
     // native engine died): the browser link is fine, so say which side went.
-    sendExitNotice(errorCode == ML_ERROR_GRACEFUL_TERMINATION ? "host-ended" : "host-lost");
+    // A shared feed that said it ends is a stream stopped on the host.
+    sendExitNotice(exitNoticeForTermination(errorCode));
     if (!m_Stopping.exchange(true)) {
         m_Connected = false;
         emit sessionEnded();

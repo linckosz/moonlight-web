@@ -15,6 +15,7 @@
 #include "server/IdleSweep.h"
 #include "server/MultiSessionEnd.h"
 #include "server/OwnerFeed.h"
+#include "streaming/IMediaEngine.h"
 #include "streaming/SharedFeedRules.h"
 
 #include <QByteArray>
@@ -714,6 +715,19 @@ void testASwitchOnTheFeedKeepsNoHostToOneSession()
     CHECK(!OwnerFeed::marksHostOneSession(true, 0, 0));
     CHECK(!OwnerFeed::marksHostOneSession(true, 0, 1500));
 }
+
+/// A shared feed that says it ends is a stream stopped on the host: its
+/// viewers' pages show that calm end. The app closed on the host is its own
+/// end, and every other code is the host side failing.
+void testTheFeedsEndIsAStopOnTheHost()
+{
+    CHECK(QByteArray(exitNoticeForTermination(kEndedWithSharedFeed)) == "session-ended");
+    CHECK(QByteArray(exitNoticeForTermination(0)) == "host-ended");
+    CHECK(QByteArray(exitNoticeForTermination(-1)) == "host-lost");
+    CHECK(QByteArray(exitNoticeForTermination(-100)) == "host-lost");
+    CHECK(QByteArray(exitNoticeForTermination(-104)) == "host-lost");
+    CHECK(QByteArray(exitNoticeForTermination(1)) == "host-lost");
+}
 } // namespace
 
 void run_owner_feed_tests()
@@ -740,4 +754,5 @@ void run_owner_feed_tests()
     testRidersGiveTheirPlaceBack();
     testADetachGivesThePlaceBack();
     testASwitchOnTheFeedKeepsNoHostToOneSession();
+    testTheFeedsEndIsAStopOnTheHost();
 }
