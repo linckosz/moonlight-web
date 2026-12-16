@@ -415,7 +415,9 @@ export async function rememberHostIdentity(hostPublicKeyBase64, hostId, { forHos
  * A fresh key pair for a pairing about to be proved (a PIN, a certificate, a
  * key), held in memory only: commitPairing() writes it once the host has bound
  * it, and nothing is written otherwise. Every proved pairing sends a key of its
- * own, never one an earlier session held.
+ * own, never one an earlier session held. Not through the rendezvous: there a
+ * login registers the line's own key (loginIdentity), since a line keeps the
+ * key its hello presented and a new key needs a new line.
  *
  * Returns null where the browser gives no safe way to keep one (see
  * loadOrCreateIdentity); throws PLAIN_LOOPBACK on the first-run wizard's
@@ -434,6 +436,33 @@ export async function makePendingIdentity() {
         };
     } catch (e) {
         console.warn('[MW-BIND] Could not make a pairing key:', e.message);
+        return null;
+    }
+}
+
+/**
+ * The key a login proves and registers (a PIN, a certificate, a home-screen
+ * key). Through the rendezvous, the line's own key: the one the bootstrap's
+ * hello presented on this line, kept in the record it shares with this page.
+ * The host binds the session to that key, and answers a session bound to any
+ * other on this line as another browser's. It is read, never made: a line
+ * whose key cannot be read gives null, and the login stops there. Elsewhere,
+ * a fresh key (makePendingIdentity).
+ */
+export async function loginIdentity() {
+    if (!tunnelHostId()) return makePendingIdentity();
+    if (!globalThis.crypto?.subtle || !globalThis.indexedDB) return null;
+    try {
+        const db = await openDb();
+        const record = await dbGet(db, recordId());
+        if (!record?.privateKey || !record?.publicKeySpki) return null;
+        return {
+            privateKey: record.privateKey,
+            publicKeySpki: record.publicKeySpki,
+            publicKeyBase64: bytesToBase64(record.publicKeySpki),
+        };
+    } catch (e) {
+        console.warn("[MW-BIND] Could not read the line's key:", e.message);
         return null;
     }
 }

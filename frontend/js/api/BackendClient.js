@@ -20,7 +20,7 @@
  */
 
 import { t } from '../i18n/i18n.js';
-import { lineReady, notCarriedSoFar } from '../net/tunnelBridge.js';
+import { lineReady, notCarriedSoFar, tunnelHostId } from '../net/tunnelBridge.js';
 
 /**
  * Ride out a gap instead of asking the host for a keyframe. **The A/B switch.**
@@ -86,6 +86,7 @@ import {
     hostKeyProven,
     isLoopbackPage,
     loadOrCreateIdentity,
+    loginIdentity,
     makePendingIdentity,
     pinRebindAsked,
     quitProofFields,
@@ -153,6 +154,20 @@ function pinProofError(code, words = 'login.connectionError') {
         statusCode: 0,
         responseBody: { error: code },
     });
+}
+
+/**
+ * The key a login sends and keeps (pairingCrypto.loginIdentity). Through the
+ * rendezvous it is the line's own, and a line whose key cannot be read ends
+ * the login here, before any request: no other key is sent in its place.
+ */
+async function loginKey() {
+    const identity = await loginIdentity();
+    if (!identity && tunnelHostId()) {
+        console.warn("[MW-BIND] The line's key cannot be read — nothing was sent");
+        throw pinProofError('pin_proof_failed');
+    }
+    return identity;
 }
 
 /** Bytes of a base64 field the server sent, or null for anything that is not one. */
@@ -1234,7 +1249,7 @@ export class BackendClient {
      *  default). False asks the server for a session-scoped cookie and a short
      *  server-side lifetime — for a machine the visitor does not own. */
     static async validatePin(pin, machineName, remember = true) {
-        const pending = await makePendingIdentity();
+        const pending = await loginKey();
         // A host that proved its key here, or a refused identity that opened
         // this screen: the PIN is proved, or sent nowhere. A host that proved
         // PINs to this browser and answers it can no more is not given one
@@ -1411,7 +1426,7 @@ export class BackendClient {
      * list is no longer sent.
      */
     static async redeemHomeScreenKey(key, machineName) {
-        const pending = await makePendingIdentity();
+        const pending = await loginKey();
         const resp = await this.post('/api/auth/home-screen', {
             key,
             machine_name: machineName,
@@ -1478,7 +1493,7 @@ export class BackendClient {
 
     /** Validate a certificate token (alternative to PIN). Sends the raw token content. */
     static async validateCertificate(certificateContent, machineName, remember = true) {
-        const pending = await makePendingIdentity();
+        const pending = await loginKey();
         const resp = await this.post('/api/auth/validate', {
             certificate: certificateContent,
             machine_name: machineName,
