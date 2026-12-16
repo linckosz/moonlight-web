@@ -1422,6 +1422,7 @@
         "plainHttpTag": "Обычный HTTP",
         "peopleAboveCeiling": "{{level}} (выше предела этого сервера)",
         "peopleRefused": "Не удалось изменить уровень.",
+        "peopleJoinedToast": "{{name}} присоединился к вашему стриму",
         "peopleNeedsPairing": "Чтобы менять уровни, для этого устройства нужно снова выполнить сопряжение.",
         "peopleSendAway": "Отключить",
         "peopleSendAwayNamed": "Отключить {{name}}",

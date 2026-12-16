@@ -1422,6 +1422,7 @@
         "plainHttpTag": "HTTP simples",
         "peopleAboveCeiling": "{{level}} (acima do limite deste servidor)",
         "peopleRefused": "Não foi possível alterar o nível.",
+        "peopleJoinedToast": "{{name}} entrou no seu stream",
         "peopleNeedsPairing": "Este dispositivo precisa ser pareado de novo antes de poder alterar os níveis.",
         "peopleSendAway": "Remover",
         "peopleSendAwayNamed": "Remover {{name}}",

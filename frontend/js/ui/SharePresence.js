@@ -81,12 +81,56 @@ export function presenceChanges(before, after, skip) {
     return { joined, left };
 }
 
+/** The longest name a toast shows before cutting it short. */
+export const TOAST_NAME_MAX = 40;
+
+/**
+ * A name as a toast shows it. It may come from somebody else's machine, so it
+ * keeps no control character and no mark that turns the text's direction
+ * around, and a long one is cut short: it reads as a name, never as a message
+ * of its own.
+ * @param {string} name
+ */
+export function toastName(name) {
+    // eslint-disable-next-line no-control-regex
+    const plain = String(name ?? '')
+        .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+        .trim();
+    const chars = Array.from(plain);
+    return chars.length > TOAST_NAME_MAX
+        ? `${chars.slice(0, TOAST_NAME_MAX).join('')}\u2026`
+        : plain;
+}
+
+/**
+ * What the owner's sharing board says changed: who left, and who arrived. A
+ * device that joined the stream itself (joined) is left out of the arrivals
+ * when @p joinedAnnounced: the People window says it came (JoinedPeople).
+ * @param {Map<string, string>} before
+ * @param {Array<{slot: number, name?: string, streaming?: boolean, joined?: boolean}>} slots
+ * @param {boolean} joinedAnnounced
+ * @returns {{after: Map<string, string>, joined: string[], left: string[]}}
+ */
+export function ownerSideChanges(before, slots, joinedAnnounced) {
+    const after = ownerSidePeople(slots);
+    const arrivals = joinedAnnounced
+        ? ownerSidePeople((slots || []).filter((s) => !(s && s.joined)))
+        : after;
+    return {
+        after,
+        joined: presenceChanges(before, arrivals).joined,
+        left: presenceChanges(before, after).left,
+    };
+}
+
 /** One toast per arrival and per departure. */
 export function announceChanges({ joined, left }) {
     for (const name of joined)
-        Toast.info(t('sharing.presenceJoined', { name }), { durationMs: TOAST_MS });
+        Toast.info(t('sharing.presenceJoined', { name: toastName(name) }), {
+            durationMs: TOAST_MS,
+        });
     for (const name of left)
-        Toast.info(t('sharing.presenceLeft', { name }), { durationMs: TOAST_MS });
+        Toast.info(t('sharing.presenceLeft', { name: toastName(name) }), { durationMs: TOAST_MS });
 }
 
 /**

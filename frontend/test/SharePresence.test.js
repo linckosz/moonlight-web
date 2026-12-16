@@ -25,10 +25,13 @@ vi.mock('../js/i18n/i18n.js', () => ({
 
 import {
     GuestPresence,
+    TOAST_NAME_MAX,
+    announceChanges,
     guestName,
     guestSidePeople,
     ownerSidePeople,
     presenceChanges,
+    toastName,
 } from '../js/ui/SharePresence.js';
 import { ShareMenu } from '../js/ui/ShareMenu.js';
 import { BackendClient } from '../js/api/BackendClient.js';
@@ -190,5 +193,60 @@ describe("ShareMenu, the owner's header", () => {
         await menu.refresh();
         expect(btn.title).toBe('');
         menu.destroy();
+    });
+
+    it('leaves the arrival of a joined device to the People window, only while it is on', async () => {
+        const header = document.createElement('div');
+        const quit = document.createElement('button');
+        header.appendChild(quit);
+        BackendClient.getShareStatus.mockResolvedValueOnce({ slots: [] });
+        const menu = new ShareMenu(header, quit, { uuid: 'h' });
+        await menu.mount();
+        let peopleOn = false;
+        menu.joinedAnnounced = () => peopleOn;
+
+        // No People window: the board still says a joined device came.
+        BackendClient.getShareStatus.mockResolvedValueOnce({
+            slots: [{ slot: 9, state: 'binded', streaming: true, name: 'TV', joined: true }],
+        });
+        await menu.refresh();
+        expect(toasts()).toEqual(['sharing.presenceJoined {"name":"TV"}']);
+
+        // With it: one toast for each arrival, the People window's; a link
+        // guest's arrival and a joined device's departure stay the board's.
+        Toast.info.mockClear();
+        peopleOn = true;
+        BackendClient.getShareStatus.mockResolvedValueOnce({
+            slots: [
+                { slot: 2, state: 'binded', streaming: true, name: 'Quilla' },
+                { slot: 10, state: 'binded', streaming: true, name: 'Tab', joined: true },
+            ],
+        });
+        await menu.refresh();
+        expect(toasts()).toEqual([
+            'sharing.presenceJoined {"name":"Quilla"}',
+            'sharing.presenceLeft {"name":"TV"}',
+        ]);
+        menu.destroy();
+    });
+});
+
+describe('a name in a toast', () => {
+    it('keeps no control or direction mark, and is cut short past its length', () => {
+        expect(toastName('Qui\u202e\u2066lla\u0007\n')).toBe('Quilla');
+        expect(toastName('  Quilla  ')).toBe('Quilla');
+        expect(toastName(undefined)).toBe('');
+        const long = 'x'.repeat(TOAST_NAME_MAX + 5);
+        expect(toastName(long)).toBe(`${'x'.repeat(TOAST_NAME_MAX)}\u2026`);
+        expect(toastName('x'.repeat(TOAST_NAME_MAX))).toBe('x'.repeat(TOAST_NAME_MAX));
+    });
+
+    it('is the one each toast shows', () => {
+        Toast.info.mockClear();
+        announceChanges({ joined: ['A\u202eB'], left: ['C\u0000'] });
+        expect(toasts()).toEqual([
+            'sharing.presenceJoined {"name":"AB"}',
+            'sharing.presenceLeft {"name":"C"}',
+        ]);
     });
 });

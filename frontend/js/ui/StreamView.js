@@ -5124,6 +5124,8 @@ export class StreamView {
         // share_in_booth_mode (issue #40).
         if (BackendClient.adminLocked && !BackendClient.boothShare) return;
         const menu = new ShareMenu(header, quitBtn, this.host);
+        // Once the People button is on, it says when a device joins: one toast.
+        menu.joinedAnnounced = () => !!(this._joinedPeople && this._joinedPeople.btn);
         this._shareMenu = menu;
         menu.mount().then((mounted) => {
             if (!mounted && this._shareMenu === menu) this._shareMenu = null;

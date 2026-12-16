@@ -30,8 +30,8 @@ import { escapeHtml } from '../util/escapeHtml.js';
 import { ShareBoard } from './ShareBoard.js';
 import {
     announceChanges,
+    ownerSideChanges,
     ownerSidePeople,
-    presenceChanges,
     presenceTitle,
 } from './SharePresence.js';
 
@@ -52,6 +52,12 @@ export class ShareMenu {
         this._pollTimer = null;
         /** @type {Map<string, string>|null} the guests of the last look, null before one */
         this._people = null;
+        /**
+         * True while the People window says when a device joins this stream:
+         * this menu then leaves those arrivals to it (StreamView sets it).
+         * @type {(() => boolean)|null}
+         */
+        this.joinedAnnounced = null;
     }
 
     /**
@@ -111,9 +117,13 @@ export class ShareMenu {
         try {
             const data = await BackendClient.getShareStatus();
             this.slots = Array.isArray(data.slots) ? data.slots : [];
-            const people = ownerSidePeople(this.slots);
-            if (this._people && this.root) announceChanges(presenceChanges(this._people, people));
-            this._people = people;
+            const changes = ownerSideChanges(
+                this._people || new Map(),
+                this.slots,
+                !!(this.joinedAnnounced && this.joinedAnnounced()),
+            );
+            if (this._people && this.root) announceChanges(changes);
+            this._people = changes.after;
             this._paintCount();
         } catch (err) {
             // A share status that cannot be read is not worth interrupting a

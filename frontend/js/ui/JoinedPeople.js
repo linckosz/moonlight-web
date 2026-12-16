@@ -31,8 +31,11 @@
 import { BackendClient } from '../api/BackendClient.js';
 import { t } from '../i18n/i18n.js';
 import { Icons } from './icons.js';
+import { presenceChanges, toastName } from './SharePresence.js';
+import { Toast } from './Toast.js';
 
 const POLL_MS = 5000;
+const TOAST_MS = 4000;
 
 /** The four levels, from the least to the most. */
 export const LEVELS = Object.freeze(['viewer', 'gamer', 'desktop', 'full']);
@@ -72,7 +75,7 @@ export function levelErrorText(err) {
  * (booth false) a seat's level stays within the one it joined at
  * (entryLevel); a level the server did not name there is a viewer's.
  * @param {any} data
- * @returns {{booth: boolean, defaultLevel: string, ceiling: string, seats: {slot: number, label: string, level: string, entryLevel: string, plainHttp: boolean}[]}}
+ * @returns {{booth: boolean, defaultLevel: string, ceiling: string, seats: {slot: number, label: string, level: string, entryLevel: string, plainHttp: boolean, streaming: boolean}[]}}
  */
 export function readLevels(data) {
     const ceiling = LEVELS.includes(data?.ceiling) ? data.ceiling : 'viewer';
@@ -85,11 +88,27 @@ export function readLevels(data) {
             entryLevel: LEVELS.includes(s.entry_level) ? s.entry_level : 'viewer',
             // A TV on plain HTTP holds this seat: said beside its name.
             plainHttp: s.plain_http === true,
+            streaming: s.streaming === true,
         }));
     const defaultLevel = LEVELS.includes(data?.default_level) ? data.default_level : ceiling;
     // Nothing said is a booth's window: the one that sends nobody away.
     const booth = data?.booth !== false;
     return { booth, defaultLevel, ceiling, seats };
+}
+
+/**
+ * The devices on the stream, as the window names them: its label, else
+ * "Player N" by its row.
+ * @param {ReturnType<typeof readLevels>} levels
+ * @returns {Map<string, string>} key to name
+ */
+export function streamingSeats(levels) {
+    const people = new Map();
+    (levels?.seats || []).forEach((seat, index) => {
+        if (seat.streaming)
+            people.set(`s${seat.slot}`, seat.label || t('sharing.playerN', { n: index + 1 }));
+    });
+    return people;
 }
 
 export class JoinedPeople {
@@ -110,6 +129,8 @@ export class JoinedPeople {
         this._overlay = null;
         this._busy = false;
         this._msg = '';
+        /** @type {Map<string, string>|null} the devices of the last look, null before one */
+        this._people = null;
         /** @type {((e: KeyboardEvent) => void)|null} */
         this._onKey = null;
     }
@@ -122,6 +143,8 @@ export class JoinedPeople {
     async mount() {
         try {
             this._levels = readLevels(await BackendClient.joinedLevels(this.hostUuid));
+            // A first look only sets the scene: who is already there is no news.
+            this._people = streamingSeats(this._levels);
         } catch (err) {
             if (err && (err.statusCode === 404 || err.statusCode === 403)) return false;
             // A hiccup: the button still comes, the poll fills it in.
@@ -160,8 +183,21 @@ export class JoinedPeople {
             // Not worth interrupting a stream for: the last look stays.
             return;
         }
+        this._announceArrivals();
         this._paintButton();
         this._paintWindow();
+    }
+
+    /** A toast for each device that came onto the stream since the last look. */
+    _announceArrivals() {
+        const people = streamingSeats(this._levels);
+        if (this._people && this.btn) {
+            for (const name of presenceChanges(this._people, people).joined)
+                Toast.info(t('multiSession.peopleJoinedToast', { name: toastName(name) }), {
+                    durationMs: TOAST_MS,
+                });
+        }
+        this._people = people;
     }
 
     open() {

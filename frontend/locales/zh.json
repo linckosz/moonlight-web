@@ -1422,6 +1422,7 @@
         "plainHttpTag": "普通 HTTP",
         "peopleAboveCeiling": "{{level}}（超出此服务器的上限）",
         "peopleRefused": "无法更改级别。",
+        "peopleJoinedToast": "{{name}} 加入了你的串流",
         "peopleNeedsPairing": "此设备需要重新配对才能更改级别。",
         "peopleSendAway": "移出",
         "peopleSendAwayNamed": "移出 {{name}}",

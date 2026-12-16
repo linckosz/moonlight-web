@@ -21,7 +21,9 @@ import {
     levelErrorText,
     levelWithin,
     readLevels,
+    streamingSeats,
 } from '../js/ui/JoinedPeople.js';
+import { Toast } from '../js/ui/Toast.js';
 import { StreamView } from '../js/ui/StreamView.js';
 
 /**
@@ -98,9 +100,30 @@ describe("the levels' own rule", () => {
             defaultLevel: 'desktop',
             ceiling: 'desktop',
             seats: [
-                { slot: 9, label: 'A', level: 'full', entryLevel: 'viewer', plainHttp: false },
-                { slot: 11, label: '', level: 'viewer', entryLevel: 'viewer', plainHttp: false },
-                { slot: 12, label: 'TV', level: 'gamer', entryLevel: 'gamer', plainHttp: true },
+                {
+                    slot: 9,
+                    label: 'A',
+                    level: 'full',
+                    entryLevel: 'viewer',
+                    plainHttp: false,
+                    streaming: false,
+                },
+                {
+                    slot: 11,
+                    label: '',
+                    level: 'viewer',
+                    entryLevel: 'viewer',
+                    plainHttp: false,
+                    streaming: false,
+                },
+                {
+                    slot: 12,
+                    label: 'TV',
+                    level: 'gamer',
+                    entryLevel: 'gamer',
+                    plainHttp: true,
+                    streaming: false,
+                },
             ],
         });
         // Only false says it is no booth; an entry that is no level is a viewer's.
@@ -219,6 +242,64 @@ describe('the People button and its window', () => {
             expect(await p.mount()).toBe(false);
             expect(root.querySelector('.stream-people')).toBeNull();
         }
+    });
+
+    it('names the devices on the stream as the window does', () => {
+        expect([...streamingSeats(readLevels(LEVELS_ANSWER))]).toEqual([['s9', 'LAPTOP-SAM']]);
+        const unnamed = readLevels({ seats: [{ slot: 4 }, { slot: 5, streaming: true }] });
+        expect([...streamingSeats(unnamed)]).toEqual([['s5', 'sharing.playerN {"n":2}']]);
+    });
+
+    it('says when a device joins the stream, once, its name as text', async () => {
+        const toast = vi.spyOn(Toast, 'info').mockImplementation(() => {});
+        await mounted();
+        // The first look only sets the scene: LAPTOP-SAM was already there.
+        expect(toast).not.toHaveBeenCalled();
+
+        const joined = (seats) => ({ ...LEVELS_ANSWER, seats });
+        const sam = LEVELS_ANSWER.seats[0];
+        BackendClient.joinedLevels.mockResolvedValue(
+            joined([
+                sam,
+                { slot: 10, label: '', level: 'gamer', streaming: true },
+                { slot: 11, label: '<img src=x onerror=alert(1)>\u202e', streaming: true },
+            ]),
+        );
+        await people.refresh();
+        expect(toast.mock.calls.map((c) => c[0])).toEqual([
+            'multiSession.peopleJoinedToast {"name":"sharing.playerN {\\"n\\":2}"}',
+            'multiSession.peopleJoinedToast {"name":"<img src=x onerror=alert(1)>"}',
+        ]);
+
+        // Same devices, then a failed look, then one leaving: nothing more.
+        toast.mockClear();
+        await people.refresh();
+        BackendClient.joinedLevels.mockRejectedValueOnce(new Error('offline'));
+        await people.refresh();
+        BackendClient.joinedLevels.mockResolvedValue(joined([sam]));
+        await people.refresh();
+        expect(toast).not.toHaveBeenCalled();
+    });
+
+    it('shows a toast name as text in the page', async () => {
+        vi.spyOn(BackendClient, 'joinedLevels').mockResolvedValue({ ...LEVELS_ANSWER, seats: [] });
+        const root = header();
+        document.body.append(root);
+        people = new JoinedPeople(
+            /** @type {HTMLElement} */ (root.querySelector('.stream-header')),
+            root.querySelector('#btn-stream-quit'),
+            'host-A',
+        );
+        await people.mount();
+        BackendClient.joinedLevels.mockResolvedValue({
+            ...LEVELS_ANSWER,
+            seats: [{ slot: 9, label: '<b id="x">B</b>', streaming: true }],
+        });
+        await people.refresh();
+        expect(document.getElementById('x')).toBeNull();
+        const texts = [...document.querySelectorAll('.toast-text')].map((n) => n.textContent);
+        expect(texts.some((s) => s.includes('<b id=\\"x\\">B</b>'))).toBe(true);
+        document.querySelectorAll('.toast').forEach((n) => n.remove());
     });
 
     it('counts the devices that joined, before Stop', async () => {
