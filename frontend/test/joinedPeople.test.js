@@ -302,11 +302,11 @@ describe('the People button and its window', () => {
         document.querySelectorAll('.toast').forEach((n) => n.remove());
     });
 
-    it('counts the devices that joined, before Stop', async () => {
+    it('counts this device and the devices that joined, before Stop', async () => {
         const head = await mounted();
         const btn = /** @type {HTMLElement} */ (head.querySelector('.stream-people'));
         expect(btn.nextElementSibling?.id).toBe('btn-stream-quit');
-        expect(btn.querySelector('.stream-presence-count')?.textContent).toBe('2');
+        expect(btn.querySelector('.stream-presence-count')?.textContent).toBe('3');
         expect(btn.getAttribute('aria-label')).toBe('multiSession.peopleTitle');
     });
 
@@ -364,7 +364,7 @@ describe('the People button and its window', () => {
         expect(set).toHaveBeenLastCalledWith('host-A', 'gamer', 9);
         // What the server answered is what is shown.
         expect(document.querySelectorAll('.ms-people-list .ms-people-row')).toHaveLength(1);
-        expect(head.querySelector('.stream-presence-count')?.textContent).toBe('1');
+        expect(head.querySelector('.stream-presence-count')?.textContent).toBe('2');
 
         const next = /** @type {HTMLSelectElement} */ (
             document.querySelector('.ms-people-next select')
@@ -447,7 +447,7 @@ describe('the People button and its window', () => {
         await flush();
         expect(send).toHaveBeenLastCalledWith('host-A', 9);
         expect(document.querySelectorAll('.ms-people-row')).toHaveLength(1);
-        expect(head.querySelector('.stream-presence-count')?.textContent).toBe('1');
+        expect(head.querySelector('.stream-presence-count')?.textContent).toBe('2');
     });
 
     it('says a send-away the server refused', async () => {

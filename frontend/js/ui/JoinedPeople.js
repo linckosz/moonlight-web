@@ -230,9 +230,11 @@ export class JoinedPeople {
 
     _paintButton() {
         if (!this.btn) return;
-        const n = this._levels ? this._levels.seats.length : 0;
+        const joined = this._levels ? this._levels.seats.length : 0;
         const count = /** @type {HTMLElement} */ (this.btn.querySelector('.stream-presence-count'));
-        count.textContent = n > 0 ? String(n) : '';
+        // Everyone on the stream, this device too, as a joined device counts
+        // them: alone, no number.
+        count.textContent = joined > 0 ? String(joined + 1) : '';
         const title = t('multiSession.peopleTitle');
         this.btn.title = title;
         this.btn.setAttribute('aria-label', title);
