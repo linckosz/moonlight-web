@@ -207,7 +207,7 @@ Each player row gives **a link and a 6‑digit PIN**. Send them separately: the 
 
 ### Several devices on one stream
 
-Off by default: set `"multi_session_enabled": true` in `server.json`, then restart. A device signed in here that opens an app another device is streaming is offered to **join that stream** instead of ending it. Nobody's stream is taken: a Stop leaves it, and the app ends with the last one out. The devices that join watch one shared stream sized from the owner's.
+On by default. A device already paired with this PC that opens an app another device is streaming is offered to **join that stream** instead of ending it, and joins it without the owner being asked. To ask a PIN first, turn on the **Stream join PIN** below; to turn the feature off, set `"multi_session_enabled": false` in `server.json`, then restart. Nobody's stream is taken: a Stop leaves it, and the app ends with the last one out. The devices that join watch one shared stream sized from the owner's.
 
 A TV on plain HTTP can join a running stream too, once a paired device has let it in. Any paired device can let a new device in, by its QR code and short code, not only the administrator; that lasts a few hours (8 by default).
 

@@ -705,14 +705,12 @@ void AppSettings::seedDocumentedDefaults()
                         "booth_takeover_idle_minutes removed — several devices share a stream "
                         "with multi_session_enabled now%2")
                     .arg(QFileInfo(m_FilePath).fileName(),
-                         wasOn ? QStringLiteral(" (booth_stream_pin was on; "
-                                                "multi_session_enabled is off until set)")
-                               : QString()));
+                         wasOn ? QStringLiteral(" (booth_stream_pin was on)") : QString()));
             changed = true;
         }
     }
     if (!obj.contains("multi_session_enabled")) {
-        obj["multi_session_enabled"] = false;
+        obj["multi_session_enabled"] = true;
         changed = true;
     }
     // The stream join PIN: whether it exists, its switch, and its code, drawn
@@ -1401,8 +1399,16 @@ bool AppSettings::shareInBoothMode() const
 
 bool AppSettings::multiSessionEnabled() const
 {
-    // Only a real true: letting other devices onto someone's stream is a decision.
-    return readAll().value("multi_session_enabled").toBool(false);
+    return multiSessionEnabledOf(readAll());
+}
+
+bool AppSettings::multiSessionEnabledOf(const QJsonObject& obj)
+{
+    // On when the key is absent; a real false turns it off, and any value
+    // that is not a bool reads as off.
+    const QJsonValue value = obj.value("multi_session_enabled");
+    if (value.isBool()) return value.toBool();
+    return !obj.contains("multi_session_enabled");
 }
 
 bool AppSettings::isMultiSessionPin(const QString& pin)
@@ -1432,9 +1438,9 @@ std::optional<QString> AppSettings::multiSessionPinIfRead() const
 
 QString AppSettings::multiSessionPinOf(const QJsonObject& obj)
 {
-    // Only real trues open it, as each getter reads them; its switch is on
-    // unless it is a real false.
-    if (!obj.value("multi_session_enabled").toBool(false)) return QString();
+    // multi_session_enabled as its getter reads it, then only a real true for
+    // multi_session_pin; its switch is on unless it is a real false.
+    if (!multiSessionEnabledOf(obj)) return QString();
     if (!obj.value("multi_session_pin").toBool(false)) return QString();
     const QJsonValue enabled = obj.value("multi_session_pin_enabled");
     if (enabled.isBool() && !enabled.toBool()) return QString();

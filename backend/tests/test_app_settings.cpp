@@ -824,7 +824,8 @@ void run_app_settings_tests()
         s.seedDocumentedDefaults();
     }
 
-    // Several devices on one stream (issue #68): off unless a real true, no PIN
+    // Several devices on one stream (issue #68): on when absent (seeded true),
+    // off on a real false or any value that is not a bool, no PIN
     // unless the stream join PIN exists and is on (below), everyone at full
     // unless one of the four levels is
     // named (anything else: viewer), and the idle timeout at 30 minutes
@@ -835,21 +836,29 @@ void run_app_settings_tests()
         CHECK(obj.contains("multi_session_pin"));
         CHECK(obj.contains("multi_session_level"));
         CHECK(obj.contains("session_idle_timeout_minutes"));
-        CHECK(!s.multiSessionEnabled());
+        CHECK(obj.value("multi_session_enabled") == QJsonValue(true));
+        CHECK(s.multiSessionEnabled());
         CHECK(s.multiSessionPin().isEmpty());
         CHECK(s.multiSessionLevel() == QStringLiteral("full"));
         CHECK_EQ(s.sessionIdleTimeoutMinutes(), 30);
 
-        obj["multi_session_enabled"] = true;
+        obj["multi_session_enabled"] = false;
         s.writeAll(obj);
-        CHECK(s.multiSessionEnabled());
+        CHECK(!s.multiSessionEnabled());
         s.seedDocumentedDefaults(); // a seed never undoes the owner's word
-        CHECK(s.multiSessionEnabled());
-        for (const QJsonValue notTrue : {QJsonValue(QStringLiteral("true")), QJsonValue(1)}) {
-            obj["multi_session_enabled"] = notTrue;
+        CHECK(!s.multiSessionEnabled());
+        CHECK(s.readAll().value("multi_session_enabled") == QJsonValue(false));
+        s.seedDocumentedDefaults(); // nor does the next start
+        CHECK(!s.multiSessionEnabled());
+        for (const QJsonValue notBool :
+             {QJsonValue(QStringLiteral("true")), QJsonValue(1), QJsonValue()}) {
+            obj["multi_session_enabled"] = notBool;
             s.writeAll(obj);
             CHECK(!s.multiSessionEnabled());
         }
+        obj["multi_session_enabled"] = true;
+        s.writeAll(obj);
+        CHECK(s.multiSessionEnabled());
 
         // The stream join PIN: hidden by default, its switch on, no code
         // until it exists.
@@ -984,20 +993,22 @@ void run_app_settings_tests()
         obj.remove("multi_session_level");
         obj.remove("session_idle_timeout_minutes");
         s.writeAll(obj);
-        CHECK(!s.multiSessionEnabled());
+        CHECK(s.multiSessionEnabled());
         CHECK(s.multiSessionPin().isEmpty());
         CHECK(!s.multiSessionPinShown());
         CHECK(s.multiSessionPinEnabled());
         CHECK(s.multiSessionLevel() == QStringLiteral("full"));
         CHECK_EQ(s.sessionIdleTimeoutMinutes(), 30);
         s.seedDocumentedDefaults();
+        CHECK(s.readAll().value("multi_session_enabled") == QJsonValue(true));
     }
 
     // The stream PIN's keys of 0.5.0 leave the file at the next start, and
-    // nothing of them is carried over: booth_stream_pin on does not turn
-    // several devices on one stream on.
+    // nothing of them is carried over: a file of 0.5.0 has no
+    // multi_session_enabled, which takes its own default, on.
     {
         QJsonObject obj = s.readAll();
+        obj.remove("multi_session_enabled");
         obj["booth_stream_pin"] = true;
         obj["booth_join_level"] = QStringLiteral("full");
         obj["booth_takeover_idle_minutes"] = 5;
@@ -1007,10 +1018,10 @@ void run_app_settings_tests()
         CHECK(!after.contains("booth_stream_pin"));
         CHECK(!after.contains("booth_join_level"));
         CHECK(!after.contains("booth_takeover_idle_minutes"));
-        CHECK(!s.multiSessionEnabled());
+        CHECK(s.multiSessionEnabled());
+        CHECK(after.value("multi_session_enabled") == QJsonValue(true));
         // The others are kept, share_in_booth_mode among them.
         CHECK(after.contains("share_in_booth_mode"));
-        CHECK(after.contains("multi_session_enabled"));
     }
 
     // Its log lines name the file actually read, as --config may give

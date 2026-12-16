@@ -314,7 +314,9 @@ public:
     // never above multi_session_level (JoinRoutes).
     //
     // Settings seeded so they can be found, read once at startup:
-    //   "multi_session_enabled"         bool, DEFAULT false — only a real true.
+    //   "multi_session_enabled"         bool, DEFAULT true — seeded true when
+    //                                   absent; a real false turns it off, any
+    //                                   value that is not a bool reads as off.
     //                                   File-only;
     //   "multi_session_pin"             bool, DEFAULT false — only a real true:
     //                                   the stream join PIN exists (its block
@@ -344,6 +346,8 @@ public:
     // booth_takeover_idle_minutes) leave the file at startup, with a log line.
 
     bool multiSessionEnabled() const;
+    /// multi_session_enabled as @p obj, a whole settings object, says it.
+    static bool multiSessionEnabledOf(const QJsonObject& obj);
     /// The PIN starting or joining a stream asks for: the stored code while
     /// multi_session_enabled, multi_session_pin and its switch are all on,
     /// otherwise empty (no PIN). A code out of shape is returned as it is: it
