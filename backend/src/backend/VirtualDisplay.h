@@ -443,8 +443,8 @@ struct Request
     /// Windows' database: see savesLayout().
     bool exclusive = false;
     /// Activate, Windows: the GPU the display is to be drawn by, as the OS
-    /// names it (AppSettings::virtualDisplayGpu, the owner's choice on the
-    /// display's card). Empty — the default — leaves it to the driver. The
+    /// names it (activationGpu: the choice on the display's card of the viewer
+    /// whose start turns it on). Empty — the default — leaves it to the driver. The
     /// driver goes by the name alone, so of two GPUs that share one it takes
     /// whichever it meets first. Only ever written into a settings file of
     /// ours (settingsXml), never into an owner's own. Always a validGpuName()
@@ -542,6 +542,14 @@ enum class Asker
 /// the owner's next stream; off already (@p othersOff), they stay off through
 /// the owner's change of mode.
 bool othersGoOff(Asker asker, bool optionOn, bool guestOn, bool othersOff);
+
+/// The GPU an activation is to draw the display with (Request::gpu), as a
+/// start asks it (@p asked, "" for the driver's own): taken when that start
+/// turns the display on from off (@p wasOff) with no operation on its way;
+/// none otherwise, and the activation keeps the GPU it was last turned on with
+/// (@p lastGpu). A display already on is never moved to another GPU by
+/// somebody's start, a change of its mode included.
+QString activationGpu(bool wasOff, const QString& asked, const QString& lastGpu);
 
 /// The option an owner's stream brings to othersGoOff(): two keys, both
 /// needed. The admin allows it (@p allowed, AppSettings::virtualDisplayExclusive)

@@ -1529,6 +1529,12 @@ int runStreamWorker(QCoreApplication& app)
                          emitEvent({{QStringLiteral("event"), QStringLiteral("portalGrant")},
                                     {QStringLiteral("token"), token}});
                      });
+    // The GPU this stream encodes on, for the display card while it lasts:
+    // its name alone.
+    QObject::connect(session, &StreamSession::encodeGpuKnown, session, [](const QString& name) {
+        emitEvent({{QStringLiteral("event"), QStringLiteral("encodeGpu")},
+                   {QStringLiteral("name"), name}});
+    });
 
     session->setGamepadOffset(cfg["gamepadOffset"].toInt(0));
     if (!cfg["explicitWsUrl"].toString().isEmpty())

@@ -459,6 +459,9 @@ signals:
     // process owns settings — but unlike the TTL this one IS persisted: it is
     // what makes the AppImage ask once per installation instead of per session.
     void portalGrantReceived(const QString& token);
+    // The GPU the native engine encodes this session on
+    // (NativeMediaEngine::encodeGpuKnown): for the server's display cards.
+    void encodeGpuKnown(const QString& name);
 
 private slots:
     void onShimConnectionStarted();

@@ -798,6 +798,7 @@ void StreamSession::onLaunchResult(bool ok, const BackendError& err, const Media
         // the settings file, and in a worker that is another process entirely.
         connect(native, &NativeMediaEngine::portalGrantReceived, this,
                 &StreamSession::portalGrantReceived);
+        connect(native, &NativeMediaEngine::encodeGpuKnown, this, &StreamSession::encodeGpuKnown);
 
         startEngine = [native, nativeParams]() { native->startCapture(nativeParams); };
     } else {

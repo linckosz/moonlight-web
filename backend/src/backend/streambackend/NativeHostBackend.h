@@ -23,6 +23,7 @@
 #include <QJsonObject>
 #include <QString>
 
+#include <functional>
 #include <optional>
 
 /**
@@ -134,11 +135,18 @@ public:
     /// while there is none (yet).
     static int primaryDisplayAppId(QString* error);
 
-    /// Whether @p gpu may be chosen to draw the virtual display: empty (the
-    /// driver's own choice), or the name of a GPU this machine has now, on a
-    /// machine with several, while the driver's settings file is ours to write
-    /// — the same test that puts the choice on the display's card.
-    static bool virtualDisplayGpuChoosable(const QString& gpu);
+    /// The GPUs, by name, a viewer may choose on the virtual display's card to
+    /// draw it (device.gpuChoice): those of this machine now, on a machine with
+    /// several, while the driver's settings file is ours to write. Nothing
+    /// otherwise. What a start's pick is checked against (EncodeGpuAsk).
+    static std::optional<QJsonArray> virtualDisplayGpuOptions();
+
+    /// What a display card says of the stream running on its screen now
+    /// (device.encodeGpuNow): the GPU that encodes it, by the screen's key as
+    /// the multi-session gate names it ("virtual" for ours, a display's key
+    /// otherwise); "" when nothing streams it. Set by the server, which keeps
+    /// the streams; never says which client streams.
+    static void setEncodeGpuNow(std::function<QString(const QString& screenKey)> lookUp);
 
     /// Whether a physical display's card offers the GPU that encodes it
     /// (device.gpuChoice): on Windows alone, where the copy from one GPU to

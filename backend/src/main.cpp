@@ -137,7 +137,7 @@
 #include "server/routes/JoinRoutes.h"
 #include "server/routes/HostRoutes.h"
 #include "server/routes/HostAppRoutes.h"
-#include "server/routes/DisplayGpuRoute.h"
+#include "server/EncodeGpuAsk.h"
 #include "server/routes/ShareRoutes.h"
 #include "server/routes/LaunchGate.h"
 #include "server/routes/SystemRoutes.h"
@@ -3518,6 +3518,18 @@ int main(int argc, char* argv[])
         }
         return false;
     });
+    // What a display card says of the stream on its screen now: the GPU its
+    // worker reported encoding on (SessionPool::Slot::encodeGpu), by the
+    // screen's key as the start found it. Never which client or slot.
+    NativeHostBackend::setEncodeGpuNow([&g_Pool](const QString& screenKey) {
+        for (const SessionPool::Slot& sl : g_Pool) {
+            if (!sl.worker.isNull() && sl.hostUuid == NativeHostBackend::hostUuid() &&
+                !sl.encodeGpu.isEmpty() &&
+                sl.screenKey.compare(screenKey, Qt::CaseInsensitive) == 0)
+                return sl.encodeGpu;
+        }
+        return QString();
+    });
     // Slots 2..5 are the invited players'; every other one is a signed-in device.
     const auto streamsVirtualDisplay = [&g_Pool](bool guests) {
         for (int i = 0; i < g_Pool.size(); ++i) {
@@ -3800,6 +3812,7 @@ int main(int argc, char* argv[])
         sl.owner = StreamOwner{};
         sl.streamOwner = StreamOwner{};
         sl.screenKey.clear();
+        sl.encodeGpu.clear();
         sl.fromThisLan = sl.lanHttp = false;
         sl.appId = 0;
         sl.videoHeight = sl.videoWidth = 0;
@@ -6166,6 +6179,45 @@ int main(int argc, char* argv[])
             qInfo() << "[Session] PyroWave (the browser's codec, wired LAN): D3D12, audio road";
         }
 
+        // ── The GPU this viewer chose on the card (EncodeGpuAsk) ───────────────
+        // To encode a physical display, or to draw our virtual display: one the
+        // server's own probe offers, for a start that runs a new encoder on
+        // that screen (another stream's encoder is never moved; this owner's
+        // quality switch keeps its pick). Kept by the browser alone: never
+        // written here, never logged.
+        QJsonObject askedEncodeGpu;
+        QString askedVirtualGpu;
+        if (host->backendType == NativeHostBackend::typeName()) {
+            const QJsonValue asked = body.value(QStringLiteral("encodeGpu"));
+            const bool virtualCard = NativeHostBackend::usesVirtualDisplay(appId);
+            const bool physicalCard = !virtualCard && NativeHostBackend::isDisplayCard(appId) &&
+                                      NativeHostBackend::encodeGpuChoiceOffered();
+            if (EncodeGpuAsk::isAsked(asked) && (virtualCard || physicalCard)) {
+                if (!EncodeGpuAsk::mayAsk(g_Pool, reqSlot, host->uuid, appId,
+                                          captureKeyFor(host->backendType, appId), standby,
+                                          streamOwner)) {
+                    qInfo() << "[Session] a GPU asked on a screen that streams already: "
+                               "its encoder keeps its GPU";
+                } else if (virtualCard) {
+                    const std::optional<QJsonArray> names =
+                        NativeHostBackend::virtualDisplayGpuOptions();
+                    askedVirtualGpu =
+                        names ? EncodeGpuAsk::virtualDisplay(asked, *names) : QString();
+                    if (askedVirtualGpu.isEmpty())
+                        qInfo() << "[Session] a GPU asked that this PC does not offer: Auto";
+                } else {
+                    QString why;
+                    const std::optional<QJsonArray> options =
+                        NativeHostBackend::encodeGpuOptionsFor(
+                            NativeHostBackend::displayKeyForApp(appId, &why));
+                    askedEncodeGpu =
+                        options ? EncodeGpuAsk::physical(asked, *options) : QJsonObject{};
+                    if (askedEncodeGpu.isEmpty())
+                        qInfo() << "[Session] a GPU asked that this PC does not offer: Auto";
+                }
+            }
+        }
+
         // ── Helper: attach lifecycle relay tracking for a new session ───────────
         // Adds the standard relay-created and session-ended connections that
         // maintain the global relay pointers (g_ActiveRelay, etc.) and send a
@@ -6415,16 +6467,10 @@ int main(int argc, char* argv[])
             // The admin's picture chain for a native Windows session.
             s->setNativeVideoPipeline(appSettings.nativeVideoPipeline());
             s->setCpuAfterCrash(cpuAfterCrash);
-            // The GPU the owner chose on the display's card, as the worker path.
-            if (host->backendType == NativeHostBackend::typeName() &&
-                NativeHostBackend::isDisplayCard(appId)) {
-                QString why;
-                QJsonObject chosen;
-                addEncodeGpu(chosen, appSettings, NativeHostBackend::displayKeyForApp(appId, &why),
-                             NativeHostBackend::encodeGpuChoiceOffered());
-                s->setEncodeGpu(chosen.value("encodeGpuName").toString(),
-                                chosen.value("encodeGpuNumber").toInt(1));
-            }
+            // The GPU this viewer chose on the display's card, as the worker path.
+            if (!askedEncodeGpu.isEmpty())
+                s->setEncodeGpu(askedEncodeGpu.value("name").toString(),
+                                askedEncodeGpu.value("number").toInt(1));
             // The bench's knobs, when someone added them to the settings file.
             s->setNativeTuning(nativeTuningSpec);
             s->setRtpVideo(rtpVideoSpec);
@@ -6646,11 +6692,9 @@ int main(int argc, char* argv[])
             cfg["nativeVideoPipeline"] = appSettings.nativeVideoPipeline();
             // Back after a crash: this one stream on the CPU (Linux).
             cfg["cpuAfterCrash"] = cpuAfterCrash;
-            // The GPU the owner chose on the display's card to encode it, from
-            // this settings file alone (Windows; absent = Auto).
-            addEncodeGpu(cfg, appSettings, cfg.value("displayKey").toString(),
-                         host->backendType == NativeHostBackend::typeName() &&
-                             NativeHostBackend::encodeGpuChoiceOffered());
+            // The GPU this viewer chose on the display's card to encode it, as
+            // the server's own entry (Windows; absent = Auto).
+            EncodeGpuAsk::addTo(cfg, askedEncodeGpu);
             // The bench's knobs, read here: a SYSTEM worker's own AppData is
             // systemprofile's, where this settings file is not.
             cfg["nativeTuning"] = nativeTuningSpec;
@@ -6758,6 +6802,13 @@ int main(int argc, char* argv[])
                                  *coopSessionId = id;
                                  SessionPool::Slot& sl = g_Pool.at(reqSlot);
                                  if (sl.worker == worker) sl.coopSessionId = id;
+                             });
+            // The GPU this stream encodes on: what its display's card says
+            // while it runs, kept on its slot alone (same take-over guard).
+            QObject::connect(worker, &StreamWorkerHost::encodeGpuReported, qApp,
+                             [&g_Pool, worker, reqSlot](const QString& name) {
+                                 SessionPool::Slot& sl = g_Pool.at(reqSlot);
+                                 if (sl.worker == worker) sl.encodeGpu = name;
                              });
             // What the stream itself revealed about the host's OS. Kept on the
             // live host so the NEXT session starts out knowing it, and NOT
@@ -6987,6 +7038,7 @@ int main(int argc, char* argv[])
                             sl.owner = StreamOwner{};
                             sl.streamOwner = StreamOwner{};
                             sl.screenKey.clear();
+                            sl.encodeGpu.clear();
                             sl.fromThisLan = sl.lanHttp = false;
                         }
                         respond(HttpResponse::json(r, 200));
@@ -7201,6 +7253,7 @@ int main(int argc, char* argv[])
                         sl.owner = StreamOwner{};
                         sl.streamOwner = StreamOwner{};
                         sl.screenKey.clear();
+                        sl.encodeGpu.clear();
                         sl.fromThisLan = sl.lanHttp = false;
                         sl.coopSessionId.clear();
                         sl.appId = 0;
@@ -7600,9 +7653,10 @@ int main(int argc, char* argv[])
             if (host->backendType == NativeHostBackend::typeName() &&
                 NativeHostBackend::usesVirtualDisplay(appId)) {
                 readyThenStart = [claimThenStart, worker, respond, standby, reqSlot, generation,
-                                  vdWidth, vdHeight, vdRefresh, vdHdr, vdOthersOff]() {
+                                  vdWidth, vdHeight, vdRefresh, vdHdr, vdOthersOff,
+                                  askedVirtualGpu]() {
                     VirtualDisplayJob::instance().activate(
-                        vdWidth, vdHeight, vdRefresh, vdHdr, vdOthersOff,
+                        vdWidth, vdHeight, vdRefresh, vdHdr, vdOthersOff, askedVirtualGpu,
                         [claimThenStart, worker, respond, standby, reqSlot,
                          generation](bool ok, const QString& error) {
                             if (g_SlotLaunchGeneration.value(reqSlot) != generation) {
@@ -9784,6 +9838,7 @@ int main(int argc, char* argv[])
                     sl.owner = StreamOwner{};
                     sl.streamOwner = StreamOwner{};
                     sl.screenKey.clear();
+                    sl.encodeGpu.clear();
                     sl.fromThisLan = sl.lanHttp = false;
                     sl.coopSessionId.clear();
                     sl.appId = 0;

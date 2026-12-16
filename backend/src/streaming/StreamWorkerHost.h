@@ -276,6 +276,10 @@ signals:
     /// to read the scanout — an AppImage). Persisted by the supervisor: the
     /// worker has no settings file of its own.
     void portalGrantReceived(const QString& token);
+    /// The GPU this worker's stream encodes on, by name (EncodeGpuAsk::reported:
+    /// anything else in the event is dropped). For the display card while the
+    /// stream lasts; never stored, never logged.
+    void encodeGpuReported(const QString& name);
     /// The browser's end of the stream is up: its channels (or its WebSocket,
     /// on wss) are open. At most once. What a guest on the shared feed in Auto
     /// waits for before its screen counts (issue #67, G1).

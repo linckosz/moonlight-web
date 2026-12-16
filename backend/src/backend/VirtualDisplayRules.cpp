@@ -267,6 +267,11 @@ bool othersGoOff(Asker asker, bool optionOn, bool guestOn, bool othersOff)
     return asker == Asker::Owner && optionOn && (!guestOn || othersOff);
 }
 
+QString activationGpu(bool wasOff, const QString& asked, const QString& lastGpu)
+{
+    return wasOff ? asked : lastGpu;
+}
+
 bool ownerWantsOthersOff(bool allowed, bool hasChoice, bool choice, bool inherited)
 {
     return allowed && (hasChoice ? choice : inherited);

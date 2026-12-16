@@ -526,6 +526,12 @@ signals:
     /// one dialog per session, it does not break the stream.
     void portalGrantReceived(const QString& token);
 
+    /// The GPU this session encodes on, as the engine names it
+    /// (SessionInfo::gpuName), once its capture runs: for the display card,
+    /// which says it while the stream lasts (device.encodeGpuNow). A guest on
+    /// the shared feed encodes nothing and never says it.
+    void encodeGpuKnown(const QString& name);
+
     /// The session turned Windows' Mouse Keys on (@p on, @p saved being what
     /// it found before: flags, maxSpeed, timeToMaxSpeed, ctrlSpeed), or no
     /// longer holds them. For the server, which puts them back after a worker

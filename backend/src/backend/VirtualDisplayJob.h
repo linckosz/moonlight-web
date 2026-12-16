@@ -30,6 +30,7 @@
 
 #include <functional>
 #include <optional>
+#include <optional>
 
 /**
  * @brief Turning "MoonlightWeb Virtual Display" on and off, from a stream's
@@ -88,8 +89,15 @@ public:
     /// viewer chose it). They go off when this runs an operation and no guest
     /// is on the display (othersGoOff). On already in that mode, it does not
     /// run one and they stay as they are.
-    void activate(int width, int height, int refreshMilliHz, bool hdr, bool othersOff, Callback cb);
-    void activate(Callback cb) { activate(0, 0, 0, false, false, std::move(cb)); }
+    ///
+    /// @p gpu (Windows): the GPU this stream's viewer chose on the card to
+    /// draw the display, as the server's own probe names it, "" for the
+    /// driver's own. Taken only when this call turns the display on from
+    /// off; any other operation (a mode change while on, one already on its
+    /// way) keeps the GPU of the last activation this process ran.
+    void activate(int width, int height, int refreshMilliHz, bool hdr, bool othersOff,
+                  const QString& gpu, Callback cb);
+    void activate(Callback cb) { activate(0, 0, 0, false, false, QString(), std::move(cb)); }
 
     /// For an invited guest, who arrives with no owner stream on it: turn the
     /// display on, in that mode, when it is off. On already — whatever its
@@ -176,15 +184,19 @@ private:
         bool exclusive = false; ///< VirtualDisplay::Request::exclusive
         Callback cb;
         QString devicePath; ///< VirtualDisplay::Request::keepDevicePath
+        /// Activate: the GPU asked by a start that turns the display on from
+        /// off (activate's @p gpu); none, the GPU it was last turned on with.
+        std::optional<QString> gpu;
     };
 
     void activateAs(VirtualDisplay::Asker asker, int width, int height, int refreshMilliHz,
-                    bool hdr, bool othersOff, Callback cb);
+                    bool hdr, bool othersOff, const QString& gpu, Callback cb);
     /// The other displays are off and the owner's stream that wanted them so
     /// is gone (VirtualDisplay::othersComeBack).
     bool othersDueBack() const;
     void enqueue(VirtualDisplay::Request::Action action, int width, int height, int refreshMilliHz,
-                 bool hdr, bool exclusive, Callback cb, const QString& devicePath = QString());
+                 bool hdr, bool exclusive, Callback cb, const QString& devicePath = QString(),
+                 const std::optional<QString>& gpu = std::nullopt);
     void startNext();
     void setState(State s);
     void fail(const QString& error);
@@ -215,6 +227,9 @@ private:
     int m_ActiveHeight = 0;
     int m_ActiveRefresh = 0; ///< millihertz
     bool m_ActiveHdr = false;
+    /// The GPU it was last turned on with by this process (Request::gpu),
+    /// "" — the driver's own — until then. In memory alone.
+    QString m_ActiveGpu;
     QDateTime m_StartedAt;
     QDateTime m_FinishedAt;
 

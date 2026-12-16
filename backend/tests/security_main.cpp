@@ -25,6 +25,7 @@ void run_start_pin_tests();
 void run_join_routes_tests();
 void run_join_pin_routes_tests();
 void run_multi_session_gate_tests();
+void run_encode_gpu_ask_tests();
 void run_multi_session_end_tests();
 void run_shared_stream_tests();
 void run_owner_feed_tests();
@@ -60,6 +61,7 @@ int main(int argc, char** argv)
     run_join_routes_tests();
     run_join_pin_routes_tests();
     run_multi_session_gate_tests();
+    run_encode_gpu_ask_tests();
     run_multi_session_end_tests();
     run_shared_stream_tests();
     run_owner_feed_tests();

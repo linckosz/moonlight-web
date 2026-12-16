@@ -184,7 +184,7 @@ add_executable(run_tests
     test_phone_pairing.cpp
     test_pair_request_routes.cpp
     test_auth_status_route.cpp
-    test_display_gpu_route.cpp
+    test_encode_gpu_options.cpp
     test_host_key_route.cpp
     test_launch_gate.cpp
     test_pairing_chain.cpp
@@ -289,9 +289,6 @@ add_executable(run_tests
     # and the tries it is held to.
     ${_src}/src/server/StartPin.cpp
     ${_src}/src/server/MultiSessionPin.cpp
-    # The GPU that encodes a display, chosen on its card: the route, driven
-    # the same way.
-    ${_src}/src/server/routes/DisplayGpuRoute.cpp
     # The browser on the host machine spending the key of its owner's link: the
     # route, driven the same way.
     ${_src}/src/server/routes/HostKeyRoute.cpp

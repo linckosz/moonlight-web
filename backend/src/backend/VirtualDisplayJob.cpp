@@ -190,14 +190,15 @@ QJsonObject VirtualDisplayJob::statusJson() const
 // ── Entry points ────────────────────────────────────────────────────────────
 
 void VirtualDisplayJob::activate(int width, int height, int refreshMilliHz, bool hdr,
-                                 bool othersOff, Callback cb)
+                                 bool othersOff, const QString& gpu, Callback cb)
 {
-    activateAs(VirtualDisplay::Asker::Owner, width, height, refreshMilliHz, hdr, othersOff,
+    activateAs(VirtualDisplay::Asker::Owner, width, height, refreshMilliHz, hdr, othersOff, gpu,
                std::move(cb));
 }
 
 void VirtualDisplayJob::activateAs(VirtualDisplay::Asker asker, int width, int height,
-                                   int refreshMilliHz, bool hdr, bool othersOff, Callback cb)
+                                   int refreshMilliHz, bool hdr, bool othersOff, const QString& gpu,
+                                   Callback cb)
 {
     m_Release.stop();
     // Linux: the stream's own portal session makes the display, at the
@@ -211,8 +212,13 @@ void VirtualDisplayJob::activateAs(VirtualDisplay::Asker asker, int width, int h
     VirtualDisplay::normaliseRate(refresh);
     // Already on and seen by the engine: nothing to wait for. (A running
     // operation is asked first — its outcome is what the caller wants.)
+    // Off, with nothing on its way: this call turns it on, and the GPU it
+    // asks is the one the display is drawn by. Any other way, the GPU stays
+    // the one it was last turned on with.
+    std::optional<QString> drawnBy;
     if (!running() && m_Queue.isEmpty()) {
         const VirtualDisplay::Status st = VirtualDisplay::probe();
+        if (!st.active) drawnBy = gpu;
         if (!st.supported) {
             if (cb)
                 cb(false, QStringLiteral("Virtual displays are not supported on this platform"));
@@ -237,7 +243,7 @@ void VirtualDisplayJob::activateAs(VirtualDisplay::Asker asker, int width, int h
     enqueue(Action::Activate, width, height, refresh, hdr,
             VirtualDisplay::othersGoOff(asker, othersOff, m_GuestOn && m_GuestOn(),
                                         QFile::exists(VirtualDisplay::othersOffPath())),
-            std::move(cb));
+            std::move(cb), QString(), drawnBy);
 }
 
 void VirtualDisplayJob::activateIfOff(int width, int height, int refreshMilliHz, Callback cb)
@@ -278,7 +284,7 @@ void VirtualDisplayJob::activateIfOff(int width, int height, int refreshMilliHz,
         if (cb) cb(true, QString());
         return;
     }
-    activateAs(VirtualDisplay::Asker::Guest, width, height, refreshMilliHz, false, false,
+    activateAs(VirtualDisplay::Asker::Guest, width, height, refreshMilliHz, false, false, QString(),
                std::move(cb));
 }
 
@@ -352,7 +358,8 @@ void VirtualDisplayJob::releaseSoon(int graceMs)
 }
 
 void VirtualDisplayJob::enqueue(Action action, int width, int height, int refreshMilliHz, bool hdr,
-                                bool exclusive, Callback cb, const QString& devicePath)
+                                bool exclusive, Callback cb, const QString& devicePath,
+                                const std::optional<QString>& gpu)
 {
     // The same verb AND the same mode as the running or last queued
     // operation: join it. A different mode is a different operation, and it
@@ -380,8 +387,8 @@ void VirtualDisplayJob::enqueue(Action action, int width, int height, int refres
         }
         return;
     }
-    m_Queue.append(
-        Pending{action, width, height, refreshMilliHz, hdr, exclusive, std::move(cb), devicePath});
+    m_Queue.append(Pending{action, width, height, refreshMilliHz, hdr, exclusive, std::move(cb),
+                           devicePath, gpu});
     if (!running()) startNext();
 }
 
@@ -408,9 +415,11 @@ void VirtualDisplayJob::startNext()
         m_Request.keepDevicePath = next.devicePath;
         m_Request.server = serverId();
     }
-    // The GPU the owner chose on the display's card, read as each activation
-    // starts: the next stream follows a change.
-    if (next.action == Action::Activate) m_Request.gpu = AppSettings().virtualDisplayGpu();
+    // The GPU the viewer whose start turns the display on chose on its card;
+    // the one it was last turned on with for any other activation.
+    if (next.action == Action::Activate)
+        m_Request.gpu = VirtualDisplay::activationGpu(next.gpu.has_value(),
+                                                      next.gpu.value_or(QString()), m_ActiveGpu);
     m_Callbacks.clear();
     if (next.cb) m_Callbacks.append(std::move(next.cb));
     m_Error.clear();
@@ -523,6 +532,7 @@ void VirtualDisplayJob::succeed(const VirtualDisplay::Result& res)
         m_ActiveHeight = asked.height;
         m_ActiveRefresh = asked.refreshMilliHz;
         m_ActiveHdr = asked.hdr;
+        m_ActiveGpu = m_Request.gpu;
         if (m_Request.exclusive) startGuard();
     } else if (m_Request.action == Action::KeepOnly) {
         startGuard();
@@ -530,6 +540,7 @@ void VirtualDisplayJob::succeed(const VirtualDisplay::Result& res)
         settings.clearVirtualDisplay();
         m_ActiveWidth = m_ActiveHeight = m_ActiveRefresh = 0;
         m_ActiveHdr = false;
+        m_ActiveGpu.clear();
     }
     setState(State::Done);
     settle(true, QString());

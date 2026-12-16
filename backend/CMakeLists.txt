@@ -385,10 +385,10 @@ add_executable(mw-server
     src/server/ServerRestart.cpp
     src/server/SharedPortsRestart.cpp
     src/server/StreamOwner.cpp
+    src/server/EncodeGpuAsk.cpp
     src/server/SeatClaims.cpp
     src/server/routes/AuthRoutes.cpp
     src/server/routes/AuthStatusRoute.cpp
-    src/server/routes/DisplayGpuRoute.cpp
     src/server/routes/HostKeyRoute.cpp
     src/server/routes/LaunchGate.cpp
     src/server/routes/PinProofRoutes.cpp
@@ -898,6 +898,7 @@ if(MW_BUILD_TESTS)
         tests/test_join_routes.cpp
         tests/test_join_pin_routes.cpp
         tests/test_multi_session_gate.cpp
+        tests/test_encode_gpu_ask.cpp
         tests/test_multi_session_end.cpp
         tests/test_shared_stream.cpp
         tests/test_owner_feed.cpp
@@ -964,6 +965,10 @@ if(MW_BUILD_TESTS)
         src/common/QuitSignals.cpp
         # Who may start, stop or join where someone else streams.
         src/server/MultiSessionGate.cpp
+        # The GPU a viewer asks for at a start, taken only as one the server
+        # offers, and only where no other stream encodes that screen.
+        src/server/EncodeGpuAsk.cpp
+        src/server/SessionPool.cpp
         src/server/RestRouter.cpp
         src/server/StreamOwner.cpp
         # Which device a seat of its own belongs to: who lists, starts on,

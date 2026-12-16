@@ -265,31 +265,66 @@ DriverSettings driverSettings()
 #endif
 }
 
-/// What a physical display's card offers to choose the GPU that encodes it
-/// with (device.gpuChoice): the choice stored for the display's @p key
-/// (displayKeys), null for Auto — and for a GPU stored that is no longer one
-/// of the options — and the GPUs that can encode. Never the key itself, a
-/// monitor's device path on Windows: the browser sends the card's app id back.
-/// Empty, and no list on the card, where none is offered.
+/// The server's look-up of the GPU encoding a screen now
+/// (NativeHostBackend::setEncodeGpuNow); none until it sets one.
+std::function<QString(const QString&)>& encodeGpuNowLookUp()
+{
+    static std::function<QString(const QString&)> lookUp;
+    return lookUp;
+}
+
+/// What a card says of the stream on @p screenKey now (device.encodeGpuNow):
+/// the GPU that encodes it, by name alone.
+void addEncodeGpuNow(QJsonObject& device, const QString& screenKey)
+{
+    const std::function<QString(const QString&)>& lookUp = encodeGpuNowLookUp();
+    if (!lookUp || screenKey.isEmpty()) return;
+    const QString name = lookUp(screenKey);
+    if (!name.isEmpty())
+        device[QStringLiteral("encodeGpuNow")] = QJsonObject{{QStringLiteral("name"), name}};
+}
+
+/// What a physical display's card offers each viewer to choose the GPU that
+/// encodes it with (device.gpuChoice): the GPUs that can encode, and the one
+/// Auto takes — the display's own GPU when it is one of them, null otherwise
+/// (the engine then picks). Nothing is stored: each browser keeps its own
+/// pick and sends it with its start (EncodeGpuAsk). Empty, and no list on the
+/// card, where none is offered.
 QJsonObject encodeGpuChoice(const mw::native::Capabilities& caps,
-                            const mw::native::DisplayInfo& display, const QString& key)
+                            const mw::native::DisplayInfo& display)
 {
     if (!NativeHostBackend::encodeGpuChoiceOffered()) return {};
     const QJsonArray options = NativeCapabilitiesJson::encodeGpuOptions(caps, display.gpuId);
     if (options.isEmpty()) return {};
-    const QJsonObject chosen = AppSettings().displayEncodeGpu(key);
-    const bool listed = !chosen.isEmpty() && options.contains(chosen);
+    const QJsonObject own = NativeCapabilitiesJson::displayGpu(caps, display.gpuId);
+    const QJsonObject ownEntry{
+        {QStringLiteral("name"), own.value(QStringLiteral("gpu"))},
+        {QStringLiteral("number"), own.value(QStringLiteral("gpuNumber")).toInt(1)}};
+    const bool ownEncodes = !own.isEmpty() && options.contains(ownEntry);
     return QJsonObject{
-        {QStringLiteral("selected"), listed ? QJsonValue(chosen) : QJsonValue()},
         {QStringLiteral("options"), options},
+        {QStringLiteral("auto"), ownEncodes ? QJsonValue(ownEntry) : QJsonValue()},
     };
 }
 
+/// The GPUs, by name, that may draw our virtual display on @p caps' machine:
+/// the driver tells two GPUs apart by nothing else.
+QJsonArray virtualGpuNames(const mw::native::Capabilities& caps)
+{
+    QJsonArray names;
+    for (const mw::native::GpuInfo& gpu : caps.gpus) {
+        const QString name = QString::fromStdString(gpu.name);
+        if (VirtualDisplay::validGpuName(name) && !names.contains(name)) names.append(name);
+    }
+    return names;
+}
+
 /// The virtual display's card. @p on is the display while it is on, which
-/// says the GPU that draws it; off, the card names the GPU it will be drawn by
-/// when one is set — and, where the settings file is ours, offers the choice
-/// (device.gpuChoice: the owner's pick, "" for the driver's own, and the GPUs
-/// by name — the driver tells two GPUs apart by nothing else).
+/// says the GPU that draws it — and, where the settings file is ours, that a
+/// start now leaves it there (device.encodeGpuNow); off, an owner's own
+/// settings file names the GPU it will be drawn by. Where the file is ours,
+/// the card offers each viewer the choice (device.gpuChoice: the GPUs by
+/// name, Auto the driver's own), sent with the start that turns it on.
 NvApp virtualDisplayApp(const mw::native::Capabilities& caps,
                         const mw::native::DisplayInfo* on = nullptr)
 {
@@ -307,24 +342,22 @@ NvApp virtualDisplayApp(const mw::native::Capabilities& caps,
     };
     if (caps.gpus.size() > 1) {
         const DriverSettings settings = driverSettings();
-        const QString chosen = settings.ours ? AppSettings().virtualDisplayGpu() : QString();
         if (on) {
-            addGpu(device, NativeCapabilitiesJson::displayGpu(caps, on->gpuId));
-        } else {
-            const QString named = settings.ours ? chosen : settings.gpu;
-            if (!named.isEmpty()) device[QStringLiteral("gpu")] = named;
+            const QJsonObject drawnBy = NativeCapabilitiesJson::displayGpu(caps, on->gpuId);
+            addGpu(device, drawnBy);
+            const QString name = drawnBy.value(QStringLiteral("gpu")).toString();
+            if (settings.ours && !name.isEmpty())
+                device[QStringLiteral("encodeGpuNow")] =
+                    QJsonObject{{QStringLiteral("name"), name}};
+        } else if (!settings.ours && !settings.gpu.isEmpty()) {
+            device[QStringLiteral("gpu")] = settings.gpu;
         }
-        if (settings.ours) {
-            QJsonArray names;
-            for (const mw::native::GpuInfo& gpu : caps.gpus) {
-                const QString name = QString::fromStdString(gpu.name);
-                if (VirtualDisplay::validGpuName(name) && !names.contains(name)) names.append(name);
-            }
+        const QJsonArray names = virtualGpuNames(caps);
+        if (settings.ours && names.size() > 1)
             device[QStringLiteral("gpuChoice")] = QJsonObject{
-                {QStringLiteral("selected"), chosen},
                 {QStringLiteral("options"), names},
+                {QStringLiteral("auto"), QJsonValue()},
             };
-        }
     }
     app.setDevice(device);
     return app;
@@ -447,15 +480,19 @@ int NativeHostBackend::primaryDisplayAppId(QString* error)
     return appId;
 }
 
-bool NativeHostBackend::virtualDisplayGpuChoosable(const QString& gpu)
+std::optional<QJsonArray> NativeHostBackend::virtualDisplayGpuOptions()
 {
-    if (!VirtualDisplay::probe().installed || !driverSettings().ours) return false;
-    if (gpu.isEmpty()) return true;
+    if (!VirtualDisplay::probe().installed || !driverSettings().ours) return std::nullopt;
     const mw::native::Capabilities caps = probeEngine();
-    if (caps.gpus.size() < 2 || !VirtualDisplay::validGpuName(gpu)) return false;
-    for (const mw::native::GpuInfo& known : caps.gpus)
-        if (QString::fromStdString(known.name) == gpu) return true;
-    return false;
+    if (caps.gpus.size() < 2) return std::nullopt;
+    const QJsonArray names = virtualGpuNames(caps);
+    if (names.size() < 2) return std::nullopt;
+    return names;
+}
+
+void NativeHostBackend::setEncodeGpuNow(std::function<QString(const QString& screenKey)> lookUp)
+{
+    encodeGpuNowLookUp() = std::move(lookUp);
 }
 
 bool NativeHostBackend::encodeGpuChoiceOffered()
@@ -921,9 +958,13 @@ void NativeHostBackend::getAppList(const QString& seatId, BackendAppListCallback
         };
         // And, on a PC with several GPUs, the one that draws this display.
         addGpu(device, NativeCapabilitiesJson::displayGpu(caps, display.gpuId));
-        // And the one that encodes it, the owner's to choose (Windows).
-        const QJsonObject gpuChoice = encodeGpuChoice(caps, display, keys.value(rank));
-        if (!gpuChoice.isEmpty()) device[QStringLiteral("gpuChoice")] = gpuChoice;
+        // And the one that encodes it, each viewer's to choose (Windows), and
+        // the one that encodes the stream running on it now.
+        const QJsonObject gpuChoice = encodeGpuChoice(caps, display);
+        if (!gpuChoice.isEmpty()) {
+            device[QStringLiteral("gpuChoice")] = gpuChoice;
+            addEncodeGpuNow(device, keys.value(rank));
+        }
         app.setDevice(device);
         apps.append(app);
         physical.append(app);

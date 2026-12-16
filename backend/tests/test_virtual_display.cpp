@@ -987,6 +987,20 @@ void run_virtual_display_tests()
             for (const bool off : {false, true})
                 CHECK(!othersGoOff(Asker::Guest, option, guest, off));
 
+    SECTION("VirtualDisplay — a start draws the display on its GPU only from off");
+    {
+        const QString rtx = QStringLiteral("NVIDIA GeForce RTX 5060 Ti");
+        const QString igpu = QStringLiteral("AMD Radeon 780M Graphics");
+        // Off: the start's pick, or the driver's own.
+        CHECK_EQ(activationGpu(true, igpu, rtx), igpu);
+        CHECK_EQ(activationGpu(true, QString(), rtx), QString());
+        // On already, a change of mode asking another GPU: the old one.
+        CHECK_EQ(activationGpu(false, igpu, rtx), rtx);
+        CHECK_EQ(activationGpu(false, QString(), rtx), rtx);
+        // Never turned on by this process: the driver's own.
+        CHECK_EQ(activationGpu(false, igpu, QString()), QString());
+    }
+
     SECTION("VirtualDisplay — the admin allows, the viewer chooses");
     // Both keys, when the browser chose.
     CHECK(ownerWantsOthersOff(true, true, true, false));

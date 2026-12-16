@@ -562,6 +562,7 @@ void NativeMediaEngine::startCapture(const StartParams& params)
     if (m_Publisher) m_Session->setCompositeCursor(false, 0);
 
     qInfo().noquote() << "[NativeMediaEngine] streaming" << describeSession();
+    emit encodeGpuKnown(QString::fromStdString(info.gpuName));
     emit connectionStarted();
 }
 
