@@ -3502,6 +3502,27 @@ export const MoonlightApp = {
                 this.transition('app_list');
                 return;
             }
+            // Several devices on one stream (multi_session_enabled, issue #68):
+            // another device streams this host, and nobody's stream is ended
+            // from here. Theirs can be joined: the card goes back to idle and
+            // the join window opens.
+            if (
+                err &&
+                err.statusCode === 409 &&
+                err.responseBody &&
+                err.responseBody.error === 'stream_in_use'
+            ) {
+                console.log('[MW] Launch: another device streams this host, join offered');
+                iosAudioUnlock.release();
+                this._hideRelaunchLoader();
+                if (this.hostListView) {
+                    this.hostListView.clearLaunching();
+                    this.hostListView.start();
+                }
+                this.transition('app_list');
+                this._showJoinPrompt(host, err.responseBody);
+                return;
+            }
             console.error('[MW] Launch failed:', err);
             if (this._retryBelowAutoCeiling(err, host, app, codecOverride, opts)) return;
             // Launch failed before the audio pipeline could take over the iOS
@@ -3522,20 +3543,6 @@ export const MoonlightApp = {
             if (isLaunchKeyRefusal(err)) {
                 this._showKeyRefused();
                 this.transition('app_list');
-                return;
-            }
-            // Several devices on one stream (multi_session_enabled, issue #68):
-            // another device streams this host, and nobody's stream is ended
-            // from here. Theirs can be joined.
-            if (
-                err &&
-                err.statusCode === 409 &&
-                err.responseBody &&
-                err.responseBody.error === 'stream_in_use'
-            ) {
-                if (this.hostListView) this.hostListView.clearLaunching();
-                this.transition('app_list');
-                this._showJoinPrompt(host, err.responseBody);
                 return;
             }
             // Sunshine couldn't start video capture (503) — usually no awake
@@ -3844,7 +3851,9 @@ export const MoonlightApp = {
                     // Auto, from this screen: the host works the picture out.
                     height: 'auto',
                     ...guestScreen(),
-                    gaming: settings.gaming_mode !== false,
+                    // Mouse gaming mode as a launch from this device has it:
+                    // off unless its settings turned it on.
+                    gaming: settings.gaming_mode === true,
                     touchScreen: settings.touch_screen === true,
                     // The first pad pressed, as the owner's stream takes it.
                     padKey: null,
