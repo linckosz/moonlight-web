@@ -85,6 +85,22 @@ export function presenceChanges(before, after, skip) {
 export const TOAST_NAME_MAX = 40;
 
 /**
+ * A control character, or a mark that turns the text's direction around
+ * (LRM, RLM, the embeddings and overrides, the isolates).
+ * @param {number} code a code point
+ */
+function hiddenMark(code) {
+    return (
+        code < 0x20 ||
+        (code >= 0x7f && code <= 0x9f) ||
+        code === 0x200e ||
+        code === 0x200f ||
+        (code >= 0x202a && code <= 0x202e) ||
+        (code >= 0x2066 && code <= 0x2069)
+    );
+}
+
+/**
  * A name as a toast shows it. It may come from somebody else's machine, so it
  * keeps no control character and no mark that turns the text's direction
  * around, and a long one is cut short: it reads as a name, never as a message
@@ -92,9 +108,9 @@ export const TOAST_NAME_MAX = 40;
  * @param {string} name
  */
 export function toastName(name) {
-    // eslint-disable-next-line no-control-regex
-    const plain = String(name ?? '')
-        .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    const plain = Array.from(String(name ?? ''))
+        .filter((c) => !hiddenMark(c.codePointAt(0) ?? 0))
+        .join('')
         .trim();
     const chars = Array.from(plain);
     return chars.length > TOAST_NAME_MAX
