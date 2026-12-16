@@ -4,6 +4,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { BackendClient } from '../js/api/BackendClient.js';
+import { _resetOffers, rememberOffer, storePick } from '../js/util/encodeGpuPick.js';
 
 // Build a fake Response with the given status + JSON body.
 function jsonResponse(body, { ok = true, status = 200 } = {}) {
@@ -344,6 +345,33 @@ describe('BackendClient', () => {
         body = JSON.parse(fetchMock.apiCalls()[3][1].body);
         expect('pin' in body).toBe(false);
         expect('same_stream' in body).toBe(false);
+    });
+
+    // The GPU this browser picked on the card: sent with the start only while
+    // the card offers it, and for that card alone.
+    it('launchApp sends the GPU picked on the card while the card offers it', async () => {
+        const rtx = { name: 'NVIDIA GeForce RTX 5060 Ti', number: 2 };
+        _resetOffers();
+        storePick('host1', 42, rtx);
+        const fetchMock = mockFetch(jsonResponse({ started: true }));
+        // No offer seen yet: Auto.
+        await BackendClient.launchApp('host1', 42, {});
+        expect('encodeGpu' in JSON.parse(fetchMock.apiCalls()[0][1].body)).toBe(false);
+        // Offered: sent, as kept.
+        rememberOffer('host1', 42, [{ name: rtx.name, number: 1 }, rtx]);
+        await BackendClient.launchApp('host1', 42, {});
+        expect(JSON.parse(fetchMock.apiCalls()[1][1].body).encodeGpu).toEqual(rtx);
+        // Another card, another host: nothing.
+        await BackendClient.launchApp('host1', 43, {});
+        expect('encodeGpu' in JSON.parse(fetchMock.apiCalls()[2][1].body)).toBe(false);
+        await BackendClient.launchApp('host2', 42, {});
+        expect('encodeGpu' in JSON.parse(fetchMock.apiCalls()[3][1].body)).toBe(false);
+        // No longer offered: Auto.
+        rememberOffer('host1', 42, [{ name: rtx.name, number: 1 }]);
+        await BackendClient.launchApp('host1', 42, {});
+        expect('encodeGpu' in JSON.parse(fetchMock.apiCalls()[4][1].body)).toBe(false);
+        storePick('host1', 42, null);
+        _resetOffers();
     });
 
     // Neither the PIN nor the body sent reaches the console (whose lines

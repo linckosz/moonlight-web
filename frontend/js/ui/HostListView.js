@@ -28,6 +28,7 @@
  */
 import { BackendClient } from '../api/BackendClient.js';
 import { shortGpuNames } from '../util/gpuName.js';
+import { rememberOffer, sameGpu, storePick, storedPick } from '../util/encodeGpuPick.js';
 import { Host } from '../models/Host.js';
 import { App, sortApps } from '../models/App.js';
 import { PairDialog } from './PairDialog.js';
@@ -99,6 +100,20 @@ function isEncodeGpu(g) {
         Number.isInteger(g.number) &&
         g.number > 0
     );
+}
+
+/** What a card's `device.gpuChoice` offers, or null for no list: a physical
+ *  display's GPUs that can encode it (`encode`, `{ name, number }` each), or
+ *  the virtual display's GPUs by name. A list of anything else stands for
+ *  neither. */
+function gpuOffer(choice) {
+    const offered = choice && Array.isArray(choice.options) ? choice.options : [];
+    const encoders = offered.filter(isEncodeGpu);
+    if (encoders.length && encoders.length === offered.length)
+        return { encode: true, options: encoders };
+    const names = offered.filter((n) => typeof n === 'string' && n);
+    if (names.length && names.length === offered.length) return { encode: false, options: names };
+    return null;
 }
 
 /** The value of an encoding GPU in its card's list, and back: '' is Auto. */
@@ -561,41 +576,26 @@ export class HostListView {
         };
         this.container.addEventListener('keydown', this._keydownHandler);
 
-        // The GPU the virtual display is drawn by, picked on its card: saved
-        // for its next start, and the grid asks the host again, which repaints
-        // the card with what it now says. Refused, the list goes back to what
-        // it showed. The GPU that encodes a physical display goes the same way,
-        // for that display's next stream, sent with the card's app id.
+        // The GPU picked on a display card: kept in this browser alone, for
+        // this host and this card, and sent with this browser's next start of
+        // it (util/encodeGpuPick.js). Nothing goes to the host now.
         this._changeHandler = (e) => {
             if (this._destroyed) return;
             const select = e.target.closest && e.target.closest('.app-card-gpu-select');
             if (!select) return;
             const hostCard = select.closest('.host-card');
             const uuid = hostCard && hostCard.dataset.uuid;
-            if (!uuid) return;
+            const card = select.closest('.app-card');
+            const appId = card ? Number(card.dataset.appId) : 0;
+            if (!uuid || !(appId > 0)) return;
             const encode = select.classList.contains('app-card-gpu-select--encode');
-            let save;
-            if (encode) {
-                const card = select.closest('.app-card');
-                const appId = card ? Number(card.dataset.appId) : 0;
-                if (!(appId > 0)) return;
-                save = () =>
-                    BackendClient.setDisplayEncodeGpu(uuid, appId, encodeGpuOf(select.value));
-            } else {
-                save = () => BackendClient.setVirtualDisplayGpu(uuid, select.value);
-            }
-            const before = select.dataset.selected || '';
-            select.disabled = true;
-            save()
-                .then(() => this._refreshApps(uuid))
-                .catch((err) => {
-                    console.error('[MW] Display GPU not saved:', err);
-                    select.value = before;
-                    Toast.error(t(encode ? 'apps.encodeGpuSaveFailed' : 'apps.gpuSaveFailed'));
-                })
-                .finally(() => {
-                    if (select.isConnected) select.disabled = false;
-                });
+            const value = select.value;
+            const pick = !value ? null : encode ? encodeGpuOf(value) : { name: value };
+            storePick(uuid, appId, pick);
+            const holder = select.closest('.app-card-gpu--choice');
+            const option = select.selectedOptions && select.selectedOptions[0];
+            if (holder && option)
+                holder.title = `${option.title || option.textContent}\n${t('apps.gpuChoiceHint')}`;
         };
         this.container.addEventListener('change', this._changeHandler);
     }
@@ -1739,6 +1739,7 @@ export class HostListView {
         const host = this.hosts.find((h) => h.uuid === uuid);
         const runningId = host && host.resumableApps ? host.currentGameId : 0;
         cont.innerHTML = `<div class="apps-grid">${apps.map((a) => this.renderApp(a, devices, runningId)).join('')}</div>`;
+        this._fillGpuLists(cont, uuid, apps, devices);
         this._wireBoxArt(cont, uuid);
     }
 
@@ -2029,106 +2030,112 @@ export class HostListView {
      * on a PC with several (01/11/2026: DualRTX, and nothing said which screen
      * was on which card). Two GPUs of one name carry their number.
      *
-     * On the virtual display's card, where the driver's settings are
-     * MoonlightWeb's own, the line is where its administrator picks that GPU:
-     * a list, "Auto" — the driver's own choice — first, then the GPUs by name,
-     * the only thing the driver tells them apart by. Anyone else, and a booth,
-     * sees the line only.
+     * Where the card offers a choice (device.gpuChoice), the line is a list
+     * every viewer picks from for its own streams: on a physical display's
+     * card (Windows), the GPU that encodes it — "Auto" first, naming the GPU
+     * it takes, then each GPU that can encode it, numbered between two of one
+     * name; on the virtual display's card, where the driver's settings are
+     * MoonlightWeb's own, the GPU that draws it when this browser's start
+     * turns it on — "Auto", the driver's own choice, then the GPUs by name.
+     * The pick stays in this browser (util/encodeGpuPick.js). While a stream
+     * runs on that screen (device.encodeGpuNow), the list says the GPU it uses
+     * and cannot be changed: a start then keeps it.
      *
-     * On a physical display's card (Windows), the list picks the GPU that
-     * encodes the display, for its next stream: "Auto" — the display's own
-     * GPU — first, then each GPU that can encode it, numbered between two of
-     * one name.
-     *
-     * Names read short (util/gpuName.js), each kept apart from the other cards'
-     * and the list's; the full name stays in the tooltip and goes to the driver.
+     * The list is drawn empty here and filled by _fillGpuLists, element by
+     * element: a GPU's name never goes through the card's markup.
      */
     _gpuLine(app, devices = []) {
         const d = app.device;
         const name = typeof d.gpu === 'string' ? d.gpu : '';
         const numbered = (text) =>
             text && d.gpuNumber > 0 ? t('apps.gpuNumbered', { name: text, n: d.gpuNumber }) : text;
-        const choice = d.gpuChoice;
-        const offered = choice && Array.isArray(choice.options) ? choice.options : [];
-        const encoders = offered.filter(isEncodeGpu);
+        const offer = gpuOffer(d.gpuChoice);
+        if (offer) {
+            const encode = offer.encode ? ' app-card-gpu-select--encode' : '';
+            const aria = t(offer.encode ? 'apps.encodeGpuAria' : 'apps.gpuChoiceAria', {
+                name: app.displayName,
+            });
+            return `
+                <label class="app-card-gpu app-card-gpu--choice">
+                    <select class="app-card-gpu-select${encode}" aria-label="${this.esc(aria)}"></select>
+                </label>`;
+        }
         const shown = shortGpuNames(
-            [
-                ...devices.map((o) => o.gpu),
-                ...offered.map((o) => (isEncodeGpu(o) ? o.name : o)),
-                choice && choice.selected,
-                name,
-            ].filter((n) => typeof n === 'string' && n),
+            [...devices.map((o) => o.gpu), name].filter((n) => typeof n === 'string' && n),
         );
         const label = numbered(shown.get(name) || name);
         const fullLabel = numbered(name);
-        if (encoders.length && this.canAdminister && !BackendClient.adminLocked) {
-            return this._encodeGpuList(app, choice, encoders, shown, label, fullLabel);
-        }
-        // The virtual display's list names its GPUs; a list of anything else
-        // never stands for it.
-        if (
-            choice &&
-            Array.isArray(choice.options) &&
-            choice.options.every((n) => typeof n === 'string') &&
-            this.canAdminister &&
-            !BackendClient.adminLocked
-        ) {
-            const selected = typeof choice.selected === 'string' ? choice.selected : '';
-            const names = choice.options.filter((n) => typeof n === 'string' && n);
-            if (selected && !names.includes(selected)) names.push(selected);
-            // While the display is on, the GPU really drawing it is said too.
-            const auto = label && !selected ? `${t('apps.gpuAuto')} · ${label}` : t('apps.gpuAuto');
-            const option = (value, text) =>
-                `<option value="${this.esc(value)}"${value === selected ? ' selected' : ''}>${this.esc(text)}</option>`;
-            const options = [
-                option('', auto),
-                ...names.map((n) =>
-                    option(n, n === selected && n === name ? label : shown.get(n) || n),
-                ),
-            ];
-            const hint = t('apps.gpuChoiceHint');
-            const tip = selected || fullLabel ? `${selected || fullLabel}\n${hint}` : hint;
-            return `
-                <label class="app-card-gpu app-card-gpu--choice" title="${this.esc(tip)}">
-                    <select class="app-card-gpu-select" data-selected="${this.esc(selected)}"
-                            aria-label="${this.esc(t('apps.gpuChoiceAria', { name: app.displayName }))}">${options.join('')}</select>
-                </label>`;
-        }
         return label
             ? `<div class="app-card-gpu" title="${this.esc(fullLabel)}">${this.esc(label)}</div>`
             : '';
     }
 
     /**
-     * The list on a physical display's card that picks the GPU encoding it
-     * (_gpuLine). Auto names the display's own GPU, the one Auto encodes on; a
-     * saved GPU the host no longer offers reads as Auto, as the server does.
+     * Fill the GPU lists _gpuLine drew on the cards of @p cont (host
+     * @p uuid): their options, as text, the one this browser picked selected
+     * — Auto when the card no longer offers it — and what a start of the card
+     * sends (util/encodeGpuPick.js).
      */
-    _encodeGpuList(app, choice, encoders, shown, label, fullLabel) {
-        const namesakes = (n) => encoders.filter((g) => g.name === n).length > 1;
-        const text = (g, n) =>
-            namesakes(g.name) ? t('apps.gpuNumbered', { name: n, n: g.number }) : n;
-        const sel = isEncodeGpu(choice.selected)
-            ? encoders.find(
-                  (g) => g.name === choice.selected.name && g.number === choice.selected.number,
-              )
-            : undefined;
-        const selected = sel ? encodeGpuValue(sel) : '';
-        const auto = label ? `${t('apps.gpuAuto')} · ${label}` : t('apps.gpuAuto');
-        const option = (value, txt) =>
-            `<option value="${this.esc(value)}"${value === selected ? ' selected' : ''}>${this.esc(txt)}</option>`;
-        const options = [
-            option('', auto),
-            ...encoders.map((g) => option(encodeGpuValue(g), text(g, shown.get(g.name) || g.name))),
-        ];
-        const hint = t('apps.encodeGpuHint');
-        const full = sel ? text(sel, sel.name) : fullLabel;
-        const tip = full ? `${full}\n${hint}` : hint;
-        return `
-                <label class="app-card-gpu app-card-gpu--choice" title="${this.esc(tip)}">
-                    <select class="app-card-gpu-select app-card-gpu-select--encode" data-selected="${this.esc(selected)}"
-                            aria-label="${this.esc(t('apps.encodeGpuAria', { name: app.displayName }))}">${options.join('')}</select>
-                </label>`;
+    _fillGpuLists(cont, uuid, apps, devices = []) {
+        for (const app of apps) {
+            const offer = gpuOffer(app.device && app.device.gpuChoice);
+            rememberOffer(uuid, app.id, offer ? offer.options : []);
+            if (!offer) continue;
+            const card = cont.querySelector(`.app-card[data-app-id="${CSS.escape(String(app.id))}"]`);
+            const select = card && card.querySelector('.app-card-gpu-select');
+            if (select) this._fillGpuList(select, uuid, app, offer, devices);
+        }
+    }
+
+    _fillGpuList(select, uuid, app, offer, devices) {
+        const d = app.device;
+        const { encode, options } = offer;
+        const nameOf = (g) => (encode ? g.name : g);
+        const now =
+            d.encodeGpuNow && typeof d.encodeGpuNow.name === 'string' ? d.encodeGpuNow.name : '';
+        const shown = shortGpuNames(
+            [...devices.map((o) => o.gpu), ...options.map(nameOf), now].filter(
+                (n) => typeof n === 'string' && n,
+            ),
+        );
+        const namesakes = (n) => encode && options.filter((g) => g.name === n).length > 1;
+        const text = (g) => {
+            const n = shown.get(nameOf(g)) || nameOf(g);
+            return namesakes(nameOf(g)) ? t('apps.gpuNumbered', { name: n, n: g.number }) : n;
+        };
+        const full = (g) =>
+            namesakes(nameOf(g))
+                ? t('apps.gpuNumbered', { name: g.name, n: g.number })
+                : nameOf(g);
+        const add = (value, label, title) => {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = label;
+            if (title) option.title = title;
+            select.append(option);
+        };
+        const holder = select.closest('.app-card-gpu--choice');
+        select.replaceChildren();
+        if (now) {
+            add('', t('apps.gpuRunning', { name: shown.get(now) || now }), now);
+            select.value = '';
+            select.disabled = true;
+            if (holder) holder.title = `${now}\n${t('apps.gpuRunningHint')}`;
+            return;
+        }
+        select.disabled = false;
+        const auto = encode && isEncodeGpu(d.gpuChoice.auto) ? d.gpuChoice.auto : null;
+        add(
+            '',
+            auto ? t('apps.gpuAutoNamed', { name: text(auto) }) : t('apps.gpuAuto'),
+            auto ? full(auto) : '',
+        );
+        for (const g of options) add(encode ? encodeGpuValue(g) : g, text(g), full(g));
+        const pick = storedPick(uuid, app.id);
+        const chosen = pick ? options.find((g) => sameGpu(g, pick)) : undefined;
+        select.value = chosen ? (encode ? encodeGpuValue(chosen) : chosen) : '';
+        const tipName = chosen ? full(chosen) : auto ? full(auto) : t('apps.gpuAuto');
+        if (holder) holder.title = `${tipName}\n${t('apps.gpuChoiceHint')}`;
     }
 
     // Switch a card into the "launching" state: a discreet Cyberpunk scan/glow

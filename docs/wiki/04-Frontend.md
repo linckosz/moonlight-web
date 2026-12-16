@@ -42,7 +42,7 @@ frontend/
 │   │   ├── LatencyProbe.js     # click→photon probe (debug builds, mwLatency.run())
 │   │   └── renderers/          # VideoRenderer base + Canvas2D / WebGl / WebGpu / VideoElement + factory
 │   ├── ui/
-│   │   ├── HostListView.js     # main view: host boxes with inline app grids; a display card's encoding GPU list (admin only)
+│   │   ├── HostListView.js     # main view: host boxes with inline app grids; each display card's GPU list (every viewer's own pick)
 │   │   ├── AppShortcutSheet.js / AppLinkLoader.js / AppLinkShortcut.js  # a link or a home-screen icon to one app (#63)
 │   │   ├── StreamView.js       # the streaming overlay (largest module: decode, render, input, stats)
 │   │   ├── StreamViewKeyboard.js / StreamViewTouch.js / StreamViewFullscreen.js

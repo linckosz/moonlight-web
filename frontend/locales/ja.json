@@ -364,11 +364,11 @@
         "gpuNumbered": "{{name}} · #{{n}}",
         "gpuAuto": "自動",
         "gpuChoiceAria": "{{name}} を描画する GPU",
-        "gpuChoiceHint": "仮想ディスプレイの次回起動時から使用されます",
-        "gpuSaveFailed": "仮想ディスプレイの GPU を変更できませんでした。",
+        "gpuChoiceHint": "このブラウザーでこの画面のストリームを開始するときに使用されます",
         "encodeGpuAria": "{{name}} をエンコードする GPU",
-        "encodeGpuHint": "このディスプレイの次回のストリームから使用されます",
-        "encodeGpuSaveFailed": "このディスプレイをエンコードする GPU を変更できませんでした。"
+        "gpuAutoNamed": "自動（{{name}}）",
+        "gpuRunning": "{{name}} でストリーミング中",
+        "gpuRunningHint": "実行中のストリームで決まっています"
     },
     "appLink": {
         "menuTouch": "ホーム画面にアプリを作成",

@@ -364,11 +364,11 @@
         "gpuNumbered": "{{name}} · #{{n}}",
         "gpuAuto": "Auto",
         "gpuChoiceAria": "GPU que renderiza {{name}}",
-        "gpuChoiceHint": "Usada a partir da próxima inicialização da tela virtual",
-        "gpuSaveFailed": "Não foi possível mudar a GPU da tela virtual.",
+        "gpuChoiceHint": "Usada quando este navegador inicia uma transmissão desta tela",
         "encodeGpuAria": "GPU que codifica {{name}}",
-        "encodeGpuHint": "Usada a partir da próxima transmissão desta tela",
-        "encodeGpuSaveFailed": "Não foi possível mudar a GPU que codifica esta tela."
+        "gpuAutoNamed": "Auto ({{name}})",
+        "gpuRunning": "Transmitindo em {{name}}",
+        "gpuRunningHint": "Definida pela transmissão já em andamento"
     },
     "appLink": {
         "menuTouch": "Criar app na tela inicial",

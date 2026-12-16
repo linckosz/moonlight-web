@@ -364,11 +364,11 @@
         "gpuNumbered": "{{name}} · n° {{n}}",
         "gpuAuto": "Auto",
         "gpuChoiceAria": "GPU qui dessine {{name}}",
-        "gpuChoiceHint": "Pris en compte au prochain allumage de l'écran virtuel",
-        "gpuSaveFailed": "Impossible de changer le GPU de l'écran virtuel.",
+        "gpuChoiceHint": "Utilisé quand ce navigateur lance un stream de cet écran",
         "encodeGpuAria": "GPU qui encode {{name}}",
-        "encodeGpuHint": "Pris en compte au prochain stream de cet écran",
-        "encodeGpuSaveFailed": "Impossible de changer le GPU qui encode cet écran."
+        "gpuAutoNamed": "Auto ({{name}})",
+        "gpuRunning": "En cours sur {{name}}",
+        "gpuRunningHint": "Fixé par le stream déjà en cours"
     },
     "appLink": {
         "menuTouch": "Créer une app d’accueil",

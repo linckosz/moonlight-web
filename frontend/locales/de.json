@@ -364,11 +364,11 @@
         "gpuNumbered": "{{name}} · #{{n}}",
         "gpuAuto": "Auto",
         "gpuChoiceAria": "GPU, die {{name}} zeichnet",
-        "gpuChoiceHint": "Wird ab dem nächsten Start des virtuellen Bildschirms verwendet",
-        "gpuSaveFailed": "Die GPU des virtuellen Bildschirms konnte nicht geändert werden.",
+        "gpuChoiceHint": "Gilt, wenn dieser Browser einen Stream dieses Bildschirms startet",
         "encodeGpuAria": "GPU, die {{name}} codiert",
-        "encodeGpuHint": "Wird ab dem nächsten Stream dieses Bildschirms verwendet",
-        "encodeGpuSaveFailed": "Die GPU, die diesen Bildschirm codiert, konnte nicht geändert werden."
+        "gpuAutoNamed": "Auto ({{name}})",
+        "gpuRunning": "Läuft auf {{name}}",
+        "gpuRunningHint": "Vom bereits laufenden Stream festgelegt"
     },
     "appLink": {
         "menuTouch": "Home-App erstellen",

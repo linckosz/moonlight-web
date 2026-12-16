@@ -21,6 +21,7 @@
 
 import { t } from '../i18n/i18n.js';
 import { lineReady, notCarriedSoFar, tunnelHostId } from '../net/tunnelBridge.js';
+import { pickToSend } from '../util/encodeGpuPick.js';
 
 /**
  * Ride out a gap instead of asking the host for a keyframe. **The A/B switch.**
@@ -443,17 +444,6 @@ export class BackendClient {
     static async restartHost(uuid) {
         return this.post(`/api/hosts/${uuid}/restart`, {}, { timeoutMs: 30000 });
     }
-    /** The GPU that draws the native host's virtual display from its next
-     *  start, by name; '' gives the choice back to the driver. Admin only. */
-    static async setVirtualDisplayGpu(uuid, gpu) {
-        return this.post(`/api/hosts/${encodeURIComponent(uuid)}/virtual-display-gpu`, { gpu });
-    }
-    /** The GPU that encodes the physical display of card @p appId from its
-     *  next stream, `{ name, number }` as the card offers it; null is Auto,
-     *  the display's own GPU. Admin only, Windows only. */
-    static async setDisplayEncodeGpu(uuid, appId, gpu) {
-        return this.post(`/api/hosts/${encodeURIComponent(uuid)}/display-gpu`, { appId, gpu });
-    }
     static async startPairing(hostId) {
         return this.post(`/api/hosts/${hostId}/pair/start`);
     }
@@ -678,6 +668,10 @@ export class BackendClient {
         };
         // Hiding the header is this browser's own choice: the host never gets it.
         delete body.hide_header;
+        // The GPU this browser picked on the card, when the card offers it
+        // now (util/encodeGpuPick.js); absent is Auto.
+        const encodeGpu = pickToSend(hostId, appId);
+        if (encodeGpu) body.encodeGpu = encodeGpu;
         if (extra && typeof extra.pin === 'string' && extra.pin) body.pin = extra.pin;
         if (extra && extra.sameStream === true) body.same_stream = true;
         const proof = await this._launchProof(hostId, startProofFields(hostId, body));

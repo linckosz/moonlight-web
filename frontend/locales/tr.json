@@ -364,11 +364,11 @@
         "gpuNumbered": "{{name}} · #{{n}}",
         "gpuAuto": "Otomatik",
         "gpuChoiceAria": "{{name}} uygulamasını çizen GPU",
-        "gpuChoiceHint": "Sanal ekranın bir sonraki başlatılmasından itibaren kullanılır",
-        "gpuSaveFailed": "Sanal ekranın GPU'su değiştirilemedi.",
+        "gpuChoiceHint": "Bu tarayıcı bu ekranın yayınını başlattığında kullanılır",
         "encodeGpuAria": "{{name}} ekranını kodlayan GPU",
-        "encodeGpuHint": "Bu ekranın bir sonraki yayınından itibaren kullanılır",
-        "encodeGpuSaveFailed": "Bu ekranı kodlayan GPU değiştirilemedi."
+        "gpuAutoNamed": "Otomatik ({{name}})",
+        "gpuRunning": "{{name}} üzerinde yayında",
+        "gpuRunningHint": "Zaten süren yayın tarafından belirlendi"
     },
     "appLink": {
         "menuTouch": "Ana ekran uygulaması oluştur",
