@@ -211,7 +211,7 @@ Off by default: set `"multi_session_enabled": true` in `server.json`, then resta
 
 A TV on plain HTTP can join a running stream too, once a paired device has let it in. Any paired device can let a new device in, by its QR code and short code, not only the administrator; that lasts a few hours (8 by default).
 
-**Stream join PIN** (`"multi_session_pin": true`): the admin page then shows a 4‑digit code, with a switch, **Regenerate** and **Copy** (also `--join-pin`, `--new-join-pin`). While it is on, every device that starts or joins a stream is asked for it. Read [what it gives away](docs/wiki/06-Security.md#64d-several-devices-on-one-stream) before turning it on.
+**Stream join PIN** (`"multi_session_pin": true`): the admin page then shows a 4‑digit code, with a switch, **Regenerate** and **Copy** (also `--join-pin`, `--new-join-pin`). While it is on, the PIN is asked of the devices that are not the administrator's when they start or join a stream. Read [what it gives away](docs/wiki/06-Security.md#64d-several-devices-on-one-stream) before turning it on.
 
 ---
 
