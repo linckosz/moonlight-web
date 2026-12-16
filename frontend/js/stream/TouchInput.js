@@ -48,6 +48,46 @@ export function touchModeOf(settings) {
     return settings && settings.touch_screen === true ? 'screen' : 'trackpad';
 }
 
+/**
+ * The choices Settings offers: Native touch only in debug mode (a debug build,
+ * or debug mode on the server). Anything but a true flag means no debug mode.
+ * @param {unknown} debug
+ * @returns {Array<'trackpad' | 'screen' | 'native'>}
+ */
+export function touchModesFor(debug) {
+    return TOUCH_MODES.filter((m) => m !== 'native' || debug === true);
+}
+
+/**
+ * The mode a stream plays: the saved one, except that outside debug mode a
+ * saved Native touch plays Touch Screen Mode. The saved value is not changed.
+ * @param {{touch_mode?: unknown, touch_screen?: unknown} | null | undefined} settings
+ * @param {unknown} debug
+ * @returns {'trackpad' | 'screen' | 'native'}
+ */
+export function launchTouchMode(settings, debug) {
+    const mode = touchModeOf(settings);
+    return mode === 'native' && debug !== true ? 'screen' : mode;
+}
+
+/**
+ * The mode Settings saves from its list. Outside debug mode the list has no
+ * Native touch: a field that says it anyway gives Touch Screen Mode, and a
+ * saved Native touch, shown there as Touch Screen Mode, is kept while the
+ * field still says so.
+ * @param {unknown} field the list's value
+ * @param {'trackpad' | 'screen' | 'native'} saved the mode saved before
+ * @param {unknown} debug
+ * @returns {'trackpad' | 'screen' | 'native'}
+ */
+export function savedTouchMode(field, saved, debug) {
+    const mode = touchModeOf({ touch_mode: field });
+    if (debug === true) return mode;
+    if (mode === 'native') return 'screen';
+    if (mode === 'screen' && saved === 'native') return 'native';
+    return mode;
+}
+
 const round5 = (v) => Math.round(v * 1e5) / 1e5;
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const inPicture = (v) => Number.isFinite(v) && v >= 0 && v <= 1;

@@ -71,7 +71,12 @@ import {
     supportsGamingMode,
 } from '../util/BrowserDetect.js';
 import { touchPadSettings } from '../stream/TouchPadState.js';
-import { TOUCH_MODES, touchModeOf } from '../stream/TouchInput.js';
+import {
+    launchTouchMode,
+    savedTouchMode,
+    touchModeOf,
+    touchModesFor,
+} from '../stream/TouchInput.js';
 import { wheelSourceSupport } from '../stream/WheelSource.js';
 import { TouchPadLayoutEditor } from './TouchPadLayoutEditor.js';
 import { applyViewMode, mountViewModeSwitch, readViewMode, writeViewMode } from './viewMode.js';
@@ -1848,7 +1853,7 @@ export class SettingsView {
                 this.container.querySelector('#settings-touch-mode')
             );
             const touchMode = touchModeField
-                ? touchModeOf({ touch_mode: touchModeField.value })
+                ? savedTouchMode(touchModeField.value, this._touchMode, this._debugBuild)
                 : this._touchMode;
             const cmdCtrlSwap =
                 this.container.querySelector('#settings-cmd-ctrl-swap')?.checked ??
@@ -2949,12 +2954,14 @@ export class SettingsView {
                     <div class="settings-field">
                         <label class="settings-label" for="settings-touch-mode">${t('settings.touchMode')}</label>
                         <select id="settings-touch-mode" class="settings-select">
-                            ${TOUCH_MODES.map(
-                                (mode) =>
-                                    `<option value="${mode}" ${mode === this._touchMode ? 'selected' : ''}>${touchModeLabel(mode)}</option>`,
-                            ).join('')}
+                            ${touchModesFor(this._debugBuild)
+                                .map(
+                                    (mode) =>
+                                        `<option value="${mode}" ${mode === this._shownTouchMode() ? 'selected' : ''}>${touchModeLabel(mode)}</option>`,
+                                )
+                                .join('')}
                         </select>
-                        <span class="setting-desc" id="settings-touch-mode-desc">${touchModeDesc(this._touchMode)}</span>
+                        <span class="setting-desc" id="settings-touch-mode-desc">${touchModeDesc(this._shownTouchMode())}</span>
                     </div>
 
                     <div class="settings-field">
@@ -3188,12 +3195,22 @@ export class SettingsView {
      * otherwise — the same call the stream slide makes, so the settings page
      * can never teach a control the stream does not obey.
      */
+    /**
+     * The touch input the list shows and a stream plays: the saved one, or,
+     * outside debug mode, Touch Screen Mode for a saved Native touch.
+     * @returns {'trackpad' | 'screen' | 'native'}
+     */
+    _shownTouchMode() {
+        return launchTouchMode({ touch_mode: this._touchMode }, this._debugBuild);
+    }
+
     _helpOpts() {
+        const touchMode = this._shownTouchMode();
         return {
             touch: IS_TOUCH_DEVICE,
             // Native touch falls back to Touch Screen Mode: its gestures stay listed.
-            touchScreen: this._touchMode !== 'trackpad',
-            nativeTouch: this._touchMode === 'native',
+            touchScreen: touchMode !== 'trackpad',
+            nativeTouch: touchMode === 'native',
             touchPad: touchEnabled() && this._touchPad.mode !== 'never',
             isMac: /Mac/.test(navigator.platform),
             remote: RemoteNav.isActive(),
@@ -3652,9 +3669,13 @@ export class SettingsView {
                 // debounced — it would still hold the old value. Refreshed in
                 // place rather than through render(), which would throw the
                 // page back to the top mid-scroll.
-                this._touchMode = touchModeOf({ touch_mode: touchModeSelect.value });
+                this._touchMode = savedTouchMode(
+                    touchModeSelect.value,
+                    this._touchMode,
+                    this._debugBuild,
+                );
                 const desc = this.container.querySelector('#settings-touch-mode-desc');
-                if (desc) desc.textContent = touchModeDesc(this._touchMode);
+                if (desc) desc.textContent = touchModeDesc(this._shownTouchMode());
                 this._refreshShortcutsSection();
             });
 

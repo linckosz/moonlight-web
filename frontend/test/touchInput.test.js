@@ -5,7 +5,14 @@
  * Native touch (issue #70): the saved choice, and the fingers given to the host.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { MAX_CONTACTS, NativeTouches, touchModeOf } from '../js/stream/TouchInput.js';
+import {
+    MAX_CONTACTS,
+    NativeTouches,
+    launchTouchMode,
+    savedTouchMode,
+    touchModeOf,
+    touchModesFor,
+} from '../js/stream/TouchInput.js';
 
 const at = (identifier, x, y, force) => ({ identifier, x, y, force });
 
@@ -28,6 +35,64 @@ describe('the saved touch input', () => {
         expect(touchModeOf({ touch_mode: 'NATIVE', touch_screen: true })).toBe('screen');
         expect(touchModeOf({ touch_mode: 3 })).toBe('trackpad');
         expect(touchModeOf({ touch_mode: { toString: () => 'native' } })).toBe('trackpad');
+    });
+});
+
+// Anything but a true flag is no debug mode.
+const NOT_DEBUG = [false, undefined, null, 'true', 1, {}];
+
+describe('native touch, in debug mode only', () => {
+    it('is listed in debug mode only', () => {
+        expect(touchModesFor(true)).toEqual(['trackpad', 'screen', 'native']);
+        for (const debug of NOT_DEBUG) {
+            expect(touchModesFor(debug), String(debug)).toEqual(['trackpad', 'screen']);
+        }
+    });
+
+    it('plays a saved native touch as Touch Screen Mode outside debug mode', () => {
+        expect(launchTouchMode({ touch_mode: 'native' }, true)).toBe('native');
+        for (const debug of NOT_DEBUG) {
+            expect(launchTouchMode({ touch_mode: 'native' }, debug), String(debug)).toBe('screen');
+        }
+    });
+
+    it('plays the other choices as saved, in debug mode or not', () => {
+        for (const debug of [true, false]) {
+            expect(launchTouchMode({ touch_mode: 'screen' }, debug)).toBe('screen');
+            expect(launchTouchMode({ touch_mode: 'trackpad' }, debug)).toBe('trackpad');
+            expect(launchTouchMode({ touch_screen: true }, debug)).toBe('screen');
+            expect(launchTouchMode({}, debug)).toBe('trackpad');
+            expect(launchTouchMode(null, debug)).toBe('trackpad');
+        }
+    });
+
+    it('saves the list as it is in debug mode', () => {
+        expect(savedTouchMode('native', 'trackpad', true)).toBe('native');
+        expect(savedTouchMode('screen', 'native', true)).toBe('screen');
+        expect(savedTouchMode('trackpad', 'native', true)).toBe('trackpad');
+    });
+
+    it('outside debug mode, keeps a saved native touch while the list shows it as Touch Screen Mode', () => {
+        for (const debug of NOT_DEBUG) {
+            expect(savedTouchMode('screen', 'native', debug), String(debug)).toBe('native');
+        }
+    });
+
+    it('outside debug mode, never saves native touch from the list', () => {
+        for (const debug of NOT_DEBUG) {
+            for (const saved of ['trackpad', 'screen', 'native']) {
+                expect(savedTouchMode('native', saved, debug), `${debug} ${saved}`).toBe('screen');
+            }
+        }
+    });
+
+    it('outside debug mode, saves any other choice from the list', () => {
+        for (const saved of ['trackpad', 'screen', 'native']) {
+            expect(savedTouchMode('trackpad', saved, false)).toBe('trackpad');
+        }
+        expect(savedTouchMode('screen', 'trackpad', false)).toBe('screen');
+        expect(savedTouchMode('screen', 'screen', false)).toBe('screen');
+        expect(savedTouchMode('bogus', 'native', false)).toBe('trackpad');
     });
 });
 
