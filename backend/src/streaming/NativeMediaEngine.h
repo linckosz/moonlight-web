@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "FeedCursor.h"
 #include "FrameSentSink.h"
 #include "IMediaEngine.h"
 #include "NativeTouch.h"
@@ -700,6 +701,12 @@ private:
     std::atomic<int> m_AudioSamplesPerFrame{240};
     /// The feed's audio packets dropped for a frame size it did not announce.
     std::atomic<int64_t> m_FeedAudioMisfits{0};
+    /// Pointer shapes from the feed that feedcursor::read refused.
+    std::atomic<int64_t> m_FeedShapesRefused{0};
+    /// The feed's last pointer shape, said again to a page that draws the
+    /// pointer again (setCompositeCursor). This object's thread only.
+    feedcursor::Shape m_FeedShape;
+    bool m_HaveFeedShape = false;
 
     // ── The guests' shared feed ─────────────────────────────────────────────
 

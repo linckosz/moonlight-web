@@ -556,6 +556,10 @@ void NativeMediaEngine::startCapture(const StartParams& params)
     // The feed worker: what its subscribers join, before its first picture.
     m_Publisher = params.feedPublisher;
     if (m_Publisher) publishInfo();
+    // The feed never draws the host pointer into its picture: each guest's
+    // page draws the shape the feed sends (onCursor) at its own mouse. Going
+    // off has the session report the shape it holds.
+    if (m_Publisher) m_Session->setCompositeCursor(false, 0);
 
     qInfo().noquote() << "[NativeMediaEngine] streaming" << describeSession();
     emit connectionStarted();
@@ -803,6 +807,22 @@ void NativeMediaEngine::onFeedControl(const QJsonObject& message)
         if (m_Session)
             m_Session->setExternalDesktop(feed.desktopLeft, feed.desktopTop, feed.desktopRight,
                                           feed.desktopBottom);
+        return;
+    }
+    if (type == QLatin1String("cursorShape")) {
+        // The host pointer, which this page draws at its own mouse: the image
+        // handed on is the one decoded here, never the text received.
+        feedcursor::Shape shape;
+        if (!feedcursor::read(message, &shape)) {
+            if (m_FeedShapesRefused.fetch_add(1, std::memory_order_relaxed) == 0)
+                qWarning() << "[NativeMediaEngine] a pointer shape from the shared feed was "
+                              "refused";
+            return;
+        }
+        m_FeedShape = shape;
+        m_HaveFeedShape = true;
+        emit cursorShapeChanged(shape.png, shape.hotspotX, shape.hotspotY, shape.visible,
+                                shape.kind, shape.scale);
         return;
     }
     if (type == QLatin1String("displayFormat")) {
@@ -1182,7 +1202,10 @@ int64_t NativeMediaEngine::firstFrameArrivalSteadyMs() const
 void NativeMediaEngine::onCursor(const mw::native::CursorUpdate& cursor)
 {
     // A position report carries no shape: nothing to encode, one small signal.
+    // The feed sends its guests the shape alone: each page moves it with its
+    // own mouse.
     if (cursor.positionOnly) {
+        if (m_Publisher) return;
         QMetaObject::invokeMethod(
             this,
             [this, x = static_cast<double>(cursor.x), y = static_cast<double>(cursor.y),
@@ -1207,6 +1230,17 @@ void NativeMediaEngine::onCursor(const mw::native::CursorUpdate& cursor)
         image.copy().save(&buffer, "PNG");
     }
 
+    // The feed: to every guest, and kept for the next one. A shape too large
+    // for the pipe is not sent; the page keeps the one it has.
+    if (FeedPublisher* out = m_Publisher) {
+        QJsonObject shape;
+        if (feedcursor::build(png, cursor.hotspotX, cursor.hotspotY, cursor.visible,
+                              QString::fromLatin1(cursor.kind ? cursor.kind : ""),
+                              static_cast<double>(cursor.scale), &shape))
+            out->setCursorShape(shape);
+        return;
+    }
+
     QMetaObject::invokeMethod(
         this,
         [this, png, x = cursor.hotspotX, y = cursor.hotspotY, visible = cursor.visible,
@@ -1220,6 +1254,18 @@ void NativeMediaEngine::onCursor(const mw::native::CursorUpdate& cursor)
 void NativeMediaEngine::setCompositeCursor(bool composite, int cursorFramePx)
 {
     if (m_Session) m_Session->setCompositeCursor(composite, cursorFramePx);
+    // A guest's page that draws the pointer again has forgotten its shape, and
+    // the feed sends one only when it changes: the last one, said again.
+    if (m_Subscriber && !composite) {
+        QMetaObject::invokeMethod(
+            this,
+            [this]() {
+                if (!m_HaveFeedShape) return;
+                emit cursorShapeChanged(m_FeedShape.png, m_FeedShape.hotspotX, m_FeedShape.hotspotY,
+                                        m_FeedShape.visible, m_FeedShape.kind, m_FeedShape.scale);
+            },
+            Qt::QueuedConnection);
+    }
 }
 
 void NativeMediaEngine::setFrameFloorFps(int fps)
