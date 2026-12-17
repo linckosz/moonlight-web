@@ -908,6 +908,7 @@
         "localAccess": "Yerel Erişim",
         "localAccessHint": "Bu sunucuya yerel ağınızdaki diğer cihazlardan erişin.",
         "localAccessMulti": "İlk adres paylaşılan ağınızdaki adrestir; diğerleri sanal bağdaştırıcılara aittir ve yalnızca kendi sanal makinelerine ulaşır.",
+        "localAccessTv": "{{address}} adresindeki TV için, şifresiz HTTP üzerinden: bu adresi TV’de açın.",
         "serverConfig": "Sunucu Yapılandırması",
         "instanceName": "Örnek Adı",
         "instanceNameDesc": "Bu makinenin, kendisiyle eşleştirilmiş her tarayıcının başlığında ve o tarayıcıların makineleriniz arasında geçiş yapmak için kullandığı menüde kendini nasıl adlandırdığı.",

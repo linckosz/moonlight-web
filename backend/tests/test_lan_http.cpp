@@ -866,4 +866,44 @@ void run_lan_http_tests()
         CHECK(hs::appIconPart("/manifest.webmanifest", QString(), alias,
                               hs::IconReach::Elsewhere) == hs::AppIconPart::None);
     }
+
+    SECTION("LanHttp — the link each listed device opens");
+
+    {
+        const QList<QPair<QHostAddress, int>> subnets = {
+            {QHostAddress("10.0.0.5"), 8},
+            {QHostAddress("192.168.1.10"), 24},
+            {QHostAddress("fe80::1"), 64},
+            {QHostAddress("127.0.0.1"), 8},
+        };
+        const QStringList clients = {"192.168.1.150", "10.20.30.40",         "192.168.2.7",
+                                     "192.168.1.150", "192.168.1.10",        "8.8.8.8",
+                                     "tv.local",      "::ffff:192.168.1.151"};
+        const QList<TvLink> links = tvLinks(clients, subnets, 8080);
+        // In the list's order, once each, on the device's own subnet.
+        CHECK_EQ(links.size(), qsizetype(3));
+        if (links.size() == 3) {
+            CHECK_EQ(links[0].client, QString("192.168.1.150"));
+            CHECK_EQ(links[0].url, QString("http://192.168.1.10:8080/"));
+            CHECK_EQ(links[1].client, QString("10.20.30.40"));
+            CHECK_EQ(links[1].url, QString("http://10.0.0.5:8080/"));
+            CHECK_EQ(links[2].client, QString("192.168.1.151"));
+            CHECK_EQ(links[2].url, QString("http://192.168.1.10:8080/"));
+        }
+        // Port 80 is not written.
+        const QList<TvLink> on80 = tvLinks({"192.168.1.150"}, subnets, 80);
+        CHECK_EQ(on80.size(), qsizetype(1));
+        if (on80.size() == 1) CHECK_EQ(on80[0].url, QString("http://192.168.1.10/"));
+        // A device on no subnet of this machine, or nothing listed: no link.
+        CHECK(tvLinks({"192.168.2.7"}, subnets, 8080).isEmpty());
+        CHECK(tvLinks({}, subnets, 8080).isEmpty());
+        CHECK(tvLinks({"192.168.1.150"}, {}, 8080).isEmpty());
+        // Only this machine's IPv4 addresses make a link: an IPv6 one, even
+        // one that carries an IPv4 address, never does.
+        const QList<QPair<QHostAddress, int>> v6Only = {
+            {QHostAddress("::ffff:192.168.1.10"), 120},
+            {QHostAddress("fd00::10"), 64},
+        };
+        CHECK(tvLinks({"192.168.1.150"}, v6Only, 8080).isEmpty());
+    }
 }

@@ -105,6 +105,36 @@ QSet<QString> usableClients(const QStringList& entries, const QSet<QString>& own
     return usable;
 }
 
+QList<TvLink> tvLinks(const QStringList& clients, const QList<QPair<QHostAddress, int>>& ownSubnets,
+                      quint16 httpPort)
+{
+    QSet<QString> own;
+    for (const auto& s : ownSubnets)
+        own.insert(s.first.toString());
+    const QSet<QString> usable = usableClients(clients, own);
+
+    QList<TvLink> links;
+    QSet<QString> seen;
+    for (const QString& entry : clients) {
+        const QString client = normalizePeer(entry);
+        if (client.isEmpty() || !usable.contains(client) || seen.contains(client)) continue;
+        seen.insert(client);
+        const QHostAddress clientAddress(client);
+        for (const auto& s : ownSubnets) {
+            // This machine's IPv4 addresses only: an IPv6 one is never written
+            // into a link.
+            if (s.first.protocol() != QAbstractSocket::IPv4Protocol) continue;
+            const QString host = normalizePeer(s.first.toString());
+            if (host.isEmpty() || s.second <= 0 || s.second > 32) continue;
+            if (!clientAddress.isInSubnet(QHostAddress(host), s.second)) continue;
+            const QString port = httpPort == 80 ? QString() : QStringLiteral(":%1").arg(httpPort);
+            links.append({client, QStringLiteral("http://%1%2/").arg(host, port)});
+            break;
+        }
+    }
+    return links;
+}
+
 bool admits(const QString& peer, const QSet<QString>& usable, const QSet<QString>& ownAddresses)
 {
     const QString n = normalizePeer(peer);

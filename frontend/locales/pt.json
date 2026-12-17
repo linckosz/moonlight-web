@@ -908,6 +908,7 @@
         "localAccess": "Acesso local",
         "localAccessHint": "Acesse este servidor de outros dispositivos da sua rede local.",
         "localAccessMulti": "O primeiro endereço é o da sua rede compartilhada; os outros pertencem a adaptadores virtuais e só alcançam as próprias máquinas virtuais.",
+        "localAccessTv": "Para a TV em {{address}}, por HTTP simples: abra este endereço na TV.",
         "serverConfig": "Configuração do servidor",
         "instanceName": "Nome da instância",
         "instanceNameDesc": "Como esta máquina se identifica no cabeçalho de cada navegador pareado com ela, e no menu que esses navegadores usam para alternar entre as suas máquinas.",

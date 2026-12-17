@@ -908,6 +908,7 @@
         "localAccess": "Lokaler Zugriff",
         "localAccessHint": "Greife von anderen Geräten in deinem lokalen Netzwerk auf diesen Server zu.",
         "localAccessMulti": "Die erste Adresse ist die in deinem gemeinsamen Netzwerk; die anderen gehören zu virtuellen Adaptern und erreichen nur ihre eigenen virtuellen Maschinen.",
+        "localAccessTv": "Für den Fernseher unter {{address}}, über einfaches HTTP: öffne diese Adresse auf dem Fernseher.",
         "serverConfig": "Serverkonfiguration",
         "instanceName": "Instanzname",
         "instanceNameDesc": "Wie sich dieser Computer in der Kopfzeile jedes mit ihm gekoppelten Browsers nennt und in dem Menü, mit dem diese Browser zwischen deinen Computern wechseln.",

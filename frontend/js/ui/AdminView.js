@@ -166,6 +166,9 @@ export class AdminView {
         this._localIp = '';
         // Every IPv4 the backend can be reached on, best (default-route) first.
         this._localIps = [];
+        // The plain HTTP link of each TV listed in lan_http_clients (issue #42):
+        // this machine's address on that TV's subnet. [{client, url}]
+        this._tvLinks = [];
         this._uniqueId = '';
         this._transportMode = 'auto';
         this._availableTransports = [];
@@ -447,6 +450,9 @@ export class AdminView {
                     : this._localIp
                       ? [this._localIp]
                       : [];
+            this._tvLinks = Array.isArray(status.lan_http_links)
+                ? status.lan_http_links.filter((l) => l && l.url && l.client)
+                : [];
             this._uniqueId = status.unique_id || '';
             this._consentVersion = status.consent_version || 0;
             this._transportMode = status.transport_mode || 'auto';
@@ -1635,7 +1641,7 @@ export class AdminView {
 
                 <!-- Local Access -->
                 ${
-                    this._localIps.length
+                    this._localIps.length || this._tvLinks.length
                         ? `
                 <div class="settings-section">
                     <h3 class="settings-section-title">${t('admin.localAccess')}</h3>
@@ -1649,6 +1655,20 @@ export class AdminView {
                             <button class="btn btn-secondary btn-copy-local" type="button"
                                     data-url="${this.esc(this._buildLocalUrl(ip))}">${t('common.copy')}</button>
                         </div>`,
+                            )
+                            .join('')}
+                        ${this._tvLinks
+                            .map(
+                                (l) => `
+                        <div class="admin-url-row">
+                            <a href="${this.esc(l.url)}" target="_blank" rel="noopener"
+                               class="tunnel-url-link">${this.esc(l.url)}</a>
+                            <button class="btn btn-secondary btn-copy-local" type="button"
+                                    data-url="${this.esc(l.url)}">${t('common.copy')}</button>
+                        </div>
+                        <p class="admin-url-note">${this.esc(
+                            t('admin.localAccessTv', { address: l.client }),
+                        )}</p>`,
                             )
                             .join('')}
                         <p class="settings-hint">

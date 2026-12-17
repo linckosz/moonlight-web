@@ -908,6 +908,7 @@
         "localAccess": "Local Access",
         "localAccessHint": "Access this server from other devices on your local network.",
         "localAccessMulti": "The first address is the one on your shared network; the others belong to virtual adapters and only reach their own virtual machines.",
+        "localAccessTv": "For the TV at {{address}}, over plain HTTP: open this address on it.",
         "serverConfig": "Server Configuration",
         "instanceName": "Instance Name",
         "instanceNameDesc": "How this machine names itself in the header of every browser paired with it, and in the menu those browsers use to switch between your machines.",

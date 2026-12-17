@@ -80,7 +80,10 @@ qsizetype maxBodyBytes();
 ///   /api/setup/status             LAN addresses and its rendezvous address
 ///                                 ("domain", "rendezvous") stay: a bench needs
 ///                                 the address a browser reaches it by, and is
-///                                 to keep it out of what it prints. The paths
+///                                 to keep it out of what it prints. So do the
+///                                 plain HTTP links of the listed TVs
+///                                 ("lan_http_links"), LAN addresses too. The
+///                                 paths
 ///                                 of an owner's certificate, never its contents
 ///   /api/native/status            displays, GPU, encoder, who is at the
 ///                                 console: a diagnosis

@@ -18,8 +18,11 @@
 #pragma once
 
 #include <QByteArray>
+#include <QHostAddress>
 #include <QJsonArray>
+#include <QList>
 #include <QMap>
+#include <QPair>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -72,6 +75,20 @@ bool isPrivateIpv4(const QString& ipv4);
 /// @p dropped, as it was written, for one warning.
 QSet<QString> usableClients(const QStringList& entries, const QSet<QString>& ownAddresses,
                             QStringList* dropped = nullptr);
+
+/// The link a listed device opens to reach this server over plain HTTP.
+struct TvLink
+{
+    QString client; ///< the device's address, normalized
+    QString url;    ///< "http://a.b.c.d/" or "http://a.b.c.d:port/"
+};
+
+/// For each honoured entry of @p clients (usableClients), in their order and
+/// once each: this machine's IPv4 address on the same subnet, from
+/// @p ownSubnets (address and prefix length), with @p httpPort. A device on
+/// no subnet of this machine gets no link.
+QList<TvLink> tvLinks(const QStringList& clients, const QList<QPair<QHostAddress, int>>& ownSubnets,
+                      quint16 httpPort);
 
 /// Whether a peer arrives on plain HTTP as a listed device. @p peer is the
 /// socket's address as Qt gives it; it is normalized here, and this machine's

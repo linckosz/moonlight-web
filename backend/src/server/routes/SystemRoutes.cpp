@@ -21,6 +21,7 @@
 
 #include "server/HttpServer.h"
 #include "server/InternetAccessOff.h"
+#include "server/LanHttp.h"
 #include "server/RestRouter.h"
 #include "server/AppSettings.h"
 #include "common/DetachedProcess.h"
@@ -174,6 +175,29 @@ void registerSystemRoutes(HttpServer& server, AppSettings& appSettings, AuthMana
             const bool lanDirect =
                 !req.viaTunnel && req.hostTrusted && AuthManager::isLanAddress(req.clientAddress);
             if (lanDirect && rendezvousStatus) obj[QStringLiteral("rendezvous")] = rdv;
+        }
+        // The link each TV listed in lan_http_clients opens over plain HTTP
+        // (issue #42): this machine's address on the TV's own subnet, shown
+        // after the local addresses on the admin page. Local only, like them,
+        // and only while the plain HTTP port listens.
+        if (req.isLocal) {
+            QJsonArray tvLinks;
+            if (const quint16 httpPort = server.activeHttpPort()) {
+                QList<QPair<QHostAddress, int>> subnets;
+                for (const QNetworkInterface& i : QNetworkInterface::allInterfaces()) {
+                    const auto flags = i.flags();
+                    if (!flags.testFlag(QNetworkInterface::IsUp) ||
+                        flags.testFlag(QNetworkInterface::IsLoopBack))
+                        continue;
+                    for (const QNetworkAddressEntry& e : i.addressEntries())
+                        if (e.prefixLength() > 0) subnets.append({e.ip(), e.prefixLength()});
+                }
+                for (const LanHttp::TvLink& l :
+                     LanHttp::tvLinks(appSettings.lanHttpClients(), subnets, httpPort))
+                    tvLinks.append(QJsonObject{{QStringLiteral("client"), l.client},
+                                               {QStringLiteral("url"), l.url}});
+            }
+            obj[QStringLiteral("lan_http_links")] = tvLinks;
         }
         // The router keeps a TCP 443 forward this installation made under an
         // address this machine no longer has, and will not let it be removed
