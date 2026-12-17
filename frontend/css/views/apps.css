@@ -206,7 +206,8 @@
 
 /* The GPU drawing a native host's display, on a PC with several: one quiet
    line under the name, the size of the host's own GPU line. On the virtual
-   display's card, for its administrator, the same line is a list. */
+   display's card, the same line is a list: the Settings select
+   (components.css .settings-select), made compact, on every display card. */
 .app-card-gpu {
     max-width: 100%;
     margin-top: calc(-1 * var(--space-1));
@@ -217,42 +218,54 @@
     text-overflow: ellipsis;
 }
 .app-card-gpu--choice {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    cursor: pointer;
-}
-.app-card-gpu--choice::after {
-    content: '▾';
-    flex: none;
-    pointer-events: none;
+    display: block;
+    width: 100%;
+    margin-top: 0;
+    overflow: visible;
 }
 .app-card-gpu-select {
-    appearance: none;
-    -webkit-appearance: none;
+    display: block;
+    width: 100%;
     min-width: 0;
-    max-width: 100%;
     margin: 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
+    padding: 4px 26px 4px 8px;
     font: inherit;
+    line-height: 1.3;
+    color: var(--text-2);
+    background-color: var(--surface-1);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23aab3c4' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+    background-size: 12px 12px;
+    border: 1px solid var(--border-1);
+    border-radius: var(--radius-sm);
+    outline: none;
+    white-space: nowrap;
+    overflow: hidden;
     text-overflow: ellipsis;
     cursor: pointer;
+    appearance: none;
+    -webkit-appearance: none;
+    transition:
+        border-color 0.15s,
+        box-shadow 0.15s;
 }
-.app-card-gpu--choice:hover,
-.app-card-gpu--choice:focus-within {
-    color: var(--text-2);
+.app-card-gpu-select:hover {
+    color: var(--text-1);
 }
-.app-card-gpu-select:focus-visible {
-    outline: 1px solid var(--neon-cyan);
-    outline-offset: 2px;
+.app-card-gpu-select:focus {
+    border-color: var(--accent-1);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.app-card-gpu-select:disabled {
+    color: var(--text-3);
+    background-image: none;
+    padding-right: 8px;
+    cursor: default;
 }
 .app-card-gpu-select option {
+    background-color: var(--surface-1);
     color: var(--text-1);
-    background: var(--surface-2);
 }
 
 /* ── Running on the host (issue #24) ────────────────────────────────────
