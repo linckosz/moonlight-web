@@ -1372,15 +1372,25 @@ private:
                          : app.command.empty()   ? std::string("the app")
                                                  : app.command[0];
         capture::GamescopeSession session;
-        if (!capture::openGamescopeSession(app, m_Config.width, m_Config.height,
-                                           m_Config.fps > 0 ? m_Config.fps : 60, session, error))
-            return false;
-        auto cast = std::make_unique<capture::PortalCapture>();
-        cast->setGamescope(session.record.node, session.record.endpoints.xDisplay, session.pid);
-        cast->setRenderNode(capture::KmsCapture::renderNodeFor(m_CardPath));
-        if (!m_PortalShmOnly && m_Config.tuning.portalDmabuf != EncoderTuning::Choice::Off)
-            cast->offerDmabuf(dmabufOffer());
-        if (!cast->start(error)) return false;
+        std::unique_ptr<capture::PortalCapture> cast;
+        for (;;) {
+            if (!capture::openGamescopeSession(app, m_Config.width, m_Config.height,
+                                               m_Config.fps > 0 ? m_Config.fps : 60, session,
+                                               error))
+                return false;
+            cast = std::make_unique<capture::PortalCapture>();
+            cast->setGamescope(session.record.node, session.record.endpoints.xDisplay,
+                               session.pid);
+            cast->setRenderNode(capture::KmsCapture::renderNodeFor(m_CardPath));
+            if (!m_PortalShmOnly && m_Config.tuning.portalDmabuf != EncoderTuning::Choice::Off)
+                cast->offerDmabuf(dmabufOffer());
+            if (cast->start(error)) break;
+            // A session found running whose node PipeWire no longer knows:
+            // its unit outlived its picture. Started anew, once.
+            if (session.started || app.fresh || !capture::gamescopeNodeGone(error)) return false;
+            cast.reset();
+            app.fresh = true;
+        }
         m_Gamescope = session.record;
         m_GamescopeStarted = session.started;
         m_OnGamescope = true;

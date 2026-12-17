@@ -527,8 +527,16 @@ bool openGamescopeSession(const GamescopeApp& app, int width, int height, int re
 
     const std::string unit = unitFor(app.card);
     GamescopeRecord found;
-    if (parseGamescopeRecord(readFile(recordPath(app.card)), found) && found.unit == unit &&
-        unitActive(unit)) {
+    if (app.fresh && unitActive(unit)) {
+        // Before the desktop's Steam is looked for: the Steam this unit runs
+        // is not the desktop's, and its ExecStop quits it.
+        log::warning("[native] gamescope: the " + app.card +
+                     " session runs, but its picture is gone — starting it anew");
+        run({"systemctl", "--user", "stop", unit + "-linger.timer", unit + "-linger.service",
+             unit + ".service"},
+            nullptr, 50000);
+    } else if (parseGamescopeRecord(readFile(recordPath(app.card)), found) &&
+               found.unit == unit && unitActive(unit)) {
         out.record = found;
         out.pid = mainPidOf(unit);
         log::info("[native] gamescope: the " + app.card + " session runs — " +

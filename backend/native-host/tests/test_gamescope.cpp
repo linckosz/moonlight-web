@@ -102,6 +102,12 @@ void testLogAndWrapper()
     CHECK(!parseGamescopeNodeLine("stream available on node ID: 0", node));
     CHECK(!parseGamescopeNodeLine("stream available on node ID: ", node));
 
+    // A session whose node PipeWire no longer knows is started anew, once.
+    CHECK(gamescopeNodeGone("no target node available"));
+    CHECK(!gamescopeNodeGone("Start: the portal never answered"));
+    CHECK(!gamescopeNodeGone("no more input formats"));
+    CHECK(!gamescopeNodeGone(""));
+
     GamescopeEndpoints e;
     CHECK(parseGamescopeEndpoints("LIBEI_SOCKET=gamescope-0-ei\nDISPLAY=:2\n", e));
     CHECK_EQ(e.eisSocket, std::string("gamescope-0-ei"));
