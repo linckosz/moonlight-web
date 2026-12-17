@@ -350,6 +350,10 @@ QJsonObject InternetAccessManager::statusJson() const
     obj[QStringLiteral("cert_key")] = m_Settings->certKey();
     obj[QStringLiteral("upnp_available")] =
         m_RouterPorts && m_RouterPorts->gatewayState() == RouterPortAllocator::GatewayState::Ready;
+    // No router answered UPnP at all (not "still looking", not "one answered
+    // with its WAN down"): the page says what that means and what to forward.
+    obj[QStringLiteral("upnp_no_router")] =
+        m_Settings->upnpEnabled() && m_RouterPorts && m_RouterPorts->noRouterAnswered();
     // What a router without UPnP should forward by hand: the stream block,
     // UDP, each port to itself. The tunnel has no fixed port to give there —
     // without a hole of its own it takes an ephemeral one.

@@ -101,6 +101,12 @@ public:
     // Check if a valid IGD was discovered and is available.
     bool isAvailable() const { return m_Available; }
 
+    // After a discover() that found nothing to use: true when no router
+    // answered at all (no UPnP device, none reachable, no IGD, or only a
+    // device that is not a router), false when a router answered but
+    // cannot be used (its WAN reported down).
+    bool noRouterAnswered() const { return m_NoRouter; }
+
     // Every IPv4 address of this host another machine (physical or virtual) can
     // reach, best first: the default-route address, then the other adapters that
     // carry a gateway, then the gateway-less ones (Hyper-V "Default Switch",
@@ -121,6 +127,7 @@ private:
     void cleanup();
 
     bool m_Available = false;
+    bool m_NoRouter = false;
     QHostAddress m_GatewayAddr;
 
     // miniupnpc state

@@ -178,6 +178,7 @@ export class AdminView {
         // Off in server.json: the router is never asked, which is not the
         // same thing as a router that did not answer.
         this._upnpEnabled = true;
+        this._upnpNoRouter = false;
         this._customDomain = false;
         this._mediaPortFirst = 48550;
         this._mediaPortLast = 48573;
@@ -466,6 +467,8 @@ export class AdminView {
                     ? status.router_address_kind
                     : 'unknown';
             this._upnpEnabled = status.upnp_enabled !== false;
+            // No router answered UPnP at all (not "still looking").
+            this._upnpNoRouter = status.upnp_no_router === true;
             this._customDomain = status.custom_domain === true;
             this._mediaPortFirst = status.media_port_first || this._mediaPortFirst;
             this._mediaPortLast = status.media_port_last || this._mediaPortLast;
@@ -1529,6 +1532,14 @@ export class AdminView {
                             // is just above, and the remote view hides both.
                             this._upnpEnabled && this._upnpAvailable && this._behindAnotherNat
                                 ? `<p id="internet-behind-nat">${t('admin.behindAnotherNat')}</p>`
+                                : ''
+                        }
+                        ${
+                            // No router answered UPnP: what that changes, and
+                            // the one port to forward by hand if streams from
+                            // outside fail.
+                            this._upnpEnabled && this._upnpNoRouter
+                                ? `<p id="internet-upnp-no-router">${t('admin.upnpNoRouter', { port: this._mediaPortFirst })}</p>`
                                 : ''
                         }
                     </div>

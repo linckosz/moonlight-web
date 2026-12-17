@@ -888,6 +888,7 @@
         "upnpAvailableNote": "Autoriza o mapeamento de portas UPnP no seu roteador (disponível nesta rede). Você também pode redirecionar as portas manualmente.",
         "upnpUnavailableNote": "Autoriza o mapeamento de portas UPnP no seu roteador (indisponível nesta rede). Você também pode redirecionar as portas manualmente.",
         "behindAnotherNat": "Seu provedor ou outro roteador está na frente do seu roteador (CGNAT ou NAT duplo): as portas abertas por UPnP não podem ser alcançadas pela internet.",
+        "upnpNoRouter": "Seu roteador não respondeu ao UPnP, então o MoonlightWeb não pôde abrir as portas nele. Os streams na sua rede doméstica não são afetados. De fora, eles ainda podem se conectar pelo seu roteador do jeito que está; se falharem, ative o UPnP nas configurações do roteador ou redirecione a porta {{port}} (UDP e TCP) para este PC.",
         "upnpDisabledNote": "O UPnP está desativado nas configurações deste servidor: seu roteador nunca recebe pedido para abrir uma porta.",
         "publicIp": "IP público:",
         "upnpLabel": "UPnP:",

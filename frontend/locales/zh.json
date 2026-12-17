@@ -888,6 +888,7 @@
         "upnpAvailableNote": "授权在你的路由器上进行 UPnP 端口映射（此网络可用）。你也可以手动转发端口。",
         "upnpUnavailableNote": "授权在你的路由器上进行 UPnP 端口映射（此网络不可用）。你也可以手动转发端口。",
         "behindAnotherNat": "你的运营商或另一台路由器位于你的路由器前方（CGNAT 或双重 NAT）：通过 UPnP 打开的端口无法从互联网访问。",
+        "upnpNoRouter": "你的路由器没有响应 UPnP，因此 MoonlightWeb 无法在其上打开端口。家庭网络内的串流不受影响。从外部，它们仍可能通过你现有的路由器连接；如果连接失败，请在路由器设置中开启 UPnP，或将端口 {{port}}（UDP 和 TCP）转发到这台电脑。",
         "upnpDisabledNote": "此服务器的设置中已关闭 UPnP：不会请求你的路由器打开任何端口。",
         "publicIp": "公网 IP：",
         "upnpLabel": "UPnP：",

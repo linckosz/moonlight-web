@@ -124,6 +124,9 @@ public:
     void discover();
 
     GatewayState gatewayState() const { return m_State; }
+    /// Missing because no router answered UPnP at all (its UPnP is off, or
+    /// there is none), not because one answered and could not be used.
+    bool noRouterAnswered() const { return m_State == GatewayState::Missing && m_NoRouter; }
     /// This host's address as the router reports it; empty until Ready.
     QString publicIp() const { return m_PublicIp; }
     /// The same, for a stream to announce at its router hole: empty when it is
@@ -273,7 +276,7 @@ private:
 
     void deliver(quint64 token, const Claim& claim, const QString& why);
     void onDiscovered(bool ok, const QString& publicIp, const QString& lanIp,
-                      const QString& gateway);
+                      const QString& gateway, bool noRouter = false);
     /// Spawn the worker thread and start a discovery on it.
     void startWorker();
     /// After a miss, look for the router again a little later, backing off
@@ -312,6 +315,8 @@ private:
     /// Discoveries missed in a row, for the back-off and for logging the
     /// first miss only.
     int m_Misses = 0;
+    /// The last miss was one where no router answered (noRouterAnswered()).
+    bool m_NoRouter = false;
     QTimer* m_Rediscover = nullptr;
     QString m_PublicIp;
     QString m_LanIp;

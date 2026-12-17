@@ -342,7 +342,10 @@ public:
         auto upnp = std::make_unique<UPNPClient>();
         if (!upnp->discover(2000)) {
             QMetaObject::invokeMethod(
-                m_Owner, [o = m_Owner]() { o->onDiscovered(false, {}, {}, {}); },
+                m_Owner,
+                [o = m_Owner, none = upnp->noRouterAnswered()]() {
+                    o->onDiscovered(false, {}, {}, {}, none);
+                },
                 Qt::QueuedConnection);
             return;
         }
@@ -839,8 +842,9 @@ void RouterPortAllocator::startWorker()
 }
 
 void RouterPortAllocator::onDiscovered(bool ok, const QString& publicIp, const QString& lanIp,
-                                       const QString& gateway)
+                                       const QString& gateway, bool noRouter)
 {
+    m_NoRouter = !ok && noRouter;
     if (!ok) {
         m_State = GatewayState::Missing;
         if (m_Misses == 0)

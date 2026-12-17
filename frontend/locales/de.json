@@ -888,6 +888,7 @@
         "upnpAvailableNote": "Erlaubt die UPnP-Portweiterleitung auf deinem Router (in diesem Netzwerk verfügbar). Du kannst Ports auch manuell weiterleiten.",
         "upnpUnavailableNote": "Erlaubt die UPnP-Portweiterleitung auf deinem Router (in diesem Netzwerk nicht verfügbar). Du kannst Ports auch manuell weiterleiten.",
         "behindAnotherNat": "Dein Anbieter oder ein anderer Router sitzt vor deinem Router (CGNAT oder doppeltes NAT): Per UPnP geöffnete Ports sind aus dem Internet nicht erreichbar.",
+        "upnpNoRouter": "Dein Router hat nicht per UPnP geantwortet, daher konnte MoonlightWeb dort keine Ports öffnen. Streams in deinem Heimnetz sind davon nicht betroffen. Von außen können sie trotzdem über deinen Router verbinden, so wie er ist; falls das scheitert, aktiviere UPnP in den Einstellungen deines Routers oder leite Port {{port}} (UDP und TCP) an diesen PC weiter.",
         "upnpDisabledNote": "UPnP ist in den Einstellungen dieses Servers ausgeschaltet: Dein Router wird nie gebeten, einen Port zu öffnen.",
         "publicIp": "Öffentliche IP:",
         "upnpLabel": "UPnP:",
