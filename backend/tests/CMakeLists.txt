@@ -168,6 +168,7 @@ add_executable(run_tests
     test_shared_ports_reach.cpp
     test_tcp443_guard.cpp
     test_tcp443_probe.cpp
+    test_stun_client.cpp
     test_tcp443_demand.cpp
     test_allowed_ports.cpp
     test_mux_refuse.cpp
@@ -234,6 +235,8 @@ add_executable(run_tests
     ${_src}/src/network/AllowedPorts.cpp
     # ...and what it learns by dialling, on the loopback.
     ${_src}/src/network/Tcp443Probe.cpp
+    # What a public IP detection that failed says about itself.
+    ${_src}/src/network/StunClient.cpp
     # A worker above the server takes the shared sockets out of it.
     ${_src}/src/streaming/IceMuxHandles.cpp
     # The account an installation was made by, as its installer recorded it.

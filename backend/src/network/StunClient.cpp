@@ -85,19 +85,32 @@ QList<StunClient::StunServer> StunClient::defaultServers()
 
 bool StunClient::detectPublicIp(const QList<StunServer>& servers, int timeoutMs, QString& publicIp)
 {
+    // One server that does not answer is the reason the list is a chain: each
+    // failure is an INFO line, and the whole is a WARNING only when no server
+    // answered while names did resolve. When none resolves, this machine has
+    // no network (or no DNS) yet — usually a server started before the network
+    // at boot: that is said once, as such, and the caller tries again later.
+    m_NoNameResolved = !servers.isEmpty();
     for (const auto& server : servers) {
         qInfo() << "[StunClient] Trying STUN server:" << server.host << ":" << server.port;
 
-        if (queryServer(server, timeoutMs, publicIp)) {
+        bool unresolved = false;
+        if (queryServer(server, timeoutMs, publicIp, &unresolved)) {
+            m_NoNameResolved = false;
             qInfo() << "[StunClient] Detected public IP:" << publicIp << "from" << server.host
                     << ":" << server.port;
             return true;
         }
+        if (!unresolved) m_NoNameResolved = false;
 
-        qWarning() << "[StunClient] STUN server failed:" << server.host << ":" << server.port;
+        qInfo() << "[StunClient] STUN server failed:" << server.host << ":" << server.port;
     }
 
-    qWarning() << "[StunClient] All STUN servers failed";
+    if (m_NoNameResolved) {
+        qInfo() << "[StunClient] No STUN server's name resolves: no network or no DNS yet";
+    } else {
+        qWarning() << "[StunClient] All STUN servers failed";
+    }
     emit error(QStringLiteral("All STUN servers failed to respond"));
     return false;
 }
@@ -106,7 +119,8 @@ bool StunClient::detectPublicIp(const QList<StunServer>& servers, int timeoutMs,
 // Query a single STUN server
 // ---------------------------------------------------------------------------
 
-bool StunClient::queryServer(const StunServer& server, int timeoutMs, QString& publicIp)
+bool StunClient::queryServer(const StunServer& server, int timeoutMs, QString& publicIp,
+                             bool* unresolved)
 {
     QUdpSocket socket;
 
@@ -122,8 +136,9 @@ bool StunClient::queryServer(const StunServer& server, int timeoutMs, QString& p
         // Hostname — do a blocking DNS lookup
         QHostInfo info = QHostInfo::fromName(server.host);
         if (info.error() != QHostInfo::NoError || info.addresses().isEmpty()) {
-            qWarning() << "[StunClient] DNS resolution failed for" << server.host << ":"
-                       << info.errorString();
+            qInfo() << "[StunClient] DNS resolution failed for" << server.host << ":"
+                    << info.errorString();
+            if (unresolved) *unresolved = true;
             return false;
         }
         // Prefer IPv4 so the STUN server returns an IPv4 XOR-MAPPED-ADDRESS
@@ -144,7 +159,7 @@ bool StunClient::queryServer(const StunServer& server, int timeoutMs, QString& p
                 addr = v6Fallback;
                 qInfo() << "[StunClient] No IPv4 for" << server.host << ", falling back to IPv6";
             } else {
-                qWarning() << "[StunClient] No usable address for" << server.host;
+                qInfo() << "[StunClient] No usable address for" << server.host;
                 return false;
             }
         }
@@ -153,15 +168,15 @@ bool StunClient::queryServer(const StunServer& server, int timeoutMs, QString& p
     // Connect and send
     socket.connectToHost(addr, server.port);
     if (!socket.waitForConnected(timeoutMs)) {
-        qWarning() << "[StunClient] Connection timeout after" << timeoutMs << "ms to" << server.host
-                   << ":" << server.port;
+        qInfo() << "[StunClient] Connection timeout after" << timeoutMs << "ms to" << server.host
+                << ":" << server.port;
         return false;
     }
 
     qint64 sent = socket.write(request);
     if (sent != request.size()) {
-        qWarning() << "[StunClient] Failed to send STUN request to" << server.host << ":"
-                   << server.port << "— wrote" << sent << "of" << request.size() << "bytes";
+        qInfo() << "[StunClient] Failed to send STUN request to" << server.host << ":"
+                << server.port << "— wrote" << sent << "of" << request.size() << "bytes";
         return false;
     }
 
@@ -172,8 +187,8 @@ bool StunClient::queryServer(const StunServer& server, int timeoutMs, QString& p
 
     // Wait for response
     if (!socket.waitForReadyRead(timeoutMs)) {
-        qWarning() << "[StunClient] Read timeout waiting for STUN response from" << server.host
-                   << ":" << server.port << "(timeout:" << timeoutMs << "ms)";
+        qInfo() << "[StunClient] Read timeout waiting for STUN response from" << server.host << ":"
+                << server.port << "(timeout:" << timeoutMs << "ms)";
         socket.disconnectFromHost();
         return false;
     }
@@ -182,7 +197,7 @@ bool StunClient::queryServer(const StunServer& server, int timeoutMs, QString& p
     socket.disconnectFromHost();
 
     if (response.isEmpty()) {
-        qWarning() << "[StunClient] Empty response from" << server.host << ":" << server.port;
+        qInfo() << "[StunClient] Empty response from" << server.host << ":" << server.port;
         return false;
     }
 

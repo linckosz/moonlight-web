@@ -67,13 +67,20 @@ public:
      */
     bool detectPublicIp(const QList<StunServer>& servers, int timeoutMs, QString& publicIp);
 
+    /// After a failed detectPublicIp(): true when no server's name resolved
+    /// at all — no network or no DNS yet, rather than servers that did not
+    /// answer. False after a success, or when any name resolved.
+    bool noNameResolved() const { return m_NoNameResolved; }
+
 signals:
     void error(const QString& message);
 
 private:
     /// Send a STUN binding request to a single server and parse the response.
     /// Returns true if a valid XOR-MAPPED-ADDRESS was received.
-    bool queryServer(const StunServer& server, int timeoutMs, QString& publicIp);
+    /// `unresolved` is set when the server's name did not resolve.
+    bool queryServer(const StunServer& server, int timeoutMs, QString& publicIp,
+                     bool* unresolved = nullptr);
 
     /// Build a STUN binding request (20-byte header, no attributes).
     QByteArray buildBindingRequest();
@@ -81,4 +88,6 @@ private:
     /// Parse a STUN response and extract XOR-MAPPED-ADDRESS (type 0x0020).
     /// Returns the parsed IPv4 address as a string, or empty on failure.
     QString parseXorMappedAddress(const QByteArray& response, const QByteArray& transactionId);
+
+    bool m_NoNameResolved = false;
 };

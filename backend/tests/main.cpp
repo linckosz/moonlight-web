@@ -121,6 +121,7 @@ void run_ice_mux_ports_tests();
 void run_shared_ports_reach_tests();
 void run_tcp443_guard_tests();
 void run_tcp443_probe_tests();
+void run_stun_client_tests();
 void run_tcp443_demand_tests();
 void run_allowed_ports_tests();
 void run_mux_refuse_tests();
@@ -339,6 +340,7 @@ int main(int argc, char** argv)
     run_shared_ports_reach_tests();
     run_tcp443_guard_tests();
     run_tcp443_probe_tests();
+    run_stun_client_tests();
     run_tcp443_demand_tests();
     run_allowed_ports_tests();
     run_mux_refuse_tests();

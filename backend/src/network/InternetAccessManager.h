@@ -146,6 +146,9 @@ signals:
 private slots:
     /// Called every 5 minutes for periodic checks.
     void onPeriodicCheck();
+    /// Arms the next early detection after one that found no network (see
+    /// m_NoNetworkRetryMs).
+    void scheduleNoNetworkRetry();
 
 private:
     /// Generate a unique 8-char hex ID.
@@ -206,6 +209,12 @@ private:
                             ///< host-only virtual switches, only reachable from their own VMs.
     QString m_UniqueId;
     QString m_LastError; ///< A failure that leaves Internet Access not operational. Only.
+    /// The wait before the next detection when no STUN server's name resolved
+    /// (no network yet): 0 when none is due; doubles up to kNoNetworkRetryMaxMs,
+    /// after which the periodic check takes over.
+    int m_NoNetworkRetryMs = 0;
+    /// An early detection is waiting (one at a time).
+    bool m_NoNetworkRetryArmed = false;
     bool m_BehindAnotherNat = false; ///< The router's own address is not the public one:
                                      ///< CGNAT or another router in front (checkDoubleNat).
     QString m_Phase; ///< Current activation step (drives the UI loader). See statusJson "phase".
