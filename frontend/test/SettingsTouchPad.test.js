@@ -93,6 +93,7 @@ describe('SettingsView on-screen controller section', () => {
         expect(field('mode').value).toBe('auto');
         expect(field('vibrate').checked).toBe(true);
         expect(field('outside').value).toBe('mouse');
+        expect(field('left-stick').value).toBe('stick');
         // Size, opacity and layout are the editor's now, behind one button.
         for (const gone of ['scale', 'opacity', 'layout']) expect(field(gone)).toBeNull();
         expect(field('edit').textContent).toContain('text:settings.touchPadCustomizeButton');
@@ -136,6 +137,7 @@ describe('SettingsView on-screen controller section', () => {
         field('mode').value = 'always';
         field('vibrate').checked = false;
         field('outside').value = 'ignore';
+        field('left-stick').value = 'wasd';
         expect(view._readTouchPadSection()).toEqual({
             mode: 'always',
             scale: 1.2,
@@ -144,6 +146,7 @@ describe('SettingsView on-screen controller section', () => {
             outside: 'ignore',
             layout: { preset: 'default', landscape: {}, portrait: {} },
             style: 'xbox',
+            leftStick: 'wasd',
         });
     });
 
@@ -157,10 +160,10 @@ describe('SettingsView on-screen controller section', () => {
     it('saves on every change', () => {
         setTouch(true);
         paint();
-        for (const name of ['mode', 'vibrate', 'outside']) {
+        for (const name of ['mode', 'vibrate', 'outside', 'left-stick']) {
             field(name).dispatchEvent(new Event('change'));
         }
-        expect(view._autoSave).toHaveBeenCalledTimes(3);
+        expect(view._autoSave).toHaveBeenCalledTimes(4);
     });
 
     it('takes the gesture off the help as soon as the mode says never', () => {

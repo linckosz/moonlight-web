@@ -818,3 +818,69 @@ describe('the on-screen controller in the stream', () => {
         expect(view._touchesBesidePad(e)).toBe(e);
     });
 });
+
+describe('the on-screen controller in WASD mode, towards the host', () => {
+    /** The mixin's two senders on a view whose key and mouse paths are recorded. */
+    function makeView() {
+        const view = Object.create(StreamViewTouchPad.prototype);
+        const held = new Map();
+        Object.assign(view, {
+            webrtc: { send: vi.fn() },
+            _heldPhysKeys: held,
+            _heldMouseButtons: new Set(),
+            _sendKeyEvent: vi.fn((msg) => {
+                if (msg.type === 'keydown') held.set(msg.code, msg);
+                else held.delete(msg.code);
+            }),
+            _sendMouseButton: vi.fn((button, down) => {
+                if (down) view._heldMouseButtons.add(button);
+                else view._heldMouseButtons.delete(button);
+            }),
+            _sendRelativeMouse: vi.fn(),
+        });
+        return view;
+    }
+    const keys = (view) => view._sendKeyEvent.mock.calls.map(([m]) => `${m.type} ${m.code}`);
+
+    it('presses the keys by their place, as gaming mode does, and lets go of each once', () => {
+        const view = makeView();
+        view._touchPadKeys(new Set(['KeyW']));
+        view._touchPadKeys(new Set(['KeyW', 'KeyD']));
+        view._touchPadKeys(new Set(['KeyD']));
+        view._touchPadKeys(new Set());
+        expect(keys(view)).toEqual(['keydown KeyW', 'keydown KeyD', 'keyup KeyW', 'keyup KeyD']);
+        const press = view._sendKeyEvent.mock.calls[0][0];
+        expect(press).toMatchObject({ keyCode: 0x57, gaming: true, hold: true, char: null });
+    });
+
+    it('sends no release for a key a blur already let go of', () => {
+        const view = makeView();
+        view._touchPadKeys(new Set(['KeyA']));
+        view._heldPhysKeys.clear();
+        view._touchPadKeys(new Set());
+        view._touchPadKeys(new Set(['KeyA']));
+        expect(keys(view)).toEqual(['keydown KeyA', 'keydown KeyA']);
+    });
+
+    it('turns the camera with the right button held for as long as the finger is down', () => {
+        const view = makeView();
+        view._touchPadCamera('down');
+        view._touchPadCamera('move', 3, -2);
+        view._touchPadCamera('up');
+        view._touchPadCamera('up');
+        expect(view._sendMouseButton.mock.calls).toEqual([
+            [3, true],
+            [3, false],
+        ]);
+        expect(view._sendRelativeMouse).toHaveBeenCalledWith(6, -4);
+    });
+
+    it('sends nothing without a connection', () => {
+        const view = makeView();
+        view.webrtc = null;
+        view._touchPadKeys(new Set(['KeyS']));
+        view._touchPadCamera('down');
+        expect(view._sendKeyEvent).not.toHaveBeenCalled();
+        expect(view._sendMouseButton).not.toHaveBeenCalled();
+    });
+});

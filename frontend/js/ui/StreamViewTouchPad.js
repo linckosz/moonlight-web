@@ -28,7 +28,9 @@ import { t } from '../i18n/i18n.js';
 import { touchEnabled, watchTouchEnabled, detectTv } from '../util/BrowserDetect.js';
 import {
     TouchPadState,
+    WASD_VK,
     pictureSeat,
+    wasdLabels,
     TOUCH_PAD_DEFAULT_SCALE,
     TOUCH_PAD_DEFAULT_OPACITY,
 } from '../stream/TouchPadState.js';
@@ -45,6 +47,13 @@ const UNPLUG_HOLD_MS = 600;
  * back: a tap on the keyboard's own toolbar blurs it and refocuses at once.
  */
 const KEYBOARD_GONE_MS = 200;
+/**
+ * Mouse counts per pixel the finger moves on the camera stick (WASD mode),
+ * before the mouse sensitivity of Settings.
+ */
+const CAMERA_GAIN = 2;
+/** The host's right mouse button (1-based), held while the camera turns. */
+const CAMERA_BUTTON = 3;
 
 /** Whether a mouse or a trackpad is around, as the browser sees it. */
 function hasFinePointer() {
@@ -89,6 +98,7 @@ export class StreamViewTouchPad {
             vibrate: true,
             outside: 'mouse',
             style: 'xbox',
+            leftStick: 'stick',
         };
         return prefs[name] === undefined ? defaults[name] : prefs[name];
     }
@@ -234,12 +244,21 @@ export class StreamViewTouchPad {
                 ? (pattern) => navigator.vibrate(pattern)
                 : null;
         const poke = () => this._gamepadManager && this._gamepadManager.pokeVirtual();
-        this._touchPadState = new TouchPadState({ vibrate, onLateChange: poke });
+        const wasd = this._touchPadPref('leftStick') === 'wasd';
+        this._touchPadState = new TouchPadState({
+            vibrate,
+            onLateChange: poke,
+            wasd,
+            onKeys: (keys) => this._touchPadKeys(keys),
+            onCamera: (type, dx, dy) => this._touchPadCamera(type, dx, dy),
+        });
         this._touchPadView = new TouchPadView(area, this._touchPadState, {
             scale: this._touchPadPref('scale'),
             opacity: this._touchPadPref('opacity'),
             // The names on the buttons; the host is still told of an Xbox pad.
             style: this._touchPadPref('style'),
+            // WASD: the letters the viewer's own keyboard has at those places.
+            wasdLabels: wasd ? wasdLabels(this._layoutMap || null, navigator.language || '') : null,
             ignoreOutside: this._touchPadPref('outside') === 'ignore',
             // The viewer's own arrangement, which orientation picks from.
             layout: this._touchPadLayout(),
@@ -261,6 +280,64 @@ export class StreamViewTouchPad {
             },
         });
         this._touchPadView.mount();
+    }
+
+    /**
+     * WASD mode: the left stick now holds these keys. They go by their place,
+     * as gaming mode sends keys, and through the same path as the keyboard's,
+     * so a blur or a stall lets go of them like any key held.
+     * @this {StreamViewInstance}
+     * @param {Set<string>} keys codes from WASD_KEYS
+     */
+    _touchPadKeys(keys) {
+        if (!this.webrtc) return;
+        if (!this._touchPadKeysSent) this._touchPadKeysSent = new Set();
+        const sent = this._touchPadKeysSent;
+        const message = (type, code) => ({
+            type,
+            keyCode: WASD_VK[code],
+            code,
+            key: '',
+            char: null,
+            gaming: true,
+            hold: type === 'keydown',
+            ctrlKey: false,
+            shiftKey: false,
+            altKey: false,
+            metaKey: false,
+        });
+        for (const code of Array.from(sent)) {
+            if (keys.has(code)) continue;
+            sent.delete(code);
+            // Already let go of by a blur: nothing more to send.
+            if (this._heldPhysKeys && this._heldPhysKeys.has(code)) {
+                this._sendKeyEvent(message('keyup', code));
+            }
+        }
+        for (const code of keys) {
+            if (sent.has(code)) continue;
+            sent.add(code);
+            this._sendKeyEvent(message('keydown', code));
+        }
+    }
+
+    /**
+     * WASD mode: the right stick turns the camera as a mouse does in such a
+     * game, the right button held for as long as the finger is on it.
+     * @this {StreamViewInstance}
+     * @param {'down'|'move'|'up'} type
+     * @param {number} [dx] in the layer's pixels
+     * @param {number} [dy]
+     */
+    _touchPadCamera(type, dx = 0, dy = 0) {
+        if (!this.webrtc) return;
+        if (type === 'down') {
+            this._sendMouseButton(CAMERA_BUTTON, true);
+        } else if (type === 'move') {
+            this._sendRelativeMouse(dx * CAMERA_GAIN, dy * CAMERA_GAIN);
+        } else if (this._heldMouseButtons && this._heldMouseButtons.has(CAMERA_BUTTON)) {
+            this._sendMouseButton(CAMERA_BUTTON, false);
+        }
     }
 
     /**

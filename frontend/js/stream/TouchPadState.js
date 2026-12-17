@@ -119,14 +119,32 @@ export function stickFromFinger(origin, x, y, radius) {
 export class TouchPadState {
     /**
      * @param {{ vibrate?: ((pattern: number|number[]) => unknown)|null,
-     *           onLateChange?: (() => void)|null }} [options]
+     *           onLateChange?: (() => void)|null,
+     *           wasd?: boolean,
+     *           onKeys?: ((keys: Set<string>) => void)|null,
+     *           onCamera?: ((type: 'down'|'move'|'up', dx?: number, dy?: number) => void)|null }} [options]
      *   `vibrate` is navigator.vibrate where there is one and the viewer wants
      *   it; without it the pad presents no motors to the host.
      *   `onLateChange` is told of a change no touch event will report.
+     *   `wasd`: the left stick holds keys (WASD_KEYS) and `onKeys` is told of
+     *   each change of what it holds; the right stick is the camera, and
+     *   `onCamera` is told when a finger comes down on it, of each move in the
+     *   layer's pixels, and when it goes. Neither stick moves the pad's axes.
      */
-    constructor({ vibrate = null, onLateChange = null } = {}) {
+    constructor({
+        vibrate = null,
+        onLateChange = null,
+        wasd = false,
+        onKeys = null,
+        onCamera = null,
+    } = {}) {
         this._vibrate = vibrate;
         this._onLateChange = onLateChange;
+        this._wasd = wasd === true;
+        this._onKeys = onKeys;
+        this._onCamera = onCamera;
+        // In WASD mode, the keys the left stick holds.
+        this.keys = new Set();
         // The Gamepad-shaped part, what GamepadManager reads. No browser pad
         // has a negative index.
         this.index = -1;
@@ -243,6 +261,12 @@ export class TouchPadState {
      */
     stickDown(side, x, y, radius, now = performance.now()) {
         if (this._sticks.has(side)) return false;
+        if (this._wasd) {
+            // No click in WASD mode: a tap of the thumb is no L3 or R3 there.
+            this._sticks.set(side, { x, y, fingerX: x, fingerY: y, radius });
+            if (side === 'right' && this._onCamera) this._onCamera('down');
+            return true;
+        }
         const tap = this._lastTap.get(side);
         const clicked =
             !!tap && now - tap.at <= DOUBLE_TAP_MS && Math.hypot(x - tap.x, y - tap.y) <= radius;
@@ -268,10 +292,17 @@ export class TouchPadState {
         const stick = this._sticks.get(side);
         if (!stick) return;
         const { ox, oy, ax, ay } = stickFromFinger(stick, x, y, stick.radius);
+        const dx = x - stick.fingerX;
+        const dy = y - stick.fingerY;
         stick.x = ox;
         stick.y = oy;
         stick.fingerX = x;
         stick.fingerY = y;
+        if (this._wasd) {
+            if (side === 'left') this._holdKeys(wasdFromStick(ax, ay));
+            else if (this._onCamera && (dx || dy)) this._onCamera('move', dx, dy);
+            return;
+        }
         if (Math.hypot(x - stick.startX, y - stick.startY) > TAP_MOVE_PX) stick.moved = true;
         const base = this._axisBase(side);
         this.axes[base] = ax;
@@ -283,6 +314,11 @@ export class TouchPadState {
         const stick = this._sticks.get(side);
         if (!stick) return;
         this._sticks.delete(side);
+        if (this._wasd) {
+            if (side === 'left') this._holdKeys([]);
+            else if (this._onCamera) this._onCamera('up');
+            return;
+        }
         const base = this._axisBase(side);
         this.axes[base] = 0;
         this.axes[base + 1] = 0;
@@ -310,6 +346,10 @@ export class TouchPadState {
      * Forgets a pending double tap too.
      */
     releaseAll() {
+        if (this._wasd) {
+            this._holdKeys([]);
+            if (this._sticks.has('right') && this._onCamera) this._onCamera('up');
+        }
         if (this._guideTimer !== null) clearTimeout(this._guideTimer);
         if (this._pulseTimer !== null) clearTimeout(this._pulseTimer);
         this._guideTimer = null;
@@ -325,6 +365,16 @@ export class TouchPadState {
         this.axes.fill(0);
     }
 
+    /**
+     * WASD mode: the left stick now holds these keys. Told only of a change.
+     * @param {string[]} codes
+     */
+    _holdKeys(codes) {
+        if (codes.length === this.keys.size && codes.every((c) => this.keys.has(c))) return;
+        this.keys = new Set(codes);
+        if (this._onKeys) this._onKeys(this.keys);
+    }
+
     /** A short tick under the finger, unless the game's rumble has the motor. */
     tapHaptic() {
         if (this._vibrate && !this._rumbling) this._vibrate(10);
@@ -336,6 +386,86 @@ export class TouchPadState {
  * each stick's resting ring. The button that hides the controller is not one of
  * them: it follows the two pills it sits between.
  */
+/**
+ * The keys the left stick holds in WASD mode, by direction. They go by their
+ * place on the keyboard: on an AZERTY host the one marked W is Z, as a game
+ * reads it.
+ */
+export const WASD_KEYS = { up: 'KeyW', left: 'KeyA', down: 'KeyS', right: 'KeyD' };
+
+/** Windows virtual-key codes of those places, on a US keyboard. */
+export const WASD_VK = { KeyW: 0x57, KeyA: 0x41, KeyS: 0x53, KeyD: 0x44 };
+
+/** How far the stick must go before WASD holds a key, as a share of its radius. */
+const WASD_THRESHOLD = 0.3;
+/**
+ * Either side of a line of the cross, this many degrees hold both keys it
+ * parts: the stick pushed between W and D walks forward and to the right.
+ */
+const WASD_DIAGONAL_DEG = 15;
+
+/**
+ * The keys a stick position holds in WASD mode: one quarter, or the two either
+ * side of a line of the cross, or none near the middle.
+ * @param {number} ax -1..1, right positive
+ * @param {number} ay -1..1, down positive
+ * @returns {string[]} codes from WASD_KEYS
+ */
+export function wasdFromStick(ax, ay) {
+    if (Math.hypot(ax, ay) < WASD_THRESHOLD) return [];
+    // 0° to the right, 90° down, as the screen goes.
+    const deg = ((Math.atan2(ay, ax) * 180) / Math.PI + 360) % 360;
+    const offAxis = Math.abs(((deg - 45 + 360) % 90) - 45);
+    const near = (centre) => {
+        const d = Math.abs(((deg - centre + 540) % 360) - 180);
+        return d < 90;
+    };
+    const keys = [];
+    if (offAxis > 45 - WASD_DIAGONAL_DEG) {
+        // Within reach of a line: the two quarters it parts.
+        if (near(270)) keys.push(WASD_KEYS.up);
+        if (near(180)) keys.push(WASD_KEYS.left);
+        if (near(90)) keys.push(WASD_KEYS.down);
+        if (near(0)) keys.push(WASD_KEYS.right);
+        return keys;
+    }
+    const quarter = Math.round(deg / 90) % 4;
+    return [[WASD_KEYS.right, WASD_KEYS.down, WASD_KEYS.left, WASD_KEYS.up][quarter]];
+}
+
+/** Languages whose usual keyboard is AZERTY. */
+const AZERTY_LANGUAGES = ['fr', 'fr-fr', 'fr-be', 'fr-lu', 'fr-mc'];
+
+/**
+ * The letters the WASD quarters wear: what the viewer's own keyboard has at
+ * those places. The browser says it where it can (navigator.keyboard's layout
+ * map); elsewhere, a French device is taken for AZERTY (ZQSD) and any other
+ * for WASD.
+ * @param {{ get: (code: string) => string|undefined }|null} layoutMap
+ * @param {string} [language] navigator.language
+ * @returns {Record<string, string>} code → letter
+ */
+export function wasdLabels(layoutMap, language = '') {
+    const azerty = AZERTY_LANGUAGES.includes(String(language).toLowerCase());
+    const fallback = azerty
+        ? { KeyW: 'Z', KeyA: 'Q', KeyS: 'S', KeyD: 'D' }
+        : { KeyW: 'W', KeyA: 'A', KeyS: 'S', KeyD: 'D' };
+    /** @type {Record<string, string>} */
+    const labels = {};
+    for (const code of Object.values(WASD_KEYS)) {
+        const own = layoutMap && typeof layoutMap.get === 'function' ? layoutMap.get(code) : '';
+        labels[code] =
+            typeof own === 'string' && own.length === 1 ? own.toUpperCase() : fallback[code];
+    }
+    return labels;
+}
+
+/**
+ * What the left stick is: the pad's own stick, or WASD — then the keys at those
+ * places, and the right stick the camera, as a keyboard and mouse game wants.
+ */
+export const TOUCH_PAD_LEFT_STICKS = ['stick', 'wasd'];
+
 export const TOUCH_PAD_CONTROLS = [
     'lt',
     'lb',
@@ -436,6 +566,7 @@ export function touchPadSettings(data = {}) {
         outside: data.touch_pad_outside === 'ignore' ? 'ignore' : 'mouse',
         layout: touchPadLayouts(data.touch_pad_layout),
         style: TOUCH_PAD_STYLES.includes(data.touch_pad_style) ? data.touch_pad_style : 'xbox',
+        leftStick: data.touch_pad_left_stick === 'wasd' ? 'wasd' : 'stick',
     };
 }
 

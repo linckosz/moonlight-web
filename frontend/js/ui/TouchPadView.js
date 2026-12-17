@@ -31,6 +31,7 @@
  */
 import {
     PAD,
+    WASD_KEYS,
     buttonsAt,
     layoutOrientation,
     layoutTouchPad,
@@ -95,6 +96,17 @@ export function touchPadLabel(style, id) {
     return own[id] || LABELS.xbox[id] || '';
 }
 
+/**
+ * The WASD stick's quarters: the key each holds, and its place on the ring.
+ * @type {Array<[string, string]>}
+ */
+const WASD_QUARTERS = [
+    [WASD_KEYS.up, 'up'],
+    [WASD_KEYS.left, 'left'],
+    [WASD_KEYS.down, 'down'],
+    [WASD_KEYS.right, 'right'],
+];
+
 /** The cross's keys: the button each draws, its place and its arrow. */
 const DPAD_ARMS = [
     [PAD.UP, 'up', '▲'],
@@ -116,7 +128,7 @@ export class TouchPadView {
      * @param {import('../stream/TouchPadState.js').TouchPadState} state
      * @param {{ scale?: number, opacity?: number, ignoreOutside?: boolean,
      *           layout?: {preset: string, landscape: object, portrait: object}|null,
-     *           style?: string,
+     *           style?: string, wasdLabels?: Record<string, string>|null,
      *           onChanged?: () => void, onTouch?: () => void,
      *           onFourFingerTap?: () => void, onLaidOut?: () => void }} [options]
      *   `onChanged` is told when a touch event changed what is held, once that
@@ -128,6 +140,9 @@ export class TouchPadView {
      *   `layout`: this viewer's own arrangement (setLayout); the orientation the
      *   layer has when it is laid out picks which of the two saves applies.
      *   `style`: the pad whose names the buttons wear (TOUCH_PAD_STYLES).
+     *   `wasdLabels`: the left stick is drawn as WASD's four quarters, each
+     *   wearing its letter (code → letter, wasdLabels()); the right one is the
+     *   camera. Null for the pad's own sticks.
      */
     constructor(parent, state, options = {}) {
         this._parent = parent;
@@ -135,6 +150,9 @@ export class TouchPadView {
         this._scale = options.scale || 1;
         this._opacity = options.opacity === undefined ? 1 : options.opacity;
         this._style = options.style || 'xbox';
+        this._wasdLabels = options.wasdLabels || null;
+        // Key code → the quarter that draws it, in WASD mode.
+        this._wasdEls = new Map();
         this._ignoreOutside = options.ignoreOutside === true;
         this._layout = options.layout || null;
         this._onChanged = options.onChanged || null;
@@ -354,6 +372,7 @@ export class TouchPadView {
             if (child !== this._insetsProbe) child.remove();
         }
         this._buttonEls.clear();
+        this._wasdEls.clear();
         this._rings = {};
         this._el.style.fontSize = Math.round(layout.d * 0.3) + 'px';
         for (const c of layout.controls) {
@@ -402,12 +421,29 @@ export class TouchPadView {
         const inner = document.createElement('div');
         inner.className = 'touch-pad-ring-inner';
         ring.appendChild(inner);
+        if (this._wasdLabels && c.side === 'left') this._drawWasd(ring);
+        if (this._wasdLabels && c.side === 'right') ring.classList.add('is-camera');
         const knob = document.createElement('div');
         knob.className = 'touch-pad-knob';
         ring.appendChild(knob);
         this._el.appendChild(ring);
         this._rings[c.side] = { ring, knob, control: c, radius: layout.radius };
         this._drawRing(c.side);
+    }
+
+    /** The ring as a cross in a circle, a letter in each quarter. */
+    _drawWasd(ring) {
+        ring.classList.add('is-wasd');
+        for (const [code, place] of WASD_QUARTERS) {
+            const quarter = document.createElement('div');
+            quarter.className = 'touch-pad-wasd-quarter quarter-' + place;
+            const letter = document.createElement('span');
+            letter.className = 'touch-pad-wasd-letter';
+            letter.textContent = this._wasdLabels[code] || '';
+            quarter.appendChild(letter);
+            ring.appendChild(quarter);
+            this._wasdEls.set(code, quarter);
+        }
     }
 
     _drawRing(side) {
@@ -432,6 +468,9 @@ export class TouchPadView {
         }
         for (const [button, el] of this._buttonEls) {
             el.classList.toggle('is-down', held.has(button));
+        }
+        for (const [code, el] of this._wasdEls) {
+            el.classList.toggle('is-down', this._state.keys.has(code));
         }
         for (const side of Object.keys(this._rings)) this._drawRing(side);
     }

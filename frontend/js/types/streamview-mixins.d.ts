@@ -56,6 +56,8 @@ declare module '../ui/StreamView.js' {
         _touchPadStartQueued: boolean;
         _touchPadCarry: { plugged: boolean; shown: boolean; yields: boolean } | null;
         _touchPadKbdTimer: ReturnType<typeof setTimeout> | null;
+        /** WASD mode: the keys the left stick has pressed on the host. */
+        _touchPadKeysSent: Set<string> | null;
         _stopTouchWatch: (() => void) | null;
         /** Suppress the one-shot gesture-hint slide on the next activation. */
         _suppressShortcutsSlide: boolean;

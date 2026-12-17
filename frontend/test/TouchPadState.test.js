@@ -2,10 +2,11 @@
  * MoonlightWeb — TNR suite. Copyright (C) 2026 Bruno Martin.
  * GPLv3 — see repository LICENSE.
  */
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
     PAD,
     TOUCH_PAD_ID,
+    TOUCH_PAD_LEFT_STICKS,
     TOUCH_PAD_PRESETS,
     TouchPadState,
     buttonsAt,
@@ -18,6 +19,9 @@ import {
     rumblePattern,
     stickAt,
     stickFromFinger,
+    WASD_KEYS,
+    wasdFromStick,
+    wasdLabels,
 } from '../js/stream/TouchPadState.js';
 import { GamepadManager } from '../js/stream/GamepadManager.js';
 
@@ -360,6 +364,7 @@ describe('touchPadSettings', () => {
             outside: 'mouse',
             layout: defaultLayout,
             style: 'xbox',
+            leftStick: 'stick',
         });
     });
 
@@ -378,6 +383,7 @@ describe('touchPadSettings', () => {
                 touch_pad_vibrate: false,
                 touch_pad_outside: 'ignore',
                 touch_pad_style: 'switch',
+                touch_pad_left_stick: 'wasd',
             }),
         ).toEqual({
             mode: 'never',
@@ -387,6 +393,7 @@ describe('touchPadSettings', () => {
             outside: 'ignore',
             layout: defaultLayout,
             style: 'switch',
+            leftStick: 'wasd',
         });
     });
 
@@ -1034,5 +1041,123 @@ describe('pictureSeat', () => {
                 pictureHeight: 1080,
             }),
         ).toBeNull();
+    });
+});
+
+describe('the WASD stick', () => {
+    const { W, A, S, D } = { W: 'KeyW', A: 'KeyA', S: 'KeyS', D: 'KeyD' };
+    const at = (deg, mag = 1) => {
+        const r = (deg * Math.PI) / 180;
+        return wasdFromStick(Math.cos(r) * mag, Math.sin(r) * mag);
+    };
+
+    it('holds one key per quarter, the screen going down', () => {
+        expect(at(270)).toEqual([W]);
+        expect(at(180)).toEqual([A]);
+        expect(at(90)).toEqual([S]);
+        expect(at(0)).toEqual([D]);
+        expect(at(20)).toEqual([D]);
+        expect(at(340)).toEqual([D]);
+    });
+
+    it('holds both keys near a line of the cross', () => {
+        expect(at(315).sort()).toEqual([D, W].sort());
+        expect(at(225).sort()).toEqual([A, W].sort());
+        expect(at(135).sort()).toEqual([A, S].sort());
+        expect(at(45).sort()).toEqual([D, S].sort());
+        expect(at(305).sort()).toEqual([D, W].sort());
+        expect(at(295)).toEqual([W]);
+    });
+
+    it('holds nothing near the middle', () => {
+        expect(at(270, 0.2)).toEqual([]);
+        expect(wasdFromStick(0, 0)).toEqual([]);
+    });
+
+    it("wears the viewer's own letters, AZERTY's when the browser cannot say", () => {
+        expect(wasdLabels(null, 'en-US')).toEqual({ KeyW: 'W', KeyA: 'A', KeyS: 'S', KeyD: 'D' });
+        expect(wasdLabels(null, 'fr-FR')).toEqual({ KeyW: 'Z', KeyA: 'Q', KeyS: 'S', KeyD: 'D' });
+        expect(wasdLabels(null, 'fr-CA').KeyW).toBe('W');
+        const map = new Map([
+            ['KeyW', 'z'],
+            ['KeyA', 'q'],
+            ['KeyS', 's'],
+            ['KeyD', 'd'],
+        ]);
+        expect(wasdLabels(map, 'en-US')).toEqual({ KeyW: 'Z', KeyA: 'Q', KeyS: 'S', KeyD: 'D' });
+    });
+
+    it('is saved per device, the stick unless WASD was chosen', () => {
+        expect(touchPadSettings().leftStick).toBe('stick');
+        expect(touchPadSettings({ touch_pad_left_stick: 'wasd' }).leftStick).toBe('wasd');
+        expect(touchPadSettings({ touch_pad_left_stick: 'arrows' }).leftStick).toBe('stick');
+        expect(TOUCH_PAD_LEFT_STICKS).toEqual(['stick', 'wasd']);
+    });
+
+    describe('in the state', () => {
+        let onKeys;
+        let onCamera;
+        let state;
+        beforeEach(() => {
+            onKeys = vi.fn();
+            onCamera = vi.fn();
+            state = new TouchPadState({ wasd: true, onKeys, onCamera });
+        });
+
+        it('holds keys from the left stick, told once per change, the axes left alone', () => {
+            state.stickDown('left', 100, 100, 50);
+            state.stickMove('left', 100, 60);
+            expect([...state.keys]).toEqual([WASD_KEYS.up]);
+            state.stickMove('left', 100, 55);
+            expect(onKeys).toHaveBeenCalledTimes(1);
+            state.stickMove('left', 140, 60);
+            expect([...state.keys].sort()).toEqual([WASD_KEYS.right, WASD_KEYS.up].sort());
+            expect(state.axes).toEqual([0, 0, 0, 0]);
+            state.stickUp('left');
+            expect(state.keys.size).toBe(0);
+            expect(onKeys).toHaveBeenCalledTimes(3);
+        });
+
+        it('turns the camera with the right stick, by how far the finger moved', () => {
+            state.stickDown('right', 300, 100, 50);
+            expect(onCamera).toHaveBeenLastCalledWith('down');
+            state.stickMove('right', 310, 95);
+            expect(onCamera).toHaveBeenLastCalledWith('move', 10, -5);
+            state.stickMove('right', 310, 95);
+            expect(onCamera).toHaveBeenCalledTimes(2);
+            expect(state.axes).toEqual([0, 0, 0, 0]);
+            state.stickUp('right');
+            expect(onCamera).toHaveBeenLastCalledWith('up');
+        });
+
+        it('has no stick click: a double tap is no L3', () => {
+            state.stickDown('left', 100, 100, 50, 0);
+            state.stickUp('left', 50);
+            state.stickDown('left', 100, 100, 50, 100);
+            expect(state.buttons[PAD.L3].pressed).toBe(false);
+        });
+
+        it('lets go of the keys and the camera when everything is let go', () => {
+            state.stickDown('left', 100, 100, 50);
+            state.stickMove('left', 60, 100);
+            state.stickDown('right', 300, 100, 50);
+            state.releaseAll();
+            expect(state.keys.size).toBe(0);
+            expect(onKeys).toHaveBeenLastCalledWith(new Set());
+            expect(onCamera).toHaveBeenLastCalledWith('up');
+        });
+
+        it("stays the pad's own sticks without WASD", () => {
+            const pad = new TouchPadState({ onKeys, onCamera });
+            pad.stickDown('left', 100, 100, 50);
+            pad.stickMove('left', 100, 50);
+            pad.stickDown('right', 300, 100, 50);
+            pad.stickMove('right', 350, 100);
+            expect(pad.axes[1]).toBeCloseTo(-1);
+            expect(pad.axes[2]).toBeCloseTo(1);
+            pad.releaseAll();
+            expect(onKeys).not.toHaveBeenCalled();
+            expect(onCamera).not.toHaveBeenCalled();
+        });
     });
 });

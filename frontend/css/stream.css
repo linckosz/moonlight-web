@@ -1581,6 +1581,71 @@ body.streaming-active::after {
 .touch-pad-ring.is-held .touch-pad-knob {
     transition: none;
 }
+/* WASD: the left stick as a cross in a circle, a discreet letter in each
+   quarter, the quarters held lit. The knob shrinks to a dot under the thumb. */
+.touch-pad-ring.is-wasd .touch-pad-ring-inner {
+    display: none;
+}
+.touch-pad-ring.is-wasd::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background:
+        linear-gradient(45deg, transparent calc(50% - 0.75px), rgba(255, 255, 255, 0.45) calc(50% - 0.75px), rgba(255, 255, 255, 0.45) calc(50% + 0.75px), transparent calc(50% + 0.75px)),
+        linear-gradient(-45deg, transparent calc(50% - 0.75px), rgba(255, 255, 255, 0.45) calc(50% - 0.75px), rgba(255, 255, 255, 0.45) calc(50% + 0.75px), transparent calc(50% + 0.75px));
+}
+.touch-pad-wasd-quarter {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+}
+.touch-pad-wasd-quarter.quarter-up {
+    clip-path: polygon(0 0, 100% 0, 50% 50%);
+}
+.touch-pad-wasd-quarter.quarter-right {
+    clip-path: polygon(100% 0, 100% 100%, 50% 50%);
+}
+.touch-pad-wasd-quarter.quarter-down {
+    clip-path: polygon(0 100%, 100% 100%, 50% 50%);
+}
+.touch-pad-wasd-quarter.quarter-left {
+    clip-path: polygon(0 0, 0 100%, 50% 50%);
+}
+.touch-pad-wasd-quarter.is-down {
+    background: rgba(255, 255, 255, 0.35);
+}
+.touch-pad-wasd-letter {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.55);
+    pointer-events: none;
+}
+.touch-pad-wasd-quarter.is-down .touch-pad-wasd-letter {
+    color: rgba(255, 255, 255, 0.95);
+}
+.quarter-up .touch-pad-wasd-letter {
+    left: 50%;
+    top: 22%;
+}
+.quarter-right .touch-pad-wasd-letter {
+    left: 78%;
+    top: 50%;
+}
+.quarter-down .touch-pad-wasd-letter {
+    left: 50%;
+    top: 78%;
+}
+.quarter-left .touch-pad-wasd-letter {
+    left: 22%;
+    top: 50%;
+}
+.touch-pad-ring.is-wasd .touch-pad-knob {
+    width: 22%;
+    height: 22%;
+    background: rgba(255, 255, 255, 0.5);
+}
 /* In fullscreen there is no header, so no button: this takes its place. Beside
    the controller it is one of its round buttons (is-with-pad, placed by the layout). */
 .touch-pad-handle {

@@ -1278,6 +1278,8 @@ export class SettingsView {
             touch_pad_layout: this._touchPad.layout,
             // The pad the buttons are named after (labels only).
             touch_pad_style: this._touchPad.style,
+            // The left stick as the pad's, or as WASD with the right one the camera.
+            touch_pad_left_stick: this._touchPad.leftStick,
             mic_enabled: this._micEnabled,
             mic_chosen: this._micChosen,
             mic_quality: this._micQuality,
@@ -3311,6 +3313,14 @@ export class SettingsView {
                             ${option('ignore', pad.outside, 'settings.touchPadOutsideIgnore')}
                         </select>
                     </div>
+                    <div class="settings-field">
+                        <label class="settings-label" for="settings-touch-pad-left-stick">${t('settings.touchPadLeftStick')}</label>
+                        <select id="settings-touch-pad-left-stick" class="settings-select">
+                            ${option('stick', pad.leftStick, 'settings.touchPadLeftStickPad')}
+                            ${option('wasd', pad.leftStick, 'settings.touchPadLeftStickWasd')}
+                        </select>
+                        <span class="setting-desc">${t('settings.touchPadLeftStickDesc')}</span>
+                    </div>
                 </div>`;
     }
 
@@ -3327,6 +3337,7 @@ export class SettingsView {
             touch_pad_outside: field('outside').value,
             touch_pad_layout: this._touchPad.layout,
             touch_pad_style: this._touchPad.style,
+            touch_pad_left_stick: field('left-stick').value,
         });
     }
 
@@ -3367,7 +3378,7 @@ export class SettingsView {
             this._refreshShortcutsSection();
         });
         field('edit').addEventListener('click', () => this._openTouchPadLayoutEditor());
-        for (const name of ['vibrate', 'outside']) {
+        for (const name of ['vibrate', 'outside', 'left-stick']) {
             field(name).addEventListener('change', () => this._autoSave());
         }
     }

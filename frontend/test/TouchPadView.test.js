@@ -508,3 +508,65 @@ describe('TouchPadView', () => {
         expect(() => view.setVisible(true)).not.toThrow();
     });
 });
+
+describe('TouchPadView in WASD mode', () => {
+    let parent;
+    let state;
+    let el;
+    const labels = { KeyW: 'Z', KeyA: 'Q', KeyS: 'S', KeyD: 'D' };
+
+    function touch(type, id, x, y, all) {
+        return fire(el, type, [[id, x, y]], all);
+    }
+
+    beforeEach(() => {
+        parent = document.createElement('div');
+        document.body.appendChild(parent);
+        state = new TouchPadState({ wasd: true });
+        const view = new TouchPadView(parent, state, { wasdLabels: labels });
+        view.mount();
+        el = parent.querySelector('.touch-pad');
+        el.getBoundingClientRect = () => ({ left: 0, top: 0, width: W, height: H });
+        view.setVisible(true);
+    });
+    afterEach(() => parent.remove());
+
+    it('draws the left stick as four quarters wearing the letters, the right one as the camera', () => {
+        const ring = el.querySelector('.touch-pad-ring.is-wasd');
+        expect(ring).not.toBeNull();
+        const letters = Array.from(ring.querySelectorAll('.touch-pad-wasd-letter')).map(
+            (l) => l.textContent,
+        );
+        expect(letters).toEqual(['Z', 'Q', 'S', 'D']);
+        expect(el.querySelectorAll('.touch-pad-ring.is-wasd').length).toBe(1);
+        expect(el.querySelector('.touch-pad-ring.is-camera')).not.toBeNull();
+    });
+
+    it('lights the quarters held, and none once the thumb is up', () => {
+        const left = control('stick-left');
+        const [x, y] = [left.restX, left.restY];
+        touch('touchstart', 1, x, y, [[1, x, y]]);
+        touch('touchmove', 1, x, y - layout.radius, [[1, x, y - layout.radius]]);
+        const lit = () =>
+            Array.from(el.querySelectorAll('.touch-pad-wasd-quarter.is-down')).map(
+                (q) => q.textContent,
+            );
+        expect(lit()).toEqual(['Z']);
+        expect(state.axes).toEqual([0, 0, 0, 0]);
+        touch('touchend', 1, x, y - layout.radius, []);
+        expect(lit()).toEqual([]);
+        expect(state.keys.size).toBe(0);
+    });
+
+    it('draws the sticks as ever without it', () => {
+        const other = document.createElement('div');
+        document.body.appendChild(other);
+        const view = new TouchPadView(other, new TouchPadState());
+        view.mount();
+        const layer = other.querySelector('.touch-pad');
+        layer.getBoundingClientRect = () => ({ left: 0, top: 0, width: W, height: H });
+        view.setVisible(true);
+        expect(layer.querySelector('.is-wasd, .is-camera, .touch-pad-wasd-quarter')).toBeNull();
+        other.remove();
+    });
+});
