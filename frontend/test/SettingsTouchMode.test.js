@@ -59,25 +59,11 @@ describe('Settings → Touch input', () => {
     });
 
     it('lists native touch’s line in the help, over the touch-screen gestures', () => {
-        view._debugBuild = true;
         view._touchMode = 'native';
         expect(view._helpOpts()).toMatchObject({ touchScreen: true, nativeTouch: true });
         view._touchMode = 'screen';
         expect(view._helpOpts()).toMatchObject({ touchScreen: true, nativeTouch: false });
         view._touchMode = 'trackpad';
         expect(view._helpOpts()).toMatchObject({ touchScreen: false, nativeTouch: false });
-    });
-
-    it('outside debug mode, gives a saved native touch Touch Screen Mode’s help', () => {
-        view._debugBuild = false;
-        view._touchMode = 'native';
-        expect(view._helpOpts()).toMatchObject({ touchScreen: true, nativeTouch: false });
-    });
-
-    it('keeps a saved native touch in the save outside debug mode', async () => {
-        view._debugBuild = false;
-        view._touchMode = 'native';
-        await view._saveToStorage();
-        expect(saved()).toMatchObject({ touch_mode: 'native', touch_screen: true });
     });
 });

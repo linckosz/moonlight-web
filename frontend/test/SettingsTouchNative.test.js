@@ -2,9 +2,8 @@
  * MoonlightWeb — TNR suite. Copyright (C) 2026 Bruno Martin.
  * GPLv3 — see repository LICENSE.
  *
- * Settings → Touch input offers Native touch in debug mode only (issue #70).
- * Outside it, the list has two choices, a saved Native touch shows as Touch
- * Screen Mode and stays saved until another choice is made.
+ * Settings → Touch input offers Native touch to every viewer (issue #70), and
+ * a saved Native touch shows as chosen.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
@@ -40,11 +39,10 @@ vi.mock('../js/util/BrowserDetect.js', async (importOriginal) => ({
 
 import { SettingsView } from '../js/ui/SettingsView.js';
 
-describe('Settings → Touch input, native touch in debug mode only', () => {
+describe('Settings → Touch input, Native touch', () => {
     let view;
     const select = () => view.container.querySelector('#settings-touch-mode');
     const options = () => [...select().options].map((o) => o.value);
-    const desc = () => view.container.querySelector('#settings-touch-mode-desc').textContent;
     const mount = (debug, mode) => {
         view._debugBuild = debug;
         view._touchMode = mode;
@@ -60,47 +58,20 @@ describe('Settings → Touch input, native touch in debug mode only', () => {
     });
 
     afterEach(() => {
-        view.destroy();
+        view.destroy?.();
         localStorage.clear();
         document.body.innerHTML = '';
     });
 
-    it('lists native touch in debug mode', () => {
-        mount(true, 'native');
-        expect(options()).toEqual(['trackpad', 'screen', 'native']);
-        expect(select().value).toBe('native');
-        expect(desc()).toBe('text:settings.touchModeNativeDesc');
-    });
-
-    it('has no native touch in the list outside debug mode', () => {
-        for (const mode of ['trackpad', 'screen', 'native']) {
-            mount(false, mode);
-            expect(options(), mode).toEqual(['trackpad', 'screen']);
+    it('is offered with the two other choices, debug mode or not', () => {
+        for (const debug of [false, true, undefined]) {
+            mount(debug, 'trackpad');
+            expect(options(), String(debug)).toEqual(['trackpad', 'screen', 'native']);
         }
     });
 
-    it('shows a saved native touch as Touch Screen Mode outside debug mode', () => {
+    it('shows a saved Native touch as chosen', () => {
         mount(false, 'native');
-        expect(select().value).toBe('screen');
-        expect(desc()).toBe('text:settings.touchScreenDesc');
-        expect(view._touchMode).toBe('native');
-    });
-
-    it('lets go of a saved native touch only when another choice is made', () => {
-        mount(false, 'native');
-        select().value = 'trackpad';
-        select().dispatchEvent(new Event('change'));
-        expect(view._touchMode).toBe('trackpad');
-        expect(desc()).toBe('text:settings.touchModeTrackpadDesc');
-    });
-
-    it('never takes native touch from a list that says it outside debug mode', () => {
-        mount(false, 'trackpad');
-        const forged = document.createElement('option');
-        forged.value = 'native';
-        select().appendChild(forged);
-        select().value = 'native';
-        select().dispatchEvent(new Event('change'));
-        expect(view._touchMode).toBe('screen');
+        expect(select().value).toBe('native');
     });
 });

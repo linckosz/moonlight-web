@@ -88,7 +88,7 @@ import { TvSignInView } from './ui/TvSignInView.js';
 import { qrDrawer } from './ui/qrSvg.js';
 import { lanHttpStatus } from './api/LanHttpApi.js';
 import { touchPadSettings } from './stream/TouchPadState.js';
-import { launchTouchMode } from './stream/TouchInput.js';
+import { touchModeOf } from './stream/TouchInput.js';
 import { BackendClient, isLaunchKeyRefusal } from './api/BackendClient.js';
 import { Toast } from './ui/Toast.js';
 import { showAppLinkShortcut, closeAppLinkShortcut } from './ui/AppLinkShortcut.js';
@@ -5064,9 +5064,8 @@ export const MoonlightApp = {
                 : 2.2;
         // Mobile only: what a finger does (Touch input). Touch Screen Mode's
         // absolute mouse for 'screen', and for 'native' too: native touch
-        // (issue #70) rides on it, for a host that takes no touch. Native touch
-        // plays in debug mode only; outside it, a saved one plays 'screen'.
-        const touchMode = launchTouchMode(streamingSettings, this._debugBuild === true);
+        // (issue #70) rides on it, for a host that takes no touch.
+        const touchMode = touchModeOf(streamingSettings);
         const touchScreen = touchMode !== 'trackpad';
         // Allow tearing (default on): disables VSync pacing and presents frames
         // on decode via a desynchronized canvas (Chromium desktop only — forced

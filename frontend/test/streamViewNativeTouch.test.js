@@ -60,6 +60,14 @@ describe('native touch on the picture', () => {
         expect(sent).toEqual([]);
     });
 
+    it('plays a saved Native touch as Touch Screen Mode on a host that takes no touch', () => {
+        view._setTouchSupported(false);
+        expect(view._nativeTouchOn()).toBe(false);
+        const e = touchEvent('touchstart', [finger(1, layer)]);
+        expect(view._touchesBesideNative(e)).toBe(e);
+        expect(sent).toEqual([]);
+    });
+
     it('leaves them to the gestures when the viewer did not choose it', () => {
         view._nativeTouch = false;
         view._setTouchSupported(true);
