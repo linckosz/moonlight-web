@@ -176,7 +176,7 @@ Android TV ボックスもテレビのブラウザーからクライアントに
 
 > ⚠️ MultiSeat のシートごとのストリーム経路は、**まだ通しでテストしていません**: シートを用意するには空いている Windows セッションが必要で、テスト環境では用意できないためです。
 
-MoonlightWeb をフロントエンドとしてだけ使いたい場合は、[`settings.json`](#advanced-config--settingsjson) で `"native_host_enabled": false` にすると、このマシンのカードが隠れます。
+MoonlightWeb をフロントエンドとしてだけ使いたい場合は、[`server.json`](#advanced-config--serverjson) で `"native_host_enabled": false` にすると、このマシンのカードが隠れます。
 
 ---
 
@@ -201,7 +201,7 @@ MoonlightWeb をフロントエンドとしてだけ使いたい場合は、[`se
 | **視聴者** は見て聞くだけです。 | **フルコントロール** ではキーボードとマウスを渡します。 |
 
 - **レベルはゲーム中に変えられます**。ゲストが押していたキーは離されます。権限はサーバー側で強制され、ゲストのクリップボード同期はオフです。
-- Windows ホストの **管理者ウィンドウ**（管理者として開いたコンソール、管理者として実行したゲーム）は、`settings.json` で開放しない限りゲストには閉じたままです（[方法とリスク](docs/wiki/06-Security.md#64c-invited-players-and-administrator-windows)）。
+- Windows ホストの **管理者ウィンドウ**（管理者として開いたコンソール、管理者として実行したゲーム）は、`server.json` で開放しない限りゲストには閉じたままです（[方法とリスク](docs/wiki/06-Security.md#64c-invited-players-and-administrator-windows)）。
 - **1 つの招待に 1 台のマシン。** 最初に PIN を入力したデバイスがリンクの持ち主になり、他からの試みは拒否されてボードに表示されます。
 - **再生成** で新しいリンクと PIN が発行され、古いものは切断されます。
 - **リンクのアドレス**: 自動（入口リンク、PC にインターネットアクセスがなければ LAN）、またはボードからホストごとに LAN、Tailscale、別のネットワークに固定できます。
@@ -452,16 +452,18 @@ Compose ファイル: [`docker/docker-compose.yml`](docker/docker-compose.yml)�
 
 ---
 
-<a id="advanced-config--settingsjson"></a>
-## 詳細設定 — `settings.json`
+<a id="advanced-config--serverjson"></a>
+## 詳細設定 — `server.json`
 
-ほとんどの設定は UI にあり、**サーバー側** の `settings.json` に保存されます:
+ほとんどの設定は UI にあり、**サーバー側** の `server.json` に保存されます:
 
 | OS | パス |
 |---|---|
-| **Windows** | `%APPDATA%\MoonlightWeb\MoonlightWeb\settings.json` |
-| **macOS** | `~/Library/Application Support/MoonlightWeb/MoonlightWeb/settings.json` |
-| **Linux** | `~/.local/share/MoonlightWeb/MoonlightWeb/settings.json` |
+| **Windows** | `%APPDATA%\MoonlightWeb\MoonlightWeb\server.json` |
+| **macOS** | `~/Library/Application Support/MoonlightWeb/MoonlightWeb/server.json` |
+| **Linux** | `~/.local/share/MoonlightWeb/MoonlightWeb/server.json` |
+
+0.5.0 まではこのファイルの名前は `settings.json` でした。0.5.1 は最初の起動時にそれを `server.json` にコピーし、以後はそちらを読みます。`settings.json` はそのまま残ります。
 
 UI にない主なキー: `domain`（独自の FQDN）、`cert_pem` / `cert_key`（自分の証明書。パスまたは環境変数名）、`audio_time_stretch`、`latency_flag_enabled`、`keyboard_layout_fidelity`、`keyboard_debug`、`http_port` / `https_port`、`stun_server`、`update_relay_enabled`、`session_metrics_enabled`、`session_location_enabled`、`metrics_consent`、`native_host_enabled`、`share_guests_admin_windows`、`share_in_booth_mode`、`booth_stream_pin`（未確定、変わる可能性あり）、`remember_me_days`、そして管理者による上限 `max_allowed_frame_rate`、`max_allowed_bitrate`（Mbps）、`max_allowed_stream_resolution`（`"1920x1080"`）。どの視聴者の設定もこれを超えられません（`0` = 上限なし。`moonlightweb --max-allowed-frame-rate 60` などでも設定可）。\
 手動で編集した後はサーバーを再起動してください。すべてのキーは [設定リファレンス](docs/wiki/07-Settings-Reference.md) で説明しています。
@@ -508,7 +510,7 @@ UI にない主なキー: `domain`（独自の FQDN）、`cert_pem` / `cert_key`
 <a id="ssl--your-own-domain--certificate"></a>
 ### SSL — 自分のドメインと証明書
 
-LAN ではサーバーは **自己署名** 証明書を使います。本物の名前と証明書を使うには、`settings.json` で設定します:
+LAN ではサーバーは **自己署名** 証明書を使います。本物の名前と証明書を使うには、`server.json` で設定します:
 
 ```json
 {
