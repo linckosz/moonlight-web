@@ -590,7 +590,20 @@ git show <change>^:backend/third_party/patches/libjuice-ice-mux.patch | git -C b
 git show <change>^:backend/third_party/patches/libdatachannel-ice-mux.patch | git -C backend/third_party/libdatachannel apply --reverse --check
 ```
 
-then the same without `--check`. Every other change in those folders stays.
+then the same without `--check`. A patch that CMake applies after the mux one
+in the same folder sits on top of it, and the earlier version reverses only
+once that one is out: take those out first, the last applied first, each from
+the tree's own file, then the earlier mux patch. In libjuice that is
+`libjuice-random.patch`, then `libjuice-no-inherit.patch`; in libdatachannel,
+`libdatachannel-ice-credentials.patch`:
+
+```
+git -C backend/third_party/libdatachannel/deps/libjuice apply --reverse ../../../patches/libjuice-random.patch
+git -C backend/third_party/libdatachannel/deps/libjuice apply --reverse ../../../patches/libjuice-no-inherit.patch
+```
+
+The next configure applies them all again. Every other change in those
+folders stays.
 `git checkout -- .` in the submodule also works but drops them, and leaves
 behind a file one of our patches added (the CMake message says so). A fresh
 clone, as in the CI, is not concerned.
