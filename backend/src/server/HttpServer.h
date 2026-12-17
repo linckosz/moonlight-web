@@ -404,6 +404,9 @@ private:
     QString lanHttpArrival(const HttpRequest& req);
     /// Logs proxyHintText() for @p req within the limits of m_ProxyHints.
     void logProxyHint(const HttpRequest& req);
+    /// Says once per name (m_ForeignHosts) that a local request came under a
+    /// name that is not this machine's, and was treated as remote.
+    void logForeignHost(const HttpRequest& req);
     /// This machine's addresses and name, and the list, read again when two
     /// seconds have passed.
     void refreshLanHttpView();
@@ -479,6 +482,8 @@ private:
     std::function<QString()> m_GatewayAddress;
     /// How often a proxy is told what to add (logProxyHint).
     RequestGuard::ProxyHintLimiter m_ProxyHints;
+    /// How often a foreign name on a local request is logged (logForeignHost).
+    RequestGuard::ProxyHintLimiter m_ForeignHosts;
     /// And the one host they reach (see setLanHttpHostCheck).
     std::function<bool(const QString& hostId)> m_LanHttpHostCheck;
     std::function<bool(const QString& token, int slot)> m_LanHttpSlotAuth;

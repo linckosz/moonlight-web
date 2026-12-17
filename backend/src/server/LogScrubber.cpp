@@ -503,6 +503,37 @@ QString LogScrubber::scrubLine(QString line)
             return machineTag(machineNamed(host)) + QStringLiteral(".tailnet.ts.net");
         });
     }
+    // The name a tunnel or a proxy on this PC reaches it under (HttpServer's
+    // logForeignHost, and the per-request line of 0.5.1 and before): a domain
+    // of the owner's, or a tunnel service's name for this machine. The service
+    // stays, so the line still says which kind of tunnel it is; a tailnet name
+    // was already replaced above.
+    static const QRegularExpression foreignHost =
+        re(R"((under the name '|untrusted Host ')([^']*)('))");
+    if (line.contains(QLatin1String("under the name '"), Qt::CaseInsensitive) ||
+        line.contains(QLatin1String("untrusted Host '"), Qt::CaseInsensitive)) {
+        line = replaceEach(line, foreignHost, [](const QRegularExpressionMatch& m) {
+            const QString name = m.captured(2).toLower();
+            static const char* const kServices[] = {".trycloudflare.com", ".ngrok-free.app",
+                                                    ".ngrok-free.dev",    ".ngrok.io",
+                                                    ".ngrok.app",         ".loca.lt"};
+            // Only what logForeignHost writes for no name stays as it is: the
+            // line of 0.5.1 and before carried the header as it came.
+            if (name == QLatin1String("(none)") || name == QLatin1String("(not a name)"))
+                return m.captured(0);
+            // A tailnet name stays only in the form the rule above gives it.
+            static const QRegularExpression replacedTailnet(
+                QStringLiteral(R"(^\{[a-z][a-z0-9]*\}\.tailnet\.ts\.net$)"),
+                QRegularExpression::CaseInsensitiveOption);
+            if (replacedTailnet.match(name).hasMatch()) return m.captured(0);
+            QString kept = QStringLiteral("(a name of its own)");
+            if (name.endsWith(QLatin1String(".ts.net"))) kept = QStringLiteral("(name).ts.net");
+            for (const char* service : kServices)
+                if (name.endsWith(QLatin1String(service)))
+                    kept = QStringLiteral("(name)") + QLatin1String(service);
+            return m.captured(1) + kept + m.captured(3);
+        });
+    }
 
     // ── Names ────────────────────────────────────────────────────────────────
     // Home paths, in both of the log's spellings (Qt's << doubles backslashes).

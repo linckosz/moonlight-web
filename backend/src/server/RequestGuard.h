@@ -72,6 +72,11 @@ bool isWebSocketOriginAllowed(const QString& origin, const QString& hostHeader);
 /// signature of DNS rebinding — and must not be treated as addressing us.
 bool isTrustedHost(const QString& hostHeader, const QString& publicDomain);
 
+/// The host part of a Host header, lowercased and without its port, as it may
+/// be written to the log: "(none)" when empty, "(not a name)" when it holds
+/// anything but letters, digits, '.', '-', ':', '_' or exceeds 253 characters.
+QString hostName(const QString& hostHeader);
+
 /// Whether @p hostHeader can ONLY have been reached from this machine or its
 /// LAN: loopback, a private/link-local address, or an mDNS name. The public
 /// domain is deliberately excluded, which is the whole point — behind a

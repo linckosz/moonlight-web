@@ -88,6 +88,18 @@ void run_request_guard_tests()
     // Non-browser clients send no Origin and stay allowed.
     CHECK(isWebSocketOriginAllowed("", "localhost"));
 
+    SECTION("RequestGuard — the name of a foreign Host, as the log may show it");
+
+    CHECK(hostName("Some-Name.trycloudflare.com:443") == "some-name.trycloudflare.com");
+    CHECK(hostName("pc.tail1234.ts.net") == "pc.tail1234.ts.net");
+    CHECK(hostName("[fd00::1]:8443") == "fd00::1");
+    CHECK(hostName("") == "(none)");
+    CHECK(hostName("evil\x01.example") == "(not a name)");
+    CHECK(hostName("a b.example") == "(not a name)");
+    CHECK(hostName("x'y.example") == "(not a name)");
+    CHECK(hostName(QString(254, QLatin1Char('a'))) == "(not a name)");
+    CHECK(hostName(QString(253, QLatin1Char('a'))) == QString(253, QLatin1Char('a')));
+
     SECTION("RequestGuard — trusted host (DNS rebinding)");
 
     const QString domain = "mw-abc123.example.com";

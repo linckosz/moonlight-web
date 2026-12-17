@@ -996,6 +996,32 @@ void HttpServer::logProxyHint(const HttpRequest& req)
     }
 }
 
+// A request from this machine under a name that is not ours: a tunnel or a
+// reverse proxy on this PC (cloudflared, Tailscale Serve, ngrok, nginx...)
+// forwards every visitor from loopback, or a rebinding page tries its luck.
+// Either way the request was already refused the host machine's privilege by
+// RequestGuard and goes on as a remote one; this only says so, once per name
+// within the limits of m_ForeignHosts, not once per request.
+void HttpServer::logForeignHost(const HttpRequest& req)
+{
+    static QElapsedTimer clock;
+    if (!clock.isValid()) clock.start();
+    const QString host = RequestGuard::hostName(req.headers.value(QStringLiteral("host")));
+    switch (m_ForeignHosts.take(host, clock.elapsed())) {
+    case RequestGuard::ProxyHintLimiter::Verdict::Write:
+        Logger::info(QStringLiteral("[HttpServer] Requests from this machine under the name '%1' "
+                                    "(a tunnel or proxy on this PC, or another page): treated as "
+                                    "remote, without this machine's rights")
+                         .arg(host));
+        break;
+    case RequestGuard::ProxyHintLimiter::Verdict::Suppressed:
+        Logger::info(QStringLiteral("[HttpServer] Further names from this machine not logged for "
+                                    "10 min"));
+        break;
+    case RequestGuard::ProxyHintLimiter::Verdict::Silent: break;
+    }
+}
+
 // --- HTTP redirect ----------------------------------------------------------
 
 void HttpServer::onHttpConnection()
@@ -1438,11 +1464,7 @@ void HttpServer::serveRequest(HttpRequest req, Arrival arrival, ResponseCallback
         respond(HttpResponse::json(obj, RequestGuard::blockStatus(decision.outcome)));
         return;
     }
-    if (decision.hostUntrusted) {
-        Logger::warning(QString("[HttpServer] Local privilege denied for untrusted Host '%1' "
-                                "(possible DNS rebinding) on %2")
-                            .arg(req.headers.value("host"), req.path));
-    }
+    if (decision.hostUntrusted) logForeignHost(req);
 
     // A host session made through a line by an earlier version, without a
     // browser key: it takes the key of this line, once, on its first request

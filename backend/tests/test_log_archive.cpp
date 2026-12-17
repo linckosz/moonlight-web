@@ -626,6 +626,40 @@ void run_log_scrubber_tests()
              QString("SSL certificate loaded from source: CN=instance.moonlightweb.top"));
     CHECK_EQ(s.scrubLine("Untrusted Host 'towerx9.tailq7x2k9.ts.net' refused"),
              QString("Untrusted Host '{A}.tailnet.ts.net' refused"));
+    // The name a tunnel or proxy on this PC reaches it under: an owner's own
+    // domain goes, a tunnel service's suffix stays, a tailnet name is as above.
+    // A scrubber of its own: a tailnet name takes a machine letter, which would
+    // move the letters the checks below expect.
+    {
+        LogScrubber f(names);
+        CHECK_EQ(
+            f.scrubLine("[HttpServer] Requests from this machine under the name "
+                        "'games.someone-own.example' (a tunnel or proxy on this PC, or another "
+                        "page): treated as remote, without this machine's rights"),
+            QString("[HttpServer] Requests from this machine under the name "
+                    "'(a name of its own)' (a tunnel or proxy on this PC, or another "
+                    "page): treated as remote, without this machine's rights"));
+        CHECK_EQ(f.scrubLine("under the name 'quiet-river-blue.trycloudflare.com' (a"),
+                 QString("under the name '(name).trycloudflare.com' (a"));
+        CHECK_EQ(f.scrubLine("under the name 'ab12.ngrok-free.app' (a"),
+                 QString("under the name '(name).ngrok-free.app' (a"));
+        CHECK_EQ(f.scrubLine("under the name 'towerx9.tailq7x2k9.ts.net' (a"),
+                 QString("under the name '{A}.tailnet.ts.net' (a"));
+        CHECK_EQ(f.scrubLine("under the name '(not a name)' (a"),
+                 QString("under the name '(not a name)' (a"));
+        CHECK_EQ(f.scrubLine("under the name '(none)' (a"), QString("under the name '(none)' (a"));
+        // Anything else in parentheses is a header as it came (0.5.1 and before)
+        CHECK_EQ(f.scrubLine("untrusted Host '(home.someone-own.example' (possible"),
+                 QString("untrusted Host '(a name of its own)' (possible"));
+        // A tailnet name the rule above does not take keeps only its suffix
+        CHECK_EQ(f.scrubLine("under the name 'pc_1.tailq7x2k9.ts.net' (a"),
+                 QString("under the name '(name).ts.net' (a"));
+        CHECK_EQ(
+            f.scrubLine("[HttpServer] Local privilege denied for untrusted Host "
+                        "'mw.someone-own.example:443' (possible DNS rebinding) on /api/health"),
+            QString("[HttpServer] Local privilege denied for untrusted Host "
+                    "'(a name of its own)' (possible DNS rebinding) on /api/health"));
+    }
 
     // Machines: one capital letter each, by name and by address, {A} being
     // this PC; letters given in order of appearance (MiniBox7's address came

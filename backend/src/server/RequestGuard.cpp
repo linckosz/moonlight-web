@@ -200,6 +200,25 @@ bool isTrustedHost(const QString& hostHeader, const QString& publicDomain)
     return !domain.isEmpty() && host == domain;
 }
 
+QString hostName(const QString& hostHeader)
+{
+    // What a browser can send in Host: letters, digits, dots, hyphens, colons
+    // (an IPv6 literal), underscores. Anything else is not written to the log
+    // as it came, nor anything longer than a DNS name may be.
+    static constexpr int kMax = 253;
+    const QString host = splitAuthority(hostHeader).host;
+    if (host.isEmpty()) return QStringLiteral("(none)");
+    if (host.size() > kMax) return QStringLiteral("(not a name)");
+    for (const QChar c : host) {
+        const bool plain = (c >= QLatin1Char('a') && c <= QLatin1Char('z')) ||
+                           (c >= QLatin1Char('0') && c <= QLatin1Char('9')) ||
+                           c == QLatin1Char('.') || c == QLatin1Char('-') ||
+                           c == QLatin1Char(':') || c == QLatin1Char('_');
+        if (!plain) return QStringLiteral("(not a name)");
+    }
+    return host;
+}
+
 bool forwardedByProxy(const QMap<QString, QString>& headers)
 {
     // One list for every caller: the ICE plan, the PIN proof and the access
