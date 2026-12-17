@@ -16,13 +16,12 @@
  */
 
 /**
- * Keyboard mapping, experimental: any physical key sent to the host as
- * another, or not at all.
+ * Keyboard mapping: any physical key sent to the host as another, or not at
+ * all.
  *
- * Hidden behind the host's file-only "keyboard_mapping" setting: without it
- * nothing here runs, and the stream reads its keys exactly as before. With it,
- * Settings → Keyboard offers a "Keyboard Mapping" button, and the list it
- * edits is kept by this browser, for every host.
+ * Settings → Keyboard offers a "Keyboard Mapping" button in Advanced, and the
+ * list it edits is kept by this browser, for every host. Without a list
+ * nothing here runs, and the stream reads its keys exactly as before.
  *
  * The mapping rewrites the keyboard event before the stream reads it, like the
  * Cmd ↔ Ctrl swap (ShortcutSwap.js): held keys, their releases, the heartbeat

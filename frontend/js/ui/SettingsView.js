@@ -94,6 +94,7 @@ const SETTINGS_ADVANCED_ROWS = [
     { sel: '#settings-sensitivity', up: '.settings-field' },
     { sel: '#settings-section-native-host' },
     { sel: '#settings-fullscreen-all-keys', up: '.settings-field' },
+    { sel: '#btn-keyboard-mapping', up: '.settings-field' },
     { sel: '#settings-touch-pad-edit', up: '.settings-field' },
     { sel: '#settings-touch-pad-vibrate', up: '.settings-field' },
     { sel: '#settings-touch-pad-outside', up: '.settings-field' },
@@ -336,9 +337,6 @@ export class SettingsView {
         // host in fullscreen. Both off by default, per browser.
         this._cmdCtrlSwap = false;
         this._fullscreenAllKeys = false;
-        // The host's server.json, not this browser's: "keyboard_mapping"
-        // shows the experimental Keyboard Mapping button (util/KeyMapping.js).
-        this._keyboardMapping = false;
         this._touchPad = touchPadSettings();
         // What a finger does on the host (Touch input, issue #70): the relative
         // trackpad model (the default), Touch Screen Mode's absolute mouse, or
@@ -784,8 +782,6 @@ export class SettingsView {
             this._debugBuild = isDebugBuild(data);
             // What the host can do, not a preference: always the server's.
             this._audioSourceSupported = data.audio_source_focused_supported === true;
-            // Keyboard mapping, experimental: the host's file alone turns it on.
-            this._keyboardMapping = data.keyboard_mapping === true;
             // The administrator's ceilings: what the controls below may offer.
             setStreamLimits(data);
             // Where the host sees this browser, as a launch reads it: the
@@ -3243,16 +3239,14 @@ export class SettingsView {
                         <span class="setting-desc">${t('settings.fullscreenAllKeysDesc')}</span>
                     </div>`
             : '';
-        // Experimental, and only where the host's server.json asks for it.
-        const mapping = this._keyboardMapping
-            ? `
+        // Each key sent as another, or not at all (util/KeyMapping.js): Advanced.
+        const mapping = `
                     <div class="settings-field">
                         <button type="button" class="btn btn-secondary" id="btn-keyboard-mapping">
                             ${t('settings.keyboardMapping')}
                         </button>
                         <span class="setting-desc">${t('settings.keyboardMappingDesc')}</span>
-                    </div>`
-            : '';
+                    </div>`;
         return `
                 <div class="settings-section settings-section-keyboard">
                     <h3 class="settings-section-title">${t('settings.keyboard')}</h3>

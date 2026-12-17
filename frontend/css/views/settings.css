@@ -294,6 +294,23 @@ html.remote-nav:has(.settings-header, .admin-header) {
     font-size: 0.875rem;
     letter-spacing: 0;
 }
+/* A field and its × side by side: the field takes the room. */
+.key-mapping-dialog td:has(> .key-mapping-clear) {
+    white-space: nowrap;
+}
+.key-mapping-dialog td:has(> .key-mapping-clear) input.settings-input {
+    width: calc(100% - 2.5rem);
+}
+.key-mapping-dialog .key-mapping-clear {
+    width: 2rem;
+    margin-left: 0.25rem;
+    padding: 4px 0;
+}
+/* Listening for its key. */
+.key-mapping-dialog input.key-mapping-listening {
+    outline: 2px solid var(--accent-1);
+    box-shadow: 0 0 0 3px var(--accent-ring);
+}
 .key-mapping-status:empty {
     display: none;
 }

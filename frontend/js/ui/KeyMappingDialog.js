@@ -16,11 +16,11 @@
  */
 
 /**
- * The Keyboard Mapping dialog (experimental), opened from Settings → Keyboard
- * where the host's server.json says "keyboard_mapping": true.
+ * The Keyboard Mapping dialog, opened from Settings → Keyboard (Advanced).
  *
  * A list of physical keys and what each is sent as, a target left empty
- * turning its key off. Kept by this browser for every host
+ * turning its key off. Each key is taken by a press, on a physical or a
+ * virtual keyboard. Kept by this browser for every host
  * (util/KeyMapping.js), and read when a stream starts.
  *
  * The dialog comes from pull request #57's key mapping editor.
@@ -74,6 +74,113 @@ export function readRows(rows, valid) {
 }
 
 /**
+ * The key that types a character, for a key pressed on a virtual keyboard:
+ * it has no position, only what it types. The browser's own layout when it
+ * tells it (navigator.keyboard.getLayoutMap), the US one otherwise.
+ *
+ * @param {string} char one character
+ * @param {Set<string>} valid the codes the stream can send
+ * @param {Map<string, string> | null} [layoutMap] code → character, unshifted
+ * @returns {string} the code, or '' where no key types it
+ */
+export function codeForChar(char, valid, layoutMap = null) {
+    if (!char) return '';
+    const lower = char.toLowerCase();
+    if (layoutMap && typeof layoutMap.forEach === 'function') {
+        let found = '';
+        layoutMap.forEach((value, code) => {
+            if (!found && valid.has(code) && (value === char || value === lower)) found = code;
+        });
+        if (found) return found;
+    }
+    for (const [code, chars] of Object.entries(StreamView.US_LAYOUT_CHARS)) {
+        if (valid.has(code) && chars.includes(char)) return code;
+    }
+    return '';
+}
+
+/**
+ * A field that takes its key by a press. A tap (or Enter, or Space) makes it
+ * listen; the next key pressed fills it: a physical key by its code, a
+ * virtual keyboard's by the key that types its character. A pick in the list
+ * of codes fills it too. Backspace or Delete, while it does not listen, empty
+ * it. Leaving it puts back what it held.
+ *
+ * @param {HTMLInputElement} field
+ * @param {Set<string>} valid the codes the stream can send
+ * @param {() => Map<string, string> | null} layoutMap the browser's layout, once read
+ */
+function takeKeyByPress(field, valid, layoutMap) {
+    let kept = field.value;
+    let listening = false;
+    const placeholder = field.placeholder;
+    const stop = () => {
+        listening = false;
+        field.classList.remove('key-mapping-listening');
+        field.placeholder = placeholder;
+        field.value = kept;
+    };
+    const set = (code) => {
+        kept = code;
+        stop();
+    };
+    const listen = () => {
+        listening = true;
+        field.classList.add('key-mapping-listening');
+        field.placeholder = t('settings.keyMappingPress');
+        field.value = '';
+    };
+    field.addEventListener('pointerdown', () => {
+        if (!listening) listen();
+    });
+    field.addEventListener('keydown', (e) => {
+        if (!listening) {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                listen();
+            } else if (e.key === 'Backspace' || e.key === 'Delete') {
+                e.preventDefault();
+                kept = '';
+                field.value = '';
+            } else if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+                // Not typed: a key is taken by a press, or picked in the list.
+                e.preventDefault();
+            }
+            return;
+        }
+        // A virtual keyboard's key has no code: its character comes as input.
+        if (e.isComposing || !valid.has(e.code)) return;
+        // Escape and Tab too: the key pressed is the key wanted.
+        e.preventDefault();
+        e.stopPropagation();
+        set(e.code);
+    });
+    field.addEventListener('input', (e) => {
+        const value = field.value.trim();
+        if (valid.has(value)) {
+            set(value);
+            return;
+        }
+        const typed = (e && /** @type {InputEvent} */ (e).data) || field.value;
+        const code = listening
+            ? codeForChar(Array.from(typed).pop() || '', valid, layoutMap())
+            : '';
+        if (code) set(code);
+        else field.value = listening ? '' : kept;
+    });
+    field.addEventListener('blur', () => {
+        if (listening) stop();
+    });
+    return {
+        clear() {
+            kept = '';
+            stop();
+        },
+        listen,
+    };
+}
+
+/**
  * Open the dialog over the page.
  *
  * @param {{codes?: string[], storage?: Storage}} [options] the key codes
@@ -83,7 +190,20 @@ export function readRows(rows, valid) {
 export function openKeyMappingDialog(options = {}) {
     const codes = options.codes || StreamView.KEY_CODES;
     const storage = options.storage || globalThis.localStorage;
+    const valid = new Set(codes);
     document.querySelector('dialog.key-mapping-dialog')?.remove();
+    // The browser's layout, where it tells it: a virtual keyboard's character
+    // then names the key that types it here.
+    /** @type {Map<string, string> | null} */
+    let layoutMap = null;
+    try {
+        globalThis.navigator?.keyboard
+            ?.getLayoutMap?.()
+            .then((map) => (layoutMap = map))
+            .catch(() => {});
+    } catch {
+        // No layout: the US one names the keys.
+    }
 
     const dialog = document.createElement('dialog');
     dialog.className = 'key-mapping-dialog';
@@ -137,6 +257,7 @@ export function openKeyMappingDialog(options = {}) {
         if (rows.length >= MAX_MAPPINGS) return;
         const row = document.createElement('tr');
         const fields = [];
+        const taking = [];
         for (const [side, value] of [from, to].entries()) {
             const cell = document.createElement('td');
             const field = document.createElement('input');
@@ -153,7 +274,17 @@ export function openKeyMappingDialog(options = {}) {
             );
             field.autocomplete = 'off';
             field.spellcheck = false;
-            cell.append(field);
+            field.setAttribute('autocapitalize', 'off');
+            const taken = takeKeyByPress(field, valid, () => layoutMap);
+            taking.push(taken);
+            const clear = document.createElement('button');
+            clear.type = 'button';
+            clear.className = 'btn btn-secondary btn-small key-mapping-clear';
+            clear.textContent = '×';
+            clear.setAttribute('aria-label', t('settings.keyMappingClear'));
+            clear.title = t('settings.keyMappingClear');
+            clear.addEventListener('click', () => taken.clear());
+            cell.append(field, clear);
             row.append(cell);
             fields.push(field);
         }
@@ -168,7 +299,11 @@ export function openKeyMappingDialog(options = {}) {
         row.append(cell);
         body.append(row);
         rows.push({ row, fields });
-        if (!from) fields[0].focus();
+        // A new row listens at once: the next key pressed is its key.
+        if (!from) {
+            fields[0].focus();
+            taking[0].listen();
+        }
     };
     for (const [from, to] of Object.entries(loadMappings(storage))) addRow(from, to);
 
@@ -182,7 +317,7 @@ export function openKeyMappingDialog(options = {}) {
         () => {
             const read = readRows(
                 rows.map(({ fields: [source, target] }) => [source.value, target.value]),
-                new Set(codes),
+                valid,
             );
             if ('error' in read) {
                 status.textContent = t(read.error);

@@ -37,7 +37,7 @@ vi.mock('../js/util/BrowserDetect.js', async (importOriginal) => ({
 
 import { SettingsView } from '../js/ui/SettingsView.js';
 import { BackendClient } from '../js/api/BackendClient.js';
-import { readRows } from '../js/ui/KeyMappingDialog.js';
+import { codeForChar, readRows } from '../js/ui/KeyMappingDialog.js';
 
 describe('SettingsView: the Keyboard section', () => {
     let view;
@@ -119,7 +119,7 @@ describe('SettingsView: the Keyboard section', () => {
         expect(allKeys().checked).toBe(true);
     });
 
-    // ── Keyboard Mapping, experimental (pull request #57) ──────────────────
+    // ── Keyboard Mapping (pull request #57) ───────────────────────────────────────────────────
     const mappingButton = () => q('#btn-keyboard-mapping');
     const hostSays = async (data) => {
         BackendClient.getStreamingSettings.mockResolvedValueOnce(data);
@@ -127,17 +127,11 @@ describe('SettingsView: the Keyboard section', () => {
         mount();
     };
 
-    it('has no Keyboard Mapping button unless the host turns it on', async () => {
+    it('shows the Keyboard Mapping button in Advanced, whatever the host says', async () => {
         await hostSays({});
-        expect(mappingButton()).toBeNull();
-        await hostSays({ keyboard_mapping: 'yes' });
-        expect(mappingButton()).toBeNull();
-    });
-
-    it("shows the button where the host's server.json says so", async () => {
-        await hostSays({ keyboard_mapping: true });
         expect(q('.settings-section-keyboard').contains(mappingButton())).toBe(true);
         expect(mappingButton().textContent).toContain('text:settings.keyboardMapping');
+        expect(mappingButton().closest('.settings-field').hasAttribute('data-mw-adv')).toBe(true);
     });
 
     it('opens the list this browser keeps, and keeps what is applied', async () => {
@@ -145,7 +139,7 @@ describe('SettingsView: the Keyboard section', () => {
             'mw-keyboard-mapping',
             JSON.stringify({ mappings: { AltLeft: 'MetaLeft' } }),
         );
-        await hostSays({ keyboard_mapping: true });
+        await hostSays({});
         mappingButton().click();
         const dialog = document.querySelector('dialog.key-mapping-dialog');
         expect(dialog).not.toBeNull();
@@ -165,7 +159,7 @@ describe('SettingsView: the Keyboard section', () => {
     });
 
     it('says what is wrong with a row, and keeps nothing of it', async () => {
-        await hostSays({ keyboard_mapping: true });
+        await hostSays({});
         mappingButton().click();
         const dialog = document.querySelector('dialog.key-mapping-dialog');
         const button = (key) =>
@@ -211,5 +205,107 @@ describe('SettingsView: the Keyboard section', () => {
         expect(readRows([['KeyA', 'Nope']], valid)).toEqual({
             error: 'settings.keyMappingInvalidCode',
         });
+    });
+
+    // ── Each key taken by a press ───────────────────────────────────────────
+    const openDialog = async () => {
+        await hostSays({});
+        mappingButton().click();
+        const dialog = document.querySelector('dialog.key-mapping-dialog');
+        const button = (key) =>
+            Array.from(dialog.querySelectorAll('button')).find(
+                (b) => b.textContent === 'text:settings.' + key,
+            );
+        const fields = () => Array.from(dialog.querySelectorAll('tbody input'));
+        return { dialog, button, fields };
+    };
+    const press = (field, code, key = code) => {
+        const e = new KeyboardEvent('keydown', { code, key, bubbles: true, cancelable: true });
+        field.dispatchEvent(e);
+        return e;
+    };
+    const typeChar = (field, char) => {
+        field.value += char;
+        field.dispatchEvent(new InputEvent('input', { data: char, inputType: 'insertText' }));
+    };
+
+    it("takes a new row's key from the next physical key pressed", async () => {
+        const { button, fields } = await openDialog();
+        button('keyMappingAdd').click();
+        const [source, target] = fields();
+        expect(source.classList.contains('key-mapping-listening')).toBe(true);
+        expect(source.placeholder).toBe('text:settings.keyMappingPress');
+        const e = press(source, 'CapsLock');
+        expect(e.defaultPrevented).toBe(true);
+        expect(source.value).toBe('CapsLock');
+        expect(source.classList.contains('key-mapping-listening')).toBe(false);
+        // A tap makes the target listen; Escape is a key like any other there.
+        target.dispatchEvent(new Event('pointerdown'));
+        expect(press(target, 'Escape').defaultPrevented).toBe(true);
+        expect(target.value).toBe('Escape');
+        button('keyMappingApply').click();
+        expect(JSON.parse(localStorage.getItem('mw-keyboard-mapping'))).toEqual({
+            mappings: { CapsLock: 'Escape' },
+        });
+    });
+
+    it("takes a virtual keyboard's key from the character it types", async () => {
+        const { button, fields } = await openDialog();
+        button('keyMappingAdd').click();
+        const [source] = fields();
+        // A virtual keyboard: no code, then the character as input.
+        expect(press(source, '', 'Unidentified').defaultPrevented).toBe(false);
+        typeChar(source, 'q');
+        expect(source.value).toBe('KeyQ');
+    });
+
+    it('is not typed into while it does not listen, and Backspace or × empties it', async () => {
+        localStorage.setItem(
+            'mw-keyboard-mapping',
+            JSON.stringify({ mappings: { AltLeft: 'MetaLeft' } }),
+        );
+        const { dialog, fields } = await openDialog();
+        const [source, target] = fields();
+        expect(source.classList.contains('key-mapping-listening')).toBe(false);
+        expect(press(source, 'KeyX', 'x').defaultPrevented).toBe(true);
+        typeChar(source, 'x');
+        expect(source.value).toBe('AltLeft');
+        expect(press(target, 'Backspace').defaultPrevented).toBe(true);
+        expect(target.value).toBe('');
+        dialog.querySelector('.key-mapping-clear').click();
+        expect(source.value).toBe('');
+    });
+
+    it('takes a code picked in the list, and puts back what it held when left', async () => {
+        localStorage.setItem(
+            'mw-keyboard-mapping',
+            JSON.stringify({ mappings: { AltLeft: 'MetaLeft' } }),
+        );
+        const { fields } = await openDialog();
+        const [, target] = fields();
+        target.dispatchEvent(new Event('pointerdown'));
+        expect(target.value).toBe('');
+        target.dispatchEvent(new Event('blur'));
+        expect(target.value).toBe('MetaLeft');
+        target.value = 'F5';
+        target.dispatchEvent(new InputEvent('input', { inputType: 'insertReplacementText' }));
+        expect(target.value).toBe('F5');
+    });
+
+    it('names the key that types a character: the browser layout first, then the US one', () => {
+        const valid = new Set(['KeyA', 'KeyQ', 'Digit1', 'Space']);
+        expect(codeForChar('a', valid)).toBe('KeyA');
+        expect(codeForChar('A', valid)).toBe('KeyA');
+        expect(codeForChar('!', valid)).toBe('Digit1');
+        expect(codeForChar(' ', valid)).toBe('Space');
+        expect(codeForChar('é', valid)).toBe('');
+        // AZERTY: the key at Q's place types a.
+        const azerty = new Map([
+            ['KeyQ', 'a'],
+            ['KeyA', 'q'],
+        ]);
+        expect(codeForChar('a', valid, azerty)).toBe('KeyQ');
+        expect(codeForChar('A', valid, azerty)).toBe('KeyQ');
+        expect(codeForChar('', valid)).toBe('');
     });
 });
