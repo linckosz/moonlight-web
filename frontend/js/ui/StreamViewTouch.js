@@ -675,7 +675,7 @@ export class StreamViewTouch {
                 // 3-finger tap → keyboard. In fullscreen on a touch screen, where
                 // the header is gone, the first one brings the header down and the
                 // next one, while it is still there, opens the keyboard (#62).
-                const fs = this._cssFullscreen || this._touchFullscreen;
+                const fs = this._cssFullscreen || this._touchFullscreen || this._deskFullscreen;
                 if (fs && !this._fsBarShown()) this._showFsBar();
                 else this._toggleVirtualKeyboard();
             } else if (this._touchMaxFingers === 2) {

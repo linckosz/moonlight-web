@@ -1995,6 +1995,7 @@ body.streaming-active::after {
 
 /* ── Canvas CSS fallback fullscreen ────────────────────────────────────── */
 .stream-css-fs .stream-header,
+.stream-desk-fs .stream-header,
 .stream-win-bar .stream-header {
     display: none !important;
 }
@@ -2004,9 +2005,11 @@ body.streaming-active::after {
    fullscreen the stream starts that way unless the settings hide the handle
    (.stream-win-bar, #83): the picture keeps the header's height. */
 .stream-css-fs.stream-fs-bar .stream-header,
+.stream-desk-fs.stream-fs-bar .stream-header,
 .stream-touch-fs.stream-fs-bar .stream-header,
 .stream-win-bar.stream-fs-bar .stream-header,
 .stream-css-fs.stream-fs-bar-out .stream-header,
+.stream-desk-fs.stream-fs-bar-out .stream-header,
 .stream-touch-fs.stream-fs-bar-out .stream-header,
 .stream-win-bar.stream-fs-bar-out .stream-header {
     display: flex !important;
@@ -2021,11 +2024,13 @@ body.streaming-active::after {
    (StreamViewFullscreen._slideFsBarOut, FS_BAR_OUT_MS), taking no tap on the
    way up: what is under it is reached at once. */
 .stream-css-fs.stream-fs-bar .stream-header,
+.stream-desk-fs.stream-fs-bar .stream-header,
 .stream-touch-fs.stream-fs-bar .stream-header,
 .stream-win-bar.stream-fs-bar .stream-header {
     animation: stream-fs-bar-in 240ms ease-out;
 }
 .stream-css-fs.stream-fs-bar-out .stream-header,
+.stream-desk-fs.stream-fs-bar-out .stream-header,
 .stream-touch-fs.stream-fs-bar-out .stream-header,
 .stream-win-bar.stream-fs-bar-out .stream-header {
     animation: stream-fs-bar-out 200ms ease-in forwards;
@@ -2052,6 +2057,7 @@ body.streaming-active::after {
 }
 @media (prefers-reduced-motion: reduce) {
     .stream-css-fs.stream-fs-bar .stream-header,
+    .stream-desk-fs.stream-fs-bar .stream-header,
     .stream-touch-fs.stream-fs-bar .stream-header,
     .stream-win-bar.stream-fs-bar .stream-header {
         animation: none;
@@ -2120,11 +2126,13 @@ body.streaming-active::after {
     display: none;
 }
 .stream-css-fs .stream-fs-handle,
+.stream-desk-fs .stream-fs-handle,
 .stream-touch-fs .stream-fs-handle,
 .stream-win-bar .stream-fs-handle {
     display: block;
 }
 .stream-css-fs.stream-fs-bar .stream-fs-handle,
+.stream-desk-fs.stream-fs-bar .stream-fs-handle,
 .stream-touch-fs.stream-fs-bar .stream-fs-handle,
 .stream-win-bar.stream-fs-bar .stream-fs-handle,
 .stream-input-gate:not([hidden]) ~ .stream-fs-handle {
@@ -2135,6 +2143,7 @@ body.streaming-active::after {
    Out of fullscreen (#83) the button keeps its own rule: a phone held upright
    has none. */
 .stream-css-fs.stream-fs-bar .btn-stream-fs,
+.stream-desk-fs.stream-fs-bar .btn-stream-fs,
 .stream-touch-fs.stream-fs-bar .btn-stream-fs {
     display: inline-flex !important;
 }

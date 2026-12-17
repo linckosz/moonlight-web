@@ -554,3 +554,64 @@ describe("the handle, never on the controller's round button (#62)", () => {
         expect(v._placeFsHandle).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('the way back to the header in native fullscreen on a computer', () => {
+    /** document.fullscreenElement as a browser in fullscreen reports it, or not. */
+    function fullscreen(on) {
+        Object.defineProperty(document, 'fullscreenElement', {
+            configurable: true,
+            get: () => (on ? document.documentElement : null),
+        });
+    }
+
+    afterEach(() => {
+        delete document.fullscreenElement;
+        vi.useRealTimers();
+        document.body.innerHTML = '';
+    });
+
+    it('puts the handle at the top, and it brings the header down', () => {
+        const v = view();
+        fullscreen(true);
+        v._syncDeskFullscreen();
+        expect(v._rootEl.classList.contains('stream-desk-fs')).toBe(true);
+        const handle = v._rootEl.querySelector('.stream-fs-handle');
+        expect(handle).not.toBeNull();
+        handle.click();
+        expect(v._fsBarShown()).toBe(true);
+    });
+
+    it('says the combo on the handle in mouse gaming mode, and the combo brings the header down', () => {
+        const v = view();
+        v._gamingMode = true;
+        fullscreen(true);
+        v._syncDeskFullscreen();
+        const handle = v._rootEl.querySelector('.stream-fs-handle');
+        expect(handle.classList.contains('is-pill')).toBe(true);
+        expect(handle.textContent).toContain('H');
+        v._bringHeaderDown();
+        expect(v._fsBarShown()).toBe(true);
+    });
+
+    it('lets the header and the handle go when fullscreen ends', () => {
+        const v = view();
+        v._winBarWanted = () => false;
+        fullscreen(true);
+        v._syncDeskFullscreen();
+        v._showFsBar();
+        fullscreen(false);
+        v._syncDeskFullscreen();
+        expect(v._rootEl.classList.contains('stream-desk-fs')).toBe(false);
+        expect(v._fsBarShown()).toBe(false);
+        v._showFsBar();
+        expect(v._fsBarShown()).toBe(false);
+    });
+
+    it('does nothing out of fullscreen', () => {
+        const v = view();
+        fullscreen(false);
+        v._syncDeskFullscreen();
+        expect(v._rootEl.classList.contains('stream-desk-fs')).toBe(false);
+        expect(v._rootEl.querySelector('.stream-fs-handle')).toBeNull();
+    });
+});

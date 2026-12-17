@@ -969,12 +969,37 @@ export class StreamViewFullscreen {
 
     /**
      * Whether the header is gone and the handle is its way back: CSS
-     * fullscreen, native fullscreen on a phone or a tablet (#62), or out of
-     * fullscreen by default (#83, _winBarWanted).
+     * fullscreen, native fullscreen on a phone or a tablet (#62) or on a
+     * computer, or out of fullscreen by default (#83, _winBarWanted).
      * @this {StreamViewInstance}
      */
     _fsBarAllowed() {
-        return !!(this._cssFullscreen || this._touchFullscreen || this._winBar);
+        return !!(
+            this._cssFullscreen ||
+            this._touchFullscreen ||
+            this._deskFullscreen ||
+            this._winBar
+        );
+    }
+
+    /**
+     * Native fullscreen on a computer: the header is gone (stream.css
+     * `:fullscreen`), so the handle is its way back, a pill that says the
+     * combo in mouse gaming mode, and the combo brings it down. Phones and
+     * tablets have their own (_enterTouchFullscreen). Synced on every
+     * fullscreenchange and at the stream's start.
+     * @this {StreamViewInstance}
+     */
+    _syncDeskFullscreen() {
+        if (IS_MOBILE_OR_TABLET || !this._rootEl) return;
+        const doc = /** @type {any} */ (document);
+        const on = !!(doc.fullscreenElement || doc.webkitFullscreenElement);
+        if (on === !!this._deskFullscreen) return;
+        this._deskFullscreen = on;
+        this._rootEl.classList.toggle('stream-desk-fs', on);
+        if (on) this._mountFsHandle();
+        else this._hideFsBar();
+        this._placeFsHandle();
     }
 
     /**

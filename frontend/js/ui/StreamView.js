@@ -2085,6 +2085,9 @@ export class StreamView {
         // Native fullscreen on a phone or a tablet, which has the same way back
         // to the header (#62), and when it began (StreamViewFullscreen).
         this._touchFullscreen = false;
+        // Native fullscreen on a computer: the header is gone there too, and
+        // the handle and the combo bring it down (StreamViewFullscreen).
+        this._deskFullscreen = false;
         this._touchFsEnteredAt = 0;
         // Set by the page's own exits, so the browser's are told apart (#62).
         this._fsExitAsked = false;
@@ -2128,6 +2131,7 @@ export class StreamView {
         this._onFsChangeLock = () => {
             this._stopEdgeTurn();
             this._syncKeyboardLock();
+            this._syncDeskFullscreen();
             this._updateMobileFsButtonVisibility();
         };
         // Transient on-screen hint element (reused for the fullscreen-exit tip).
@@ -2628,6 +2632,8 @@ export class StreamView {
         this.videoEl = /** @type {HTMLVideoElement} */ (el.querySelector('#stream-video'));
         // The header out of the way from the start, a handle to bring it (#83).
         this._syncWinBar();
+        // A stream that starts fullscreen has the handle at once.
+        this._syncDeskFullscreen();
         // The video never receives pointer/touch events directly: input is
         // handled by the overlay (touch) and canvas (mouse). This also blocks
         // iOS gestures that would drag or zoom the <video> element.
