@@ -1946,10 +1946,10 @@ export class AdminView {
                           spellcheck="false"
                           data-token="${this.esc(s.token)}"
                           title="${this.esc(t('admin.editNameTitle'))}">${this.esc(cells.machine)}</span>${plainHttpBadge}${streamingBadge}${shortTvLine}</td>
-                <td>${this._formatDate(s.created_at)}</td>
-                <td>${ip}</td>
-                <td>${location}</td>
-                <td>
+                <td data-label="${this.esc(t('admin.colAuthorized'))}">${this._formatDate(s.created_at)}</td>
+                <td data-label="${this.esc(t('admin.colIp'))}">${ip}</td>
+                <td data-label="${this.esc(t('admin.colLocation'))}">${location}</td>
+                <td class="session-action-cell">
                     <button class="btn btn-danger btn-small btn-session-revoke"
                             data-token="${this.esc(s.token)}"
                             data-machine="${this.esc(cells.machine)}"

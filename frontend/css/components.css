@@ -1291,6 +1291,48 @@ body.ios .settings-checkbox-label input[type='checkbox']:checked::before {
 .sessions-table tr.session-row-streaming:hover td {
     background: rgba(62, 201, 138, 0.18);
 }
+/* Phones: one card per session, each value under its column name, and the
+   Revoke button on its own line, inside the screen. */
+@media (max-width: 640px) {
+    .sessions-table thead {
+        display: none;
+    }
+    .sessions-table,
+    .sessions-table tbody,
+    .sessions-table tr,
+    .sessions-table td {
+        display: block;
+        width: auto;
+    }
+    .sessions-table tr {
+        padding: var(--space-2) 0;
+        border-bottom: 1px solid var(--border-1);
+    }
+    .sessions-table tr.session-row-streaming {
+        background: var(--c-success-soft);
+    }
+    .sessions-table td,
+    .sessions-table tr:hover td,
+    .sessions-table tr.session-row-streaming td,
+    .sessions-table tr.session-row-streaming:hover td {
+        padding: 2px 10px;
+        border-bottom: none;
+        background: none;
+        overflow-wrap: anywhere;
+    }
+    .sessions-table td[data-label]::before {
+        content: attr(data-label) ': ';
+        color: var(--text-2);
+        font-size: var(--fs-xs);
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+    .sessions-table td.session-action-cell {
+        width: auto;
+        text-align: left;
+        padding-top: var(--space-2);
+    }
+}
 /* Editable session name: looks like plain text until hovered/focused. */
 .session-name-edit {
     display: inline-block;
