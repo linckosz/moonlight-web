@@ -731,6 +731,14 @@ export class StreamView {
         this._touchSupported = false;
         /** @type {import('../stream/TouchInput.js').NativeTouches | null} */
         this._nativeTouches = null;
+        // Its Zoom button: on, the fingers zoom the picture here instead.
+        this._nativeZoom = false;
+        /** @type {HTMLButtonElement | null} */
+        this._nativeZoomBtn = null;
+        /** @type {Set<number>} */
+        this._zoomFingers = new Set();
+        /** @type {{ count: number, cx: number, cy: number, dist: number } | null} */
+        this._zoomPrev = null;
         // iOS/iPadOS never grants the pointer lock: there a refusal is final,
         // and the mouse turns to relative look (A23). Elsewhere a refusal is
         // a moment (Chrome right after Escape), and the next click asks again.
@@ -11582,6 +11590,7 @@ export class StreamView {
         this._mouseAllowed = allowed;
         console.log(`[StreamView] Mouse ${allowed ? 'given to' : 'taken from'} this viewer`);
         if (this._kbdBtn) this._kbdBtn.hidden = !allowed;
+        this._syncNativeZoomButton();
         if (allowed) {
             this._lockRefusalKnown();
             return;

@@ -1057,6 +1057,8 @@
         "pointerLockRefused": "Este navegador não trava o mouse: os cliques chegam ao jogo, mas o giro para na borda da tela.",
         "pointerLockRefusedLookFree": "Este navegador não trava o mouse: quando um jogo esconde o ponteiro, ele recebe o movimento do mouse no lugar.",
         "showKeyboard": "Mostrar teclado na tela",
+        "zoomTouch": "Zoom",
+        "zoomTouchHint": "Zoom: faça pinça para ampliar a imagem, dois ou três dedos para movê-la. Desligado: os dedos voltam a tocar no host",
         "live": "Ao vivo",
         "disconnected": "Desconectado",
         "streamDisconnected": "Transmissão desconectada",

@@ -1057,6 +1057,8 @@
         "pointerLockRefused": "このブラウザーはマウスをロックしません: クリックはゲームに届きますが、視点の回転は画面の端で止まります。",
         "pointerLockRefusedLookFree": "このブラウザーはマウスをロックしません: ゲームがポインターを隠すと、代わりにマウスの移動量が送られます。",
         "showKeyboard": "スクリーンキーボードを表示",
+        "zoomTouch": "ズーム",
+        "zoomTouchHint": "ズーム：ピンチで画面を拡大、2本または3本の指で移動。オフ：指は再びホストをタッチします",
         "live": "ライブ",
         "disconnected": "切断されました",
         "streamDisconnected": "ストリームが切断されました",

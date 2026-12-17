@@ -1057,6 +1057,8 @@
         "pointerLockRefused": "Dieser Browser sperrt die Maus nicht: Klicks erreichen das Spiel, aber Drehungen stoppen am Bildschirmrand.",
         "pointerLockRefusedLookFree": "Dieser Browser sperrt die Maus nicht: Wenn ein Spiel den Zeiger ausblendet, erhält es stattdessen die Mausbewegung.",
         "showKeyboard": "Bildschirmtastatur anzeigen",
+        "zoomTouch": "Zoom",
+        "zoomTouchHint": "Zoom: Bild mit zwei Fingern zoomen, mit zwei oder drei Fingern verschieben. Aus: Die Finger berühren wieder den Host",
         "live": "Live",
         "disconnected": "Getrennt",
         "streamDisconnected": "Stream getrennt",

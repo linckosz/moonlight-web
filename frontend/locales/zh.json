@@ -1057,6 +1057,8 @@
         "pointerLockRefused": "此浏览器无法锁定鼠标：点击可以传到游戏，但视角转动会在屏幕边缘停止。",
         "pointerLockRefusedLookFree": "此浏览器无法锁定鼠标：当游戏隐藏指针时，游戏将改为接收鼠标的移动。",
         "showKeyboard": "显示屏幕键盘",
+        "zoomTouch": "缩放",
+        "zoomTouchHint": "缩放：双指捏合缩放画面，两指或三指拖动画面。关闭：手指重新触控主机",
         "live": "直播中",
         "disconnected": "已断开连接",
         "streamDisconnected": "串流已断开",

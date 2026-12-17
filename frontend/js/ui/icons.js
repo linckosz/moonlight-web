@@ -104,6 +104,10 @@ export const Icons = {
         '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>' +
             '<line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>',
     ),
+    // Magnifier — Native touch's Zoom button: the fingers zoom the picture here
+    zoom: svg(
+        '<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16" y2="16"/><path d="M11 8v6M8 11h6"/>',
+    ),
     // Microphone — the stream header's mute button for the viewer's own mic
     mic: svg(
         '<rect x="9" y="2" width="6" height="12" rx="3"/>' +
