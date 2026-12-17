@@ -352,9 +352,16 @@ bool connectionChecked(uintptr_t socket, const std::vector<uint16_t>& ports, QSt
     int type = 0;
     if (!option(SO_TYPE, &type) || type != SOCK_STREAM)
         return fail(QStringLiteral("what was handed is not a stream socket"));
+    // A listener has no peer, so getpeername below refuses it on every system.
+    // SO_ACCEPTCONN says it first where it is known to read 0 on an accepted
+    // connection (Linux, Windows). On other systems it is only read, for the
+    // reason a refusal gives; getpeername decides there.
     int listens = 0;
-    if (!option(SO_ACCEPTCONN, &listens) || listens != 0)
+    const bool listensRead = option(SO_ACCEPTCONN, &listens);
+#if defined(__linux__) || defined(_WIN32)
+    if (!listensRead || listens != 0)
         return fail(QStringLiteral("what was handed listens: it is no connection"));
+#endif
 
     sockaddr_storage local{};
     sockaddr_storage peer{};
@@ -363,7 +370,8 @@ bool connectionChecked(uintptr_t socket, const std::vector<uint16_t>& ports, QSt
     if (::getsockname(s, reinterpret_cast<sockaddr*>(&local), &localLength) != 0)
         return fail(QStringLiteral("what was handed has no local address"));
     if (::getpeername(s, reinterpret_cast<sockaddr*>(&peer), &peerLength) != 0)
-        return fail(QStringLiteral("what was handed is not connected"));
+        return fail(QStringLiteral("what was handed is not connected (SO_ACCEPTCONN %1)")
+                        .arg(listensRead ? QString::number(listens) : QStringLiteral("unread")));
     if (local.ss_family != peer.ss_family ||
         (local.ss_family != AF_INET && local.ss_family != AF_INET6))
         return fail(QStringLiteral("the two ends of what was handed are not of one family"));

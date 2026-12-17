@@ -349,7 +349,12 @@ void theConnections()
     // A listener, though it is a stream socket on the very port
     why.clear();
     CHECK(!connectionChecked(static_cast<uintptr_t>(c.listener), {c.port}, &why));
+#if defined(__linux__) || defined(_WIN32)
     CHECK(why.contains(QStringLiteral("listens")));
+#else
+    // Refused for having no peer: SO_ACCEPTCONN does not decide there
+    CHECK(why.contains(QStringLiteral("not connected")));
+#endif
     // A datagram socket; a stream socket connected to nothing; no socket
     uint16_t udpPort = 0;
     const NativeSocket udp = plainUdp(&udpPort);
