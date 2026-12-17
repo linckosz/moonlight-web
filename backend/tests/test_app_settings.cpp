@@ -1347,6 +1347,13 @@ void run_app_settings_tests()
         CHECK_EQ(s.readAll().value("display_app_ids").toObject().size(), 3);
         // A kept id wins over whatever rank the screen has now.
         CHECK(s.displayAppIds({display1}, {9}) == (QList<int>{1}));
+        // A card's key while its screen is not listed (asleep): what a
+        // worker waits for. In lower case, as kept; none for an id not kept.
+        CHECK_EQ(s.displayKeyOf(2), vdd.toLower());
+        CHECK_EQ(s.displayKeyOf(3), QString("dp-3"));
+        CHECK(s.displayKeyOf(4).isEmpty());
+        CHECK(s.displayKeyOf(0).isEmpty());
+        CHECK(s.displayKeyOf(AppSettings::kDisplayAppIdEnd).isEmpty());
         // Every id taken: a screen not here gives its own up, the lowest.
         QJsonObject full;
         for (int id = 1; id < AppSettings::kDisplayAppIdEnd; ++id)

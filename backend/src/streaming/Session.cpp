@@ -568,6 +568,20 @@ void StreamSession::onLaunchResult(bool ok, const BackendError& err, const Media
             return;
         }
 
+        // What the page asked for is not on the host now: a display unplugged
+        // or asleep, an app removed from the host's settings. Its list is
+        // stale, and the code tells it to fetch the list again (410 Gone).
+        if (refusal.kind == BackendError::NotFound && !refusal.code.isEmpty()) {
+            QJsonObject errObj;
+            errObj["error"] = refusal.message;
+            errObj["code"] = refusal.code;
+            errObj["status"] = 410;
+            m_Respond(HttpResponse::json(errObj, 410));
+            emit sessionFailed(refusal.message);
+            deleteLater();
+            return;
+        }
+
         // Sunshine 503 = the host could not initialize video capture/encoding.
         // Almost always a display problem on the HOST: no display connected, or
         // the session is locked with the screen asleep — a blanked output stops

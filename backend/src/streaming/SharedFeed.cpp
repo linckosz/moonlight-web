@@ -433,7 +433,8 @@ bool SharedFeed::launch(bool relaunch)
         // The display by its key, resolved here: the worker does not read the
         // settings file the display cards are numbered in.
         QString why;
-        cfg[QStringLiteral("displayKey")] = NativeHostBackend::displayKeyForApp(m_Spec.appId, &why);
+        cfg[QStringLiteral("displayKey")] =
+            NativeHostBackend::displayKeyToStream(m_Spec.appId, &why);
         if (!why.isEmpty())
             qWarning() << "[SharedFeed] no display for app" << m_Spec.appId << ":" << why;
     }

@@ -33,15 +33,24 @@ extern "C" {
 #include "mw/native/NativeHost.h"
 
 #include <QCollator>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QHash>
 #include <QJsonArray>
 #include <QHostInfo>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QThread>
 
 #include <algorithm>
 #include <vector>
+
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -148,11 +157,23 @@ const mw::native::DisplayInfo* primaryDisplay(const mw::native::Capabilities& ca
     return first;
 }
 
+/// BackendError::code's words for a list gone stale, and the display's text.
+constexpr const char* kDisplayGoneCode = "display_gone";
+constexpr const char* kAppGoneCode = "app_gone";
+constexpr const char* kDisplayGoneText =
+    "That display is not connected, or its screen is asleep. Wake it, then start the "
+    "stream again";
+#ifdef Q_OS_WIN
+/// How long a launch waits for a screen it woke to be listed again.
+constexpr int kWakeWaitMs = 3000;
+#endif
+
 /// The display @p appId stands for among @p caps, or -1 with @p why. For one
 /// of the owner's apps, @p hostAppKnown says whether it is still in the
 /// settings when the server already found out (LaunchRequest::hostAppKnown).
+/// @p code, when given, gets BackendError::code's word for a stale list.
 int displayOf(const mw::native::Capabilities& caps, int appId, QString* why,
-              std::optional<bool> hostAppKnown = std::nullopt)
+              std::optional<bool> hostAppKnown = std::nullopt, QString* code = nullptr)
 {
     const auto virtualDisplay = [&caps, why]() {
         // Our virtual display, turned on by the server before this launch
@@ -166,6 +187,7 @@ int displayOf(const mw::native::Capabilities& caps, int appId, QString* why,
     if (appId >= kHostAppIdFloor) {
         if (!hostAppKnown.value_or(!AppSettings().hostApp(appId).isEmpty())) {
             if (why) *why = QStringLiteral("That app is no longer in the host's settings");
+            if (code) *code = QLatin1String(kAppGoneCode);
             return -1;
         }
         switch (screenOf(caps)) {
@@ -174,6 +196,7 @@ int displayOf(const mw::native::Capabilities& caps, int appId, QString* why,
         case NativeHostBackend::HostAppScreen::Primary:
             if (const mw::native::DisplayInfo* primary = primaryDisplay(caps)) return primary->id;
             if (why) *why = QStringLiteral("This PC has no screen to open the app on");
+            if (code) *code = QLatin1String(kDisplayGoneCode);
             return -1;
         }
     }
@@ -182,20 +205,25 @@ int displayOf(const mw::native::Capabilities& caps, int appId, QString* why,
         for (int i = 0; i < ids.size(); ++i)
             if (ids.at(i) == appId) return caps.displays[static_cast<size_t>(i)].id;
     }
-    // Almost always a display unplugged since the app list was fetched.
-    if (why) *why = QStringLiteral("That display is no longer connected");
+    // A display unplugged since the app list was fetched, or a screen asleep:
+    // the probe lists only the outputs that show something.
+    if (why) *why = QLatin1String(kDisplayGoneText);
+    if (code) *code = QLatin1String(kDisplayGoneCode);
     return -1;
 }
 
-/// The display @p key names (displayKeys) among @p caps, or -1 with @p why.
-int displayWithKey(const mw::native::Capabilities& caps, const QString& key, QString* why)
+/// The display @p key names (displayKeys) among @p caps, or -1 with @p why
+/// (and @p code, as displayOf's, for a key that names a display).
+int displayWithKey(const mw::native::Capabilities& caps, const QString& key, QString* why,
+                   QString* code = nullptr)
 {
     const QStringList keys = displayKeys(caps);
     if (!key.isEmpty())
         for (size_t i = 0; i < caps.displays.size(); ++i)
             if (keys.at(static_cast<int>(i)).compare(key, Qt::CaseInsensitive) == 0)
                 return caps.displays[i].id;
-    if (why) *why = QStringLiteral("That display is no longer connected");
+    if (why) *why = QLatin1String(kDisplayGoneText);
+    if (code && !key.isEmpty()) *code = QLatin1String(kDisplayGoneCode);
     return -1;
 }
 
@@ -580,6 +608,13 @@ QString NativeHostBackend::displayKeyForApp(int appId, QString* error)
     for (size_t i = 0; i < caps.displays.size(); ++i)
         if (caps.displays[i].id == displayId) return keys.at(static_cast<int>(i));
     return QString();
+}
+
+QString NativeHostBackend::displayKeyToStream(int appId, QString* error)
+{
+    const QString key = displayKeyForApp(appId, error);
+    if (!key.isEmpty() || !isDisplayCard(appId)) return key;
+    return AppSettings().displayKeyOf(appId);
 }
 
 int NativeHostBackend::displayHeightForApp(int appId)
@@ -982,7 +1017,7 @@ void NativeHostBackend::launch(const QString& seatId, const LaunchRequest& req,
     Q_UNUSED(seatId);
     if (!cb) return;
 
-    const mw::native::Capabilities caps = probeEngine();
+    mw::native::Capabilities caps = probeEngine();
     if (!caps.available) {
         const QString why = caps.diagnostic.empty()
                                 ? QString::fromUtf8(mw::native::toString(caps.reason))
@@ -996,6 +1031,7 @@ void NativeHostBackend::launch(const QString& seatId, const LaunchRequest& req,
     }
 
     QString why;
+    QString code;
     // A worker's display card comes resolved by the server, and an app card
     // known or not by it: this process may not read the settings the cards
     // are numbered in (LaunchRequest).
@@ -1003,17 +1039,48 @@ void NativeHostBackend::launch(const QString& seatId, const LaunchRequest& req,
     // The sign-in screen's worker streams the primary display of the session
     // it runs in, whatever the request names: the server, in the session
     // Remote Desktop left, sees no display at all to name.
-    int displayId = -1;
-    if (mw::native::NativeHost::signInScreenOnly()) {
-        const mw::native::DisplayInfo* primary = primaryDisplay(caps);
-        displayId = primary ? primary->id : -1;
-        if (!primary) why = QStringLiteral("The sign-in screen has no display to stream");
-    } else {
-        displayId = req.displayKey ? displayWithKey(caps, *req.displayKey, &why)
-                                   : displayOf(caps, req.appId, &why, req.hostAppKnown);
+    const auto resolve = [&req, &why, &code](const mw::native::Capabilities& now) {
+        why.clear();
+        code.clear();
+        if (mw::native::NativeHost::signInScreenOnly()) {
+            const mw::native::DisplayInfo* primary = primaryDisplay(now);
+            if (!primary) why = QStringLiteral("The sign-in screen has no display to stream");
+            return primary ? primary->id : -1;
+        }
+        return req.displayKey ? displayWithKey(now, *req.displayKey, &why, &code)
+                              : displayOf(now, req.appId, &why, req.hostAppKnown, &code);
+    };
+    int displayId = resolve(caps);
+#ifdef Q_OS_WIN
+    // A screen asleep, or turned off by its owner, leaves the probe's list
+    // (it lists the outputs that show something): the screens are asked to
+    // wake, the way any input would, and the display is looked for again
+    // for a little while. One line in the log says how it went.
+    if (displayId < 0 && code == QLatin1String(kDisplayGoneCode)) {
+        SetThreadExecutionState(ES_DISPLAY_REQUIRED);
+        QElapsedTimer waited;
+        waited.start();
+        while (displayId < 0 && waited.elapsed() < kWakeWaitMs) {
+            QThread::msleep(250);
+            mw::native::Capabilities now = probeEngine();
+            if (!now.available) continue;
+            const int found = resolve(now);
+            if (found >= 0) caps = std::move(now);
+            displayId = found;
+        }
+        Logger::warning(displayId >= 0
+                            ? QStringLiteral("NativeHostBackend: no display for the stream, the "
+                                             "screens were woken: back after %1 ms")
+                                  .arg(waited.elapsed())
+                            : QStringLiteral("NativeHostBackend: no display for the stream, the "
+                                             "screens were woken: still none after %1 ms")
+                                  .arg(waited.elapsed()));
     }
+#endif
     if (displayId < 0) {
-        cb(false, BackendError::make(BackendError::NotFound, why), MediaDescriptor{});
+        BackendError error = BackendError::make(BackendError::NotFound, why);
+        error.code = code;
+        cb(false, error, MediaDescriptor{});
         return;
     }
 

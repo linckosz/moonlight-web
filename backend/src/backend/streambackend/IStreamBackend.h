@@ -167,6 +167,11 @@ struct BackendError
     Kind kind = None;
     int httpStatus = 0; // upstream status when there was one, else 0
     QString message;    // user-facing
+    // For the page, next to the message, where it has something to do about
+    // it: "display_gone" (the display asked for is not there now — unplugged,
+    // or a screen asleep), "app_gone" (the owner's app left the host's
+    // settings). Its list is stale either way. Empty otherwise.
+    QString code;
 
     static BackendError make(Kind k, const QString& msg, int status = 0)
     {

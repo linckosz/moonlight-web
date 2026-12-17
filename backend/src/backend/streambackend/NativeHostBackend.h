@@ -168,6 +168,11 @@ public:
     /// which shows the owner's display: the worker, SYSTEM's maybe, does not
     /// read the settings file the display cards are numbered in.
     static QString displayKeyForApp(int appId, QString* error);
+    /// What a worker is told to stream for @p appId: displayKeyForApp, or,
+    /// for a display's card whose display is not there now (a screen asleep
+    /// leaves the list), the key its card was kept for — the worker wakes
+    /// the screens and waits for it (launch). @p error as displayKeyForApp.
+    static QString displayKeyToStream(int appId, QString* error);
     /// The height of the display @p appId streams (the one displayKeyForApp
     /// names), on this machine now, in pixels — or 0 when there is none. What
     /// a guest's Auto is held to (mw::guestprofile::shownScreenHeight).

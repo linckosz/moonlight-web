@@ -6671,7 +6671,7 @@ int main(int argc, char* argv[])
             if (host->backendType == NativeHostBackend::typeName() &&
                 NativeHostBackend::isDisplayCard(appId)) {
                 QString why;
-                cfg["displayKey"] = NativeHostBackend::displayKeyForApp(appId, &why);
+                cfg["displayKey"] = NativeHostBackend::displayKeyToStream(appId, &why);
                 if (!why.isEmpty())
                     qWarning() << "[Session] no display for app" << appId << ":" << why;
             }
@@ -9597,7 +9597,7 @@ int main(int argc, char* argv[])
         if (host->backendType == NativeHostBackend::typeName() &&
             NativeHostBackend::isDisplayCard(appId)) {
             QString why;
-            cfg["displayKey"] = NativeHostBackend::displayKeyForApp(appId, &why);
+            cfg["displayKey"] = NativeHostBackend::displayKeyToStream(appId, &why);
             if (!why.isEmpty()) qWarning() << "[Session] no display for app" << appId << ":" << why;
         }
         // An app of the owner's: whether it is still there, as the owner path.

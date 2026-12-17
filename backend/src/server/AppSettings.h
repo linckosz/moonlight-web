@@ -860,6 +860,10 @@ public:
     /// taken, a screen not among @p keys gives its own up. Written down at
     /// once. An empty key gets 0.
     QList<int> displayAppIds(const QStringList& keys, const QList<int>& firstIds);
+    /// The key (in lower case) of the display card @p appId was kept for,
+    /// whether or not that display is there now; empty for an id no display
+    /// keeps.
+    QString displayKeyOf(int appId) const;
     /// Display cards are numbered 1 to kDisplayAppIdEnd - 1; the virtual
     /// display's card is kDisplayAppIdEnd (NativeHostBackend).
     static constexpr int kDisplayAppIdEnd = 1000;

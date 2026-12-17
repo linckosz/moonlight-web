@@ -1785,6 +1785,15 @@ QList<int> AppSettings::displayAppIds(const QStringList& keys, const QList<int>&
     return ids;
 }
 
+QString AppSettings::displayKeyOf(int appId) const
+{
+    if (appId < 1 || appId >= kDisplayAppIdEnd) return QString();
+    const QJsonObject kept = readAll().value(kDisplayAppIdsKey).toObject();
+    for (auto it = kept.constBegin(); it != kept.constEnd(); ++it)
+        if (it.value().toInt() == appId) return it.key();
+    return QString();
+}
+
 QList<quint16> AppSettings::rememberedTunnelPorts() const
 {
     QList<quint16> ports;
