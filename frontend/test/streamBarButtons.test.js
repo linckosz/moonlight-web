@@ -4,7 +4,11 @@
  */
 import { describe, it, expect, afterEach } from 'vitest';
 
-import { placeGamepadButton, placeKeyboardButton } from '../js/ui/streamBarButtons.js';
+import {
+    placeGamepadButton,
+    placeKeyboardButton,
+    quitLabelKey,
+} from '../js/ui/streamBarButtons.js';
 
 /**
  * The stream bar on a touch screen, left to right: the mark, then the
@@ -101,5 +105,19 @@ describe('the touch buttons on the stream bar', () => {
         const el = header();
         placeGamepadButton(el, button('btn-stream-pad'));
         expect(order(el).slice(-2)).toEqual(['btn-stream-pad', 'btn-stream-quit']);
+    });
+});
+
+describe('the way out of the stream bar', () => {
+    it('is Leave for a guest on an invitation', () => {
+        expect(quitLabelKey({ playerMode: true })).toBe('player.leave');
+        expect(quitLabelKey({ playerMode: true, compact: true })).toBe('player.leave');
+    });
+
+    it('is Stop for a signed-in device that joined the stream, as for the owner', () => {
+        expect(quitLabelKey({ playerMode: true, joined: true })).toBe('stream.stopStreaming');
+        expect(quitLabelKey({ playerMode: true, joined: true, compact: true })).toBe('stream.stop');
+        expect(quitLabelKey({})).toBe('stream.stopStreaming');
+        expect(quitLabelKey({ compact: true })).toBe('stream.stop');
     });
 });

@@ -54,3 +54,16 @@ export function placeGamepadButton(header, pad) {
     const kbd = header.querySelector(':scope > #btn-stream-keyboard');
     header.insertBefore(pad, kbd || header.querySelector(':scope > #btn-stream-quit'));
 }
+
+/**
+ * The text key of the bar's way out. A guest on an invitation leaves a stream
+ * that is someone else's: Leave. The owner, and a signed-in device that joined
+ * the owner's stream, stop their own stream: Stop (Stop Streaming where there
+ * is room). Either way only this device's stream ends.
+ * @param {{playerMode?: boolean, joined?: boolean, compact?: boolean}} who
+ * @returns {string}
+ */
+export function quitLabelKey({ playerMode = false, joined = false, compact = false } = {}) {
+    if (playerMode && !joined) return 'player.leave';
+    return compact ? 'stream.stop' : 'stream.stopStreaming';
+}

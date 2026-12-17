@@ -192,7 +192,7 @@ import {
     FIT_NO_FS_COMBO,
     FIT_NONE,
 } from './gamingHelperFit.js';
-import { placeGamepadButton, placeKeyboardButton } from './streamBarButtons.js';
+import { placeGamepadButton, placeKeyboardButton, quitLabelKey } from './streamBarButtons.js';
 import { StreamViewKeyboard } from './StreamViewKeyboard.js';
 import { StreamViewTouch } from './StreamViewTouch.js';
 import { StreamViewTouchPad } from './StreamViewTouchPad.js';
@@ -2571,13 +2571,13 @@ export class StreamView {
                                    )}</button>`
                         : ''
                 }
-                <button class="btn stream-quit-btn" id="btn-stream-quit">${
-                    this._playerMode
-                        ? t('player.leave')
-                        : IS_MOBILE_OR_TABLET
-                          ? t('stream.stop')
-                          : t('stream.stopStreaming')
-                }</button>
+                <button class="btn stream-quit-btn" id="btn-stream-quit">${t(
+                    quitLabelKey({
+                        playerMode: this._playerMode,
+                        joined: this._joined,
+                        compact: IS_MOBILE_OR_TABLET,
+                    }),
+                )}</button>
             </div>
             <div class="stream-canvas-area">
                 <canvas id="stream-canvas" class="stream-canvas"></canvas>

@@ -963,7 +963,7 @@ export const MoonlightApp = {
                 const frame = await streamView.captureLastFrameAsync();
                 if (this.streamView !== streamView || streamView._quitting) return;
                 this._showRelaunchLoader(frame, {
-                    stopLabel: t('player.leave'),
+                    stopLabel: leg.joined ? undefined : t('player.leave'),
                     onStop: () => {
                         again.aborted = true;
                         this._hideRelaunchLoader();
@@ -1101,7 +1101,7 @@ export const MoonlightApp = {
             const frame = await streamView.captureLastFrameAsync();
             this._showRelaunchLoader(frame, {
                 reconnecting: true,
-                stopLabel: t('player.leave'),
+                stopLabel: leg.joined ? undefined : t('player.leave'),
                 onStop: () => {
                     again.aborted = true;
                     this._hideRelaunchLoader();
@@ -5729,7 +5729,8 @@ export const MoonlightApp = {
      *  opts.reconnecting: the host's worker crashed and the stream starts
      *  again — the frame (or the bare surround) goes under a veil that says
      *  "Reconnecting…", the loader centred over it. opts.onStop and
-     *  opts.stopLabel: a guest's way out, which is Leave. */
+     *  opts.stopLabel: an invited guest's way out, which is Leave; none for
+     *  the owner and a joined device, whose way out is Stop. */
     _showRelaunchLoader(freezeFrame, opts = {}) {
         if (document.getElementById('stream-relaunch-loader')) return;
         const el = document.createElement('div');
