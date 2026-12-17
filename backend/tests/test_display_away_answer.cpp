@@ -12,6 +12,7 @@
  */
 
 #include "../native-host/src/platform/macos/DisplayAway.h"
+#include "../native-host/src/platform/windows/ScreenLocked.h"
 #include "../src/streaming/DisplayAwayAnswer.h"
 
 #include "test_framework.h"
@@ -148,5 +149,33 @@ void run_display_away_answer_tests()
         DisplayAwayAnswer::forGuest(raw);
         CHECK(!raw.value("error").toString().contains(QStringLiteral("locked")));
         CHECK_EQ(raw.value("code").toString(), QStringLiteral("host_screen_unavailable"));
+    }
+    SECTION("DisplayAwayAnswer — a Windows screen locked: the owner told what to do, a guest not");
+    {
+        namespace lock = mw::native::platform::screenlock;
+        CHECK_EQ(QString::fromLatin1(DisplayAwayAnswer::kWinCode),
+                 QString::fromLatin1(lock::kCode));
+        for (const bool system : {false, true}) {
+            const QString full = QString::fromStdString(
+                lock::startError(system, "could not start Desktop Duplication (0x80070005)"));
+            QJsonObject body = DisplayAwayAnswer::startFailure(full, 502);
+            CHECK_EQ(body.value("code").toString(), QStringLiteral("win_screen_locked"));
+            const QString text = body.value("error").toString();
+            CHECK(text.startsWith(QStringLiteral("the host's screen is locked")));
+            CHECK(text.contains(
+                QStringLiteral("(could not start Desktop Duplication (0x80070005))")));
+            CHECK(!text.contains(QStringLiteral("win_screen_locked")));
+            CHECK_EQ(text.contains(QStringLiteral("service")), !system);
+
+            DisplayAwayAnswer::forGuest(body);
+            CHECK_EQ(body.value("code").toString(), QStringLiteral("host_screen_unavailable"));
+            CHECK_EQ(body.value("error").toString(),
+                     QStringLiteral("The host's screen is not available right now."));
+
+            // Still tagged, never through startFailure: replaced all the same.
+            QJsonObject raw{{"error", full}};
+            DisplayAwayAnswer::forGuest(raw);
+            CHECK(!raw.value("error").toString().contains(QStringLiteral("locked")));
+        }
     }
 }

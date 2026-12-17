@@ -21,6 +21,8 @@
 #include <QLatin1String>
 #include <QString>
 
+#include <initializer_list>
+
 // The answer to a start that failed because a Mac's display was away, for
 // whoever asked.
 //
@@ -45,6 +47,10 @@ public:
     /// The tag the native session puts at the head of its error, and the code
     /// the owner's answer carries.
     static constexpr const char* kCode = "mac_display_away";
+    /// The same for a Windows host whose screen is locked or shows a protected
+    /// window (native-host/src/platform/windows/ScreenLocked.h): the owner is
+    /// told what is on it, a guest is not.
+    static constexpr const char* kWinCode = "win_screen_locked";
     /// What a guest's answer carries instead.
     static constexpr const char* kGuestCode = "host_screen_unavailable";
     static constexpr const char* kGuestText = "The host's screen is not available right now.";
@@ -54,12 +60,13 @@ public:
     static QJsonObject startFailure(const QString& error, int status)
     {
         QJsonObject body;
-        const QString head = QLatin1String(kCode) + QLatin1String(": ");
-        if (error.startsWith(head)) {
+        body[QStringLiteral("error")] = error;
+        for (const char* code : {kCode, kWinCode}) {
+            const QString head = QLatin1String(code) + QLatin1String(": ");
+            if (!error.startsWith(head)) continue;
             body[QStringLiteral("error")] = error.mid(head.size());
-            body[QStringLiteral("code")] = QLatin1String(kCode);
-        } else {
-            body[QStringLiteral("error")] = error;
+            body[QStringLiteral("code")] = QLatin1String(code);
+            break;
         }
         body[QStringLiteral("status")] = status;
         return body;
@@ -72,10 +79,12 @@ public:
     /// HttpResponse::error some day) — is replaced all the same.
     static void forGuest(QJsonObject& body)
     {
-        const bool coded = body.value(QStringLiteral("code")).toString() == QLatin1String(kCode);
-        const bool tagged =
-            body.value(QStringLiteral("error")).toString().contains(QLatin1String(kCode));
-        if (!coded && !tagged) return;
+        const QString code = body.value(QStringLiteral("code")).toString();
+        const QString error = body.value(QStringLiteral("error")).toString();
+        bool away = false;
+        for (const char* tag : {kCode, kWinCode})
+            away = away || code == QLatin1String(tag) || error.contains(QLatin1String(tag));
+        if (!away) return;
         body[QStringLiteral("error")] = QLatin1String(kGuestText);
         body[QStringLiteral("code")] = QLatin1String(kGuestCode);
     }
