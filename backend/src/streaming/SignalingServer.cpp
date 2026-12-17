@@ -460,11 +460,21 @@ void SignalingServer::beginIce(bool isInternet, bool clientIsLocal)
     // The server's shared ports instead of a socket of our own, when it gave
     // this worker some. A rung that also listens in TCP goes there when the
     // server listens for it and can hand this worker what it takes; otherwise
-    // it keeps its own socket, which is what its listener sits on.
+    // it keeps its own socket, which is what its listener sits on. The -udp
+    // rung of a browser on the Internet offers that TCP as well
+    // (RelayStart.h, sharedTcpFor), and never on its own socket.
     bool muxed = false;
-    const bool muxTcp = m_ForceIceTcp && m_IceTcpPassive && mw::icemuxclient::tcpAvailable();
+    const mw::relaystart::SharedTcp sharedTcp = mw::relaystart::sharedTcpFor(
+        m_ForceIceTcp, isInternet, lanOnly, m_IceTcpPassive, mw::icemuxclient::tcpAvailable());
+    const bool muxTcp = sharedTcp.tcp;
     if ((!m_ForceIceTcp || muxTcp) && mw::icemuxclient::available()) {
         if (auto shared = mw::icemuxclient::openAgent(muxTcp)) {
+            if (muxTcp && !m_ForceIceTcp) {
+                config.enableIceTcp = true;
+                config.enableIceTcpPassive = true;
+                qInfo() << "[SignalingServer] UDP rung: passive TCP on the shared ports too;"
+                        << "a UDP pair goes ahead of a TCP one";
+            }
             config.iceSharedSockets = std::move(*shared);
             // The shared ports route by the credentials openAgent() drew and
             // told the server: those are the agent's, given once
@@ -494,7 +504,7 @@ void SignalingServer::beginIce(bool isInternet, bool clientIsLocal)
         const bool any = !forwarded.ip.empty() && !forwarded.ports.empty();
         if (any)
             m_Relay->setSharedPublicPorts(forwarded.ip, forwarded.ports, forwarded.tcpPorts,
-                                          forwarded.tcp443);
+                                          sharedTcp.tcp443 ? forwarded.tcp443 : uint16_t{0});
         const mw::icemuxclient::OuterLan outer = mw::icemuxclient::outerLan();
         if (!any && !outer.ip.empty())
             m_Relay->setOuterLanCopies(outer.ip, outer.house, outer.ports, outer.tcpPorts);
@@ -774,6 +784,11 @@ void SignalingServer::onRelayIceTimedOut()
                 << "fallbackActive=" << m_WsFallbackActive;
         return;
     }
+
+    // This rung's agent is over, whatever comes next (the next rung, or the
+    // WebSocket fallback): on the shared ports, its TCP window shuts now
+    // rather than when the session ends.
+    mw::icemuxclient::closeAgent();
 
     // The one cause of a LAN ICE timeout this machine can name. Signaling
     // worked, so the browser reached our TCP port; what did not arrive is its

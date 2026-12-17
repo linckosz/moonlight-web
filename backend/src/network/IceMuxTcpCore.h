@@ -147,8 +147,10 @@ public:
     /// one of kHereFeeds, as no other is. False when the agent has a window
     /// already, the fragment is another window's or is not one the mux takes
     /// (kUfragMin to kUfragMax; from kHereUfragMin for kHere), no port or
-    /// more than kWindowPortsMax are given, one is 0, there is no owner, or
-    /// kWindowsMax agents expect one.
+    /// more than kWindowPortsMax are given, one is 0, there is no owner,
+    /// kWindowsMax agents expect one, or another agent of the same worker
+    /// (any owner but kHere) still has a window: one at a time per worker,
+    /// closeOwnerWindows() first.
     bool open(uint32_t feed, std::string_view ufrag, const uint16_t* ports, size_t count,
               uint64_t nowMs, uint32_t owner);
     /// It expects none any more, and `why`. What was handed for it and not
@@ -158,6 +160,11 @@ public:
     /// The worker `owner` is gone: its agents expect nothing, and everything
     /// handed for them is let go, named or not.
     void releaseOwner(uint32_t owner, Closed& closed);
+    /// Every window of the worker `owner` closes, as close() does: what a new
+    /// rung of its opens replaces what the last one had; but the window of
+    /// the agent `except`, which open() refuses to open twice. Nothing for
+    /// kHere.
+    void closeOwnerWindows(uint32_t owner, Closed& closed, uint32_t except = 0);
     /// Everything, for every worker: the server stops.
     void reset(Closed& closed);
     bool expects(uint32_t feed) const noexcept;

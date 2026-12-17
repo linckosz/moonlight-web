@@ -21,6 +21,7 @@
 #include "socket.h"
 #include "stun.h"
 #include "thread.h"
+#include "timestamp.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -1552,6 +1553,114 @@ static void test_tcp_offered_to_a_listener(void) {
 	closesocket(front.listener);
 }
 
+// How long `agent` took from connected to completed, in milliseconds, as seen from here (from
+// the first look that found it connected or past it); -1 when it did not complete within `ms`.
+static int ms_connected_to_completed(juice_agent_t *agent, int ms) {
+	const timestamp_t start = current_timestamp();
+	timestamp_t connected = 0;
+	while (current_timestamp() - start < ms) {
+		const juice_state_t state = juice_get_state(agent);
+		if (!connected && (state == JUICE_STATE_CONNECTED || state == JUICE_STATE_COMPLETED))
+			connected = current_timestamp();
+		if (state == JUICE_STATE_COMPLETED)
+			return (int)(current_timestamp() - connected);
+		if (state == JUICE_STATE_FAILED)
+			return -1;
+		sleep_ms(2);
+	}
+	return -1;
+}
+
+// The UDP candidates `from` has gathered, told to `to`: how many
+static int tell_udp_candidates(end_t *from, end_t *to) {
+	char sdp[JUICE_MAX_SDP_STRING_LEN];
+	if (juice_get_local_description(from->agent, sdp, sizeof(sdp)) != 0)
+		return 0;
+	int told = 0;
+	for (char *line = strstr(sdp, "a=candidate:"); line; line = strstr(line + 1, "a=candidate:")) {
+		char candidate[JUICE_MAX_CANDIDATE_SDP_STRING_LEN];
+		const size_t length = strcspn(line, "\r\n");
+		if (length >= sizeof(candidate))
+			continue;
+		memcpy(candidate, line, length);
+		candidate[length] = '\0';
+		if (strstr(candidate, " UDP ") && juice_add_remote_candidate(to->agent, candidate) == 0)
+			++told;
+	}
+	return told;
+}
+
+static void test_tcp_grace(void) {
+	printf("TCP on the shared ports and nothing over UDP: the TCP pair is nominated after the "
+	       "grace, not at once\n");
+	holder_t h;
+	front_t front;
+	CHECK(tcp_only_start(&h, &front));
+	end_t host, peer;
+	connect_tcp_pair(&h, &front, &host, &peer, true);
+	// No UDP pair at all: unpatched, the host would nominate the TCP pair as soon as it is valid
+	const int waited = ms_connected_to_completed(host.agent, 15000);
+	printf("  (connected to completed: %d ms)\n", waited);
+	CHECK(waited >= NOMINATION_TIMEOUT - 500);
+	CHECK(waited >= 0 && waited < NOMINATION_TIMEOUT + 3000);
+	CHECK(wait_state(peer.agent, JUICE_STATE_COMPLETED, 5000));
+	char local[JUICE_MAX_CANDIDATE_SDP_STRING_LEN], remote[JUICE_MAX_CANDIDATE_SDP_STRING_LEN];
+	CHECK(juice_get_selected_candidates(host.agent, local, sizeof(local), remote,
+	                                    sizeof(remote)) == 0);
+	CHECK(strstr(local, "tcptype passive") != NULL);
+	exchange(&host, &peer, "to the host, after the grace", "to the peer, after the grace");
+
+	destroy_agent(&host);
+	destroy_agent(&peer);
+	tcp_only_stop(&h, &front);
+}
+
+static void test_tcp_no_grace_off_the_shared_ports(void) {
+	printf("TCP for an agent that listens itself, off the shared ports: its pair is nominated as "
+	       "before, with no grace\n");
+	end_t host, peer;
+	connect_listening_pair(NULL, &host, &peer, false);
+	const int waited = ms_connected_to_completed(host.agent, 10000);
+	printf("  (connected to completed: %d ms)\n", waited);
+	CHECK(waited >= 0 && waited < NOMINATION_TIMEOUT / 2);
+	CHECK(wait_state(peer.agent, JUICE_STATE_COMPLETED, 5000));
+	char local[JUICE_MAX_CANDIDATE_SDP_STRING_LEN], remote[JUICE_MAX_CANDIDATE_SDP_STRING_LEN];
+	CHECK(juice_get_selected_candidates(host.agent, local, sizeof(local), remote,
+	                                    sizeof(remote)) == 0);
+	CHECK(strstr(local, "tcptype passive") != NULL);
+
+	destroy_agent(&host);
+	destroy_agent(&peer);
+}
+
+static void test_tcp_grace_udp_goes_ahead(void) {
+	printf("TCP on the shared ports connects first, then UDP answers within the grace: the UDP "
+	       "pair is the one nominated\n");
+	holder_t h;
+	front_t front;
+	CHECK(tcp_only_start(&h, &front));
+	end_t host, peer;
+	connect_tcp_pair(&h, &front, &host, &peer, true);
+	CHECK(wait_state(host.agent, JUICE_STATE_CONNECTED, 10000));
+	CHECK(juice_get_state(host.agent) == JUICE_STATE_CONNECTED); // the grace runs
+	// UDP gets through from now on, and the host hears of the peer's UDP candidates
+	for (int via = 0; via < PORTS; ++via)
+		atomic_store(&h.blocked[via], 0);
+	CHECK(tell_udp_candidates(&peer, &host) > 0);
+	CHECK(wait_state(host.agent, JUICE_STATE_COMPLETED, 10000));
+	CHECK(wait_state(peer.agent, JUICE_STATE_COMPLETED, 5000));
+	char local[JUICE_MAX_CANDIDATE_SDP_STRING_LEN], remote[JUICE_MAX_CANDIDATE_SDP_STRING_LEN];
+	CHECK(juice_get_selected_candidates(host.agent, local, sizeof(local), remote,
+	                                    sizeof(remote)) == 0);
+	CHECK(strstr(local, "tcptype") == NULL);
+	CHECK(selected_local_port(host.agent) == h.port[0]);
+	exchange(&host, &peer, "to the host, over udp", "to the peer, over udp");
+
+	destroy_agent(&host);
+	destroy_agent(&peer);
+	tcp_only_stop(&h, &front);
+}
+
 // Strangers at the agent's own listener: each dials it, sends a frame that is no check of its
 // peer's, and leaves.
 typedef struct knockers {
@@ -2089,6 +2198,9 @@ int ice_mux_tests(void) {
 	test_tcp_offered_to_a_listener();
 	test_tcp_listener_and_offers_at_once(false);
 	test_tcp_listener_and_offers_at_once(true);
+	test_tcp_grace();
+	test_tcp_no_grace_off_the_shared_ports();
+	test_tcp_grace_udp_goes_ahead();
 	test_reflexive_per_shared_port();
 	test_reflexive_answer_taken_only_where_asked(STUN_CROSSED);
 	test_reflexive_answer_taken_only_where_asked(STUN_ELSEWHERE);

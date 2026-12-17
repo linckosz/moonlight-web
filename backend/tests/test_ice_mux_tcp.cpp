@@ -351,6 +351,12 @@ void listening()
 
     // A second agent on one of the two: that one stays when the first is done
     CHECK(tcp.open(2, "hostBBBB1234", {second}, 102));
+    // The next rung of agent 2's worker replaces its window, and leaves the
+    // other worker's alone; then the first agent of that worker is let be
+    CHECK(tcp.open(3, "hostCCCC1234", {second}, 102));
+    CHECK(tcp.expects(1) && !tcp.expects(2) && tcp.expects(3));
+    tcp.close(3);
+    CHECK(tcp.open(2, "hostBBBB1234", {second}, 102));
     tcp.close(1);
     CHECK(!tcp.expects(1) && tcp.expects(2));
     CHECK(eventually([port] { return nobodyListens(port); }, 2000));

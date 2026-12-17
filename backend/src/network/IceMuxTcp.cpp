@@ -304,6 +304,9 @@ bool IceMuxTcp::open(uint32_t feed, std::string_view ufrag, const std::vector<ui
         const std::lock_guard<std::mutex> lock(m_Lock);
         if (!m_Running) return false;
         const uint64_t now = nowMs();
+        // A worker's new rung replaces its last one's window, never sits
+        // beside it (one at a time per worker: Table::open)
+        m_Table->closeOwnerWindows(owner, m_Closing, feed);
         if (!m_Table->open(feed, ufrag, ports.data(), ports.size(), now, owner)) return false;
         // Now, in the caller's own time: the peer is told of these ports
         // right after, and may dial at once

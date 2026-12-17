@@ -139,6 +139,9 @@ bool Table::open(uint32_t feed, std::string_view ufrag, const uint16_t* ports, s
             if (!room) room = &w;
         } else if (w.feed == feed || w.ufrag == ufrag) {
             return false;
+        } else if (owner != kHere && w.owner == owner) {
+            // One window at a time per worker
+            return false;
         }
     }
     if (!room) return false;
@@ -171,6 +174,13 @@ void Table::close(uint32_t feed, Closed& closed, End why)
         noteEnd(w->ports[i], why);
     *w = Window{};
     settle(closed);
+}
+
+void Table::closeOwnerWindows(uint32_t owner, Closed& closed, uint32_t except)
+{
+    if (owner == 0 || owner == kHere) return;
+    for (Window& w : m_Windows)
+        if (w.feed != 0 && w.feed != except && w.owner == owner) close(w.feed, closed);
 }
 
 void Table::releaseOwner(uint32_t owner, Closed& closed)

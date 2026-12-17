@@ -46,6 +46,36 @@ inline bool holeUsable(bool hasHole, uint16_t port)
     return hasHole && udpPortFree(port);
 }
 
+/// What a rung's agent on the server's shared ports takes of their TCP side.
+struct SharedTcp
+{
+    /// The server listens for the agent there, and it offers passive TCP
+    bool tcp = false;
+    /// The copy of its TCP candidate on the router's port 443 is announced
+    bool tcp443 = false;
+};
+
+/// The -tcp rung takes the shared TCP whenever the server listens for it, as
+/// before. The -udp rung of a browser on the Internet takes it too: a browser
+/// whose UDP does not get out then connects over TCP on this rung, instead of
+/// after its whole ICE timeout, and a UDP pair still goes ahead of a TCP one
+/// (the patched agent waits its nomination timer for a TCP pair). Never 443
+/// there: that copy is for a browser whose UDP is known not to get out. A LAN
+/// peer, and a LAN-only instance, keep UDP alone on that rung.
+inline SharedTcp sharedTcpFor(bool forceIceTcp, bool isInternet, bool lanOnly, bool iceTcpPassive,
+                              bool serverListens)
+{
+    SharedTcp out;
+    if (!iceTcpPassive || !serverListens) return out;
+    if (forceIceTcp) {
+        out.tcp = true;
+        out.tcp443 = true;
+    } else if (isInternet && !lanOnly) {
+        out.tcp = true;
+    }
+    return out;
+}
+
 /// Runs a relay's prepare(), which can throw: the first data channel makes the
 /// offer and gathers on the spot, and gathering throws when no socket can be
 /// bound. Nothing above it catches, so it would end the whole worker. False, with

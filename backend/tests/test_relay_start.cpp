@@ -49,4 +49,30 @@ void run_relay_start_tests()
     CHECK(!prepareCaught(
         []() { throw std::runtime_error("Failed to gather local ICE candidates"); }, why));
     CHECK_EQ(why, QStringLiteral("Failed to gather local ICE candidates"));
+
+    SECTION("Relay start — what a rung takes of the shared TCP");
+
+    // sharedTcpFor(forceIceTcp, isInternet, lanOnly, iceTcpPassive, serverListens)
+    // The -tcp rung, as before: TCP and its 443 copy, wherever the server listens
+    for (const bool internet : {true, false}) {
+        const SharedTcp tcpRung = sharedTcpFor(true, internet, false, true, true);
+        CHECK(tcpRung.tcp && tcpRung.tcp443);
+    }
+    // The -udp rung of a browser on the Internet: TCP too, never 443
+    const SharedTcp udpRung = sharedTcpFor(false, true, false, true, true);
+    CHECK(udpRung.tcp);
+    CHECK(!udpRung.tcp443);
+    // A LAN peer, or a LAN-only instance: UDP alone on that rung
+    const SharedTcp lan = sharedTcpFor(false, false, false, true, true);
+    CHECK(!lan.tcp && !lan.tcp443);
+    const SharedTcp lanOnly = sharedTcpFor(false, true, true, true, true);
+    CHECK(!lanOnly.tcp && !lanOnly.tcp443);
+    // Nothing on either rung when the server does not listen, or passive TCP
+    // is off
+    for (const bool force : {true, false}) {
+        const SharedTcp unheard = sharedTcpFor(force, true, false, true, false);
+        CHECK(!unheard.tcp && !unheard.tcp443);
+        const SharedTcp passiveOff = sharedTcpFor(force, true, false, false, true);
+        CHECK(!passiveOff.tcp && !passiveOff.tcp443);
+    }
 }

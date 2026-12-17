@@ -185,6 +185,29 @@ void windows()
     CHECK(!full.open(most + 1, "agentOneTooMany", two, 2, 0, ownerOf(most + 1)));
     full.close(7, closed);
     CHECK(full.open(most + 1, "agentOneTooMany", two, 2, 0, ownerOf(most + 1)));
+
+    // One window at a time per worker: a rung's agent while the last one's
+    // window is open is refused, and the worker's new rung replaces it
+    Table rungs;
+    const uint32_t worker = 7, other = 9;
+    CHECK(rungs.open(1, kUfrag, two, 2, 0, worker));
+    CHECK(rungs.open(2, "hostBBBB1234", two, 2, 0, other));
+    CHECK(!rungs.open(3, "hostCCCC1234", two, 2, 0, worker));
+    CHECK(rungs.expects(1) && !rungs.expects(3));
+    // The agent being opened keeps its window: open() refuses it twice
+    rungs.closeOwnerWindows(worker, closed, 1);
+    CHECK(rungs.expects(1));
+    rungs.closeOwnerWindows(worker, closed, 3);
+    CHECK(!rungs.expects(1) && rungs.expects(2));
+    CHECK(rungs.open(3, "hostCCCC1234", two, 2, 0, worker));
+    CHECK(rungs.expects(3) && rungs.expects(2));
+    // Nobody's worker, and this process's own agents, close nothing
+    rungs.closeOwnerWindows(0, closed);
+    rungs.closeOwnerWindows(kHere, closed);
+    CHECK(rungs.expects(3) && rungs.expects(2));
+    // Another worker's window is never one of these
+    rungs.closeOwnerWindows(worker, closed);
+    CHECK(!rungs.expects(3) && rungs.expects(2) && closed.empty());
 }
 
 void firstFrame()
