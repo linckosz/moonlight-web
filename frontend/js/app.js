@@ -354,6 +354,20 @@ const hostAnswered = (err, direct) =>
 
 // The server's word for a host that did not show the certificate of its pairing.
 const CERTIFICATE_CHANGED = 'certificate_changed';
+// A refused start whose reason the server tags with a code is said in the
+// page's language; any other refusal keeps the server's words.
+const LAUNCH_REFUSAL_KEYS = {
+    mac_display_away: 'launch.macDisplayAway',
+    win_screen_locked: 'launch.hostScreenLocked',
+    host_screen_unavailable: 'launch.hostScreenUnavailable',
+    display_gone: 'launch.displayGone',
+    app_gone: 'launch.appGone',
+};
+const launchRefusalWords = (err, app) => {
+    const code = err?.responseBody?.code;
+    const key = Object.hasOwn(LAUNCH_REFUSAL_KEYS, code ?? '') ? LAUNCH_REFUSAL_KEYS[code] : '';
+    return key ? t(key, { name: app?.name ?? '' }) : '';
+};
 const isCertificateChanged = (err) => err?.responseBody?.code === CERTIFICATE_CHANGED;
 
 // A stream the page starts again on its own, refused for the stream join PIN
@@ -3600,7 +3614,7 @@ export const MoonlightApp = {
                       ? t('hosts.somebodySignedIn')
                       : err && err.message === 'not_your_stream'
                         ? t('multiSession.notYourStream')
-                        : err.message || t('launch.failed');
+                        : launchRefusalWords(err, app) || err.message || t('launch.failed');
             // The stream join PIN: a start this page made again on its own
             // says the stream stopped (its card asks the PIN); a click's start
             // held back for too many tries says for how long.

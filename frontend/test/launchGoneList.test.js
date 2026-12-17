@@ -63,7 +63,7 @@ describe('a launch refused for a stale list', () => {
             runningChecked: true,
         });
 
-    it('asks the list again and keeps the words about a display', async () => {
+    it('asks the list again and says a display is gone in the language of the page', async () => {
         launch = vi
             .spyOn(BackendClient, 'launchApp')
             .mockRejectedValue(refusal('display_gone', DISPLAY_TEXT));
@@ -72,7 +72,7 @@ describe('a launch refused for a stale list', () => {
         expect(launch).toHaveBeenCalledTimes(1);
         expect(MoonlightApp.hostListView.confirmAppExists).toHaveBeenCalledTimes(1);
         expect(toast).toHaveBeenCalledTimes(1);
-        expect(toast).toHaveBeenCalledWith(DISPLAY_TEXT);
+        expect(toast).toHaveBeenCalledWith(t('launch.displayGone'));
     });
 
     it('says an app is gone once the list asked again has no card for it', async () => {
