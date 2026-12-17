@@ -3574,13 +3574,18 @@ export const MoonlightApp = {
             // the app really is gone we say so instead. Not awaited — an
             // unreachable host would hold the explanation for its whole timeout,
             // so the generic message goes out now and is only replaced once the
-            // host has actually answered.
+            // host has actually answered. A display's card is gone from the
+            // list while its screen sleeps too: the server's words, which say
+            // to wake it, stay (display_gone).
             if (this.hostListView) {
+                const displayGone =
+                    !!err && !!err.responseBody && err.responseBody.code === 'display_gone';
                 this.hostListView
                     .confirmAppExists(host, app)
                     .then(async (exists) => {
                         if (exists || this.state === 'streaming' || this.state === 'launching')
                             return;
+                        if (displayGone) return;
                         await Toast.dismissAll();
                         Toast.error(t('launch.appGone', { name: app.name }));
                     })
