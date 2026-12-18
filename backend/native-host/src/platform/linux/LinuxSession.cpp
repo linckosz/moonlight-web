@@ -167,6 +167,10 @@ uint32_t pciVendorOf(const std::string& cardPath)
 
 constexpr int kMaxFloorFps = 480;
 
+/// An app in gamescope gone this soon after the stream took its session quit
+/// as it started: 10 s, past which a viewer may well have closed it.
+constexpr int64_t kQuitAsStartedUs = 10'000'000;
+
 /// Colour conversion and encoding as ONE object, so the loop is written once.
 ///
 /// Two pairs wear this shape. The GPU pair — GlConvert rendering into the
@@ -1541,6 +1545,7 @@ private:
         m_Gamescope = session.record;
         m_GamescopeStarted = session.started;
         m_OnGamescope = true;
+        m_GamescopeOpenedUs = steadyNowUs();
         m_PortalDmabuf = cast->dmabuf();
         m_PortalCapture = cast.get();
         m_Capture = std::move(cast);
@@ -3059,6 +3064,20 @@ private:
                 // for good. Nothing to reopen: starting it again would bring
                 // back what the viewer just closed.
                 if (m_OnGamescope && !capture::gamescopeSessionAlive(m_Gamescope)) {
+                    // Gone within seconds: it quit as it started, not because
+                    // the viewer left it. What gamescope and the app wrote
+                    // last says why (an X display that would not open, a
+                    // Steam that handed over to another) — kept in the log.
+                    if (steadyNowUs() - m_GamescopeOpenedUs < kQuitAsStartedUs) {
+                        const std::string tail = capture::gamescopeLogTail(m_Gamescope);
+                        log::warning("[native] " + m_GamescopeApp +
+                                     " closed straight away — gamescope's last lines: " +
+                                     (tail.empty() ? std::string("(none)") : tail));
+                        finish(m_GamescopeApp +
+                               " closed straight away, and its gamescope with it — the "
+                               "host's log says why");
+                        return;
+                    }
                     finish(m_GamescopeApp + " quit, and its gamescope with it");
                     return;
                 }
@@ -3598,6 +3617,9 @@ private:
     /// The capture is an app's own gamescope (openGamescope): this session,
     /// whether this stream started it, and when its timer is next re-armed.
     bool m_OnGamescope = false;
+    /// When the stream took its gamescope session: an app gone within seconds
+    /// of it quit as it started, which the log and the viewer are told.
+    int64_t m_GamescopeOpenedUs = 0;
     bool m_GamescopeStarted = false;
     capture::GamescopeRecord m_Gamescope;
     /// What runs in it, for the line that ends the session: "Steam".
