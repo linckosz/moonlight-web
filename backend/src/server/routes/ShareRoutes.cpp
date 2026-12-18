@@ -134,6 +134,37 @@ int slotParam(const HttpRequest& req, ShareManager& share)
     return ok && share.boardRow(slot) ? slot : -1;
 }
 
+/// Back after a cut: may the guest of @p slot take back its own stream that
+/// @p body names (rejoin_of), still live or dropped a moment ago? Every check
+/// is made here, before anything is let through or stopped, and any refusal
+/// reads the same to the page. The refusal, when there is one, is the
+/// response; none for a launch that names no stream, or one that may.
+std::optional<HttpResponse> rejoinRefusal(const HttpRequest& req, const QJsonObject& body, int slot,
+                                          const ShareRoutesDeps& deps)
+{
+    const QString rejoinOf = body.value(QStringLiteral("rejoin_of")).toString();
+    if (rejoinOf.isEmpty()) return std::nullopt;
+    if (!body.value(QStringLiteral("reconnect_of")).toString().isEmpty())
+        return HttpResponse::json(
+            QJsonObject{{QStringLiteral("error"), QStringLiteral("bad_request")}}, 400);
+    const QString cookie = HttpServer::cookieFromRequest(req, kPlayerCookie);
+    const QString refused = deps.rejoinRefusal ? deps.rejoinRefusal(slot, rejoinOf, cookie)
+                                               : QStringLiteral("no rejoin on this server");
+    if (!refused.isEmpty()) {
+        Logger::info(
+            QStringLiteral("[Share] Slot %1: no rejoin after a cut: %2").arg(slot).arg(refused));
+        return HttpResponse::json(
+            QJsonObject{{QStringLiteral("error"), QStringLiteral("rejoin_refused")}}, 409);
+    }
+    // Last, so that a refusal above takes nothing from the device's count.
+    if (!deps.takeRejoin || !deps.takeRejoin(cookie)) {
+        Logger::info(QStringLiteral("[Share] Slot %1: no rejoin after a cut: too many").arg(slot));
+        return HttpResponse::json(
+            QJsonObject{{QStringLiteral("error"), QStringLiteral("rejoin_too_soon")}}, 429);
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRoutesDeps& deps)
@@ -762,7 +793,15 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
                 respond(HttpResponse::json(obj, 429));
                 return;
             }
-            if (share.isStreaming(slot) && transportIndex == 0 && !ladderStep) {
+            // Back after a cut (rejoin_of): this device's own stream of this
+            // slot, which the relaunch replaces as a rung does.
+            if (auto refusal = rejoinRefusal(req, body, slot, deps)) {
+                respond(*refusal);
+                return;
+            }
+            const QString rejoinOf = body.value(QStringLiteral("rejoin_of")).toString();
+            const bool rejoin = !rejoinOf.isEmpty();
+            if (share.isStreaming(slot) && transportIndex == 0 && !ladderStep && !rejoin) {
                 // Never steal a running stream: the other device has to leave.
                 QJsonObject obj;
                 obj[QStringLiteral("error")] = QStringLiteral("stream_in_progress");
@@ -775,7 +814,7 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
             const QString reconnectOf = body.value(QStringLiteral("reconnect_of")).toString();
             if (!reconnectOf.isEmpty() &&
                 (share.isStreaming(slot) || !deps.streamState ||
-                 deps.streamState(slot, reconnectOf) != QLatin1String("crashed"))) {
+                 deps.streamState(slot, reconnectOf, QString()) != QLatin1String("crashed"))) {
                 Logger::info(QStringLiteral("[Share] Slot %1: no rejoin after a crash").arg(slot));
                 QJsonObject obj;
                 obj[QStringLiteral("error")] = QStringLiteral("reconnect_refused");
@@ -813,6 +852,8 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
             const int colon = serverHost.indexOf(QLatin1Char(':'));
             if (colon >= 0) serverHost = serverHost.left(colon);
 
+            // Taken back once: the stream it names is stopped.
+            if (rejoin && deps.retireStream) deps.retireStream(rejoinOf);
             deps.startPlayerStream(slot, height, aspect, share.permissions(slot), serverHost,
                                    transportIndex, req, respond);
         });
@@ -824,8 +865,9 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
             const int slot = share.slotForCookie(HttpServer::cookieFromRequest(req, kPlayerCookie));
             if (slot < 0) return HttpResponse::error(403, "Forbidden");
             const QString stream = req.queryParams.value(QStringLiteral("stream"));
-            const QString state =
-                deps.streamState ? deps.streamState(slot, stream) : QStringLiteral("unknown");
+            const QString cookie = HttpServer::cookieFromRequest(req, kPlayerCookie);
+            const QString state = deps.streamState ? deps.streamState(slot, stream, cookie)
+                                                   : QStringLiteral("unknown");
             return HttpResponse::json(QJsonObject{{QStringLiteral("state"), state}});
         });
 

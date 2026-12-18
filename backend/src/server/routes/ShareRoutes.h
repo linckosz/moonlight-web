@@ -60,9 +60,26 @@ struct ShareRoutesDeps
     std::function<void(int slot, bool notifyEnded)> stopPlayerStream;
 
     /// How the stream @p streamId of @p slot ended ("live", "crashed",
-    /// "ended", "stopped"), "unknown" for one that is not that slot's. Asked by
-    /// a guest whose link went: a crash is rejoined, anything else is not.
-    std::function<QString(int slot, const QString& streamId)> streamState;
+    /// "ended", "stopped", "dropped"), "unknown" for one that is not that
+    /// slot's. "dropped" only to the device that started it (@p cookie, its
+    /// player cookie): anyone else reads "unknown". Asked by a guest whose
+    /// link went: a crash is started again, a live or dropped stream taken
+    /// back (rejoin_of), anything else is not.
+    std::function<QString(int slot, const QString& streamId, const QString& cookie)> streamState;
+
+    /// Why the guest of @p slot with @p cookie may not take back its stream
+    /// @p streamId after a cut (rejoin_of); empty when it may: only a stream
+    /// of that slot, started by that device, still live or dropped within its
+    /// grace (StreamEnds::rejoinRefusal).
+    std::function<QString(int slot, const QString& streamId, const QString& cookie)> rejoinRefusal;
+
+    /// Takes one rejoin for the device of @p cookie: false past
+    /// RejoinLimit::kMaxRejoins in its window.
+    std::function<bool(const QString& cookie)> takeRejoin;
+
+    /// The stream @p streamId, taken back by its page, is stopped: nobody
+    /// takes it back a second time.
+    std::function<void(const QString& streamId)> retireStream;
 
     /// What joining @p slot would do right now: the display name of the app the
     /// invitation leads to, and whether the guest's arrival would *launch* it

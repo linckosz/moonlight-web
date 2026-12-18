@@ -23,6 +23,7 @@
 
 #include <QJsonObject>
 #include <QObject>
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -214,6 +215,11 @@ public:
 
     virtual bool isConnected() const = 0;
 
+    /// The session ended because the link to a connected browser went (ICE
+    /// disconnected, failed or closed under a stream), not the host, a stop or
+    /// a failed start. The server holds what the stream had for its page.
+    bool linkLost() const { return m_LinkLost.load(); }
+
     /// The engine producing this session's media, for an explicit
     /// stopConnection() before cleanup. A relay only ever sees the interface:
     /// whether the frames come from a remote GameStream host or from this
@@ -241,6 +247,9 @@ signals:
     void sessionEnded();
 
 protected:
+    /// Set once, before sessionEnded(), by a relay whose browser link went.
+    std::atomic<bool> m_LinkLost{false};
+
     /// The HID passthrough was given or taken under a running stream. Runs on
     /// the thread that set the policy, after it is in place. The relays tell
     /// the page again (hidcaps) and, when it was taken, remove the devices

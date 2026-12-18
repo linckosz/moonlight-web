@@ -765,6 +765,7 @@ void StreamWorkerHost::onStdoutData(const QByteArray& data)
         } else if (type == QLatin1String("ended")) {
             if (!m_EndedEmitted) {
                 m_EndedEmitted = true;
+                m_LinkLost = event["linkLost"].toBool();
                 emit ended();
             }
         } else if (type == QLatin1String("coopSession")) {

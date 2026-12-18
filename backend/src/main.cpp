@@ -2083,6 +2083,23 @@ static constexpr int kHostCancelGraceMs = 10000;
 // healthy stream: the page learns it only when its link times out, a few
 // seconds later, then asks why and starts the stream again (StreamEnds).
 static constexpr int kCrashGraceMs = 20000;
+// The same, and the virtual display's, when the link to a flowing stream went
+// (a network cut): its page takes it back once it is online again (rejoin_of).
+static constexpr int kDropGraceMs = static_cast<int>(StreamEnds::kDropGraceMs);
+// How a worker's stream ended, as StreamEnds keeps it: crashed, dropped (its
+// link went under a flowing stream) or ended.
+static StreamEnds::State endStateOf(bool crashed, bool dropped)
+{
+    if (crashed) return StreamEnds::State::Crashed;
+    return dropped ? StreamEnds::State::Dropped : StreamEnds::State::Ended;
+}
+// How long what a stream held waits for its page: longer after a crash
+// (@p comesBack) or a cut (@p dropped), @p otherwiseMs for any other end.
+static int holdMsOf(bool comesBack, bool dropped, int otherwiseMs)
+{
+    if (comesBack) return kCrashGraceMs;
+    return dropped ? kDropGraceMs : otherwiseMs;
+}
 // How long a start the multi-session gate let through stays in reach of the
 // next one before its worker is in its slot (GatePendingStart): a launch that
 // never answers in that time is not held against anyone.
@@ -3692,6 +3709,8 @@ int main(int argc, char* argv[])
     // How each recent stream ended, for the page that lost its link: a worker
     // that crashed under it is started again, anything else ends as before.
     StreamEnds g_StreamEnds;
+    // How often each device takes its stream back after a cut (rejoin_of).
+    RejoinLimit g_RejoinLimit;
     g_StreamEnds.onEnd = [&launchGate](const QString& id) { launchGate.streamEnded(id); };
 
     // ── The connection history (issue #42) ─────────────────────────────────
@@ -4227,8 +4246,10 @@ int main(int argc, char* argv[])
     // The share manager decided a player's stream must end (the eight hours ran
     // out, or too many wrong PINs). It knows nothing about workers — this does.
     QObject::connect(&shareManager, &ShareManager::playerMustDisconnect, qApp,
-                     [&g_Pool, &detachWorkerSlot, &sharedFeed](int slot, int) {
+                     [&g_Pool, &detachWorkerSlot, &sharedFeed, &g_StreamEnds](int slot, int) {
                          if (slot < kOwnerSlots || slot >= kTotalSlots) return;
+                         // Nothing is held for it after a cut either.
+                         g_StreamEnds.stopDroppedOn(slot, QDateTime::currentMSecsSinceEpoch());
                          // Its token on the feed goes at once: its subscriber
                          // is closed there, whatever its worker does next.
                          sharedFeed.release(slot);
@@ -5211,9 +5232,9 @@ int main(int argc, char* argv[])
                             &g_ActiveClientUniqueId, &g_ActiveSessionToken, &g_ActiveHostUuid,
                             &g_HostAspect, &g_Pool, &g_DualSupport, &g_LastStandbyStartMs,
                             &g_LiveSunshineUids, &g_PendingHostCancels, &g_StreamEnds,
-                            &dropPendingHostCancel, &detachWorkerSlot, &quitsPerDevice,
-                            &quitDeviceApp, &releaseSeatIfIdle, &slotSignalingPort, &slotWsPath,
-                            &anyOtherSlotLive, &reapCoopSession, &server, &appSettings,
+                            &g_RejoinLimit, &dropPendingHostCancel, &detachWorkerSlot,
+                            &quitsPerDevice, &quitDeviceApp, &releaseSeatIfIdle, &slotSignalingPort,
+                            &slotWsPath, &anyOtherSlotLive, &reapCoopSession, &server, &appSettings,
                             &authManager, &sessionMetrics, &routerPorts, stunServer, &historyBegin,
                             &historyEnd, &streamGate, &gateRefusal, &gatePendingStarts,
                             &gatePendingSeq, &startsInFlight, &startsInFlightSeq, &heldStreams,
@@ -5657,6 +5678,56 @@ int main(int argc, char* argv[])
             }
             qInfo() << "[Session] Reconnecting after a worker crash (host" << uuid << ", slot"
                     << lost.slot << ")";
+        }
+
+        // Back after a cut.
+        // The page lost its link with the stream still live, or dropped a
+        // moment ago (StreamEnds::Dropped), and is online again: it takes its
+        // own stream back, naming it (rejoin_of). Never on standby, never with
+        // reconnect_of, never for a crash; only the page that started it, on
+        // a host nobody else started a stream on since, twice in five minutes
+        // at most. Every check is made before anything is stopped, and any
+        // refusal reads the same to the page. Accepted, the stream it names is
+        // stopped (it is taken back once) and the launch goes on as its own
+        // device's take-over.
+        const QString rejoinOf = body["rejoin_of"].toString();
+        if (!rejoinOf.isEmpty()) {
+            if (standby || !body["reconnect_of"].toString().isEmpty()) {
+                respond(
+                    HttpResponse::json(QJsonObject{{"error", QStringLiteral("bad_request")}}, 400));
+                return;
+            }
+            const qint64 now = QDateTime::currentMSecsSinceEpoch();
+            const StreamEnds::Entry lost = g_StreamEnds.find(rejoinOf, now);
+            QString refused = StreamEnds::rejoinRefusal(
+                lost,
+                StreamEnds::askedByItsPage(lost, uuid, ShareManager::isPlayerSlot(lost.slot),
+                                           HttpServer::streamTokenFromRequest(req), req.lanHttp));
+            for (int i = 0; refused.isEmpty() && i < kOwnerSlots; ++i) {
+                if (!g_Pool.live(i) || g_Pool.at(i).hostUuid != uuid) continue;
+                if (slotHeldByAnotherDevice(i) || slotStreamsAnotherApp(i)) continue;
+                if (g_Pool.at(i).clientUniqueId == reqDevice) continue;
+                const auto* w = g_Pool.workerAs<StreamWorkerHost>(i);
+                const StreamEnds::Entry there =
+                    g_StreamEnds.find(w ? w->streamId() : QString(), now);
+                if (there.state == StreamEnds::State::Live && there.atMs > lost.atMs)
+                    refused = QStringLiteral("this host has streamed elsewhere since");
+            }
+            if (!refused.isEmpty()) {
+                qInfo() << "[Session] Rejoin after a cut refused:" << refused;
+                respond(HttpResponse::json(QJsonObject{{"error", QStringLiteral("rejoin_refused")}},
+                                           409));
+                return;
+            }
+            if (!g_RejoinLimit.take(QStringLiteral("owner:") + reqDevice, now)) {
+                qInfo() << "[Session] Rejoin after a cut refused: too many";
+                respond(HttpResponse::json(
+                    QJsonObject{{"error", QStringLiteral("rejoin_too_soon")}}, 429));
+                return;
+            }
+            g_StreamEnds.end(rejoinOf, StreamEnds::State::Stopped, now);
+            qInfo() << "[Session] Rejoining after a cut (host" << uuid << ", slot" << lost.slot
+                    << ")";
         }
         // Back after a crash that the checks above accepted: a Linux native
         // host encodes this one stream on the CPU, in case the GPU's encoder
@@ -7112,19 +7183,19 @@ int main(int argc, char* argv[])
                     // back: it asks how this stream ended and starts it again,
                     // and what the stream held waits longer for it below. One
                     // that never streamed is a failed launch, as before.
+                    // A link that went under a flowing stream (a network cut)
+                    // is held for its page the same way, longer (kDropGraceMs).
                     const qint64 endedAt = QDateTime::currentMSecsSinceEpoch();
-                    const bool comesBack =
-                        worker->crashed() &&
+                    const bool wasLive =
                         g_StreamEnds.find(streamId, endedAt).state == StreamEnds::State::Live;
+                    const bool comesBack = worker->crashed() && wasLive;
+                    const bool dropped = !worker->crashed() && worker->linkLost() && wasLive;
                     noteLanHttpStreamEnd(authManager, g_StreamEnds, streamId, sessionToken,
                                          endedAt);
                     historyEnd(streamId, worker->crashed() ? ConnectionHistory::EndedBy::Server
                                                            : ConnectionHistory::EndedBy::Client);
-                    g_StreamEnds.end(streamId,
-                                     worker->crashed() ? StreamEnds::State::Crashed
-                                                       : StreamEnds::State::Ended,
-                                     endedAt);
-                    const int holdMs = comesBack ? kCrashGraceMs : kHostCancelGraceMs;
+                    g_StreamEnds.end(streamId, endStateOf(worker->crashed(), dropped), endedAt);
+                    const int holdMs = holdMsOf(comesBack, dropped, kHostCancelGraceMs);
                     // Pairs with the start above: a non-zero timestamp is proof
                     // this leg was the one counted.
                     if (*sessionStartedAt > 0) {
@@ -7310,11 +7381,11 @@ int main(int argc, char* argv[])
                     // siblingLive until 04/10/2026, the virtual display stayed
                     // on behind every stream that ran beside Display 1.
                     if (onVirtualDisplay)
-                        VirtualDisplayJob::instance().releaseSoon(comesBack ? kCrashGraceMs : 0);
+                        VirtualDisplayJob::instance().releaseSoon(holdMsOf(comesBack, dropped, 0));
                     // A real display kept with the others off: back on once
                     // no stream is left on it (VDEXCLALL).
                     if (g_RestoreKeptSoon && !VirtualDisplayJob::keptDisplay().isEmpty())
-                        g_RestoreKeptSoon(comesBack ? kCrashGraceMs : kKeptReleaseGraceMs);
+                        g_RestoreKeptSoon(holdMsOf(comesBack, dropped, kKeptReleaseGraceMs));
                 });
 
             const bool virtualStream = host->backendType == NativeHostBackend::typeName() &&
@@ -8021,8 +8092,8 @@ int main(int argc, char* argv[])
                               &detachWorkerSlot, &appOutlivesStream, &anyOtherSlotLive,
                               &endPlayerSessions, &quitsPerDevice, &quitDeviceApp,
                               &releaseSeatIfIdle, &reapCoopSession, &streamGate, &gateRefusal,
-                              &seatRefusal, &ownerTickets](const HttpRequest& req,
-                                                           const ResponseCallback& respond) {
+                              &seatRefusal, &ownerTickets, &g_StreamEnds](
+                                 const HttpRequest& req, const ResponseCallback& respond) {
             QString uuid = req.pathParams.value("id");
             qInfo() << "[quit] ENTER — uuid=" << uuid << "relay=" << g_ActiveRelay.data()
                     << "relay valid=" << (!g_ActiveRelay.isNull());
@@ -8054,6 +8125,17 @@ int main(int argc, char* argv[])
                                            SeatClaims::Use::Quit)) {
                 respond(*refused);
                 return;
+            }
+            // Stop pressed while this page waited out a cut: its stream of
+            // this host is not held for it any more.
+            {
+                const QString token = HttpServer::streamTokenFromRequest(req);
+                g_StreamEnds.stopDroppedWhere(
+                    [&uuid, &token](const StreamEnds::Entry& e) {
+                        return !token.isEmpty() && e.hostUuid == uuid &&
+                               !ShareManager::isPlayerSlot(e.slot) && e.sessionToken == token;
+                    },
+                    QDateTime::currentMSecsSinceEpoch());
             }
 
             // ── Worker-mode sessions ───────────────────────────────────────
@@ -9201,8 +9283,11 @@ int main(int argc, char* argv[])
     };
     shareDeps.stopPlayerStream = [&g_Pool, &detachWorkerSlot, &shareManager, &g_PlayerRetiring,
                                   &g_PlayerUids, &reapCoopSession, &cancelGuestHostSessionSoon,
-                                  &sharedFeed](int slot, bool notifyEnded) {
+                                  &sharedFeed, &g_StreamEnds](int slot, bool notifyEnded) {
         if (slot < kOwnerSlots || slot >= kTotalSlots) return;
+        // A stream of this slot still waiting after a cut is over too: the
+        // guest left, or the owner ended it.
+        g_StreamEnds.stopDroppedOn(slot, QDateTime::currentMSecsSinceEpoch());
         // Read before its token goes: a guest on a GameStream host's feed has
         // no session there to end.
         const bool cancelsHost = sharedFeed.guestCancelsHost(slot);
@@ -9223,10 +9308,29 @@ int main(int argc, char* argv[])
         // "streaming" forever and never be able to rejoin their own slot.
         shareManager.setStreaming(slot, false);
     };
-    shareDeps.streamState = [&g_StreamEnds](int slot, const QString& streamId) {
+    shareDeps.streamState = [&g_StreamEnds](int slot, const QString& streamId,
+                                            const QString& cookie) {
         const StreamEnds::Entry e =
             g_StreamEnds.find(streamId, QDateTime::currentMSecsSinceEpoch());
-        return StreamEnds::name(e.slot == slot ? e.state : StreamEnds::State::Unknown);
+        if (e.slot != slot) return StreamEnds::name(StreamEnds::State::Unknown);
+        // A stream waiting after a cut is told only to the device that
+        // started it: another device of the invitation has nothing to take back.
+        if (e.state == StreamEnds::State::Dropped && !StreamEnds::askedByItsDevice(e, slot, cookie))
+            return StreamEnds::name(StreamEnds::State::Unknown);
+        return StreamEnds::name(e.state);
+    };
+    shareDeps.rejoinRefusal = [&g_StreamEnds](int slot, const QString& streamId,
+                                              const QString& cookie) {
+        const StreamEnds::Entry e =
+            g_StreamEnds.find(streamId, QDateTime::currentMSecsSinceEpoch());
+        return StreamEnds::rejoinRefusal(e, StreamEnds::askedByItsDevice(e, slot, cookie));
+    };
+    shareDeps.takeRejoin = [&g_RejoinLimit](const QString& cookie) {
+        return g_RejoinLimit.take(QStringLiteral("guest:") + StreamEnds::deviceKey(cookie),
+                                  QDateTime::currentMSecsSinceEpoch());
+    };
+    shareDeps.retireStream = [&g_StreamEnds](const QString& streamId) {
+        g_StreamEnds.end(streamId, StreamEnds::State::Stopped, QDateTime::currentMSecsSinceEpoch());
     };
     shareDeps.startPlayerStream = [&computerManager, &g_Pool, &g_LiveSunshineUids, &shareManager,
                                    &detachWorkerSlot, &reapCoopSession, &slotSignalingPort,
@@ -9420,8 +9524,13 @@ int main(int argc, char* argv[])
         // the last guest's /cancel and pick up their app.
         // A step of the guest's congestion ladder is a fourth (issue #67, step
         // 2): the same stream one step lower or higher.
-        const bool reconnect = !joinBody.value("reconnect_of").toString().isEmpty();
+        const bool reconnect = !joinBody.value("reconnect_of").toString().isEmpty() ||
+                               !joinBody.value("rejoin_of").toString().isEmpty();
         const bool ladderStep = mw::guestprofile::asksLadderStep(joinBody);
+        // The device the stream is started from, kept with it: only this one
+        // takes it back after a cut (rejoin_of).
+        const QString startedByDevice = StreamEnds::deviceKey(
+            HttpServer::cookieFromRequest(req, QLatin1String(ShareManager::kPlayerCookie)));
         const QString joiner = shareManager.joinIdentity(
             slot, HttpServer::cookieFromRequest(req, QLatin1String(ShareManager::kPlayerCookie)));
         const bool sameJoiner = !joiner.isEmpty() && g_PlayerJoiners.value(slot) == joiner;
@@ -9807,7 +9916,8 @@ int main(int argc, char* argv[])
             worker, &StreamWorkerHost::responseReady, qApp,
             [respond, &g_LiveSunshineUids, &g_StreamEnds, &shareManager, &sessionMetrics,
              &sharedFeed, sessionFacts, sessionStartedAt, slot, uid, hostUuid, streamId,
-             historyLine, &historyBegin, guestLadder](int code, QJsonObject bodyObj) {
+             historyLine, &historyBegin, guestLadder,
+             startedByDevice](int code, QJsonObject bodyObj) {
                 const bool ok =
                     code == 200 && bodyObj["status"].toString() == QLatin1String("streaming");
                 sessionFacts->codec = bodyObj["videoCodec"].toString();
@@ -9825,7 +9935,7 @@ int main(int argc, char* argv[])
                     // step 2); no steps on the shared feed, which has none.
                     bodyObj["guest_ladder"] = guestLadder;
                     g_StreamEnds.begin(streamId, hostUuid, slot, uid, QString(),
-                                       QDateTime::currentMSecsSinceEpoch());
+                                       QDateTime::currentMSecsSinceEpoch(), false, startedByDevice);
                     // A guest on a GameStream host's feed has no session of its
                     // own there to end later.
                     if (sharedFeed.guestCancelsHost(slot)) g_LiveSunshineUids.insert(uid);
@@ -9848,16 +9958,16 @@ int main(int argc, char* argv[])
                 qInfo() << "[main] Player worker ended (slot" << slot << ")";
                 // As the owner's: a crash under a flowing stream brings the
                 // guest's page back, and what the stream held waits longer.
+                // A link that went under a flowing stream waits for the same
+                // device, longer (kDropGraceMs).
                 const qint64 endedAt = QDateTime::currentMSecsSinceEpoch();
-                const bool comesBack =
-                    worker->crashed() &&
+                const bool wasLive =
                     g_StreamEnds.find(streamId, endedAt).state == StreamEnds::State::Live;
+                const bool comesBack = worker->crashed() && wasLive;
+                const bool dropped = !worker->crashed() && worker->linkLost() && wasLive;
                 historyEnd(streamId, worker->crashed() ? ConnectionHistory::EndedBy::Server
                                                        : ConnectionHistory::EndedBy::Client);
-                g_StreamEnds.end(streamId,
-                                 worker->crashed() ? StreamEnds::State::Crashed
-                                                   : StreamEnds::State::Ended,
-                                 endedAt);
+                g_StreamEnds.end(streamId, endStateOf(worker->crashed(), dropped), endedAt);
                 if (*sessionStartedAt > 0) {
                     const qint64 ms = QDateTime::currentMSecsSinceEpoch() - *sessionStartedAt;
                     sessionMetrics.reportEnd(*sessionFacts, static_cast<int>(ms / 1000));
@@ -9875,7 +9985,7 @@ int main(int argc, char* argv[])
                 // host's feed: it has no session there, and the app is the owner's.
                 if (sharedFeed.guestCancelsHost(slot))
                     cancelGuestHostSessionSoon(slot, host->uuid, uid,
-                                               comesBack ? kCrashGraceMs : kHostCancelGraceMs);
+                                               holdMsOf(comesBack, dropped, kHostCancelGraceMs));
                 SessionPool::Slot& sl = g_Pool.at(slot);
                 const bool onVirtualDisplay = host->backendType == NativeHostBackend::typeName() &&
                                               NativeHostBackend::usesVirtualDisplay(sl.appId);
@@ -9901,11 +10011,11 @@ int main(int argc, char* argv[])
                 // app of this host: nobody would ask again, and the display a
                 // guest turned on stayed on under the owner's.
                 if (onVirtualDisplay)
-                    VirtualDisplayJob::instance().releaseSoon(comesBack ? kCrashGraceMs : 0);
+                    VirtualDisplayJob::instance().releaseSoon(holdMsOf(comesBack, dropped, 0));
                 // A real display kept with the others off: back on once no
                 // stream is left on it (VDEXCLALL).
                 if (g_RestoreKeptSoon && !VirtualDisplayJob::keptDisplay().isEmpty())
-                    g_RestoreKeptSoon(comesBack ? kCrashGraceMs : kKeptReleaseGraceMs);
+                    g_RestoreKeptSoon(holdMsOf(comesBack, dropped, kKeptReleaseGraceMs));
             });
 
         // However this worker goes — ended, left, ended by the owner — its

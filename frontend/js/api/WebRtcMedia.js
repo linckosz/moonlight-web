@@ -40,6 +40,7 @@ import {
 import { defaultIceServers } from './IceServers.js';
 import { isViewMessage } from './hostMessages.js';
 import { setAudioJitterBufferTarget } from '../util/AudioJitter.js';
+import { IceDisconnectGrace } from '../stream/LinkRejoin.js';
 import {
     armDscpCarrier,
     dscpCarrierMode,
@@ -402,6 +403,7 @@ export class WebRtcMedia {
         console.log('[WebRtcMedia] Closing...');
 
         this._clearWsCloseTimer();
+        if (this._iceGrace) this._iceGrace.cancel();
 
         // Stop cleanup timer
         if (this._cleanupTimer) {
@@ -550,10 +552,19 @@ export class WebRtcMedia {
         };
 
         // --- ICE state ---
+        // Once connected, a `disconnected` that comes back by itself within
+        // its grace (a Wi-Fi roaming, a mobile handover) loses nothing.
+        this._iceGrace = new IceDisconnectGrace((lost) => {
+            if (this._stopping) return;
+            this._clearWsCloseTimer();
+            this._onError('ICE ' + lost);
+        });
         this.pc.oniceconnectionstatechange = () => {
             const state = this.pc.iceConnectionState;
             console.log('[WebRtcMedia] ICE state:', state);
-            if (state === 'connected' || state === 'completed') {
+            if (this._iceConnected) {
+                if (!this._stopping) this._iceGrace.update(state);
+            } else if (state === 'connected' || state === 'completed') {
                 this._iceConnected = true;
             } else if (state === 'disconnected' || state === 'failed') {
                 if (!this._stopping) {

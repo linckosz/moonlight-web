@@ -223,7 +223,8 @@ describe('what is not a failed climb', () => {
         expect(MoonlightApp._climbsOver).toBe(false);
     });
 
-    it.each(['stopped', 'unknown', 'live'])('the host says %s', async (state) => {
+    // A cut (live, unknown) is waited out instead: linkRejoin.test.js.
+    it.each(['stopped'])('the host says %s', async (state) => {
         const sv = climbing();
         vi.spyOn(BackendClient, 'streamState').mockResolvedValue(state);
         await MoonlightApp._onLiveLinkLost(sv);

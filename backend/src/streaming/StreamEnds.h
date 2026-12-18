@@ -18,7 +18,9 @@
 #pragma once
 
 #include <QHash>
+#include <QList>
 #include <QRandomGenerator>
+#include <QCryptographicHash>
 #include <QString>
 
 #include <algorithm>
@@ -55,6 +57,10 @@ public:
         /// The server stopped it: Stop, a take-over, a guest's Leave, the
         /// owner ending a share.
         Stopped,
+        /// The worker ended because the link to its page went (a network cut
+        /// seen from the host). Its page may take it back within
+        /// kDropGraceMs (rejoin_of); after that it reads as Ended.
+        Dropped,
     };
 
     struct Entry
@@ -69,10 +75,15 @@ public:
         qint64 atMs = 0;
         /// A stream of the console's sign-in screen (RemoteDesktopReturnPolicy).
         bool signInScreen = false;
+        /// A guest's device: a digest of the cookie that started it (deviceKey),
+        /// empty for an owner's stream.
+        QString device;
     };
 
     static constexpr int kCapacity = 32;
     static constexpr qint64 kMaxAgeMs = 2 * 60 * 1000;
+    /// How long a Dropped stream waits for its page to take it back.
+    static constexpr qint64 kDropGraceMs = 60 * 1000;
 
     /// A fresh id for a stream: 128 random bits, hex. It is the page's only
     /// handle on the stream's end, so it must not be guessable from another's.
@@ -114,6 +125,7 @@ public:
         case State::Crashed: return QStringLiteral("crashed");
         case State::Ended: return QStringLiteral("ended");
         case State::Stopped: return QStringLiteral("stopped");
+        case State::Dropped: return QStringLiteral("dropped");
         case State::Unknown: break;
         }
         return QStringLiteral("unknown");
@@ -145,10 +157,59 @@ public:
         return e.hostUuid == hostUuid && !playerSlot && e.sessionToken == token;
     }
 
+    /// What a guest's stream remembers of the device that started it: a
+    /// digest of its player cookie, never the cookie itself. Empty for none.
+    static QString deviceKey(const QString& cookie)
+    {
+        if (cookie.isEmpty()) return QString();
+        return QString::fromLatin1(
+            QCryptographicHash::hash(cookie.toUtf8(), QCryptographicHash::Sha256).toHex().left(32));
+    }
+
+    /// Whether the guest asking about @p e, on @p slot with @p cookie, is the
+    /// device that started it.
+    static bool askedByItsDevice(const Entry& e, int slot, const QString& cookie)
+    {
+        return e.slot == slot && !e.device.isEmpty() && e.device == deviceKey(cookie);
+    }
+
+    /// Why a page may not take back its stream @p lost after its link went
+    /// (rejoin_of); empty when it may. Only a stream still live, or dropped
+    /// within kDropGraceMs (find() reads a later one as Ended), and only by
+    /// the page that started it (@p itsPage). Never a crashed one: that has
+    /// reconnect_of.
+    static QString rejoinRefusal(const Entry& lost, bool itsPage)
+    {
+        if (lost.state != State::Live && lost.state != State::Dropped)
+            return QStringLiteral("that stream cannot be taken back (%1)").arg(name(lost.state));
+        if (!itsPage) return QStringLiteral("that stream was not this page's");
+        return QString();
+    }
+
+    /// Every stream of @p slot still waiting for its page after a cut is
+    /// stopped: the guest left, was let go, or the share ended. Nothing is
+    /// held for it any more.
+    void stopDroppedOn(int slot, qint64 nowMs)
+    {
+        stopDroppedWhere([slot](const Entry& e) { return e.slot == slot; }, nowMs);
+    }
+
+    /// Every stream still waiting for its page after a cut that @p which
+    /// picks is stopped: its page pressed Stop, say.
+    void stopDroppedWhere(const std::function<bool(const Entry&)>& which, qint64 nowMs)
+    {
+        for (auto it = m_Entries.begin(); it != m_Entries.end(); ++it) {
+            if (it->state != State::Dropped || !which(*it)) continue;
+            it->state = State::Stopped;
+            it->atMs = nowMs;
+        }
+    }
+
     /// The stream @p id started streaming, on @p slot of @p hostUuid.
     /// @p signInScreen: of the console's sign-in screen (nameFor).
     void begin(const QString& id, const QString& hostUuid, int slot, const QString& clientUniqueId,
-               const QString& sessionToken, qint64 nowMs, bool signInScreen = false)
+               const QString& sessionToken, qint64 nowMs, bool signInScreen = false,
+               const QString& device = QString())
     {
         if (id.isEmpty()) return;
         Entry entry;
@@ -159,6 +220,7 @@ public:
         entry.sessionToken = sessionToken;
         entry.atMs = nowMs;
         entry.signInScreen = signInScreen;
+        entry.device = device;
         m_Entries.insert(id, entry);
         prune(nowMs);
     }
@@ -171,7 +233,12 @@ public:
     {
         if (onEnd && !id.isEmpty()) onEnd(id);
         auto it = m_Entries.find(id);
-        if (it == m_Entries.end() || it->state != State::Live) return;
+        if (it == m_Entries.end()) return;
+        // A dropped stream the server then stops (Stop, a take-over, a
+        // revocation, a Leave, its page taking it back) is stopped: nothing
+        // is held for it any more.
+        const bool stopsDrop = it->state == State::Dropped && state == State::Stopped;
+        if (it->state != State::Live && !stopsDrop) return;
         it->state = state;
         it->atMs = nowMs;
         prune(nowMs);
@@ -183,7 +250,10 @@ public:
     {
         const auto it = m_Entries.constFind(id);
         if (it == m_Entries.constEnd() || expired(*it, nowMs)) return Entry{};
-        return *it;
+        Entry e = *it;
+        // Its page did not come back in time: nothing is held for it any more.
+        if (e.state == State::Dropped && nowMs - e.atMs > kDropGraceMs) e.state = State::Ended;
+        return e;
     }
 
     int size() const { return m_Entries.size(); }
@@ -215,4 +285,34 @@ private:
     }
 
     QHash<QString, Entry> m_Entries;
+};
+
+// How often one device may take its stream back after a cut (rejoin_of): two
+// times in five minutes, whatever its page asks. A link that keeps going is
+// not worth more restarts than that; the page ends the stream instead.
+class RejoinLimit
+{
+public:
+    static constexpr int kMaxRejoins = 2;
+    static constexpr qint64 kWindowMs = 5 * 60 * 1000;
+
+    /// Takes one rejoin for @p device at @p nowMs, false when it has had its
+    /// two in the window already (nothing is taken then).
+    bool take(const QString& device, qint64 nowMs)
+    {
+        for (auto it = m_Times.begin(); it != m_Times.end();) {
+            auto& times = it.value();
+            times.erase(std::remove_if(times.begin(), times.end(),
+                                       [nowMs](qint64 t) { return nowMs - t > kWindowMs; }),
+                        times.end());
+            it = times.isEmpty() ? m_Times.erase(it) : std::next(it);
+        }
+        QList<qint64>& mine = m_Times[device];
+        if (mine.size() >= kMaxRejoins) return false;
+        mine.append(nowMs);
+        return true;
+    }
+
+private:
+    QHash<QString, QList<qint64>> m_Times;
 };

@@ -1063,10 +1063,11 @@ export class BackendClient {
      *  codec the backend picked; omitted, the backend picks.
      *  @param {boolean} [udpBlocked] this browser's STUN probe got no answer:
      *  the backend skips the UDP rungs for an internet guest.
-     *  @param {{screen?: string|null, tv?: boolean, degrade?: number}} [screen]
+     *  @param {{screen?: string|null, tv?: boolean, degrade?: number, rejoinOf?: string}} [screen]
      *  for Auto: this screen's "WxH" in device pixels and whether it is a TV's
-     *  (guestScreen); and, for a step of the guest's congestion ladder
-     *  (stream/GuestLadder.js), the step its leg relaunches at, 0 to 8.
+     *  (guestScreen); for a step of the guest's congestion ladder
+     *  (stream/GuestLadder.js), the step its leg relaunches at, 0 to 8; and
+     *  after a network cut, the stream this device takes back (rejoinOf).
      *  @param {boolean} [mic] a device that joined the owner's stream asks for
      *  its microphone, as the owner's launch does (`mic_enabled`); the host
      *  ignores it from an invitation's guest. */
@@ -1094,6 +1095,10 @@ export class BackendClient {
         if (udpBlocked) body.udp_blocked = true;
         // Back after the worker of that stream crashed (stream/CrashRelaunch.js).
         if (reconnectOf) body.reconnect_of = reconnectOf;
+        // Back after a network cut: the stream this device takes back
+        // (stream/LinkRejoin.js).
+        if (!reconnectOf && screen && typeof screen.rejoinOf === 'string' && screen.rejoinOf)
+            body.rejoin_of = screen.rejoinOf;
         // A step of the ladder, on any rung: the backend works the picture out.
         if (screen && Number.isInteger(screen.degrade)) body.degrade = screen.degrade;
         if (mic === true) body.mic = true;

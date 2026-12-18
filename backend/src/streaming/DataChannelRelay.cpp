@@ -1147,7 +1147,7 @@ void DataChannelRelay::setupPeerConnection(const rtc::Configuration& config)
                    state == rtc::PeerConnection::State::Failed ||
                    state == rtc::PeerConnection::State::Closed) {
             if (!m_Stopping.exchange(true)) {
-                m_Connected = false;
+                if (m_Connected.exchange(false)) m_LinkLost = true;
                 qInfo() << "[DataChannelRelay] PC disconnected/failed/closed";
                 QMetaObject::invokeMethod(
                     this,

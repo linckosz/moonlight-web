@@ -189,4 +189,145 @@ void run_stream_ends_tests()
         CHECK(!StreamEnds::askedByItsPage(local, "native", false, QString(), true));
         CHECK(!StreamEnds::askedByItsPage(tv, "native", false, QString(), true));
     }
+    SECTION("StreamEnds - a stream whose link went waits for its page, then reads as ended");
+    {
+        CHECK_EQ(StreamEnds::name(State::Dropped), QStringLiteral("dropped"));
+        StreamEnds ends;
+        begin(ends, "cut", "native", 0, 1000);
+        ends.end("cut", State::Dropped, 2000);
+        CHECK(ends.find("cut", 2000 + StreamEnds::kDropGraceMs).state == State::Dropped);
+        // After its grace: nothing is held for it any more.
+        CHECK(ends.find("cut", 2001 + StreamEnds::kDropGraceMs).state == State::Ended);
+    }
+
+    SECTION("StreamEnds - a dropped stream the server then stops is stopped, nothing else");
+    {
+        StreamEnds ends;
+        begin(ends, "a", "native", 0, 1);
+        ends.end("a", State::Dropped, 2);
+        // Stop, a revocation, a Leave or its page taking it back.
+        ends.end("a", State::Stopped, 3);
+        CHECK(ends.find("a", 4).state == State::Stopped);
+        // A dropped stream never becomes a crash or an ended one.
+        begin(ends, "b", "native", 0, 1);
+        ends.end("b", State::Dropped, 2);
+        ends.end("b", State::Crashed, 3);
+        ends.end("b", State::Ended, 3);
+        CHECK(ends.find("b", 4).state == State::Dropped);
+        // And a stopped one never drops.
+        begin(ends, "c", "native", 0, 1);
+        ends.end("c", State::Stopped, 2);
+        ends.end("c", State::Dropped, 3);
+        CHECK(ends.find("c", 4).state == State::Stopped);
+    }
+
+    SECTION("StreamEnds - only a live or dropped stream is taken back, by its own page");
+    {
+        StreamEnds ends;
+        begin(ends, "live", "native", 0, 1);
+        begin(ends, "cut", "native", 0, 1);
+        ends.end("cut", State::Dropped, 2);
+        begin(ends, "crash", "native", 0, 1);
+        ends.end("crash", State::Crashed, 2);
+        begin(ends, "closed", "native", 0, 1);
+        ends.end("closed", State::Ended, 2);
+        begin(ends, "stop", "native", 0, 1);
+        ends.end("stop", State::Stopped, 2);
+        CHECK(StreamEnds::rejoinRefusal(ends.find("live", 3), true).isEmpty());
+        CHECK(StreamEnds::rejoinRefusal(ends.find("cut", 3), true).isEmpty());
+        // Never a crash (reconnect_of), an end or a stop, nor an unknown id.
+        CHECK(!StreamEnds::rejoinRefusal(ends.find("crash", 3), true).isEmpty());
+        CHECK(!StreamEnds::rejoinRefusal(ends.find("closed", 3), true).isEmpty());
+        CHECK(!StreamEnds::rejoinRefusal(ends.find("stop", 3), true).isEmpty());
+        CHECK(!StreamEnds::rejoinRefusal(ends.find("nobody", 3), true).isEmpty());
+        // Never somebody else's.
+        CHECK(!StreamEnds::rejoinRefusal(ends.find("live", 3), false).isEmpty());
+        CHECK(!StreamEnds::rejoinRefusal(ends.find("cut", 3), false).isEmpty());
+        // Dropped past its grace.
+        CHECK(!StreamEnds::rejoinRefusal(ends.find("cut", 3 + StreamEnds::kDropGraceMs), true)
+                   .isEmpty());
+    }
+
+    SECTION("StreamEnds - taken back once: the same rejoin never works twice");
+    {
+        StreamEnds ends;
+        begin(ends, "cut", "native", 0, 1);
+        ends.end("cut", State::Dropped, 2);
+        CHECK(StreamEnds::rejoinRefusal(ends.find("cut", 3), true).isEmpty());
+        // Accepted: the server stops the stream it names.
+        ends.end("cut", State::Stopped, 3);
+        CHECK(!StreamEnds::rejoinRefusal(ends.find("cut", 4), true).isEmpty());
+        // A live one taken back the same way.
+        begin(ends, "live", "native", 0, 1);
+        ends.end("live", State::Stopped, 3);
+        CHECK(!StreamEnds::rejoinRefusal(ends.find("live", 4), true).isEmpty());
+    }
+
+    SECTION(
+        "StreamEnds - a guest's stream is its device's, never another device of the invitation");
+    {
+        StreamEnds ends;
+        const QString key = StreamEnds::deviceKey(QStringLiteral("cookie-phone"));
+        CHECK(!key.isEmpty());
+        CHECK(!key.contains(QStringLiteral("cookie-phone")));
+        CHECK(StreamEnds::deviceKey(QString()).isEmpty());
+        ends.begin("g", "native", 2, "uid", QString(), 1, false, key);
+        const auto e = ends.find("g", 2);
+        CHECK(StreamEnds::askedByItsDevice(e, 2, QStringLiteral("cookie-phone")));
+        // The same invitation opened on another device.
+        CHECK(!StreamEnds::askedByItsDevice(e, 2, QStringLiteral("cookie-laptop")));
+        CHECK(!StreamEnds::askedByItsDevice(e, 2, QString()));
+        // Another slot.
+        CHECK(!StreamEnds::askedByItsDevice(e, 3, QStringLiteral("cookie-phone")));
+        // A stream without a device (an owner's) is no guest's.
+        begin(ends, "o", "native", 2, 1);
+        CHECK(!StreamEnds::askedByItsDevice(ends.find("o", 2), 2, QString()));
+    }
+
+    SECTION("StreamEnds - a guest who leaves or is let go during the wait has nothing held");
+    {
+        StreamEnds ends;
+        ends.begin("g2", "native", 2, "uid", QString(), 1, false, StreamEnds::deviceKey("c"));
+        ends.end("g2", State::Dropped, 2);
+        ends.begin("g3", "native", 3, "uid", QString(), 1, false, StreamEnds::deviceKey("d"));
+        ends.end("g3", State::Dropped, 2);
+        ends.begin("g2live", "native", 2, "uid", QString(), 1, false, StreamEnds::deviceKey("c"));
+        ends.stopDroppedOn(2, 3);
+        CHECK(ends.find("g2", 4).state == State::Stopped);
+        CHECK(!StreamEnds::rejoinRefusal(ends.find("g2", 4), true).isEmpty());
+        // Another slot's wait, and a live stream, are left alone.
+        CHECK(ends.find("g3", 4).state == State::Dropped);
+        CHECK(ends.find("g2live", 4).state == State::Live);
+    }
+
+    SECTION("StreamEnds - Stop pressed during the wait stops that page's stream only");
+    {
+        StreamEnds ends;
+        ends.begin("mine", "native", 0, "uid", "tok-a", 1);
+        ends.end("mine", State::Dropped, 2);
+        ends.begin("theirs", "native", 1, "uid", "tok-b", 1);
+        ends.end("theirs", State::Dropped, 2);
+        ends.stopDroppedWhere(
+            [](const StreamEnds::Entry& e) {
+                return e.hostUuid == QLatin1String("native") && e.sessionToken == "tok-a";
+            },
+            3);
+        CHECK(ends.find("mine", 4).state == State::Stopped);
+        CHECK(ends.find("theirs", 4).state == State::Dropped);
+    }
+
+    SECTION("RejoinLimit - twice in five minutes per device");
+    {
+        RejoinLimit limit;
+        CHECK(limit.take("phone", 0));
+        CHECK(limit.take("phone", 1000));
+        CHECK(!limit.take("phone", 2000));
+        // Another device has its own two.
+        CHECK(limit.take("laptop", 2000));
+        // A refusal takes nothing: the window counts from the first two.
+        CHECK(!limit.take("phone", RejoinLimit::kWindowMs));
+        CHECK(limit.take("phone", RejoinLimit::kWindowMs + 1));
+        CHECK(!limit.take("phone", RejoinLimit::kWindowMs + 2));
+        CHECK(limit.take("phone", RejoinLimit::kWindowMs + 1001));
+    }
 }

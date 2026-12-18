@@ -884,6 +884,7 @@ void StreamRelay::onWsDisconnected()
             << "frames sent=" << m_FrameCount << "pending video=" << m_PendingVideoFrames.size()
             << "pending audio=" << m_PendingAudioFrames.size();
 
+    if (m_StreamStarted && !m_Stopping) m_LinkLost = true;
     if (m_StatsTimer) m_StatsTimer->stop();
 
     QString disconnectSource;

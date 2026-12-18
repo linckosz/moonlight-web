@@ -228,6 +228,11 @@ public:
     /// something outside killed it. Settled before ended() is emitted.
     bool crashed() const { return m_Crashed; }
 
+    /// The worker said its session ended because its browser's link went
+    /// ({"event":"ended","linkLost":true}), and nobody asked it to stop.
+    /// Settled before ended() is emitted.
+    bool linkLost() const { return m_LinkLost && !m_StopAsked; }
+
     /// The worker told, on its own output, that its stream's first picture
     /// came in ({"event":"firstFrame"}). Read once by the supervisor when a
     /// standby's wait runs out (server/DualSupport.h).
@@ -361,6 +366,7 @@ private:
     /// This process killed it, after a stop it did not finish in time.
     bool m_KilledAfterStop = false;
     bool m_Crashed = false;
+    bool m_LinkLost = false;
     QString m_StreamId;
     const qint64 m_CreatedMs = InputActivity::monotonicMs();
     qint64 m_LastInputMs = 0;

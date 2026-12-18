@@ -306,6 +306,14 @@ void teardownAndExit(int notify /*0=none, 1=takenOver, 2=revoked, 3=sessionEnded
     QJsonObject hold;
     RelayGraphWatch graph;
 
+    // Ended on its own because the browser's link went: the server keeps the
+    // stream for its page a while (StreamEnds::State::Dropped). Never when the
+    // server asked for this end.
+    const bool linkLost =
+        notify == 0 && ((g_State->relay && g_State->relay->linkLost()) ||
+                        (g_State->mediaRelay && g_State->mediaRelay->linkLost()) ||
+                        (g_State->streamRelay && g_State->streamRelay->linkLost()));
+
     if (g_State->relay) {
         DataChannelRelay* r = g_State->relay;
         g_State->relay = nullptr;
@@ -380,7 +388,9 @@ void teardownAndExit(int notify /*0=none, 1=takenOver, 2=revoked, 3=sessionEnded
 
     if (!g_State->endedEmitted) {
         g_State->endedEmitted = true;
-        emitEvent({{QStringLiteral("event"), QStringLiteral("ended")}});
+        QJsonObject endedEvent{{QStringLiteral("event"), QStringLiteral("ended")}};
+        if (linkLost) endedEvent.insert(QStringLiteral("linkLost"), true);
+        emitEvent(endedEvent);
     }
 
     // The relay graph tears down asynchronously on its own thread

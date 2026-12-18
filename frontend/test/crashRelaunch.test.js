@@ -272,6 +272,8 @@ function saveApp() {
         _transportIndex: MoonlightApp._transportIndex,
         _transportChain: MoonlightApp._transportChain,
         _crashRelaunches: MoonlightApp._crashRelaunches,
+        _rejoins: MoonlightApp._rejoins,
+        _rejoinOf: MoonlightApp._rejoinOf,
         _reconnectOf: MoonlightApp._reconnectOf,
         _relaunching: MoonlightApp._relaunching,
         _standbyView: MoonlightApp._standbyView,
@@ -296,6 +298,8 @@ describe('MoonlightApp: the host says how the stream ended', () => {
         relaunch = vi.spyOn(MoonlightApp, '_relaunchTransport').mockImplementation(() => {});
         MoonlightApp._lastStreamHost = { uuid: 'host-1' };
         MoonlightApp._transportIndex = 2;
+        MoonlightApp._rejoins = [];
+        MoonlightApp._rejoinOf = null;
         MoonlightApp._crashRelaunches = [];
         MoonlightApp._reconnectOf = null;
         MoonlightApp._relaunching = false;
@@ -316,10 +320,10 @@ describe('MoonlightApp: the host says how the stream ended', () => {
         expect(sv._linkLostDefault).not.toHaveBeenCalled();
     });
 
-    it('anything but a crash ends as it always did', async () => {
+    it('an end or a stop ends as it always did (a cut is waited out: linkRejoin.test.js)', async () => {
         vi.useFakeTimers();
         try {
-            for (const answer of ['live', 'ended', 'stopped', 'unknown']) {
+            for (const answer of ['ended', 'stopped']) {
                 vi.spyOn(BackendClient, 'streamState').mockResolvedValue(answer);
                 const sv = liveView();
                 MoonlightApp.streamView = sv;

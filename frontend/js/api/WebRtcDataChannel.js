@@ -52,6 +52,7 @@ import { closeHidChannel, createHidChannel, sendHidFrame } from '../hid/hidWire.
 import { setAudioJitterBufferTarget } from '../util/AudioJitter.js';
 import { armDscpCarrier, dscpCarrierMode, prepareDscpCarrier } from '../util/DscpCarrier.js';
 import { MIC_SOCKET_BACKLOG } from '../audio/MicSocketSender.js';
+import { IceDisconnectGrace } from '../stream/LinkRejoin.js';
 
 /**
  * Describe a WebSocket close code for diagnostic logging.
@@ -698,6 +699,7 @@ export class WebRtcDataChannel {
         this._stopping = true;
         console.log('[WebRTC] Closing...');
 
+        if (this._iceGrace) this._iceGrace.cancel();
         // Stop the cleanup timer in ALL modes — the WSS early-return below
         // used to leak it, leaving a zombie interval running forever.
         if (this._cleanupTimer) {
@@ -1016,9 +1018,21 @@ export class WebRtcDataChannel {
         };
 
         // --- ICE state ---
+        // Once the stream is up, a `disconnected` that comes back by itself
+        // within its grace (a Wi-Fi roaming, a mobile handover) loses nothing.
+        this._iceGrace = new IceDisconnectGrace((lost) => {
+            if (this._stopping) return;
+            this._clearIceTimer();
+            this._clearWsCloseTimer();
+            this._onError('ICE ' + lost);
+        });
         this.pc.oniceconnectionstatechange = () => {
             const state = this.pc.iceConnectionState;
             console.log('[WebRTC] ICE state:', state);
+            if (this._iceConnected && this.connected) {
+                if (!this._stopping) this._iceGrace.update(state);
+                return;
+            }
             if (state === 'connected' || state === 'completed') {
                 this._iceConnected = true;
                 // Cancel ICE timeout — connection established
