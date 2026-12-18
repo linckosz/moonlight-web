@@ -2240,6 +2240,12 @@ int main(int argc, char* argv[])
     // process's token, the same way and as early as the verb above.
     if (argc == 2 && argv[1] && qstrcmp(argv[1], "--setup-account") == 0)
         return static_cast<int>(mw::owneraccount::setupAccount(mw::place::currentUserSid()));
+    // The installer asks for the SID of the account its logon task runs as,
+    // to give that account its rights on the task (common/OwnerAccount.h,
+    // AccountSid). Like the verbs above: before anything is made or written,
+    // apart from the one file it is asked for.
+    if (mw::owneraccount::isAccountSidVerb(argc, argv))
+        return static_cast<int>(mw::owneraccount::runAccountSidVerb());
 #endif
 
     // First, while this is still the only thread: if the Linux launcher handed
