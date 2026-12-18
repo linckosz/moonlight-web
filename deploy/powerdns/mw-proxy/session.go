@@ -85,6 +85,11 @@ type sessionReport struct {
 
 	Seconds int `json:"seconds"` // "end" only — how long it lasted
 	Code    int `json:"code"`    // "failed" only — the HTTP status the launch got
+
+	// "end" only, from 0.5.2: the path the stream went over, and how many rungs
+	// of the transport chain failed before it. Absent from an older client.
+	Via    string `json:"via"`    // udp | tcp | ws
+	Failed *int   `json:"failed"` // 0-4
 }
 
 var (
@@ -105,6 +110,7 @@ var (
 		"desktop": true, "mobile": true, "tablet": true, "tv": true,
 	}
 	knownKind = map[string]bool{"owner": true, "player": true}
+	knownVia  = map[string]bool{"udp": true, "tcp": true, "ws": true}
 
 	// Heights and frame rates the UI can actually produce. Anything else is a
 	// hand-edited setting and belongs in "other" rather than in a row of its own.
@@ -125,6 +131,15 @@ func cleanInt(v int, known map[int]bool) string {
 		return strconv.Itoa(v)
 	}
 	return "other"
+}
+
+// failedToken is how many rungs failed before the stream's: "0" to "4", or
+// "other" for anything else and for a client that does not say.
+func failedToken(n *int) string {
+	if n == nil || *n < 0 || *n > 4 {
+		return "other"
+	}
+	return strconv.Itoa(*n)
 }
 
 func boolToken(b bool) string {
@@ -324,6 +339,8 @@ func (s *sessionSink) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "end":
 		d := f.data()
 		d["duration"] = durationBucket(rep.Seconds)
+		d["via"] = cleanToken(rep.Via, knownVia)
+		d["failed"] = failedToken(rep.Failed)
 		s.rep.send(durationBucket(rep.Seconds), f.url(), f.userAgent(), ip, d)
 	case "failed":
 		d := f.data()

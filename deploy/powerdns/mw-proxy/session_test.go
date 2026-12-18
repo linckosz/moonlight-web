@@ -265,3 +265,44 @@ func TestBuckets(t *testing.T) {
 		t.Errorf("cleanInt(1081) = %q, want other", got)
 	}
 }
+
+// From 0.5.2 the end report says the path and how many rungs failed before it;
+// both are tokens chosen here, and an older client lands in "other".
+func TestSessionEndCarriesPathAndFailedRungs(t *testing.T) {
+	cases := []struct {
+		extra, via, failed string
+	}{
+		{`,"via":"tcp","failed":2`, "tcp", "2"},
+		{`,"via":"UDP","failed":0`, "udp", "0"},
+		{`,"via":"ws","failed":4`, "ws", "4"},
+		{`,"via":"tcp\nx","failed":5`, "other", "other"},
+		{`,"via":"quic","failed":-1`, "other", "other"},
+		{`,"via":"","failed":1`, "other", "1"},
+		{``, "other", "other"},
+	}
+	for _, tc := range cases {
+		sink, got := testSink(t, "test-website-id")
+		body := `{"event":"end","v":"0.5.2","os":"windows","arch":"x64","h":1080,"fps":60,
+			"codec":"h264","bitrate":20000,"backend":"gamestream","transport":"webrtc-dc-udp",
+			"net":"public","client":"desktop","kind":"owner","seconds":90` + tc.extra + `}`
+		if code := post(t, sink, body).Code; code != http.StatusNoContent {
+			t.Fatalf("%s: got %d, want 204", tc.extra, code)
+		}
+		c := waitFor(t, got)
+		if c.event.Payload.Data["via"] != tc.via || c.event.Payload.Data["failed"] != tc.failed {
+			t.Errorf("%s: via=%q failed=%q, want %q %q", tc.extra,
+				c.event.Payload.Data["via"], c.event.Payload.Data["failed"], tc.via, tc.failed)
+		}
+	}
+
+	// A start says neither: they are known only at the end.
+	sink, got := testSink(t, "test-website-id")
+	post(t, sink, strings.Replace(startBody, `"kind":"owner"`, `"kind":"owner","via":"tcp","failed":1`, 1))
+	c := waitFor(t, got)
+	if _, ok := c.event.Payload.Data["via"]; ok {
+		t.Errorf("a start carries via: %+v", c.event.Payload.Data)
+	}
+	if _, ok := c.event.Payload.Data["failed"]; ok {
+		t.Errorf("a start carries failed: %+v", c.event.Payload.Data)
+	}
+}

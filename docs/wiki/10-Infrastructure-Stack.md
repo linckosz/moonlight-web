@@ -219,7 +219,7 @@ The version census says which builds are alive; it says nothing about how they a
 
 MoonlightWeb 0.3.0+ POSTs a small JSON body, authenticated with the same restricted key, at two moments: when a stream first carries a picture, and when it ends. A launch that never got there is reported too.
 
-- **Records**: resolution, frame rate, negotiated codec, HDR and 4:4:4 flags, a bitrate *band*, backend family, the transport asked for, LAN-or-internet, a coarse device class, owner-or-player, and — at the end — a duration *bucket*.
+- **Records**: resolution, frame rate, negotiated codec, HDR and 4:4:4 flags, a bitrate *band*, backend family, the transport asked for, LAN-or-internet, a coarse device class, owner-or-player, and — at the end — a duration *bucket*; from 0.5.2 the end also records the path the stream went over (`udp`, `tcp` or `ws`) and how many rungs of the transport chain failed before it (`0` to `4`), anything else as `other`.
 - **Never records**: host name or UUID, account, session token, pairing identity, **the application launched**, or any raw address. Every field is matched against an allowlist or collapsed into a bucket before it goes anywhere, so a forged client can neither inject strings into the dashboard nor blow up its cardinality; there is no free-text field at all.
 - **Never load-bearing**: the endpoint answers `204` whether or not it counts anything, the instance drops a failed report without retrying, and nothing about a stream depends on the answer.
 - **Who reports**: 0.3.0 only once its owner has said yes to the first-launch question; 0.3.1+ by default, disclosed in **Settings → Privacy**, whose single switch stops both censuses immediately.
