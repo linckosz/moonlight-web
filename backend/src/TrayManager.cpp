@@ -667,8 +667,7 @@ void TrayManager::onAutostartToggled(bool on)
 {
     qInfo() << "[TrayManager]" << (on ? "Enabling" : "Disabling") << "start at login";
     bool denied = false;
-    const bool ok =
-        on ? Autostart::installLoginItem(&denied) : Autostart::removeLoginItem(&denied);
+    const bool ok = on ? Autostart::installLoginItem(&denied) : Autostart::removeLoginItem(&denied);
     if (!ok) {
         qWarning() << "[TrayManager] Start at login could not be" << (on ? "enabled" : "disabled")
                    << (denied ? "(refused)" : "");
