@@ -100,6 +100,8 @@ void run_launch_env_tests()
     CHECK(mw_launch_env_kept("DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"));
     CHECK(mw_launch_env_kept("MW_LAN_ONLY=1"));
     CHECK(mw_launch_env_kept("MW_SERVICE=1"));
+    // The bench's knobs (MW_NATIVE_TUNING) are read by the worker, not the app.
+    CHECK(mw_launch_env_kept("MW_NATIVE_TUNING=convert=readback"));
     CHECK(mw_launch_env_kept("LC_ALL=C"));
     CHECK(mw_launch_env_kept("XDG_SESSION_TYPE=x11"));
     CHECK(mw_launch_env_kept("NOTIFY_SOCKET=/run/systemd/notify"));
