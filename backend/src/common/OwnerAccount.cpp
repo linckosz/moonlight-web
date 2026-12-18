@@ -259,8 +259,7 @@ AccountSid runAccountSidVerb()
     const std::wstring account = count == 4 ? std::wstring(args[2]) : std::wstring();
     const std::wstring file = count == 4 ? std::wstring(args[3]) : std::wstring();
     ::LocalFree(args);
-    if (account.empty() || file.empty() ||
-        !QDir::isAbsolutePath(QString::fromStdWString(file)))
+    if (account.empty() || file.empty() || !QDir::isAbsolutePath(QString::fromStdWString(file)))
         return AccountSid::BadArguments;
 
     DWORD sidSize = 0;
@@ -286,9 +285,9 @@ AccountSid runAccountSidVerb()
     if (out == INVALID_HANDLE_VALUE) return AccountSid::NotWritten;
     const QByteArray bytes = sidText.toLatin1();
     DWORD written = 0;
-    const bool ok = ::WriteFile(out, bytes.constData(), static_cast<DWORD>(bytes.size()),
-                                &written, nullptr) &&
-                    written == static_cast<DWORD>(bytes.size());
+    const bool ok =
+        ::WriteFile(out, bytes.constData(), static_cast<DWORD>(bytes.size()), &written, nullptr) &&
+        written == static_cast<DWORD>(bytes.size());
     ::CloseHandle(out);
     if (!ok) {
         ::DeleteFileW(file.c_str());
