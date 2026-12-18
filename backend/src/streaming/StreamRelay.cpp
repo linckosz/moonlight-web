@@ -150,16 +150,19 @@ StreamRelay::StreamRelay(IMediaEngine* engine, quint16 wsPort, const QSslConfigu
                 m_WsClient->sendTextMessage(
                     QString::fromUtf8(QJsonDocument(m).toJson(QJsonDocument::Compact)));
             });
-    connect(m_Shim, &IMediaEngine::cursorMoved, this, [this](double x, double y, bool visible) {
-        if (!m_WsClient || m_WsClient->state() != QAbstractSocket::ConnectedState) return;
-        QJsonObject m;
-        m["type"] = "cursorpos";
-        m["x"] = x;
-        m["y"] = y;
-        m["visible"] = visible;
-        m_WsClient->sendTextMessage(
-            QString::fromUtf8(QJsonDocument(m).toJson(QJsonDocument::Compact)));
-    });
+    connect(m_Shim, &IMediaEngine::cursorMoved, this,
+            [this](double x, double y, bool visible, bool follow) {
+                if (!m_WsClient || m_WsClient->state() != QAbstractSocket::ConnectedState) return;
+                QJsonObject m;
+                m["type"] = "cursorpos";
+                m["x"] = x;
+                m["y"] = y;
+                m["visible"] = visible;
+                // Only for a page that draws the pointer where the host has it.
+                if (follow) m["follow"] = true;
+                m_WsClient->sendTextMessage(
+                    QString::fromUtf8(QJsonDocument(m).toJson(QJsonDocument::Compact)));
+            });
 
     bool secure = !sslConfig.isNull();
     m_WsServer = new QWebSocketServer(
@@ -790,6 +793,11 @@ void StreamRelay::onWsTextMessage(const QString& message)
         // browser was drawing its own on, and the viewer saw two.
         if (auto* native = qobject_cast<NativeMediaEngine*>(m_Shim))
             native->setCompositeCursor(msg["composite"].toBool(true), msg["cursorPx"].toInt(0));
+    } else if (type == "cursorfollow") {
+        // The page draws the host's pointer where the host has it: native
+        // host only, full reasoning in DataChannelRelay's handler.
+        if (auto* native = qobject_cast<NativeMediaEngine*>(m_Shim))
+            native->setPointerFollow(msg["on"].toBool(false));
     } else if (type == "framefloor") {
         // How fast the client wants frames while the host's screen is still —
         // native host only, full reasoning in DataChannelRelay's handler.

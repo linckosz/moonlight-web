@@ -636,9 +636,99 @@ void run_feed_ipc_tests()
         pub.stop();
     }
 
+    SECTION("Feed pointer position: built by the feed, read back by a guest, within bounds");
+    {
+        QJsonObject msg;
+        CHECK(feedcursor::buildPosition(640.5, 360.0, true, &msg));
+        feedcursor::Position p;
+        CHECK(feedcursor::readPosition(msg, &p));
+        CHECK(p.visible);
+        CHECK(p.x == 640.5 && p.y == 360.0);
+        // Past the bounds the feed clamps; a coordinate that is no number is
+        // not built at all.
+        CHECK(feedcursor::buildPosition(1.0e9, -1.0e9, true, &msg));
+        CHECK(feedcursor::readPosition(msg, &p));
+        CHECK(p.x == feedcursor::kMaxPosition && p.y == -feedcursor::kMaxPosition);
+        // A hidden pointer says nothing of where it went: 0,0.
+        CHECK(feedcursor::buildPosition(3000.0, 200.0, false, &msg));
+        CHECK(feedcursor::readPosition(msg, &p));
+        CHECK(!p.visible);
+        CHECK(p.x == 0.0 && p.y == 0.0);
+        QJsonObject untouched;
+        CHECK(!feedcursor::buildPosition(qQNaN(), 0.0, true, &untouched));
+        CHECK(!feedcursor::buildPosition(0.0, qInf(), true, &untouched));
+        CHECK(untouched.isEmpty());
+
+        // A guest reads only a well-formed position.
+        QJsonObject good;
+        CHECK(feedcursor::buildPosition(10.0, 20.0, true, &good));
+        const auto refused = [&p](const QJsonObject& bad) {
+            return !feedcursor::readPosition(bad, &p);
+        };
+        QJsonObject bad = good;
+        bad[QStringLiteral("type")] = QStringLiteral("cursorShape");
+        CHECK(refused(bad));
+        bad = good;
+        bad[QStringLiteral("extra")] = 1;
+        CHECK(refused(bad));
+        bad = good;
+        bad[QStringLiteral("visible")] = 1;
+        CHECK(refused(bad));
+        bad = good;
+        bad[QStringLiteral("x")] = QStringLiteral("10");
+        CHECK(refused(bad));
+        bad = good;
+        bad[QStringLiteral("y")] = feedcursor::kMaxPosition * 2;
+        CHECK(refused(bad));
+        bad = good;
+        bad.remove(QStringLiteral("x"));
+        CHECK(refused(bad));
+    }
+
+    SECTION("Feed pipe: the pointer position reaches the guests in and each newcomer");
+    {
+        const QString name = feedpipe::newName(QStringLiteral("test"));
+        const QByteArray token = feedpipe::newToken();
+        FeedPublisher pub(name);
+        pub.grant(4, token);
+        CHECK(pub.start());
+        pub.setInfo(QJsonObject{{QStringLiteral("type"), QStringLiteral("info")}});
+        QJsonObject first;
+        CHECK(feedcursor::buildPosition(1.0, 2.0, true, &first));
+        pub.setCursorPosition(first);
+
+        std::mutex m;
+        std::vector<double> xs;
+        FeedSubscriber guest(name, token, 4);
+        QObject::connect(
+            &guest, &FeedSubscriber::controlReceived, &guest,
+            [&](const QJsonObject& msg) {
+                feedcursor::Position p;
+                if (!feedcursor::readPosition(msg, &p)) return;
+                std::lock_guard<std::mutex> lock(m);
+                xs.push_back(p.x);
+            },
+            Qt::DirectConnection);
+        CHECK(guest.start(3000, nullptr, nullptr));
+        // The newcomer is told where the pointer already is.
+        CHECK(waitFor([&]() {
+            std::lock_guard<std::mutex> lock(m);
+            return xs.size() == 1 && xs[0] == 1.0;
+        }));
+        QJsonObject second;
+        CHECK(feedcursor::buildPosition(9.0, 9.0, true, &second));
+        pub.setCursorPosition(second);
+        CHECK(waitFor([&]() {
+            std::lock_guard<std::mutex> lock(m);
+            return !xs.empty() && xs.back() == 9.0;
+        }));
+        guest.stop();
+        pub.stop();
+    }
+
     SECTION("Feed pipe: a guest that sends a pointer message is cut");
     {
-        for (const char* type : {"cursorShape", "cursor"}) {
+        for (const char* type : {"cursorShape", "cursor", "cursorPos"}) {
             const QString name = feedpipe::newName(QStringLiteral("test"));
             const QByteArray token = feedpipe::newToken();
             FeedPublisher pub(name);

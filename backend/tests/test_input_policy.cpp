@@ -30,7 +30,8 @@ void run_input_policy_tests()
         "mouseup",       "mousewheel",     "mousehwheel",       "cursormode", "ping",
         "requestidr",    "request_idr",    "invalidateref",     "framefloor", "clientrefresh",
         "clientbitrate", "clientfpscap",   "clientstats",       "linkstats",  "decodequeue",
-        "vsyncgrid",     "fpsstep",        "aroadnack",         "aroadack",   "codec_fallback"};
+        "vsyncgrid",     "fpsstep",        "aroadnack",         "aroadack",   "codec_fallback",
+        "cursorfollow"};
     const QStringList tvMayNot = {
         "secureattention",    "unblockinput", "clipboardpaste", "hidattach",
         "hiddetach",          "hidreply",     "uprobe",         "",
@@ -110,6 +111,22 @@ void run_input_policy_tests()
     tvViewOnly.plainHttp = true;
     CHECK(allowed("codec_fallback", tvViewOnly));
 
+    // Asking where the host's pointer is, to draw it: about what a guest sees,
+    // so a guest without the mouse may ask, on plain HTTP too.
+    CHECK(allowed("cursorfollow", owner));
+    CHECK(allowed("cursorfollow", viewOnly));
+    CHECK(allowed("cursorfollow", tvViewOnly));
+    CHECK(allowedPlainHttp("cursorfollow"));
+    // While the pointer's mode itself stays with the mouse, and asking changes
+    // nothing of what the guest may do: its mouse and keys stay refused.
+    CHECK(!allowed("cursormode", viewOnly));
+    for (const char* type :
+         {"mousemove", "mousedown", "mouseup", "mousewheel", "keydown", "keyup", "textinput"}) {
+        CHECK(allowed("cursorfollow", viewOnly));
+        CHECK(!allowed(QString::fromLatin1(type), viewOnly));
+        CHECK(!allowed(QString::fromLatin1(type), tvViewOnly));
+    }
+
     // The line: the codecs the host streams, anything else as "other", HDR only
     // for a JSON true.
     CHECK(codecFallbackLine(QJsonObject{{"from", "hevc"}, {"to", "h264"}, {"hdr", false}}) ==
@@ -158,12 +175,12 @@ void run_input_policy_tests()
     // What a page sends on its own, and the held-input state it repeats while
     // something is down: never somebody using the stream.
     for (const char* t :
-         {"ping",         "inputstate",    "locksync",      "cursormode",        "requestidr",
-          "request_idr",  "invalidateref", "framefloor",    "clientrefresh",     "clientbitrate",
-          "clientfpscap", "clientstats",   "linkstats",     "decodequeue",       "vsyncgrid",
-          "fpsstep",      "aroadnack",     "aroadack",      "gamepaddisconnect", "hidattach",
-          "hiddetach",    "hidreply",      "uprobe",        "unblockinput",      "",
-          "KEYDOWN",      "keydown ",      "codec_fallback"})
+         {"ping",         "inputstate",    "locksync",       "cursormode",        "requestidr",
+          "request_idr",  "invalidateref", "framefloor",     "clientrefresh",     "clientbitrate",
+          "clientfpscap", "clientstats",   "linkstats",      "decodequeue",       "vsyncgrid",
+          "fpsstep",      "aroadnack",     "aroadack",       "gamepaddisconnect", "hidattach",
+          "hiddetach",    "hidreply",      "uprobe",         "unblockinput",      "",
+          "KEYDOWN",      "keydown ",      "codec_fallback", "cursorfollow"})
         CHECK(!InputActivity::isActivity(QString::fromLatin1(t)));
 
     // Noted, then read once: the worker's beat says it, then nothing until

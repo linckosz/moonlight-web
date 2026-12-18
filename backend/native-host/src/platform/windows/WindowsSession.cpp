@@ -790,6 +790,13 @@ public:
         return m_ClickTrace.csv();
     }
 
+    void setCursorPositionEveryFrame(bool everyFrame) override
+    {
+        // Read by the capture thread at its next report, which goes out at once.
+        m_PositionEveryFrame.store(everyFrame);
+        m_PositionResend.store(true);
+    }
+
     void setCompositeCursor(bool composite, int cursorFramePx) override
     {
         // Read by the capture thread each frame. A change takes effect on the
@@ -4013,6 +4020,7 @@ private:
     void reportCursorPosition()
     {
         if (!m_Callbacks.onCursor) return;
+        if (m_PositionResend.exchange(false)) m_PositionGate.reset();
         if (m_CompositeCursor.load()) {
             // Nothing to say while we draw it; and the client that takes it
             // over next has seen nothing, so the first position must go out.
@@ -4033,7 +4041,11 @@ private:
         // The capture keeps the image's corner; the client wants the hotspot.
         const float fx = static_cast<float>(cursor.x + m_Capture->cursorHotspotX()) * scale;
         const float fy = static_cast<float>(cursor.y + m_Capture->cursorHotspotY()) * scale;
-        if (!m_PositionGate.due(visible, static_cast<int>(fx), static_cast<int>(fy), steadyNowUs()))
+        const int64_t intervalUs = m_PositionEveryFrame.load()
+                                       ? CursorPositionGate::kFrameIntervalUs
+                                       : CursorPositionGate::kIntervalUs;
+        if (!m_PositionGate.due(visible, static_cast<int>(fx), static_cast<int>(fy), steadyNowUs(),
+                                intervalUs))
             return;
         CursorUpdate update;
         update.positionOnly = true;
@@ -5206,6 +5218,10 @@ private:
     float m_ReportedScale = 0.0f;
     /// When the pointer's position last went out to a self-drawing client.
     CursorPositionGate m_PositionGate;
+    /// setCursorPositionEveryFrame: once per frame rather than now and then,
+    /// and the next report out whatever it says.
+    std::atomic<bool> m_PositionEveryFrame{false};
+    std::atomic<bool> m_PositionResend{false};
     bool m_LoggedFirstKeyframe = false;
     /// Bytes the last emit() produced. The refinement loop reads it to know
     /// when a still picture has stopped improving.

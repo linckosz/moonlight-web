@@ -40,15 +40,20 @@ public:
     /// messages rather than a stream of them.
     static constexpr int64_t kIntervalUs = 50 * 1000;
 
+    /// The same, for a page that draws the pointer where the host has it and
+    /// nowhere else (a shared feed's guest, a viewer without the mouse): there
+    /// the report IS the pointer, so it goes out once per frame at 60 fps.
+    static constexpr int64_t kFrameIntervalUs = 16 * 1000;
+
     /// Whether this position should go out now. Records it when it does.
     ///
     /// A hidden pointer is one position: it is announced once, and where it
     /// was last seen stops mattering.
-    bool due(bool visible, int x, int y, int64_t nowUs)
+    bool due(bool visible, int x, int y, int64_t nowUs, int64_t intervalUs = kIntervalUs)
     {
         const bool same = m_Sent && visible == m_Visible && (!visible || (x == m_X && y == m_Y));
         if (same) return false;
-        if (m_Sent && nowUs - m_SentUs < kIntervalUs) return false;
+        if (m_Sent && nowUs - m_SentUs < intervalUs) return false;
         m_Sent = true;
         m_Visible = visible;
         m_X = x;

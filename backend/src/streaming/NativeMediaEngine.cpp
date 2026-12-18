@@ -560,6 +560,9 @@ void NativeMediaEngine::startCapture(const StartParams& params)
     // page draws the shape the feed sends (onCursor) at its own mouse. Going
     // off has the session report the shape it holds.
     if (m_Publisher) m_Session->setCompositeCursor(false, 0);
+    // And says where it is once per frame: a guest's page that draws it where
+    // the host has it draws it from nothing else (onCursor).
+    if (m_Publisher) m_Session->setCursorPositionEveryFrame(true);
 
     qInfo().noquote() << "[NativeMediaEngine] streaming" << describeSession();
     emit encodeGpuKnown(QString::fromStdString(info.gpuName));
@@ -824,6 +827,22 @@ void NativeMediaEngine::onFeedControl(const QJsonObject& message)
         m_HaveFeedShape = true;
         emit cursorShapeChanged(shape.png, shape.hotspotX, shape.hotspotY, shape.visible,
                                 shape.kind, shape.scale);
+        return;
+    }
+    if (type == QLatin1String("cursorPos")) {
+        // Where the host has its pointer, for a page that draws it there and
+        // only for one: the others draw it at their own mouse.
+        feedcursor::Position position;
+        if (!feedcursor::readPosition(message, &position)) {
+            if (m_FeedPositionsRefused.fetch_add(1, std::memory_order_relaxed) == 0)
+                qWarning() << "[NativeMediaEngine] a pointer position from the shared feed was "
+                              "refused";
+            return;
+        }
+        m_FeedPosition = position;
+        m_HaveFeedPosition = true;
+        if (m_PointerFollow.load(std::memory_order_acquire))
+            emit cursorMoved(position.x, position.y, position.visible, true);
         return;
     }
     if (type == QLatin1String("displayFormat")) {
@@ -1197,11 +1216,22 @@ void NativeMediaEngine::onCursor(const mw::native::CursorUpdate& cursor)
     // The feed sends its guests the shape alone: each page moves it with its
     // own mouse.
     if (cursor.positionOnly) {
-        if (m_Publisher) return;
+        // The feed says where its pointer is to every guest: the pages that
+        // draw it where the host has it place it there.
+        if (m_Publisher) {
+            QJsonObject position;
+            if (feedcursor::buildPosition(cursor.x, cursor.y, cursor.visible, &position))
+                m_Publisher->setCursorPosition(position);
+            return;
+        }
         QMetaObject::invokeMethod(
             this,
-            [this, x = static_cast<double>(cursor.x), y = static_cast<double>(cursor.y),
-             visible = cursor.visible]() { emit cursorMoved(x, y, visible); },
+            // A hidden pointer is at 0,0 here too (feedcursor::buildPosition).
+            [this, x = cursor.visible ? static_cast<double>(cursor.x) : 0.0,
+             y = cursor.visible ? static_cast<double>(cursor.y) : 0.0, visible = cursor.visible,
+             follow = m_PointerFollow.load(std::memory_order_acquire) && !m_Subscriber]() {
+                emit cursorMoved(x, y, visible, follow);
+            },
             Qt::QueuedConnection);
         return;
     }
@@ -1255,6 +1285,35 @@ void NativeMediaEngine::setCompositeCursor(bool composite, int cursorFramePx)
                 if (!m_HaveFeedShape) return;
                 emit cursorShapeChanged(m_FeedShape.png, m_FeedShape.hotspotX, m_FeedShape.hotspotY,
                                         m_FeedShape.visible, m_FeedShape.kind, m_FeedShape.scale);
+            },
+            Qt::QueuedConnection);
+    }
+}
+
+void NativeMediaEngine::setPointerFollow(bool follow)
+{
+    if (m_PointerFollow.exchange(follow, std::memory_order_acq_rel) == follow) return;
+    // A session of its own reports the position once per frame while followed,
+    // and at once: the page has none yet. While the session draws the pointer
+    // into the picture it reports nothing, followed or not.
+    // A guest of the feed has a session for its input only: the positions it
+    // follows are the feed's.
+    if (m_Session && !m_Publisher && !m_Subscriber) m_Session->setCursorPositionEveryFrame(follow);
+    // A guest of the feed: the page that starts to follow has forgotten the
+    // shape (its mouse was just captured) and never had the position, and the
+    // feed sends each only when it changes: the last ones, said again.
+    if (m_Subscriber && follow) {
+        QMetaObject::invokeMethod(
+            this,
+            [this]() {
+                if (!m_PointerFollow.load(std::memory_order_acquire)) return;
+                if (m_HaveFeedShape)
+                    emit cursorShapeChanged(m_FeedShape.png, m_FeedShape.hotspotX,
+                                            m_FeedShape.hotspotY, m_FeedShape.visible,
+                                            m_FeedShape.kind, m_FeedShape.scale);
+                if (m_HaveFeedPosition)
+                    emit cursorMoved(m_FeedPosition.x, m_FeedPosition.y, m_FeedPosition.visible,
+                                     true);
             },
             Qt::QueuedConnection);
     }

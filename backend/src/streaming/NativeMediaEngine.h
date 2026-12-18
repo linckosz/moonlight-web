@@ -359,6 +359,13 @@ public:
     /// frame pixels, or 0 for its natural size — see Session. Safe at any time.
     void setCompositeCursor(bool composite, int cursorFramePx);
 
+    /// Whether this page draws the pointer where the host has it (its mouse
+    /// captured on a shared feed, or no mouse at all) and so wants the
+    /// pointer's position as it moves, once per frame, marked `follow`
+    /// (cursorMoved). Turning it on says the shape and the position again: the
+    /// page has just started drawing and has neither. Safe at any time.
+    void setPointerFollow(bool follow);
+
     /// How fast the client wants frames to keep coming while nothing on the
     /// host's screen moves — see Session::setFrameFloorFps. 0 leaves the engine
     /// its own liveness floor.
@@ -713,6 +720,14 @@ private:
     /// pointer again (setCompositeCursor). This object's thread only.
     feedcursor::Shape m_FeedShape;
     bool m_HaveFeedShape = false;
+    /// The feed's last pointer position, said again when the page starts to
+    /// follow the pointer (setPointerFollow). This object's thread only.
+    feedcursor::Position m_FeedPosition;
+    bool m_HaveFeedPosition = false;
+    /// Position reports refused by feedcursor::readPosition.
+    std::atomic<int64_t> m_FeedPositionsRefused{0};
+    /// setPointerFollow: read by the capture thread (onCursor).
+    std::atomic<bool> m_PointerFollow{false};
 
     // ── The guests' shared feed ─────────────────────────────────────────────
 

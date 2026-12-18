@@ -307,6 +307,15 @@ public:
     /// the client draws its own pointer: it can size that one itself.
     virtual void setCompositeCursor(bool composite, int cursorFramePx) = 0;
 
+    /// How often the pointer's position may be reported while it moves (see
+    /// CursorUpdate::positionOnly): now and then by default, a correction for a
+    /// touch screen that moves its own drawing; once per frame when a page
+    /// draws the pointer where the host has it and nowhere else: a shared
+    /// feed's guests, a viewer without the mouse. Turning it on reports the
+    /// position at once, wherever it is. An engine that reports no position
+    /// ignores it.
+    virtual void setCursorPositionEveryFrame(bool everyFrame) { (void)everyFrame; }
+
     /// The lowest rate at which frames must keep arriving while nothing on the
     /// screen moves at all, in frames per second. 0 asks for the engine's own.
     ///

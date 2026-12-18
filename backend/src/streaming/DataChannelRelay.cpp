@@ -638,18 +638,21 @@ DataChannelRelay::DataChannelRelay(IMediaEngine* engine, QObject* parent)
     // finger and needs the host's position only to correct itself. Sparse by
     // construction (throttled at the source), so it rides the input channel
     // like the shape does.
-    connect(m_Shim, &IMediaEngine::cursorMoved, this, [this](double x, double y, bool visible) {
-        if (m_Stopping.load() || !m_InputDc) return;
-        QJsonObject m;
-        m["type"] = "cursorpos";
-        m["x"] = x;
-        m["y"] = y;
-        m["visible"] = visible;
-        QByteArray j = QJsonDocument(m).toJson(QJsonDocument::Compact);
-        try {
-            m_InputDc->send(std::string(j.constData(), j.size()));
-        } catch (const std::exception&) {}
-    });
+    connect(m_Shim, &IMediaEngine::cursorMoved, this,
+            [this](double x, double y, bool visible, bool follow) {
+                if (m_Stopping.load() || !m_InputDc) return;
+                QJsonObject m;
+                m["type"] = "cursorpos";
+                m["x"] = x;
+                m["y"] = y;
+                m["visible"] = visible;
+                // Only for a page that draws the pointer where the host has it.
+                if (follow) m["follow"] = true;
+                QByteArray j = QJsonDocument(m).toJson(QJsonDocument::Compact);
+                try {
+                    m_InputDc->send(std::string(j.constData(), j.size()));
+                } catch (const std::exception&) {}
+            });
 
     // The input gate (native host): the viewer's presses are being dropped,
     // or no longer are. On change only, so it costs nothing in steady state.
@@ -2020,6 +2023,18 @@ void DataChannelRelay::onInputMessage(const std::string& message, int64_t recvUs
         // GameStream host can be told to stop drawing its cursor.
         if (auto* native = qobject_cast<NativeMediaEngine*>(m_Shim))
             native->setCompositeCursor(msg["composite"].toBool(true), msg["cursorPx"].toInt(0));
+        return;
+    }
+
+    if (type == "cursorfollow") {
+        // The page draws the host's pointer where the host has it: its mouse is
+        // captured on a shared feed, whose picture never carries the pointer,
+        // or it has no mouse on the host at all and shows where the pointer
+        // is. It then wants the position as it moves (`cursorpos` with
+        // `follow`). About its own view only, so any guest may ask (InputPolicy).
+        // Native host only.
+        if (auto* native = qobject_cast<NativeMediaEngine*>(m_Shim))
+            native->setPointerFollow(msg["on"].toBool(false));
         return;
     }
 

@@ -34,6 +34,7 @@ import * as streamVolume from '../audio/streamVolume.js';
 import { MicUplink, loadMicDevice, micSupported } from '../audio/MicUplink.js';
 import { JitterController } from '../stream/JitterController.js';
 import { TouchScreenPointer } from '../stream/TouchScreenPointer.js';
+import { HostPointer, hostPointerWanted } from '../stream/HostPointer.js';
 import { FramePacer, pacerTunables, pacingCapOf } from '../stream/FramePacer.js';
 import {
     currentRefreshMilliHz,
@@ -1518,6 +1519,13 @@ export class StreamView {
         // The decoded shape: its bitmap size and the extent of its ink, which is
         // what the phone sizes the pointer on (see PHONE_CURSOR_CSS_PX).
         this._clientCursorImg = null;
+        // The host's pointer drawn where the host has it, for a page whose
+        // mouse is captured on a shared feed or that has no mouse on the host
+        // (stream/HostPointer.js): its place, its decoded shape, and what the
+        // host was last told about it.
+        this._hostPointer = new HostPointer();
+        this._hostPointerImg = null;
+        this._sentCursorFollow = null;
         /** Gaming mode focus state: true when pointer lock is active (cursor captured).
          *  false initially (cursor visible, absolute mouse tracking).
          *  Set to true on first click, reset when pointer lock is lost. */
@@ -2586,6 +2594,7 @@ export class StreamView {
                 <div id="stream-latency-mark" class="stream-latency-mark" hidden></div>
                 <div id="stream-input-layer" class="stream-input-layer"></div>
                 <img id="stream-client-cursor" class="stream-client-cursor" alt="" hidden>
+                <img id="stream-host-pointer" class="stream-client-cursor" alt="" hidden>
                 <div class="stream-click-hint" id="stream-hint">
                     ${t('stream.clickToCapture')}
                 </div>
@@ -2705,6 +2714,10 @@ export class StreamView {
         // The pointer a touch screen draws for itself — see MOBILE_CURSOR_CLIENT_DRAWN.
         this._clientCursorEl = /** @type {HTMLImageElement} */ (
             el.querySelector('#stream-client-cursor')
+        );
+        // The host's pointer, where the host has it (stream/HostPointer.js).
+        this._hostPointerEl = /** @type {HTMLImageElement} */ (
+            el.querySelector('#stream-host-pointer')
         );
         if (this._latencyFlag) this._initLatencyProbe(el);
 
@@ -6134,6 +6147,10 @@ export class StreamView {
             // its default is to composite.
             this._sentCursorComposite = null;
             this._sentCursorPx = null;
+            // And whether we draw the host's pointer: the new link knows nothing
+            // of it, and the old link's position is not this one's.
+            this._sentCursorFollow = null;
+            this._hostPointer.reset();
             this._sendCursorMode();
             // Same treatment, same reason: the host starts on its own floor and
             // has heard nothing about ours.
@@ -8934,9 +8951,11 @@ export class StreamView {
             // yet by definition.
             if (firstShape || this._clientPointerFresh()) this._applyHostCursor();
             this._clientCursorShapeChanged();
+            this._hostPointerShapeChanged();
             return;
         }
         if (msg.type === 'cursorpos') {
+            if (this._hostPointer.noteReport(msg)) this._placeHostPointer();
             this._clientCursorHostSaid(msg);
             return;
         }
@@ -10640,7 +10659,10 @@ export class StreamView {
         const composite =
             !!this.pointerLocked || (IS_MOBILE_OR_TABLET && !MOBILE_CURSOR_CLIENT_DRAWN);
         const cursorPx = composite ? this._compositeCursorPx() : 0;
-        if (composite === this._sentCursorComposite && cursorPx === this._sentCursorPx) return;
+        if (composite === this._sentCursorComposite && cursorPx === this._sentCursorPx) {
+            this._syncHostPointer();
+            return;
+        }
         // Only the transition into compositing invalidates what we hold; a size
         // change is the same host drawing the same pointer.
         const taken = composite && this._sentCursorComposite !== true;
@@ -10662,6 +10684,9 @@ export class StreamView {
             this._clientCursorImg = null;
         }
         this._placeClientCursor();
+        // After the mode, on the same channel: a host that takes the pointer
+        // into its picture has stopped reporting it before it hears this.
+        this._syncHostPointer();
     }
 
     // ── The pointer a touch screen draws for itself ──────────────────────────
@@ -10675,7 +10700,15 @@ export class StreamView {
 
     /** Whether this view draws the pointer itself, right now. */
     _clientCursorActive() {
-        return MOBILE_CURSOR_CLIENT_DRAWN && IS_MOBILE_OR_TABLET && !this.pointerLocked;
+        // Not for a viewer without the mouse: the finger moves nothing on the
+        // host, and the pointer drawn is the host's, where the host has it
+        // (_placeHostPointer).
+        return (
+            MOBILE_CURSOR_CLIENT_DRAWN &&
+            IS_MOBILE_OR_TABLET &&
+            !this.pointerLocked &&
+            this._mouseAllowed !== false
+        );
     }
 
     /** Frame height, the way _pictureWidth gives the width. */
@@ -10770,10 +10803,10 @@ export class StreamView {
      * looking like a pointer. Zoom walks it back down on its own, exactly as it
      * does on the host — see _compositeCursorPx.
      */
-    _clientCursorCssScale() {
+    _clientCursorCssScale(img = this._clientCursorImg) {
         const natural = this._pictureScale();
-        if (!IS_MOBILE || !this._clientCursorImg) return natural;
-        const ink = Math.max(this._clientCursorImg.inkW, this._clientCursorImg.inkH);
+        if (!IS_MOBILE || !img) return natural;
+        const ink = Math.max(img.inkW, img.inkH);
         if (!(ink > 0)) return natural;
         const magnify = PHONE_CURSOR_CSS_PX / (ink * natural);
         if (!isFinite(magnify) || !(magnify > 1)) return natural;
@@ -11243,6 +11276,9 @@ export class StreamView {
 
     /** Draw (or hide) the pointer where we think it is. */
     _placeClientCursor() {
+        // Everything that moves the picture calls this: the host's pointer,
+        // drawn over the same picture, follows it too.
+        this._placeHostPointer();
         const el = this._clientCursorEl;
         if (!el) return;
         const pos = this._clientCursorPos;
@@ -11260,6 +11296,91 @@ export class StreamView {
             el.hidden = true;
             return;
         }
+        this._drawPointerImage(el, pos, this._clientCursorImg);
+    }
+
+    // -- The host's pointer, where the host has it (stream/HostPointer.js) --
+
+    /**
+     * Whether this page draws the host's pointer where the host has it, and the
+     * host told so when that changes. Sent after the pointer mode, on the same
+     * channel (see _sendCursorMode). Native host only; any other ignores it.
+     */
+    _syncHostPointer() {
+        const wanted = hostPointerWanted({
+            pointerLocked: !!this.pointerLocked,
+            mouseAllowed: this._mouseAllowed,
+        });
+        if (this._hostPointer.setWanted(wanted) && wanted) this._hostPointerShapeChanged();
+        if (wanted !== this._sentCursorFollow) {
+            this._sentCursorFollow = wanted;
+            this._sendToHost({ type: 'cursorfollow', on: wanted });
+        }
+        this._placeHostPointer();
+    }
+
+    /** The host sent a shape: decode it for the host's pointer we draw. */
+    _hostPointerShapeChanged() {
+        if (!this._hostPointer.wanted) return;
+        const png = this._hostCursorPng;
+        if (!png) {
+            this._hostPointerImg = null;
+            this._placeHostPointer();
+            return;
+        }
+        if (this._hostPointerImg && this._hostPointerImg.png === png) {
+            this._placeHostPointer();
+            return;
+        }
+        const img = new Image();
+        img.onload = () => {
+            if (this._hostCursorPng !== png) return; // a newer shape won
+            const [inkW, inkH] = this._inkExtent(img);
+            this._hostPointerImg = { png, w: img.width, h: img.height, inkW, inkH };
+            this._placeHostPointer();
+        };
+        img.src = 'data:image/png;base64,' + png;
+    }
+
+    /** Draw (or hide) the host's pointer where the host has it. */
+    _placeHostPointer() {
+        const el = this._hostPointerEl;
+        if (!el || !this._hostPointer) return;
+        const pos = this._hostPointer.pos;
+        const fw = this._pictureWidth(),
+            fh = this._pictureHeight();
+        const show =
+            this._hostPointer.wanted &&
+            this._hostDrawsCursor &&
+            this._hostCursorVisible &&
+            !!pos &&
+            fw > 0 &&
+            fh > 0;
+        if (!show) {
+            el.hidden = true;
+            return;
+        }
+        // Inside the picture: a report off it would draw over the page's own
+        // controls.
+        const clamped = {
+            x: Math.max(0, Math.min(fw - 1, pos.x)),
+            y: Math.max(0, Math.min(fh - 1, pos.y)),
+        };
+        this._drawPointerImage(el, clamped, this._hostPointerImg);
+    }
+
+    /**
+     * Put a pointer image at a place in the picture (frame pixels, the
+     * hotspot): its shape when decoded, the ordinary arrow otherwise, sized to
+     * the picture, clipped like the picture when zoomed.
+     *
+     * @param {HTMLImageElement} el
+     * @param {{ x: number, y: number }} pos
+     * @param {{ png: string, w: number, h: number, inkW: number, inkH: number } | null} img
+     */
+    _drawPointerImage(el, pos, img) {
+        const fw = this._pictureWidth(),
+            fh = this._pictureHeight();
         const rect = this._mediaRect();
         if (!rect || !(rect.width > 0) || !(rect.height > 0)) {
             el.hidden = true;
@@ -11276,8 +11397,7 @@ export class StreamView {
                 return;
             }
         }
-        const img = this._clientCursorImg;
-        const s = this._clientCursorCssScale();
+        const s = this._clientCursorCssScale(img);
         let w, h, hx, hy;
         if (img) {
             const src = 'data:image/png;base64,' + img.png;

@@ -194,6 +194,37 @@ void run_feed_header_tests()
         CHECK_EQ(numberOf(q.take()), 5u);
     }
 
+    SECTION("Feed wire - the pointer's position: only the latest waits");
+    {
+        FreshestQueue q;
+        Header c;
+        c.kind = Kind::Control;
+        const auto bytesOf = [&c](const std::string& json) {
+            return message(c, reinterpret_cast<const uint8_t*>(json.data()), json.size());
+        };
+        const auto textOf = [](const FreshestQueue::Item& item) {
+            return std::string(item.bytes.begin() + kHeaderSize, item.bytes.end());
+        };
+        q.pushPosition(bytesOf("{\"x\":1}"));
+        q.pushControl(bytesOf("{\"type\":\"cursorShape\"}"));
+        q.pushPosition(bytesOf("{\"x\":2}"));
+        q.pushPosition(bytesOf("{\"x\":3}"));
+        // The shape stays; of the three positions only the last one is left,
+        // after it.
+        CHECK_EQ(q.size(), 2u);
+        const FreshestQueue::Item shape = q.take();
+        CHECK(shape.kind == Kind::Control && !shape.position);
+        CHECK(textOf(shape) == "{\"type\":\"cursorShape\"}");
+        const FreshestQueue::Item last = q.take();
+        CHECK(last.kind == Kind::Control && last.position);
+        CHECK(textOf(last) == "{\"x\":3}");
+        // A keyframe keeps a waiting position, like any control message.
+        q.pushPosition(bytesOf("{\"x\":4}"));
+        CHECK_EQ(q.pushFrame(frameBytes(6, true), true), 0);
+        CHECK_EQ(q.size(), 2u);
+        CHECK(q.take().position);
+    }
+
     SECTION("Feed wire — an audio packet: an Opus size, a known frame size, never a keyframe");
     {
         const auto audioHeader = [](uint32_t size, uint32_t samples, bool keyframe) {

@@ -568,7 +568,11 @@ signals:
     /// the source (CursorPositionGate): a correction for the client's own
     /// estimate, not a replay of every mouse event. `visible == false` means
     /// the pointer left the streamed display.
-    void cursorMoved(double x, double y, bool visible);
+    ///
+    /// `follow`: sent for a page that draws the pointer where the host has it
+    /// and nowhere else (NativeMediaEngine::setPointerFollow), once per frame;
+    /// such a page draws only the positions that say so.
+    void cursorMoved(double x, double y, bool visible, bool follow);
 
     /// The viewer's presses stopped reaching the host, or started again.
     /// Native host only. `reason` is "policy" (this viewer is not this

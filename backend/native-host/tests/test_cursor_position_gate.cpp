@@ -73,4 +73,21 @@ void run_cursor_position_gate_tests()
         g.reset();
         CHECK(g.due(true, 7, 7, kUs));
     }
+
+    // Once per frame for a page that draws the pointer where the host has it:
+    // a sweep sends about sixty a second, and the frame interval stays under
+    // the usual one.
+    {
+        constexpr int64_t kFrameUs = CursorPositionGate::kFrameIntervalUs;
+        CHECK(kFrameUs < kUs);
+        CHECK(kFrameUs <= 1000 * 1000 / 60);
+        CursorPositionGate g;
+        int sent = 0;
+        for (int64_t t = 0; t < 1000 * 1000; t += 1000)
+            if (g.due(true, static_cast<int>(t / 1000), 0, t, kFrameUs)) sent++;
+        CHECK(sent >= 55 && sent <= 63);
+        // Its resting place goes out once, then nothing while it rests.
+        g.due(true, 999, 0, 2 * 1000 * 1000, kFrameUs);
+        CHECK(!g.due(true, 999, 0, 3 * 1000 * 1000, kFrameUs));
+    }
 }

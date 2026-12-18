@@ -1109,6 +1109,13 @@ public:
         m_ClickTrace.add(row);
     }
 
+    void setCursorPositionEveryFrame(bool everyFrame) override
+    {
+        // Read by the capture thread at its next report, which goes out at once.
+        m_PositionEveryFrame.store(everyFrame);
+        m_PositionResend.store(true);
+    }
+
     void setCompositeCursor(bool composite, int cursorFramePx) override
     {
         const int wanted = cursorFramePx > 0 ? cursorFramePx : 0;
@@ -3390,6 +3397,7 @@ private:
     void reportCursorPosition()
     {
         if (!m_Callbacks.onCursor) return;
+        if (m_PositionResend.exchange(false)) m_PositionGate.reset();
         if (m_CompositeCursor.load()) {
             m_PositionGate.reset();
             return;
@@ -3403,7 +3411,11 @@ private:
         const float fy = static_cast<float>(cursor.y + cursor.hotspotY) * scale;
         // Not one to draw when the pictures show it already (reportCursor).
         const bool visible = cursor.visible && !m_Capture->cursorInPicture();
-        if (!m_PositionGate.due(visible, static_cast<int>(fx), static_cast<int>(fy), steadyNowUs()))
+        const int64_t intervalUs = m_PositionEveryFrame.load()
+                                       ? CursorPositionGate::kFrameIntervalUs
+                                       : CursorPositionGate::kIntervalUs;
+        if (!m_PositionGate.due(visible, static_cast<int>(fx), static_cast<int>(fy), steadyNowUs(),
+                                intervalUs))
             return;
         CursorUpdate update;
         update.positionOnly = true;
@@ -3718,6 +3730,10 @@ private:
     bool m_ReportedPainted = false;
     /// When the pointer's position last went out to a self-drawing client.
     CursorPositionGate m_PositionGate;
+    /// setCursorPositionEveryFrame: once per frame rather than now and then,
+    /// and the next report out whatever it says.
+    std::atomic<bool> m_PositionEveryFrame{false};
+    std::atomic<bool> m_PositionResend{false};
 };
 
 } // namespace

@@ -262,6 +262,7 @@ public:
         std::vector<uint8_t> bytes; ///< one whole message
         Kind kind = Kind::Frame;
         bool keyframe = false;
+        bool position = false; ///< pushPosition's: replaced by the next one
     };
 
     /// How many audio packets may wait, at most: 200 ms of 5 ms packets,
@@ -300,6 +301,22 @@ public:
     void pushControl(std::vector<uint8_t> bytes)
     {
         m_Items.push_back(Item{std::move(bytes), Kind::Control, false});
+    }
+
+    /// The pointer's position, a control message that only matters as the
+    /// latest: one still waiting is replaced by it, so a guest whose pipe is
+    /// backed up gets where the pointer is now, not where it went on the way.
+    void pushPosition(std::vector<uint8_t> bytes)
+    {
+        for (auto it = m_Items.begin(); it != m_Items.end(); ++it) {
+            if (it->position) {
+                m_Items.erase(it);
+                break;
+            }
+        }
+        Item item{std::move(bytes), Kind::Control, false};
+        item.position = true;
+        m_Items.push_back(std::move(item));
     }
 
     /// One audio packet, as one whole message. Returns the audio packets

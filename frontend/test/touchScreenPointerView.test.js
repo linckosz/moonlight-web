@@ -33,6 +33,9 @@ function view(touchScreen) {
         _pictureWidth: () => 1280,
         _pictureHeight: () => 720,
         _mediaRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+        // The host's pointer where the host has it: not drawn on this page.
+        _placeHostPointer: () => {},
+        _drawPointerImage: P._drawPointerImage,
     };
 }
 

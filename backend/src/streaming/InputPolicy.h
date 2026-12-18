@@ -72,7 +72,7 @@ inline bool allowedPlainHttp(const QString& type)
         // its own stream
         "ping", "requestidr", "request_idr", "invalidateref", "framefloor", "clientrefresh",
         "clientbitrate", "clientfpscap", "clientstats", "linkstats", "decodequeue", "vsyncgrid",
-        "fpsstep", "aroadnack", "aroadack", "codec_fallback"};
+        "fpsstep", "aroadnack", "aroadack", "codec_fallback", "cursorfollow"};
     for (const char* t : kTypes)
         if (type == QLatin1String(t)) return true;
     return false;
@@ -89,6 +89,8 @@ inline bool allowedPlainHttp(const QString& type)
 /// 'inputstate' heartbeat carries both worlds, so it passes here and is
 /// filtered field by field (see InputMessageCodec.h's filterHeldState). A
 /// page's codec_fallback passes too: it only goes in the log (CodecFallbackLog).
+/// And 'cursorfollow': it asks for where the host's pointer is, so the page can
+/// draw it: what the guest sees, not what it does to the host.
 inline bool allowed(const QString& type, const Policy& p)
 {
     if (p.plainHttp && !allowedPlainHttp(type)) return false;
@@ -100,7 +102,8 @@ inline bool allowed(const QString& type, const Policy& p)
         type == QLatin1String("framefloor") || type == QLatin1String("clientrefresh") ||
         type == QLatin1String("clientbitrate") || type == QLatin1String("clientfpscap") ||
         type == QLatin1String("decodequeue") || type == QLatin1String("vsyncgrid") ||
-        type == QLatin1String("fpsstep") || type == QLatin1String("codec_fallback"))
+        type == QLatin1String("fpsstep") || type == QLatin1String("codec_fallback") ||
+        type == QLatin1String("cursorfollow"))
         return true;
     if (type == QLatin1String("inputstate")) return true;
     return p.keyboardMouse; // key*, mouse*, wheel, textinput, locksync, clipboard
