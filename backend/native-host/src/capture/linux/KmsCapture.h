@@ -201,6 +201,14 @@ public:
     /// Frames read again that way since start().
     uint64_t inPlaceFrames() const { return m_InPlaceFrames; }
 
+    /// Whoever converts the frames can scale a window of the buffer onto the
+    /// picture (KmsFrame::scaledWidth): a primary plane that scales its source
+    /// onto the whole display is then captured, not taken for a mode change
+    /// (ScanoutWindow.h, issue #81). Off by default: the CPU pair cannot.
+    void setAcceptScaledPlane(bool accept) { m_AcceptScaled = accept; }
+
+    std::string lostReason() const override { return m_LostReason; }
+
 private:
     /// Resolve connector → encoder → CRTC → the primary and cursor planes
     /// attached to that CRTC. Re-run on every start(), because a mode change
@@ -246,6 +254,17 @@ private:
     uint32_t m_PropSrcY = 0;
     uint32_t m_PropSrcW = 0;
     uint32_t m_PropSrcH = 0;
+    /// Where the primary plane shows that rectangle; zero where the driver
+    /// has none, and then a scaling plane is never taken.
+    uint32_t m_PropPrimaryCrtcX = 0;
+    uint32_t m_PropPrimaryCrtcY = 0;
+    uint32_t m_PropPrimaryCrtcW = 0;
+    uint32_t m_PropPrimaryCrtcH = 0;
+    /// See setAcceptScaledPlane(); the scaling plane said once per start.
+    bool m_AcceptScaled = false;
+    bool m_ScaledSaid = false;
+    /// See lostReason().
+    std::string m_LostReason;
     /// The primary and cursor planes' "rotation"; zero where the driver has
     /// none, which is a plane that never turns.
     uint32_t m_PropRotation = 0;

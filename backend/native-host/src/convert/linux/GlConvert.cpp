@@ -931,7 +931,10 @@ bool GlConvert::convert(const capture::KmsFrame& frame, const capture::CursorSta
     // vertical one into the scaled picture, which the conversion below reads
     // at 1:1. Bars, if any, are cleared to black first — the vertical pass
     // only paints the fitted rectangle.
-    const bool resampled = m_Filter != ScaleFilter::Bilinear;
+    // A window the plane scales onto the display (KmsFrame::scaledWidth, issue
+    // #81) is not the size the resample pass was built for: that frame is
+    // sampled bilinear, straight into the picture, as with MW_SCALER=bilinear.
+    const bool resampled = m_Filter != ScaleFilter::Bilinear && !frame.scaledSource();
     const bool timed = resampled && d->resampleQuery && m_ResampleCost.timeThisFrame(0);
     if (timed) {
         // Reading the flag clears it: what it says after the query is about

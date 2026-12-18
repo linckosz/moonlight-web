@@ -86,6 +86,9 @@ public:
     /// either would be a second pointer. False where the pointer only travels
     /// beside the picture, which is every route but one (PortalCapture says).
     virtual bool cursorInPicture() const { return false; }
+    /// Why the last acquire() answered Lost, in a few words for the log ("the
+    /// plane scales a 2304x1296 window"); "" where the capture does not say.
+    virtual std::string lostReason() const { return {}; }
 };
 
 } // namespace mw::native::capture

@@ -172,6 +172,9 @@ struct VulkanConvert::Impl
     VkDescriptorSet scaleHSet = VK_NULL_HANDLE;
     VkDescriptorSet scaleVSet = VK_NULL_HANDLE;
     VkDescriptorSet nv12Set = VK_NULL_HANDLE;
+    /// nv12Set reads the scanout though the resample pass is on: a scaled
+    /// window was converted last (KmsFrame::scaledWidth).
+    bool nv12ReadsSource = false;
     VkCommandPool commands = VK_NULL_HANDLE;
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     VkQueryPool timestamps = VK_NULL_HANDLE;
@@ -1172,18 +1175,34 @@ bool VulkanConvert::convert(const capture::KmsFrame& frame, const capture::Curso
     }
 
     // ── The scene the conversion samples: the scanout, or the scaled picture ──
-    const bool resampled = m_Filter != ScaleFilter::Bilinear;
+    // A window the plane scales onto the display (KmsFrame::scaledWidth, issue
+    // #81) is not the size the resample pass was built for: that frame is
+    // sampled bilinear, straight into the picture, as with MW_SCALER=bilinear.
+    const bool resampled = m_Filter != ScaleFilter::Bilinear && !frame.scaledSource();
     {
         VkDescriptorImageInfo sourceRead = {resampled ? d->nearest : d->linear, sourceView,
                                             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet w = {};
-        w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        w.dstSet = resampled ? d->scaleHSet : d->nv12Set;
-        w.dstBinding = 0;
-        w.descriptorCount = 1;
-        w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        w.pImageInfo = &sourceRead;
-        fn.vkUpdateDescriptorSets(d->dev, 1, &w, 0, nullptr);
+        const VkDescriptorImageInfo scaledRead = {d->linear, d->scaled.view,
+                                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet w[2] = {};
+        for (VkWriteDescriptorSet& one : w) {
+            one.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            one.dstBinding = 0;
+            one.descriptorCount = 1;
+            one.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        }
+        w[0].dstSet = resampled ? d->scaleHSet : d->nv12Set;
+        w[0].pImageInfo = &sourceRead;
+        // The conversion's input is the scaled picture whenever the resample
+        // pass runs (init). A scaled window pointed it at the scanout: back.
+        uint32_t count = 1;
+        if (resampled && d->nv12ReadsSource) {
+            w[1].dstSet = d->nv12Set;
+            w[1].pImageInfo = &scaledRead;
+            count = 2;
+        }
+        d->nv12ReadsSource = m_Filter != ScaleFilter::Bilinear && !resampled;
+        fn.vkUpdateDescriptorSets(d->dev, count, w, 0, nullptr);
     }
     const bool timed = resampled && d->timestamps && m_ResampleCost.timeThisFrame(0);
 

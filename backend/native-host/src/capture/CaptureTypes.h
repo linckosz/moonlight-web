@@ -68,9 +68,26 @@ struct KmsFrame
     /// it reads in the buffer is height × width for a quarter turn.
     Orientation orientation;
 
+    /// The window's own size when the plane SCALES it onto the display
+    /// (ScanoutWindow.h, issue #81): a fullscreen game's 2304×1296 buffer on a
+    /// 3840×2160 panel. 0 everywhere else, where the window is the picture's
+    /// size. Never set with a turned picture. A converter samples this window
+    /// and makes the picture's size of it.
+    int scaledWidth = 0;
+    int scaledHeight = 0;
+    bool scaledSource() const { return scaledWidth > 0 && scaledHeight > 0; }
+
     /// The picture's window of the buffer, at the size it is held there.
-    int windowWidth() const { return orientation.swapsAxes() ? height : width; }
-    int windowHeight() const { return orientation.swapsAxes() ? width : height; }
+    int windowWidth() const
+    {
+        if (scaledSource()) return scaledWidth;
+        return orientation.swapsAxes() ? height : width;
+    }
+    int windowHeight() const
+    {
+        if (scaledSource()) return scaledHeight;
+        return orientation.swapsAxes() ? width : height;
+    }
 
     /// The size to import the buffer at.
     int importWidth() const { return bufferWidth > 0 ? bufferWidth : windowWidth(); }

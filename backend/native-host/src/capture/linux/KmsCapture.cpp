@@ -193,6 +193,8 @@ struct PlaneProps
     uint32_t type = 0;
     uint32_t crtcX = 0;
     uint32_t crtcY = 0;
+    uint32_t crtcW = 0;
+    uint32_t crtcH = 0;
     uint32_t fbId = 0;
     /// Only a virtualized adapter's cursor plane has these (see start()).
     uint32_t hotspotX = 0;
@@ -222,6 +224,10 @@ bool readPlaneProps(int card, uint32_t planeId, PlaneProps& out)
             out.crtcX = p->prop_id;
         } else if (std::strcmp(p->name, "CRTC_Y") == 0) {
             out.crtcY = p->prop_id;
+        } else if (std::strcmp(p->name, "CRTC_W") == 0) {
+            out.crtcW = p->prop_id;
+        } else if (std::strcmp(p->name, "CRTC_H") == 0) {
+            out.crtcH = p->prop_id;
         } else if (std::strcmp(p->name, "FB_ID") == 0) {
             out.fbId = p->prop_id;
         } else if (std::strcmp(p->name, "HOTSPOT_X") == 0) {
@@ -498,6 +504,7 @@ bool KmsCapture::resolveTopology(std::string& error)
     // FB_ID 0 and reports the pointer hidden until it appears.
     m_PrimaryPlane = m_CursorPlane = 0;
     m_PropSrcX = m_PropSrcY = m_PropSrcW = m_PropSrcH = 0;
+    m_PropPrimaryCrtcX = m_PropPrimaryCrtcY = m_PropPrimaryCrtcW = m_PropPrimaryCrtcH = 0;
     m_PropRotation = m_PropCursorRotation = 0;
     const uint32_t crtcBit = 1u << static_cast<unsigned>(m_CrtcIndex);
     bool cursorAttached = false;
@@ -517,6 +524,10 @@ bool KmsCapture::resolveTopology(std::string& error)
                         m_PropSrcY = props.srcY;
                         m_PropSrcW = props.srcW;
                         m_PropSrcH = props.srcH;
+                        m_PropPrimaryCrtcX = props.crtcX;
+                        m_PropPrimaryCrtcY = props.crtcY;
+                        m_PropPrimaryCrtcW = props.crtcW;
+                        m_PropPrimaryCrtcH = props.crtcH;
                         m_PropRotation = props.rotation;
                     }
                 } else if (props.typeValue == DRM_PLANE_TYPE_CURSOR) {
@@ -641,6 +652,8 @@ bool KmsCapture::start(std::string& error)
 
     m_LastFbId = 0;
     m_WindowSaid = false;
+    m_ScaledSaid = false;
+    m_LostReason.clear();
     m_InPlaceSaid = false;
     m_InPlaceFrames = 0;
     m_CursorFbId = 0;
@@ -699,6 +712,9 @@ bool KmsCapture::exportFramebuffer(uint32_t fbId, KmsFrame& frame, std::string& 
 ScanoutWindow KmsCapture::primaryWindow(int bufferWidth, int bufferHeight)
 {
     uint64_t srcX = 0, srcY = 0, srcW = 0, srcH = 0;
+    // CRTC_X/Y are signed in the kernel's uAPI: a plane hanging off the
+    // top-left reads as a huge unsigned value, which never matches 0.
+    uint64_t dstX = 0, dstY = 0, dstW = 0, dstH = 0;
     uint64_t rotation = m_RotationValue;
     if ((m_PropSrcW && m_PropSrcH) || m_PropRotation) {
         // One read for them all: a buffer changes at every flip, and a name
@@ -718,6 +734,14 @@ ScanoutWindow KmsCapture::primaryWindow(int bufferWidth, int bufferHeight)
                 srcH = value;
             else if (id == m_PropRotation)
                 rotation = value;
+            else if (id == m_PropPrimaryCrtcX)
+                dstX = value;
+            else if (id == m_PropPrimaryCrtcY)
+                dstY = value;
+            else if (id == m_PropPrimaryCrtcW)
+                dstW = value;
+            else if (id == m_PropPrimaryCrtcH)
+                dstH = value;
         }
         if (props) drmModeFreeObjectProperties(props);
     }
@@ -729,6 +753,7 @@ ScanoutWindow KmsCapture::primaryWindow(int bufferWidth, int bufferHeight)
         log::info("[native] KMS: the primary plane's rotation changed (" +
                   std::to_string(m_RotationValue) + " -> " + std::to_string(rotation) +
                   ") — starting the capture over");
+        m_LostReason = "the primary plane's rotation changed";
         return ScanoutWindow{};
     }
     // The window the plane reads is the panel's size, turned as the plane
@@ -737,9 +762,31 @@ ScanoutWindow KmsCapture::primaryWindow(int bufferWidth, int bufferHeight)
     // screens on whole pixels.
     int windowWidth = 0, windowHeight = 0;
     orientedSize(m_ModeWidth, m_ModeHeight, m_PlaneOrientation, windowWidth, windowHeight);
-    return scanoutWindow(bufferWidth, bufferHeight, windowWidth, windowHeight,
-                         static_cast<int64_t>(srcX >> 16), static_cast<int64_t>(srcY >> 16),
-                         static_cast<int64_t>(srcW >> 16), static_cast<int64_t>(srcH >> 16));
+    // A scaling plane (issue #81): only upright, where CRTC_* and SRC_* are
+    // in the same axes, and only where the caller can scale it back.
+    ScanoutTarget target;
+    target.acceptScaled = m_AcceptScaled && m_PlaneOrientation.upright() &&
+                          m_Orientation.upright() && m_PropPrimaryCrtcX && m_PropPrimaryCrtcY &&
+                          m_PropPrimaryCrtcW && m_PropPrimaryCrtcH;
+    target.x = static_cast<int64_t>(static_cast<int32_t>(dstX));
+    target.y = static_cast<int64_t>(static_cast<int32_t>(dstY));
+    target.width = static_cast<int64_t>(dstW);
+    target.height = static_cast<int64_t>(dstH);
+    const ScanoutWindow window =
+        scanoutWindow(bufferWidth, bufferHeight, windowWidth, windowHeight,
+                      static_cast<int64_t>(srcX >> 16), static_cast<int64_t>(srcY >> 16),
+                      static_cast<int64_t>(srcW >> 16), static_cast<int64_t>(srcH >> 16), target);
+    if (!window.usable)
+        m_LostReason = "the primary plane shows a " + std::to_string(srcW >> 16) + "x" +
+                       std::to_string(srcH >> 16) + " window at " + std::to_string(srcX >> 16) +
+                       "," + std::to_string(srcY >> 16) + " of a " + std::to_string(bufferWidth) +
+                       "x" + std::to_string(bufferHeight) + " buffer onto " +
+                       std::to_string(static_cast<int32_t>(dstX)) + "," +
+                       std::to_string(static_cast<int32_t>(dstY)) + " " + std::to_string(dstW) +
+                       "x" + std::to_string(dstH) + " of a " + std::to_string(windowWidth) + "x" +
+                       std::to_string(windowHeight) + " display" +
+                       (m_AcceptScaled ? "" : " (scaling not available on this conversion)");
+    return window;
 }
 
 bool KmsCapture::updateCursor()
@@ -923,6 +970,7 @@ AcquireStatus KmsCapture::acquire(int timeoutMs, KmsFrame& frame)
                 }
                 // EINVAL/EBUSY here is the CRTC going away: a mode change, the
                 // screen turning off. Recoverable through start().
+                m_LostReason = "the vblank wait failed (" + errnoText() + ")";
                 return AcquireStatus::Lost;
             }
             vblankUs = static_cast<int64_t>(vbl.reply.tval_sec) * 1000000 + vbl.reply.tval_usec;
@@ -940,11 +988,18 @@ AcquireStatus KmsCapture::acquire(int timeoutMs, KmsFrame& frame)
         cursorMoved |= updateCursor();
 
         drmModePlane* p = drmModeGetPlane(m_Card, m_PrimaryPlane);
-        if (!p) return AcquireStatus::Lost;
+        if (!p) {
+            m_LostReason = "the primary plane could not be read";
+            return AcquireStatus::Lost;
+        }
         const uint32_t fbId = p->fb_id;
         const uint32_t crtc = p->crtc_id;
         drmModeFreePlane(p);
-        if (!fbId || crtc != m_CrtcId) return AcquireStatus::Lost;
+        if (!fbId || crtc != m_CrtcId) {
+            m_LostReason = !fbId ? "the primary plane shows no buffer"
+                                 : "the primary plane moved to another CRTC";
+            return AcquireStatus::Lost;
+        }
 
         // The same buffer with a new picture in it: an X server that draws into
         // the buffer it scans out instead of flipping says so by its damage
@@ -959,6 +1014,7 @@ AcquireStatus KmsCapture::acquire(int timeoutMs, KmsFrame& frame)
             std::string error;
             if (!exportFramebuffer(fbId, frame, error)) {
                 log::warning("[native] KMS: " + error);
+                m_LostReason = "the buffer could not be exported";
                 return AcquireStatus::Lost;
             }
             // The picture's window of the buffer: all of it, or — an X11
@@ -977,7 +1033,23 @@ AcquireStatus KmsCapture::acquire(int timeoutMs, KmsFrame& frame)
                 frame.sourceY = window.y;
                 frame.width = m_Width;
                 frame.height = m_Height;
-                if (!m_WindowSaid) {
+                if (window.scaled) {
+                    // The plane scales this window onto the whole display
+                    // (issue #81): the converter samples it at its own size.
+                    frame.scaledWidth = window.width;
+                    frame.scaledHeight = window.height;
+                    if (!m_ScaledSaid) {
+                        m_ScaledSaid = true;
+                        log::info("[native] KMS: the primary plane scales a " +
+                                  std::to_string(window.width) + "x" +
+                                  std::to_string(window.height) + " window of a " +
+                                  std::to_string(frame.bufferWidth) + "x" +
+                                  std::to_string(frame.bufferHeight) + " buffer onto this " +
+                                  std::to_string(m_Width) + "x" + std::to_string(m_Height) +
+                                  " display (a fullscreen app shown directly) — converting "
+                                  "that window to the display's size");
+                    }
+                } else if (!m_WindowSaid) {
                     m_WindowSaid = true;
                     log::info("[native] KMS: this display is a " + std::to_string(m_Width) + "x" +
                               std::to_string(m_Height) + " window at " + std::to_string(window.x) +

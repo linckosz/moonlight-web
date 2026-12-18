@@ -49,4 +49,43 @@ void run_restart_backoff_tests()
             total += restartRetryDelayMs(attempt);
         CHECK_EQ(total, int64_t(1500));
     }
+
+    SECTION("CaptureLossPacer — a display lost again right after each restart");
+    {
+        mw::native::CaptureLossPacer pacer;
+        // The first loss, and one long after a restart: straight back.
+        CHECK_EQ(pacer.onLost(10000000), int64_t(0));
+        pacer.restarted(10000000);
+        CHECK_EQ(pacer.onLost(60000000), int64_t(0));
+        pacer.restarted(60000000);
+        // Lost again within 2 s of each restart: 50 ms doubling to 2 s.
+        int64_t now = 60000000;
+        const int64_t expected[] = {50, 100, 200, 400, 800, 1600, 2000, 2000};
+        for (int64_t want : expected) {
+            now += 30000;
+            CHECK_EQ(pacer.onLost(now), want);
+            now += want * 1000;
+            pacer.restarted(now);
+        }
+        // Up to the limit: the 20th quick loss in a row gives up.
+        for (int i = 9; i < mw::native::CaptureLossPacer::kLimit; ++i) {
+            now += 30000;
+            CHECK(pacer.onLost(now) > 0);
+            pacer.restarted(now);
+        }
+        CHECK_EQ(pacer.onLost(now + 30000), int64_t(-1));
+    }
+
+    SECTION("CaptureLossPacer — a calm spell starts the count over");
+    {
+        mw::native::CaptureLossPacer pacer;
+        pacer.restarted(1000000);
+        CHECK_EQ(pacer.onLost(1100000), int64_t(50));
+        pacer.restarted(1200000);
+        CHECK_EQ(pacer.onLost(1300000), int64_t(100));
+        pacer.restarted(1400000);
+        // Two seconds of frames: the next loss is a new one.
+        CHECK_EQ(pacer.onLost(3400000), int64_t(0));
+        CHECK_EQ(pacer.quick, 0);
+    }
 }

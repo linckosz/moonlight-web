@@ -35,10 +35,15 @@ namespace mw::native::capture {
 /// read as a mode change at every frame, and no screen of such a desktop was
 /// ever captured (UM790Pro, 30/09/2026).
 ///
-/// The plane says which window: SRC_X/Y/W/H. Only a window at the display's own
-/// size is taken — a plane that scales its source (SRC smaller or larger than
-/// the mode) shows a picture this capture would have to scale back, which no
-/// desktop does, and is refused as the mode change it most likely is.
+/// The plane says which window: SRC_X/Y/W/H. A window at the display's own size
+/// is always taken. A plane that SCALES its source (SRC smaller or larger than
+/// the mode) is taken only when the caller can scale it back and the plane
+/// still covers the whole display (CRTC_X/Y/W/H = the mode): a wlroots
+/// compositor (sway 1.12) puts a fullscreen game's own buffer straight on the
+/// primary plane at a fractional scale — a 2304×1296 buffer on a 3840×2160
+/// panel. Refused, that was a lost display at every flip and a restart loop
+/// that froze the game (issue #81). Anything else is refused as before: the
+/// mode change it most likely is.
 ///
 /// Pure, like the other geometry the capture decides on, so every platform's
 /// test run exercises it.
@@ -50,6 +55,22 @@ struct ScanoutWindow
     bool windowed = false;
     int x = 0;
     int y = 0;
+    /// The plane scales the window onto the display: the window is
+    /// width × height of the buffer, not the mode's size.
+    bool scaled = false;
+    int width = 0;
+    int height = 0;
+};
+
+/// Where a scaling plane puts its picture on the display (CRTC_X/Y/W/H), and
+/// whether the caller can scale it back. All 0 = no scaling accepted.
+struct ScanoutTarget
+{
+    bool acceptScaled = false;
+    int64_t x = 0;
+    int64_t y = 0;
+    int64_t width = 0;
+    int64_t height = 0;
 };
 
 /// @param bufferWidth/Height the framebuffer's size (GETFB2)
@@ -59,8 +80,10 @@ struct ScanoutWindow
 ///                           caller); all 0 where the driver has no such
 ///                           properties, and then only a buffer of the mode's
 ///                           size is usable.
+/// @param target             where the plane shows it, for a scaling plane
 inline ScanoutWindow scanoutWindow(int bufferWidth, int bufferHeight, int modeWidth, int modeHeight,
-                                   int64_t srcX, int64_t srcY, int64_t srcW, int64_t srcH)
+                                   int64_t srcX, int64_t srcY, int64_t srcW, int64_t srcH,
+                                   const ScanoutTarget& target = {})
 {
     ScanoutWindow window;
     if (bufferWidth <= 0 || bufferHeight <= 0 || modeWidth <= 0 || modeHeight <= 0) return window;
@@ -68,9 +91,19 @@ inline ScanoutWindow scanoutWindow(int bufferWidth, int bufferHeight, int modeWi
         window.usable = true;
         return window;
     }
-    if (srcW != modeWidth || srcH != modeHeight || srcX < 0 || srcY < 0 ||
-        srcX + srcW > bufferWidth || srcY + srcH > bufferHeight)
+    if (srcX < 0 || srcY < 0 || srcW <= 0 || srcH <= 0 || srcX + srcW > bufferWidth ||
+        srcY + srcH > bufferHeight)
         return window;
+    if (srcW != modeWidth || srcH != modeHeight) {
+        // Scaled: only onto the whole display — the plane's target at the
+        // mode's size is also what says the mode did not change under us.
+        if (!target.acceptScaled || target.x != 0 || target.y != 0 || target.width != modeWidth ||
+            target.height != modeHeight)
+            return window;
+        window.scaled = true;
+        window.width = static_cast<int>(srcW);
+        window.height = static_cast<int>(srcH);
+    }
     window.usable = true;
     window.windowed = true;
     window.x = static_cast<int>(srcX);

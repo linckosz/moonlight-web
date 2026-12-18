@@ -224,6 +224,10 @@ public:
     /// The Vulkan Video chain gave up — at init(), converting or encoding:
     /// the session rebuilds with VA-API. False on every other pair.
     virtual bool vulkanChainGivenUp() const { return false; }
+    /// The conversion samples a window of the buffer at its own size and
+    /// scales it to the picture (KmsFrame::scaledWidth): the GPU ones. Not the
+    /// CPU pair, nor the cross-GPU readback.
+    virtual bool scalesSource() const { return false; }
     /// The cross-GPU pair gave up — at init(), converting or uploading — and
     /// why: the session rebuilds with the CPU encoding. "" on every other pair.
     virtual std::string crossGpuRefusal() const { return {}; }
@@ -259,6 +263,7 @@ convert::ScaleFilter scaleFilterFromEnvironment(bool& pinned)
 template <class Converter> class VaapiPipeline final : public VideoPipeline
 {
 public:
+    bool scalesSource() const override { return true; }
     bool init(const capture::IScreenCapture& capture, Codec codec, int outputWidth,
               int outputHeight, int fps, int bitrateKbps, bool intraRefresh,
               const EncoderTuning& tuning, std::string& error) override
@@ -400,6 +405,7 @@ using GpuPipeline = VaapiPipeline<convert::GlConvert>;
 template <typename Encoder> class VulkanPipeline final : public VideoPipeline
 {
 public:
+    bool scalesSource() const override { return true; }
     /// @p clientCrops: SessionConfig::clientCropsToFrame, which AV1 alone
     /// reads (VulkanAv1Encoder::setClientCrops).
     explicit VulkanPipeline(bool clientCrops = false)
@@ -2477,9 +2483,13 @@ private:
 #endif
         else
             m_Pipeline = std::make_unique<GpuPipeline>();
-        return m_Pipeline->init(*m_Capture, m_Codec, outputWidth, outputHeight, m_EncodeFps,
-                                m_Config.bitrateKbps, m_Config.intraRefresh, m_Config.tuning,
-                                error);
+        const bool built =
+            m_Pipeline->init(*m_Capture, m_Codec, outputWidth, outputHeight, m_EncodeFps,
+                             m_Config.bitrateKbps, m_Config.intraRefresh, m_Config.tuning, error);
+        // A plane that scales a window of its buffer onto the display (issue
+        // #81) is captured only where the conversion can scale it back.
+        if (m_Scanout) m_Scanout->setAcceptScaledPlane(built && m_Pipeline->scalesSource());
+        return built;
     }
 
     convert::CursorDraw cursorDraw() const
@@ -3089,8 +3099,28 @@ private:
                     return;
                 }
 #endif
+                // Why, said once for each new reason, and paced when the
+                // capture loses the display again right after each restart
+                // (CaptureLossPacer, issue #81).
+                const std::string why = m_Capture->lostReason();
+                const int64_t waitMs = m_LossPacer.onLost(steadyNowUs());
+                if (m_LossPacer.quick == 0 || why != m_LastLostReason)
+                    log::info("[native] display lost: " +
+                              (why.empty() ? std::string("no reason given") : why));
+                m_LastLostReason = why;
+                if (m_LossPacer.quick == 5)
+                    log::warning("[native] the capture keeps losing the display right after "
+                                 "each restart — waiting longer between restarts");
+                if (waitMs < 0) {
+                    finish("the capture kept losing the display right after each restart (" +
+                           std::to_string(CaptureLossPacer::kLimit) + " times in a row" +
+                           (why.empty() ? std::string() : ": " + why) + ")");
+                    return;
+                }
+                for (int64_t slept = 0; slept < waitMs && m_Running.load(); slept += 50)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
                 switch (restartCapture(error)) {
-                case Restart::Restarted: break;
+                case Restart::Restarted: m_LossPacer.restarted(steadyNowUs()); break;
                 case Restart::Stopped:
                     finish("the session was stopped while the display was away");
                     return;
@@ -3527,6 +3557,9 @@ private:
     /// Whichever route is giving us pictures — the scanout reader, or the
     /// portal on a machine that may not read it (IScreenCapture.h).
     std::unique_ptr<capture::IScreenCapture> m_Capture;
+    /// Losses of the display right after a restart (see the capture loop).
+    CaptureLossPacer m_LossPacer;
+    std::string m_LastLostReason;
     std::unique_ptr<VideoPipeline> m_Pipeline;
     /// An X server's damage on the captured display, for the scanout reader
     /// (X11Damage): shared with the capture, which asks it at each vblank.

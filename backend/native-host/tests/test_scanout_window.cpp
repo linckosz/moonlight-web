@@ -73,6 +73,44 @@ void run_scanout_window_tests()
     w = scanoutWindow(4480, 1440, 1920, 1080, 0, 0, 1280, 720);
     CHECK(!w.usable);
 
+    // Issue #81: sway 1.12 at a fractional scale puts a fullscreen game's
+    // 2304×1296 buffer straight on the plane of a 3840×2160 panel. Taken when
+    // the caller can scale it back and the plane covers the whole display.
+    const ScanoutTarget whole{true, 0, 0, 3840, 2160};
+    w = scanoutWindow(2304, 1296, 3840, 2160, 0, 0, 2304, 1296, whole);
+    CHECK(w.usable);
+    CHECK(w.windowed);
+    CHECK(w.scaled);
+    CHECK_EQ(w.x, 0);
+    CHECK_EQ(w.y, 0);
+    CHECK_EQ(w.width, 2304);
+    CHECK_EQ(w.height, 1296);
+    // A part of a bigger buffer, scaled: the same, from where it starts.
+    w = scanoutWindow(4000, 2000, 3840, 2160, 100, 50, 1920, 1080, whole);
+    CHECK(w.usable);
+    CHECK(w.scaled);
+    CHECK_EQ(w.x, 100);
+    CHECK_EQ(w.y, 50);
+    CHECK_EQ(w.width, 1920);
+    // Not where the caller cannot scale (the CPU pair): refused as before.
+    w = scanoutWindow(2304, 1296, 3840, 2160, 0, 0, 2304, 1296, ScanoutTarget{});
+    CHECK(!w.usable);
+    // Not onto part of the display — a letterboxed plane — nor onto a size
+    // other than the mode's, which is the mode changing under us.
+    w = scanoutWindow(2304, 1296, 3840, 2160, 0, 0, 2304, 1296, {true, 100, 0, 3640, 2160});
+    CHECK(!w.usable);
+    w = scanoutWindow(2560, 1440, 1920, 1080, 0, 0, 2560, 1440, {true, 0, 0, 2560, 1440});
+    CHECK(!w.usable);
+    // Nor a window past the buffer, nor an empty one.
+    w = scanoutWindow(2304, 1296, 3840, 2160, 0, 0, 2400, 1296, whole);
+    CHECK(!w.usable);
+    w = scanoutWindow(2304, 1296, 3840, 2160, 0, 0, 0, 1296, whole);
+    CHECK(!w.usable);
+    // A window at the mode's size is never "scaled".
+    w = scanoutWindow(4480, 1440, 1920, 1080, 0, 0, 1920, 1080, {true, 0, 0, 1920, 1080});
+    CHECK(w.usable);
+    CHECK(!w.scaled);
+
     // A bigger buffer with no SRC_* to say where the display is: nothing to
     // go on, refused — what the capture always did with such a buffer.
     w = scanoutWindow(4480, 1440, 1920, 1080, 0, 0, 0, 0);
