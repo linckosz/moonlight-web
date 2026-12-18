@@ -31,11 +31,13 @@
  */
 import {
     PAD,
+    TOUCH_PAD_NO_KEY,
     WASD_KEYS,
     buttonsAt,
     layoutOrientation,
     layoutTouchPad,
     stickAt,
+    wasdLabels,
 } from '../stream/TouchPadState.js';
 
 /** Fingers down, at most this long, that are a tap of the whole hand. */
@@ -96,6 +98,69 @@ export function touchPadLabel(style, id) {
     return own[id] || LABELS.xbox[id] || '';
 }
 
+/** A mouse with one of its buttons filled: what a button pressing it wears. */
+const mouseIcon = (button) => {
+    const fill = {
+        MouseLeft: '<path d="M12 3.5H11A5.5 5.5 0 0 0 6.5 9v1.5H12z" fill="currentColor"/>',
+        MouseRight: '<path d="M12 3.5h1A5.5 5.5 0 0 1 17.5 9v1.5H12z" fill="currentColor"/>',
+        MouseMiddle: '<rect x="10.8" y="5.5" width="2.4" height="4" rx="1.2" fill="currentColor"/>',
+    }[button];
+    return `<svg class="touch-pad-mouse" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        stroke-width="1.6" aria-hidden="true" focusable="false"><rect x="6.5" y="3.5" width="11"
+        height="17" rx="5.5"/><path d="M12 3.5v7M6.5 10.5h11"/>${fill}</svg>`;
+};
+
+/** Keys whose name is a sign rather than a character. */
+const KEY_SIGNS = {
+    ArrowUp: '↑',
+    ArrowDown: '↓',
+    ArrowLeft: '←',
+    ArrowRight: '→',
+    Space: '␣',
+    Enter: '⏎',
+    Backspace: '⌫',
+    Tab: 'Tab',
+    Escape: 'Esc',
+    ShiftLeft: '⇧',
+    ShiftRight: '⇧',
+    ControlLeft: 'Ctrl',
+    ControlRight: 'Ctrl',
+    AltLeft: 'Alt',
+    AltRight: 'Alt',
+    MetaLeft: '⌘',
+    MetaRight: '⌘',
+};
+
+/**
+ * What a button wears in the keyboard and mouse profile: its key as the
+ * viewer's keyboard prints it (the layout map, else ZQSD's guess for a French
+ * device, as WASD's quarters), a sign, or a mouse. `html` is markup of this
+ * file's own; `text` goes in as text.
+ * @param {string} code a key's place, a mouse button, or TOUCH_PAD_NO_KEY
+ * @param {{ get: (code: string) => string|undefined }|null} [layoutMap]
+ * @param {string} [language]
+ * @returns {{ text?: string, html?: string }}
+ */
+export function touchPadKeyLabel(code, layoutMap = null, language = '') {
+    if (!code || code === TOUCH_PAD_NO_KEY) return { text: '' };
+    if (code.startsWith('Mouse')) return { html: mouseIcon(code) };
+    if (KEY_SIGNS[code]) return { text: KEY_SIGNS[code] };
+    const own = layoutMap && typeof layoutMap.get === 'function' ? layoutMap.get(code) : '';
+    if (typeof own === 'string' && own.length === 1 && own.trim())
+        return { text: own.toUpperCase() };
+    if (/^Key[A-Z]$/.test(code)) {
+        // No map: the guess WASD's quarters make, for the four it knows.
+        const guess = wasdLabels(null, language)[code];
+        if (guess) return { text: guess };
+        const azerty = wasdLabels(null, language).KeyW === 'Z';
+        const swap = azerty ? { KeyQ: 'A', KeyZ: 'W', KeyM: ',' } : {};
+        return { text: swap[code] || code.slice(3) };
+    }
+    if (/^Digit\d$/.test(code)) return { text: code.slice(5) };
+    if (/^Numpad\d$/.test(code)) return { text: code.slice(6) };
+    return { text: code };
+}
+
 /**
  * The WASD stick's quarters: the key each holds, and its place on the ring.
  * @type {Array<[string, string]>}
@@ -107,7 +172,10 @@ const WASD_QUARTERS = [
     [WASD_KEYS.right, 'right'],
 ];
 
-/** The cross's keys: the button each draws, its place and its arrow. */
+/**
+ * The cross's keys: the button each draws, its place and its arrow.
+ * @type {Array<[number, string, string]>}
+ */
 const DPAD_ARMS = [
     [PAD.UP, 'up', '▲'],
     [PAD.DOWN, 'down', '▼'],
@@ -129,6 +197,7 @@ export class TouchPadView {
      * @param {{ scale?: number, opacity?: number, ignoreOutside?: boolean,
      *           layout?: {preset: string, landscape: object, portrait: object}|null,
      *           style?: string, wasdLabels?: Record<string, string>|null,
+     *           keys?: Record<string, string>|null, layoutMap?: any, language?: string,
      *           onChanged?: () => void, onTouch?: () => void,
      *           onFourFingerTap?: () => void, onLaidOut?: () => void }} [options]
      *   `onChanged` is told when a touch event changed what is held, once that
@@ -143,6 +212,9 @@ export class TouchPadView {
      *   `wasdLabels`: the left stick is drawn as WASD's four quarters, each
      *   wearing its letter (code → letter, wasdLabels()); the right one is the
      *   camera. Null for the pad's own sticks.
+     *   `keys`: the keyboard and mouse profile's map (touchPadKeyMap), each
+     *   button then wearing its key (touchPadKeyLabel) as `layoutMap` and
+     *   `language` print it. Null for the pad's names.
      */
     constructor(parent, state, options = {}) {
         this._parent = parent;
@@ -151,6 +223,9 @@ export class TouchPadView {
         this._opacity = options.opacity === undefined ? 1 : options.opacity;
         this._style = options.style || 'xbox';
         this._wasdLabels = options.wasdLabels || null;
+        this._keys = options.keys || null;
+        this._layoutMap = options.layoutMap || null;
+        this._language = options.language || '';
         // Key code → the quarter that draws it, in WASD mode.
         this._wasdEls = new Map();
         this._ignoreOutside = options.ignoreOutside === true;
@@ -260,7 +335,7 @@ export class TouchPadView {
         if (style !== undefined && style !== this._style) {
             this._style = style;
             // Only the names change: nothing moves, no finger is let go.
-            if (this._el) {
+            if (this._el && !this._keys) {
                 for (const el of this._el.querySelectorAll('.touch-pad-btn')) {
                     el.textContent = touchPadLabel(style, el.dataset.control);
                 }
@@ -275,6 +350,47 @@ export class TouchPadView {
             this._laidOutFor = '';
             this.relayout();
         }
+    }
+
+    /**
+     * The keys the buttons wear, from the layout editor: the profile and the
+     * map it is trying (null for the pad's names, and its own sticks). Only
+     * the drawing changes: nothing moves, no finger is let go.
+     * @param {Record<string, string>|null} keys touchPadKeyMap's
+     * @param {Record<string, string>|null} [labels] wasdLabels' for the left stick
+     */
+    setKeys(keys, labels = null) {
+        this._keys = keys || null;
+        this._wasdLabels = keys ? labels : null;
+        this._laidOutFor = '';
+        this.relayout();
+    }
+
+    /** Language and layout for the keys' letters, once the browser has said. */
+    setLayoutMap(layoutMap) {
+        this._layoutMap = layoutMap || null;
+        if (!this._el || !this._keys) return;
+        for (const el of this._el.querySelectorAll('[data-key-of]')) {
+            const own = /** @type {HTMLElement} */ (el);
+            this._label(own, own.dataset.keyOf);
+        }
+    }
+
+    /**
+     * Put on `el` what its button wears: its key in the keyboard and mouse
+     * profile, its name on the pad otherwise (`fallback`).
+     */
+    _label(el, name, fallback = '') {
+        if (!this._keys) {
+            el.textContent = fallback;
+            return;
+        }
+        el.dataset.keyOf = name;
+        const label = touchPadKeyLabel(this._keys[name], this._layoutMap, this._language);
+        if (label.html) el.innerHTML = label.html;
+        else el.textContent = label.text || '';
+        el.classList.toggle('is-key-long', !label.html && (label.text || '').length > 2);
+        el.classList.toggle('is-key-none', !label.html && !label.text);
     }
 
     /** Let go of every control: its fingers are forgotten until they come down again. */
@@ -386,7 +502,7 @@ export class TouchPadView {
         const el = document.createElement('div');
         el.className = 'touch-pad-btn' + (c.r ? ' is-round' : '') + (c.pill ? ' is-pill' : '');
         el.dataset.control = c.id;
-        el.textContent = touchPadLabel(this._style, c.id);
+        this._label(el, c.id, touchPadLabel(this._style, c.id));
         place(el, c.x, c.y, c.w, c.h);
         this._el.appendChild(el);
         for (const b of c.buttons) this._buttonEls.set(b, el);
@@ -400,7 +516,7 @@ export class TouchPadView {
         for (const [button, name, arrow] of DPAD_ARMS) {
             const arm = document.createElement('div');
             arm.className = 'touch-pad-dpad-arm arm-' + name;
-            arm.textContent = arrow;
+            this._label(arm, name, arrow);
             el.appendChild(arm);
             this._buttonEls.set(button, arm);
         }

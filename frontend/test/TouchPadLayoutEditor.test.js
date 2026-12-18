@@ -327,7 +327,12 @@ describe('TouchPadLayoutEditor', () => {
             const layer = container.querySelector('.touch-pad');
             expect(layer.style.getPropertyValue('--touch-pad-opacity')).toBe('0.4');
             container.querySelector('[data-act="done"]').click();
-            expect(onChange.mock.calls[0][1]).toEqual({ scale: 1.2, opacity: 0.4, style: 'xbox' });
+            expect(onChange.mock.calls[0][1]).toEqual({
+                scale: 1.2,
+                opacity: 0.4,
+                style: 'xbox',
+                keys: {},
+            });
         });
 
         it('renames the buttons after the pad picked, and hands the style back on Done', () => {
@@ -366,6 +371,7 @@ describe('TouchPadLayoutEditor', () => {
             expect(stageEl.classList.contains('tp-bg-default')).toBe(false);
             container.querySelector('[data-act="done"]').click();
             expect(Object.keys(onChange.mock.calls[0][1]).sort()).toEqual([
+                'keys',
                 'opacity',
                 'scale',
                 'style',
@@ -412,6 +418,91 @@ describe('TouchPadLayoutEditor', () => {
             editor._barDrag.onMove(pointer(5000, 5000));
             expect(parseFloat(bar().style.left)).toBe(1180 - 380);
             expect(parseFloat(bar().style.top)).toBe(820 - 200);
+        });
+    });
+
+    describe('the keyboard and mouse profile', () => {
+        const kbm = (keys = {}) => build(touchPadLayouts(), 1180, 820, { profile: 'kbm', keys });
+        const pick = (id) => {
+            const el = handle(id);
+            const [cx, cy] = centreOf(el);
+            editor._grab(pointer(cx, cy), el, id);
+            editor._drop();
+        };
+        const rows = () => Array.from(container.querySelectorAll('.tp-key-row'));
+        const layer = () => container.querySelector('.touch-pad');
+
+        it('draws the controller as a stream would: WASD, the camera, a key per button', () => {
+            kbm();
+            expect(layer().querySelector('.touch-pad-ring.is-wasd')).not.toBeNull();
+            expect(layer().querySelector('.touch-pad-ring.is-camera')).not.toBeNull();
+            expect(layer().querySelector('.touch-pad-btn[data-control="a"]').textContent).toBe('␣');
+            expect(container.querySelector('.tp-layout-editor-keys').hidden).toBe(false);
+            // No control picked yet: no key to set.
+            expect(rows()).toEqual([]);
+        });
+
+        it('offers the key of the button picked, four for the cross, none for a stick', () => {
+            kbm();
+            pick('a');
+            expect(rows().map((r) => r.dataset.keyName)).toEqual(['a']);
+            expect(rows()[0].querySelector('select').value).toBe('Space');
+            pick('dpad');
+            expect(rows().map((r) => r.dataset.keyName)).toEqual(['up', 'down', 'left', 'right']);
+            pick('stick-left');
+            expect(rows()).toEqual([]);
+        });
+
+        it('takes a key from the list, draws it, and hands only the changes over on Done', () => {
+            kbm({ b: 'KeyV' });
+            pick('rt');
+            const select = rows()[0].querySelector('select');
+            select.value = 'MouseLeft';
+            select.dispatchEvent(new Event('change'));
+            expect(
+                layer().querySelector('.touch-pad-btn[data-control="rt"] svg.touch-pad-mouse'),
+            ).not.toBeNull();
+            container.querySelector('[data-act="done"]').click();
+            expect(onChange.mock.calls[0][1].keys).toEqual({ b: 'KeyV', rt: 'MouseLeft' });
+        });
+
+        it('takes a key by a press on a real keyboard', () => {
+            kbm();
+            pick('y');
+            const field = rows()[0].querySelector('input');
+            field.dispatchEvent(new Event('pointerdown'));
+            field.dispatchEvent(
+                new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', bubbles: true }),
+            );
+            expect(rows()[0].querySelector('select').value).toBe('KeyF');
+            expect(field.value).toBe('');
+            // Escape pressed for the field is the key, not a way out.
+            field.dispatchEvent(new Event('pointerdown'));
+            field.dispatchEvent(
+                new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }),
+            );
+            expect(editor.isOpen()).toBe(true);
+            expect(rows()[0].querySelector('select').value).toBe('Escape');
+        });
+
+        it('puts every key back on Default keys, keeping the places', () => {
+            kbm({ a: 'KeyF', lt: 'None' });
+            dragTo('a', 590, 410);
+            pick('a');
+            container.querySelector('[data-act="keys-reset"]').click();
+            expect(rows()[0].querySelector('select').value).toBe('Space');
+            container.querySelector('[data-act="done"]').click();
+            const [layout, look] = onChange.mock.calls[0];
+            expect(look.keys).toEqual({});
+            expect(layout.landscape.a).toBeDefined();
+        });
+
+        it('keeps the keys out of sight, and as they were, with the pad profile', () => {
+            build(touchPadLayouts(), 1180, 820, { profile: 'pad', keys: { a: 'KeyF' } });
+            expect(container.querySelector('.tp-layout-editor-keys').hidden).toBe(true);
+            expect(layer().querySelector('.is-wasd')).toBeNull();
+            container.querySelector('[data-act="done"]').click();
+            expect(onChange.mock.calls[0][1].keys).toEqual({ a: 'KeyF' });
         });
     });
 });

@@ -1278,8 +1278,11 @@ export class SettingsView {
             touch_pad_layout: this._touchPad.layout,
             // The pad the buttons are named after (labels only).
             touch_pad_style: this._touchPad.style,
-            // The left stick as the pad's, or as WASD with the right one the camera.
-            touch_pad_left_stick: this._touchPad.leftStick,
+            // A pad, or a keyboard and a mouse: WASD, the camera, a key per
+            // button (only those the viewer changed), and the camera's speed.
+            touch_pad_profile: this._touchPad.profile,
+            touch_pad_keys: this._touchPad.keys,
+            touch_pad_camera: this._touchPad.camera,
             mic_enabled: this._micEnabled,
             mic_chosen: this._micChosen,
             mic_quality: this._micQuality,
@@ -3314,12 +3317,27 @@ export class SettingsView {
                         </select>
                     </div>
                     <div class="settings-field">
-                        <label class="settings-label" for="settings-touch-pad-left-stick">${t('settings.touchPadLeftStick')}</label>
-                        <select id="settings-touch-pad-left-stick" class="settings-select">
-                            ${option('stick', pad.leftStick, 'settings.touchPadLeftStickPad')}
-                            ${option('wasd', pad.leftStick, 'settings.touchPadLeftStickWasd')}
+                        <label class="settings-label" for="settings-touch-pad-profile">${t('settings.touchPadProfile')}</label>
+                        <select id="settings-touch-pad-profile" class="settings-select">
+                            ${option('pad', pad.profile, 'settings.touchPadProfilePad')}
+                            ${option('kbm', pad.profile, 'settings.touchPadProfileKbm')}
                         </select>
-                        <span class="setting-desc">${t('settings.touchPadLeftStickDesc')}</span>
+                        <span class="setting-desc">${t('settings.touchPadProfileDesc')}</span>
+                    </div>
+                    <div class="settings-field settings-touch-pad-camera-field"
+                         ${pad.profile === 'kbm' ? '' : 'hidden'}>
+                        <label class="settings-label" for="settings-touch-pad-camera">
+                            ${t('settings.touchPadCamera')} <strong id="settings-touch-pad-camera-value">${Math.round(pad.camera * 100)}</strong>%
+                        </label>
+                        <span class="setting-desc">${t('settings.touchPadCameraDesc')}</span>
+                        <input type="range" id="settings-touch-pad-camera"
+                               class="settings-slider"
+                               min="25" max="400" step="5"
+                               value="${Math.round(pad.camera * 100)}" />
+                        <div class="settings-slider-labels">
+                            <span>25%</span>
+                            <span>400%</span>
+                        </div>
                     </div>
                 </div>`;
     }
@@ -3337,7 +3355,9 @@ export class SettingsView {
             touch_pad_outside: field('outside').value,
             touch_pad_layout: this._touchPad.layout,
             touch_pad_style: this._touchPad.style,
-            touch_pad_left_stick: field('left-stick').value,
+            touch_pad_profile: field('profile').value,
+            touch_pad_keys: this._touchPad.keys,
+            touch_pad_camera: Number(field('camera').value) / 100,
         });
     }
 
@@ -3378,9 +3398,20 @@ export class SettingsView {
             this._refreshShortcutsSection();
         });
         field('edit').addEventListener('click', () => this._openTouchPadLayoutEditor());
-        for (const name of ['vibrate', 'outside', 'left-stick']) {
+        for (const name of ['vibrate', 'outside', 'camera']) {
             field(name).addEventListener('change', () => this._autoSave());
         }
+        field('profile').addEventListener('change', () => {
+            const kbm = field('profile').value === 'kbm';
+            const camera = this.container.querySelector('.settings-touch-pad-camera-field');
+            if (camera) camera.hidden = !kbm;
+            this._touchPad = { ...this._touchPad, profile: kbm ? 'kbm' : 'pad' };
+            this._autoSave();
+        });
+        field('camera').addEventListener('input', () => {
+            const value = this.container.querySelector('#settings-touch-pad-camera-value');
+            if (value) value.textContent = String(Math.round(Number(field('camera').value)));
+        });
     }
 
     /**
@@ -3393,6 +3424,11 @@ export class SettingsView {
             scale: this._touchPad.scale,
             opacity: this._touchPad.opacity,
             style: this._touchPad.style,
+            // The profile on the page, saved or not yet: the editor draws it.
+            profile:
+                this.container.querySelector('#settings-touch-pad-profile')?.value ||
+                this._touchPad.profile,
+            keys: this._touchPad.keys,
             onChange: (layout, look) => {
                 this._touchPad = { ...this._touchPad, ...look, layout };
                 const summary = this.container.querySelector('#settings-touch-pad-summary');

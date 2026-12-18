@@ -109,8 +109,10 @@ export function codeForChar(char, valid, layoutMap = null) {
  * @param {HTMLInputElement} field
  * @param {Set<string>} valid the codes the stream can send
  * @param {() => Map<string, string> | null} layoutMap the browser's layout, once read
+ * @param {(code: string) => void} [onSet] told of each key taken (the
+ *        on-screen controller's editor uses the field for one press at a time)
  */
-function takeKeyByPress(field, valid, layoutMap) {
+export function takeKeyByPress(field, valid, layoutMap, onSet = null) {
     let kept = field.value;
     let listening = false;
     const placeholder = field.placeholder;
@@ -123,6 +125,7 @@ function takeKeyByPress(field, valid, layoutMap) {
     const set = (code) => {
         kept = code;
         stop();
+        if (onSet) onSet(code);
     };
     const listen = () => {
         listening = true;

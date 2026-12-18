@@ -93,7 +93,9 @@ describe('SettingsView on-screen controller section', () => {
         expect(field('mode').value).toBe('auto');
         expect(field('vibrate').checked).toBe(true);
         expect(field('outside').value).toBe('mouse');
-        expect(field('left-stick').value).toBe('stick');
+        expect(field('profile').value).toBe('pad');
+        // The camera speed is the keyboard and mouse profile's alone.
+        expect(field('camera').closest('.settings-field').hidden).toBe(true);
         // Size, opacity and layout are the editor's now, behind one button.
         for (const gone of ['scale', 'opacity', 'layout']) expect(field(gone)).toBeNull();
         expect(field('edit').textContent).toContain('text:settings.touchPadCustomizeButton');
@@ -137,7 +139,8 @@ describe('SettingsView on-screen controller section', () => {
         field('mode').value = 'always';
         field('vibrate').checked = false;
         field('outside').value = 'ignore';
-        field('left-stick').value = 'wasd';
+        field('profile').value = 'kbm';
+        field('camera').value = '150';
         expect(view._readTouchPadSection()).toEqual({
             mode: 'always',
             scale: 1.2,
@@ -146,7 +149,9 @@ describe('SettingsView on-screen controller section', () => {
             outside: 'ignore',
             layout: { preset: 'default', landscape: {}, portrait: {} },
             style: 'xbox',
-            leftStick: 'wasd',
+            profile: 'kbm',
+            keys: {},
+            camera: 1.5,
         });
     });
 
@@ -160,10 +165,10 @@ describe('SettingsView on-screen controller section', () => {
     it('saves on every change', () => {
         setTouch(true);
         paint();
-        for (const name of ['mode', 'vibrate', 'outside', 'left-stick']) {
+        for (const name of ['mode', 'vibrate', 'outside', 'profile', 'camera']) {
             field(name).dispatchEvent(new Event('change'));
         }
-        expect(view._autoSave).toHaveBeenCalledTimes(4);
+        expect(view._autoSave).toHaveBeenCalledTimes(5);
     });
 
     it('takes the gesture off the help as soon as the mode says never', () => {
@@ -210,5 +215,39 @@ describe('SettingsView on-screen controller section', () => {
 
         editor.options.onClosed();
         expect(view._touchPadEditor).toBeNull();
+    });
+
+    it('hands the editor the profile on the page and the keys, and keeps the keys it gives', () => {
+        setTouch(true);
+        view._touchPad = touchPadSettings({ touch_pad_keys: { a: 'KeyF' } });
+        paint();
+        // Chosen but not saved yet: the editor already draws it.
+        field('profile').value = 'kbm';
+        field('profile').dispatchEvent(new Event('change'));
+        expect(field('camera').closest('.settings-field').hidden).toBe(false);
+        field('edit').click();
+        const editor = editors[editors.length - 1];
+        expect(editor.options.profile).toBe('kbm');
+        expect(editor.options.keys).toEqual({ a: 'KeyF' });
+        editor.options.onChange(view._touchPad.layout, {
+            scale: 0.85,
+            opacity: 0.7,
+            style: 'xbox',
+            keys: { rt: 'MouseLeft' },
+        });
+        expect(view._readTouchPadSection().keys).toEqual({ rt: 'MouseLeft' });
+        expect(view._readTouchPadSection().profile).toBe('kbm');
+    });
+
+    it('shows the camera speed as it slides', () => {
+        setTouch(true);
+        view._touchPad = touchPadSettings({ touch_pad_profile: 'kbm', touch_pad_camera: 2 });
+        paint();
+        expect(field('camera').closest('.settings-field').hidden).toBe(false);
+        expect(field('camera-value').textContent).toBe('200');
+        field('camera').value = '75';
+        field('camera').dispatchEvent(new Event('input'));
+        expect(field('camera-value').textContent).toBe('75');
+        expect(view._readTouchPadSection().camera).toBe(0.75);
     });
 });

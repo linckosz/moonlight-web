@@ -56,8 +56,15 @@ declare module '../ui/StreamView.js' {
         _touchPadStartQueued: boolean;
         _touchPadCarry: { plugged: boolean; shown: boolean; yields: boolean } | null;
         _touchPadKbdTimer: ReturnType<typeof setTimeout> | null;
-        /** WASD mode: the keys the left stick has pressed on the host. */
-        _touchPadKeysSent: Set<string> | null;
+        /** Keyboard and mouse profile: plugged in, with no pad declared to the host. */
+        _touchPadKbmPlugged: boolean;
+        /** Keyboard and mouse profile: what each button sends (touchPadKeyMap). */
+        _touchPadKeyMap: Record<string, string> | null;
+        /** Keyboard and mouse profile: the keys the left stick holds. */
+        _touchPadWasdHeld: Set<string> | null;
+        /** Keyboard and mouse profile: holds on each key and mouse button. */
+        _touchPadKeyHolds: Map<string, number> | null;
+        _touchPadMouseHolds: Map<number, number> | null;
         _stopTouchWatch: (() => void) | null;
         /** Suppress the one-shot gesture-hint slide on the next activation. */
         _suppressShortcutsSlide: boolean;

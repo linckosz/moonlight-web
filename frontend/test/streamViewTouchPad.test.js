@@ -10,6 +10,7 @@ import {
     PAD,
     TOUCH_PAD_DEFAULT_SCALE,
     TOUCH_PAD_DEFAULT_OPACITY,
+    touchPadKeyMap,
 } from '../js/stream/TouchPadState.js';
 
 const HTML = `
@@ -281,6 +282,44 @@ describe('the on-screen controller in the stream', () => {
             expect(button(view).classList.contains('is-on')).toBe(false);
             expect(sent(send, 'gamepaddisconnect').map((m) => m.index)).toEqual([0]);
             expect(sent(send, 'gamepadconnect').map((m) => m.index)).toEqual([0, 0]);
+        });
+
+        it('Keyboard and mouse: plugged in and shown, with no pad declared to the host', async () => {
+            const view = makeView({ _touchPadPrefs: { mode: 'always', profile: 'kbm' } });
+            view._mountTouchPad();
+            await flush();
+            expect(shown(view)).toBe(true);
+            expect(view._touchPadPlugged()).toBe(true);
+            expect(view._gamepadManager.hasVirtual()).toBe(false);
+            expect(sent(send, 'gamepadconnect').length).toBe(0);
+            // The buttons wear their keys: Space on A, Esc on Menu.
+            padEl(view).getBoundingClientRect = () => ({
+                left: 0,
+                top: 0,
+                width: 844,
+                height: 390,
+            });
+            view._touchPadView.relayout();
+            expect(padEl(view).querySelector('[data-control="a"]').textContent).toBe('␣');
+            expect(padEl(view).querySelector('[data-control="menu"]').textContent).toBe('Esc');
+            button(view).click();
+            expect(shown(view)).toBe(false);
+            expect(view._touchPadSnapshot()).toEqual({
+                plugged: true,
+                shown: false,
+                yields: false,
+            });
+            view._unplugTouchPad();
+            expect(view._touchPadPlugged()).toBe(false);
+        });
+
+        it('a guest keeps the pad whatever the profile says', async () => {
+            const view = makeView({
+                _playerMode: true,
+                _gamepadAllowed: true,
+                _touchPadPrefs: { mode: 'always', profile: 'kbm' },
+            });
+            expect(view._touchPadKbm()).toBe(false);
         });
 
         it('Always: shown even with a mouse, and stays beside a real pad', async () => {
@@ -882,5 +921,88 @@ describe('the on-screen controller in WASD mode, towards the host', () => {
         view._touchPadCamera('down');
         expect(view._sendKeyEvent).not.toHaveBeenCalled();
         expect(view._sendMouseButton).not.toHaveBeenCalled();
+    });
+
+    it('turns the camera at the speed the viewer set', () => {
+        const view = makeView();
+        view._touchPadPrefs = { camera: 0.5 };
+        view._touchPadCamera('down');
+        view._touchPadCamera('move', 4, -2);
+        expect(view._sendRelativeMouse).toHaveBeenCalledWith(4, -2);
+    });
+
+    describe('a key per button', () => {
+        const withMap = (own = {}) => {
+            const view = makeView();
+            view._touchPadKeyMap = touchPadKeyMap(own);
+            return view;
+        };
+
+        it("sends each button's key by its place, and its release", () => {
+            const view = withMap();
+            view._touchPadButton(PAD.LT, true);
+            view._touchPadButton(PAD.A, true);
+            view._touchPadButton(PAD.MENU, true);
+            view._touchPadButton(PAD.LT, false);
+            expect(keys(view)).toEqual([
+                'keydown Digit1',
+                'keydown Space',
+                'keydown Escape',
+                'keyup Digit1',
+            ]);
+            expect(view._sendKeyEvent.mock.calls[1][0]).toMatchObject({
+                keyCode: 0x20,
+                gaming: true,
+                hold: true,
+            });
+        });
+
+        it('clicks with the stick clicks: R3 the left button, L3 the right one', () => {
+            const view = withMap();
+            view._touchPadButton(PAD.R3, true);
+            view._touchPadButton(PAD.R3, false);
+            view._touchPadButton(PAD.L3, true);
+            view._touchPadButton(PAD.L3, false);
+            expect(view._sendMouseButton.mock.calls).toEqual([
+                [1, true],
+                [1, false],
+                [3, true],
+                [3, false],
+            ]);
+        });
+
+        it('keeps the right button down while the camera or L3 still holds it', () => {
+            const view = withMap();
+            view._touchPadCamera('down');
+            view._touchPadButton(PAD.L3, true);
+            view._touchPadButton(PAD.L3, false);
+            expect(view._heldMouseButtons.has(3)).toBe(true);
+            view._touchPadButton(PAD.L3, true);
+            view._touchPadCamera('up');
+            expect(view._heldMouseButtons.has(3)).toBe(true);
+            view._touchPadButton(PAD.L3, false);
+            expect(view._sendMouseButton.mock.calls).toEqual([
+                [3, true],
+                [3, false],
+            ]);
+        });
+
+        it('holds a key two controls share until both let go', () => {
+            const view = withMap({ a: 'KeyW' });
+            view._touchPadKeys(new Set(['KeyW']));
+            view._touchPadButton(PAD.A, true);
+            view._touchPadKeys(new Set());
+            view._touchPadButton(PAD.A, false);
+            expect(keys(view)).toEqual(['keydown KeyW', 'keyup KeyW']);
+        });
+
+        it('sends nothing for a button given nothing, and the viewer’s own key otherwise', () => {
+            const view = withMap({ b: 'None', y: 'KeyF', x: 'MouseMiddle' });
+            view._touchPadButton(PAD.B, true);
+            view._touchPadButton(PAD.Y, true);
+            view._touchPadButton(PAD.X, true);
+            expect(keys(view)).toEqual(['keydown KeyF']);
+            expect(view._sendMouseButton.mock.calls).toEqual([[2, true]]);
+        });
     });
 });

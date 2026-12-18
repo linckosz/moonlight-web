@@ -3,8 +3,8 @@
  * GPLv3 — see repository LICENSE.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { TouchPadView, touchPadLabel } from '../js/ui/TouchPadView.js';
-import { PAD, TouchPadState, layoutTouchPad } from '../js/stream/TouchPadState.js';
+import { TouchPadView, touchPadKeyLabel, touchPadLabel } from '../js/ui/TouchPadView.js';
+import { PAD, TouchPadState, layoutTouchPad, touchPadKeyMap } from '../js/stream/TouchPadState.js';
 
 const W = 844;
 const H = 390;
@@ -568,5 +568,74 @@ describe('TouchPadView in WASD mode', () => {
         view.setVisible(true);
         expect(layer.querySelector('.is-wasd, .is-camera, .touch-pad-wasd-quarter')).toBeNull();
         other.remove();
+    });
+});
+
+describe('touchPadKeyLabel', () => {
+    it('prints a key as the keyboard does, a sign, or a mouse', () => {
+        expect(touchPadKeyLabel('Digit1')).toEqual({ text: '1' });
+        expect(touchPadKeyLabel('KeyE')).toEqual({ text: 'E' });
+        expect(touchPadKeyLabel('Space')).toEqual({ text: '␣' });
+        expect(touchPadKeyLabel('ArrowLeft')).toEqual({ text: '←' });
+        expect(touchPadKeyLabel('Escape')).toEqual({ text: 'Esc' });
+        expect(touchPadKeyLabel('F5')).toEqual({ text: 'F5' });
+        expect(touchPadKeyLabel('None')).toEqual({ text: '' });
+        expect(touchPadKeyLabel('MouseLeft').html).toContain('touch-pad-mouse');
+        expect(touchPadKeyLabel('MouseLeft').html).not.toBe(touchPadKeyLabel('MouseRight').html);
+    });
+
+    it('prints the letters of an AZERTY keyboard where it is one', () => {
+        expect(touchPadKeyLabel('KeyW', null, 'fr-FR')).toEqual({ text: 'Z' });
+        expect(touchPadKeyLabel('KeyQ', null, 'fr-FR')).toEqual({ text: 'A' });
+        expect(touchPadKeyLabel('KeyE', null, 'fr-FR')).toEqual({ text: 'E' });
+        expect(touchPadKeyLabel('KeyW', null, 'en-US')).toEqual({ text: 'W' });
+        const map = new Map([['KeyW', 'z']]);
+        expect(touchPadKeyLabel('KeyW', map, 'en-US')).toEqual({ text: 'Z' });
+    });
+});
+
+describe('TouchPadView with a key per button', () => {
+    let parent;
+    let el;
+    let view;
+
+    beforeEach(() => {
+        parent = document.createElement('div');
+        document.body.appendChild(parent);
+        view = new TouchPadView(parent, new TouchPadState({ wasd: true, keyButtons: true }), {
+            keys: touchPadKeyMap({ y: 'None' }),
+            wasdLabels: { KeyW: 'W', KeyA: 'A', KeyS: 'S', KeyD: 'D' },
+            style: 'ps',
+        });
+        view.mount();
+        el = parent.querySelector('.touch-pad');
+        el.getBoundingClientRect = () => ({ left: 0, top: 0, width: W, height: H });
+        view.setVisible(true);
+    });
+    afterEach(() => parent.remove());
+
+    const button = (id) => el.querySelector(`.touch-pad-btn[data-control="${id}"]`);
+
+    it('puts its key on each button, whatever the pad style', () => {
+        expect(button('lt').textContent).toBe('1');
+        expect(button('rt').textContent).toBe('4');
+        expect(button('a').textContent).toBe('␣');
+        expect(button('menu').textContent).toBe('Esc');
+        expect(button('menu').classList.contains('is-key-long')).toBe(true);
+        expect(button('r3').querySelector('svg.touch-pad-mouse')).not.toBeNull();
+        expect(button('y').classList.contains('is-key-none')).toBe(true);
+        const arms = Array.from(el.querySelectorAll('.touch-pad-dpad-arm')).map(
+            (a) => a.textContent,
+        );
+        expect(arms).toEqual(['↑', '↓', '←', '→']);
+        view.setLook({ style: 'xbox' });
+        expect(button('a').textContent).toBe('␣');
+    });
+
+    it("gives the pad's names back when the keys go", () => {
+        view.setKeys(null);
+        expect(button('a').textContent).toBe('✕');
+        expect(el.querySelector('.is-wasd')).toBeNull();
+        expect(el.querySelector('.touch-pad-dpad-arm').textContent).toBe('▲');
     });
 });

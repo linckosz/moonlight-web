@@ -1510,6 +1510,20 @@ body.streaming-active::after {
 .touch-pad-btn.is-pill {
     border-radius: 999px;
 }
+/* Keyboard and mouse profile: a key's name past two letters, a mouse, nothing. */
+.touch-pad-btn.is-key-long,
+.touch-pad-dpad-arm.is-key-long {
+    font-size: 0.72em;
+}
+.touch-pad-mouse {
+    width: 1.5em;
+    height: 1.5em;
+    pointer-events: none;
+}
+.touch-pad-btn.is-key-none,
+.touch-pad-dpad-arm.is-key-none {
+    border-style: dashed;
+}
 .touch-pad-btn.is-down,
 .touch-pad-dpad-arm.is-down {
     background: rgba(255, 255, 255, 0.85);
@@ -1903,6 +1917,48 @@ body.streaming-active::after {
 .tp-layout-editor-size-text {
     font-weight: 500;
     line-height: 1.35;
+}
+/* Keyboard and mouse profile: the key of the control picked, by a list or a press. */
+.tp-layout-editor-keys {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.tp-layout-editor-keys[hidden] {
+    display: none;
+}
+.tp-key-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.tp-key-rows:empty {
+    display: none;
+}
+.tp-key-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.2fr);
+    align-items: center;
+    gap: 6px;
+}
+.tp-key-name {
+    font-weight: 600;
+}
+.tp-key-press {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(255, 255, 255, 0.06);
+    color: inherit;
+}
+.tp-key-press.key-mapping-listening {
+    border-color: #2c8592;
+}
+.tp-keys-reset {
+    align-self: flex-start;
 }
 .tp-layout-editor-bar input[type='range'] {
     width: 100%;

@@ -6,11 +6,18 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
     PAD,
     TOUCH_PAD_ID,
-    TOUCH_PAD_LEFT_STICKS,
+    TOUCH_PAD_DEFAULT_KEYS,
+    TOUCH_PAD_KEY_BUTTONS,
+    TOUCH_PAD_KEY_CHOICES,
+    TOUCH_PAD_PROFILES,
     TOUCH_PAD_PRESETS,
     TouchPadState,
     buttonsAt,
     layoutOrientation,
+    touchPadKeyButton,
+    touchPadKeyMap,
+    touchPadKeyVk,
+    touchPadKeys,
     touchPadLayouts,
     touchPadSettings,
     layoutTouchPad,
@@ -364,7 +371,9 @@ describe('touchPadSettings', () => {
             outside: 'mouse',
             layout: defaultLayout,
             style: 'xbox',
-            leftStick: 'stick',
+            profile: 'pad',
+            keys: {},
+            camera: 1,
         });
     });
 
@@ -383,7 +392,9 @@ describe('touchPadSettings', () => {
                 touch_pad_vibrate: false,
                 touch_pad_outside: 'ignore',
                 touch_pad_style: 'switch',
-                touch_pad_left_stick: 'wasd',
+                touch_pad_profile: 'kbm',
+                touch_pad_keys: { a: 'KeyF' },
+                touch_pad_camera: 2.5,
             }),
         ).toEqual({
             mode: 'never',
@@ -393,7 +404,9 @@ describe('touchPadSettings', () => {
             outside: 'ignore',
             layout: defaultLayout,
             style: 'switch',
-            leftStick: 'wasd',
+            profile: 'kbm',
+            keys: { a: 'KeyF' },
+            camera: 2.5,
         });
     });
 
@@ -404,6 +417,9 @@ describe('touchPadSettings', () => {
             touch_pad_opacity: 0,
             touch_pad_outside: 'elsewhere',
             touch_pad_style: 'gamecube',
+            touch_pad_profile: 'joystick',
+            touch_pad_keys: 'KeyF',
+            touch_pad_camera: 9,
         });
         expect(odd).toEqual(touchPadSettings());
         expect(touchPadSettings({ touch_pad_opacity: '0.5' }).opacity).toBe(0.7);
@@ -1087,11 +1103,17 @@ describe('the WASD stick', () => {
         expect(wasdLabels(map, 'en-US')).toEqual({ KeyW: 'Z', KeyA: 'Q', KeyS: 'S', KeyD: 'D' });
     });
 
-    it('is saved per device, the stick unless WASD was chosen', () => {
-        expect(touchPadSettings().leftStick).toBe('stick');
-        expect(touchPadSettings({ touch_pad_left_stick: 'wasd' }).leftStick).toBe('wasd');
-        expect(touchPadSettings({ touch_pad_left_stick: 'arrows' }).leftStick).toBe('stick');
-        expect(TOUCH_PAD_LEFT_STICKS).toEqual(['stick', 'wasd']);
+    it('is the keyboard and mouse profile, saved per device, the pad unless chosen', () => {
+        expect(TOUCH_PAD_PROFILES).toEqual(['pad', 'kbm']);
+        expect(touchPadSettings().profile).toBe('pad');
+        expect(touchPadSettings({ touch_pad_profile: 'kbm' }).profile).toBe('kbm');
+        expect(touchPadSettings({ touch_pad_profile: 'arrows' }).profile).toBe('pad');
+        // 0.5.1's WASD is this profile, until a profile is saved over it.
+        expect(touchPadSettings({ touch_pad_left_stick: 'wasd' }).profile).toBe('kbm');
+        expect(touchPadSettings({ touch_pad_left_stick: 'stick' }).profile).toBe('pad');
+        expect(
+            touchPadSettings({ touch_pad_left_stick: 'wasd', touch_pad_profile: 'pad' }).profile,
+        ).toBe('pad');
     });
 
     describe('in the state', () => {
@@ -1147,6 +1169,11 @@ describe('the WASD stick', () => {
             expect(onCamera).toHaveBeenLastCalledWith('up');
         });
 
+        it('leaves the buttons to the pad without keyButtons', () => {
+            state.press(PAD.A);
+            expect(state.buttons[PAD.A].pressed).toBe(true);
+        });
+
         it("stays the pad's own sticks without WASD", () => {
             const pad = new TouchPadState({ onKeys, onCamera });
             pad.stickDown('left', 100, 100, 50);
@@ -1158,6 +1185,136 @@ describe('the WASD stick', () => {
             pad.releaseAll();
             expect(onKeys).not.toHaveBeenCalled();
             expect(onCamera).not.toHaveBeenCalled();
+        });
+    });
+});
+
+describe('the keyboard and mouse profile: a key per button', () => {
+    it('gives each button its default (18/12/2026)', () => {
+        expect(TOUCH_PAD_DEFAULT_KEYS).toEqual({
+            lt: 'Digit1',
+            lb: 'Digit2',
+            rb: 'Digit3',
+            rt: 'Digit4',
+            up: 'ArrowUp',
+            down: 'ArrowDown',
+            left: 'ArrowLeft',
+            right: 'ArrowRight',
+            a: 'Space',
+            b: 'KeyC',
+            x: 'KeyR',
+            y: 'KeyE',
+            l3: 'MouseRight',
+            r3: 'MouseLeft',
+            view: 'Tab',
+            menu: 'Escape',
+        });
+        // Every button a key can be given has one, and every default is offered.
+        expect(Object.keys(TOUCH_PAD_DEFAULT_KEYS).sort()).toEqual(
+            TOUCH_PAD_KEY_BUTTONS.map(([name]) => name).sort(),
+        );
+        for (const code of Object.values(TOUCH_PAD_DEFAULT_KEYS)) {
+            expect(TOUCH_PAD_KEY_CHOICES).toContain(code);
+        }
+    });
+
+    it('names a button by its index, and none for the Guide', () => {
+        expect(touchPadKeyButton(PAD.A)).toBe('a');
+        expect(touchPadKeyButton(PAD.LEFT)).toBe('left');
+        expect(touchPadKeyButton(PAD.MENU)).toBe('menu');
+        expect(touchPadKeyButton(PAD.GUIDE)).toBe('');
+    });
+
+    it('keeps only what differs from the defaults, and nothing no key could be', () => {
+        expect(touchPadKeys(null)).toEqual({});
+        expect(touchPadKeys('KeyF')).toEqual({});
+        expect(
+            touchPadKeys({
+                a: 'KeyF',
+                b: 'KeyC',
+                x: 'None',
+                y: 'MouseMiddle',
+                lt: 'Semicolon',
+                rt: '<script>',
+                rb: 42,
+                guide: 'KeyG',
+                up: 'keyw',
+            }),
+        ).toEqual({ a: 'KeyF', x: 'None', y: 'MouseMiddle', lt: 'Semicolon' });
+    });
+
+    it('lays the viewer’s keys over the defaults', () => {
+        const map = touchPadKeyMap({ a: 'KeyF', rt: 'MouseLeft' });
+        expect(map.a).toBe('KeyF');
+        expect(map.rt).toBe('MouseLeft');
+        expect(map.b).toBe('KeyC');
+        expect(touchPadKeyMap()).toEqual(TOUCH_PAD_DEFAULT_KEYS);
+    });
+
+    it('keeps a camera speed within its slider, 100 % otherwise', () => {
+        expect(touchPadSettings({ touch_pad_camera: 0.25 }).camera).toBe(0.25);
+        expect(touchPadSettings({ touch_pad_camera: 4 }).camera).toBe(4);
+        expect(touchPadSettings({ touch_pad_camera: 0.1 }).camera).toBe(1);
+        expect(touchPadSettings({ touch_pad_camera: '2' }).camera).toBe(1);
+    });
+
+    it("knows the virtual-key code of every key the list offers, as a US keyboard's", () => {
+        expect(touchPadKeyVk('KeyA')).toBe(0x41);
+        expect(touchPadKeyVk('Digit0')).toBe(0x30);
+        expect(touchPadKeyVk('Digit4')).toBe(0x34);
+        expect(touchPadKeyVk('F1')).toBe(0x70);
+        expect(touchPadKeyVk('F12')).toBe(0x7b);
+        expect(touchPadKeyVk('Escape')).toBe(0x1b);
+        expect(touchPadKeyVk('ArrowDown')).toBe(0x28);
+        expect(touchPadKeyVk('Semicolon')).toBe(0);
+        for (const code of TOUCH_PAD_KEY_CHOICES) {
+            if (code === 'None' || code.startsWith('Mouse')) continue;
+            expect(touchPadKeyVk(code), code).toBeGreaterThan(0);
+        }
+    });
+
+    describe('in the state', () => {
+        let onButton;
+        let state;
+        beforeEach(() => {
+            vi.useFakeTimers();
+            onButton = vi.fn();
+            state = new TouchPadState({ wasd: true, keyButtons: true, onButton });
+        });
+
+        it('tells of a button taken and let go, the pad left at rest', () => {
+            state.press(PAD.A);
+            state.press(PAD.A);
+            state.release(PAD.A);
+            expect(onButton.mock.calls).toEqual([[PAD.A, true]]);
+            state.release(PAD.A);
+            expect(onButton.mock.calls).toEqual([
+                [PAD.A, true],
+                [PAD.A, false],
+            ]);
+            expect(state.buttons.every((b) => !b.pressed)).toBe(true);
+        });
+
+        it('makes Menu a button like the others: no Guide behind a long press', () => {
+            state.press(PAD.MENU);
+            vi.advanceTimersByTime(2000);
+            expect(onButton.mock.calls).toEqual([[PAD.MENU, true]]);
+            expect(state.buttons[PAD.GUIDE].pressed).toBe(false);
+            state.release(PAD.MENU);
+            expect(onButton).toHaveBeenLastCalledWith(PAD.MENU, false);
+            vi.advanceTimersByTime(200);
+            expect(state.buttons[PAD.MENU].pressed).toBe(false);
+        });
+
+        it('lets go of every button held when everything is let go', () => {
+            state.press(PAD.LT);
+            state.press(PAD.R3);
+            state.releaseAll();
+            expect(onButton).toHaveBeenCalledWith(PAD.LT, false);
+            expect(onButton).toHaveBeenCalledWith(PAD.R3, false);
+            onButton.mockClear();
+            state.release(PAD.LT);
+            expect(onButton).not.toHaveBeenCalled();
         });
     });
 });
