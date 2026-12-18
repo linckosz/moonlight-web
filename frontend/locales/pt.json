@@ -836,6 +836,7 @@
         "autostartDesc": "Inicia o host em segundo plano a cada login, com o ícone na bandeja do sistema e sem janela de navegador. A mesma opção está no menu do ícone da bandeja.",
         "autostartOn": "O MoonlightWeb vai iniciar no login",
         "autostartOff": "O MoonlightWeb não vai mais iniciar no login",
+        "autostartDenied": "O início no login foi configurado pelo instalador, com direitos de administrador. Execute o instalador novamente para alterá-lo.",
         "certAuth": "Autenticação por certificado",
         "enableCertAuth": "Ativar a autenticação por certificado",
         "certAuthDesc": "Quando ativada, os usuários remotos podem enviar um arquivo de certificado em vez de digitar um PIN. O certificado é um token aleatório longo que nunca muda — gere-o uma vez e compartilhe-o de forma segura.",
@@ -1584,6 +1585,7 @@
             "quitServer": "&Encerrar o servidor",
             "autostartOnFailed": "Não foi possível ativar o início no login",
             "autostartOffFailed": "Não foi possível desativar o início no login",
+            "autostartDenied": "O início no login foi configurado pelo instalador, com direitos de administrador. Execute o instalador novamente para alterá-lo.",
             "restarting": "Reiniciando o servidor…",
             "pairedDevice": "um dispositivo pareado",
             "letIn": "Navegador em %1 autorizado por %2 até %3, por HTTP sem criptografia. Você pode revogá-lo em Sessões ativas."

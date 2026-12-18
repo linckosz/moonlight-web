@@ -49,12 +49,13 @@ bool isSupported();
 
 /// Install the per-user login item. Returns true on success. Writing it is
 /// enough for the next login; the already-running instance is left untouched
-/// (no immediate second launch).
-bool installLoginItem();
+/// (no immediate second launch). On failure, @p denied (when given) says
+/// whether the system refused this user the right to change the item.
+bool installLoginItem(bool* denied = nullptr);
 
 /// Remove the per-user login item. Returns true on success, and also when
-/// there was nothing to remove.
-bool removeLoginItem();
+/// there was nothing to remove. @p denied as for installLoginItem().
+bool removeLoginItem(bool* denied = nullptr);
 
 /// Whether the per-user login item is present. Probed from the OS every time,
 /// never cached: the user can remove the task or the file by hand, and a box
