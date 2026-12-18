@@ -73,7 +73,10 @@ void registerHostRoutes(HttpServer& server, ComputerManager& computerManager,
     registerHostWrites(*server.router(), computerManager, pacing, caller);
     registerHostManualAdd(*server.router(), computerManager, pacing, caller);
 
+    // Removing or renaming a host is the administrator's: the host list is the
+    // server's, shared by every device that signs in.
     server.router()->del("/api/hosts/:id", [&computerManager](const HttpRequest& req) {
+        if (!req.isLocal) return HostWriteAnswers::adminOnly();
         QString uuid = req.pathParams.value("id");
         if (uuid.isEmpty()) return HttpResponse::error(400, "Missing host ID");
 
@@ -87,6 +90,7 @@ void registerHostRoutes(HttpServer& server, ComputerManager& computerManager,
     // A missing 'name' is refused, but an empty one is not: clearing the field is
     // how the user drops the alias and goes back to the host's own name.
     server.router()->post("/api/hosts/:id/name", [&computerManager](const HttpRequest& req) {
+        if (!req.isLocal) return HostWriteAnswers::adminOnly();
         QString uuid = req.pathParams.value("id");
         if (uuid.isEmpty()) return HttpResponse::error(400, "Missing host ID");
 

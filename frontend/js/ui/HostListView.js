@@ -688,7 +688,9 @@ export class HostListView {
 
     /** Whether this browser can have the update applied for it (HostUpdate.js). */
     _canSelfUpdate() {
-        return canSelfUpdate(this._updateInfo, this.hosts);
+        // Applying it is the administrator's; anyone else is told to update
+        // the host PC.
+        return this.canAdminister && canSelfUpdate(this._updateInfo, this.hosts);
     }
 
     /** Booth mode's view of the hosts: --noadmin, or a TV on plain HTTP. */
@@ -1289,7 +1291,10 @@ export class HostListView {
                                 aria-label="${this.esc(t('hosts.menuAria'))}">${Icons.menu}</button>
                         <div class="host-menu" hidden>
                             ${
-                                booth
+                                // Renaming, restarting and removing a host are
+                                // the administrator's (the server refuses them
+                                // to anyone else).
+                                booth || !this.canAdminister
                                     ? ''
                                     : `<button class="host-menu-item btn-rename" data-uuid="${host.uuid}">${t('hosts.rename')}</button>`
                             }
@@ -1322,7 +1327,7 @@ export class HostListView {
                                 // API that can bounce the service. It never asks
                                 // the user for a host password, so on a plain
                                 // remote host there is simply nothing to show.
-                                !booth && host.restartSupported
+                                !booth && this.canAdminister && host.restartSupported
                                     ? `<button class="host-menu-item btn-restart" data-uuid="${host.uuid}">${t('hosts.restartService')}</button>`
                                     : ''
                             }
@@ -1366,7 +1371,7 @@ export class HostListView {
                             ${
                                 // This PC's own host stays while the native host
                                 // is enabled: the server refuses to remove it.
-                                booth || host.backendType === 'native'
+                                booth || !this.canAdminister || host.backendType === 'native'
                                     ? ''
                                     : `<button class="host-menu-item btn-remove" data-uuid="${host.uuid}">${t('common.remove')}</button>`
                             }

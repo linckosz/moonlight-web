@@ -93,6 +93,8 @@ describe('the host’s ⋮ menu entry', () => {
         BackendClient.adminLocked = false;
         document.body.innerHTML = '<div id="root"></div>';
         view = new HostListView(document.getElementById('root'));
+        // The administrator's menu: Rename is offered to the administrator only.
+        view.canAdminister = true;
         view.onAppLink = vi.fn(async () => {});
     });
     afterEach(() => {
@@ -106,6 +108,19 @@ describe('the host’s ⋮ menu entry', () => {
         expect(items[0].classList.contains('btn-rename')).toBe(true);
         expect(items[1].classList.contains('btn-app-shortcut')).toBe(true);
         expect(items[1].textContent).toBe('appLink.menuTouch');
+    });
+
+    it('offers Rename, Restart and Remove to the administrator only', () => {
+        const has = (items, cls) => items.some((b) => b.classList.contains(cls));
+        const admin = menu({ restartSupported: true });
+        for (const cls of ['btn-rename', 'btn-restart', 'btn-remove']) {
+            expect(has(admin, cls)).toBe(true);
+        }
+        view.canAdminister = false;
+        const other = menu({ restartSupported: true });
+        for (const cls of ['btn-rename', 'btn-restart', 'btn-remove']) {
+            expect(has(other, cls)).toBe(false);
+        }
     });
 
     it('says "App shortcut…" on a computer', () => {

@@ -46,6 +46,8 @@ describe('the host card', () => {
 
     const mount = (data) => {
         view = new HostListView(document.getElementById('root'));
+        // The administrator's list: Remove is offered to the administrator only.
+        view.canAdminister = true;
         view.hosts = [new Host(data)];
         view.renderList();
         return document.querySelector('.host-card');

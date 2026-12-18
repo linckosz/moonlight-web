@@ -64,6 +64,17 @@ inline HttpResponse hostAddFailed()
                               400);
 }
 
+/// What anyone but the administrator hears from a write that is the
+/// administrator's: removing, renaming or restarting a host, updating the
+/// server.
+inline HttpResponse adminOnly()
+{
+    return HttpResponse::json({{"status", "error"},
+                               {"code", "admin_only"},
+                               {"message", "Only the administrator can do this."}},
+                              403);
+}
+
 } // namespace HostWriteAnswers
 
 /// The writes on a host that every paired device may make, paced by
@@ -85,6 +96,11 @@ void registerHostWrites(RestRouter& router, Manager& manager, HostWritePacing& p
     // `restartSupported` flag mirrors so the menu entry never appears in vain.
     router.postAsync("/api/hosts/:id/restart", [&manager, &pacing](const HttpRequest& req,
                                                                    ResponseCallback respond) {
+        // The administrator's alone: a restart cuts every stream of the host.
+        if (!req.isLocal) {
+            respond(HostWriteAnswers::adminOnly());
+            return;
+        }
         const QString uuid = req.pathParams.value("id");
         if (uuid.isEmpty()) {
             respond(HttpResponse::error(400, "Missing host ID"));

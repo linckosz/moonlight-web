@@ -136,6 +136,7 @@
 #include "server/routes/AuthRoutes.h"
 #include "server/routes/JoinRoutes.h"
 #include "server/routes/HostRoutes.h"
+#include "server/routes/HostWrites.h"
 #include "server/routes/HostAppRoutes.h"
 #include "server/EncodeGpuAsk.h"
 #include "server/routes/ShareRoutes.h"
@@ -4816,9 +4817,10 @@ int main(int argc, char* argv[])
         });
 
     // POST /api/update/start — download and apply the update on the host, then
-    // relaunch. Session-authenticated but deliberately NOT localhost-gated: the
-    // point is to update the host from wherever the user happens to be.
-    server.router()->post("/api/update/start", [&selfUpdater](const HttpRequest&) {
+    // relaunch. The administrator's, from wherever they happen to be: this
+    // machine, or a session the admin PIN unlocked.
+    server.router()->post("/api/update/start", [&selfUpdater](const HttpRequest& req) {
+        if (!req.isLocal) return HostWriteAnswers::adminOnly();
         const QString err = selfUpdater.start();
         if (!err.isEmpty()) return HttpResponse::error(409, err);
         return HttpResponse::json(selfUpdater.statusJson(), 202);

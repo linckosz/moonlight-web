@@ -123,55 +123,30 @@ const QString kScan = QStringLiteral("/api/hosts/scan");
 
 void pacedRestarts()
 {
+    // The administrator's alone: anyone else is refused before anything stops.
     Rig rig;
-    CHECK_EQ(rig.send(kRestart, false).statusCode, 200);
-    CHECK_EQ(rig.manager.restarts, 1);
+    for (const char* session : {"s1", "s2"}) {
+        const HttpResponse refused = rig.send(kRestart, false, QString::fromLatin1(session));
+        CHECK_EQ(refused.statusCode, 403);
+        CHECK_EQ(bodyOf(refused)["code"].toString(), QStringLiteral("admin_only"));
+    }
+    CHECK_EQ(rig.manager.restarts, 0);
 
-    // Again within the minute: refused before anything is stopped, and said so.
-    rig.clock += 30000;
-    const HttpResponse soon = rig.send(kRestart, false, "s2");
-    CHECK_EQ(soon.statusCode, 429);
-    CHECK_EQ(bodyOf(soon)["code"].toString(), QStringLiteral("restart_too_soon"));
-    CHECK_EQ(soon.headers.value("Retry-After"), QStringLiteral("30"));
-    CHECK_EQ(rig.manager.restarts, 1);
-
-    // A refusal does not push the window back: it ends a minute after the restart.
-    rig.clock += 29999;
-    CHECK_EQ(rig.send(kRestart, false).statusCode, 429);
-    CHECK_EQ(rig.send(kRestart, false).headers.value("Retry-After"), QStringLiteral("1"));
-    rig.clock += 1;
-    CHECK_EQ(rig.send(kRestart, false).statusCode, 200);
-    CHECK_EQ(rig.manager.restarts, 2);
-
-    // Another host has its own window.
-    CHECK_EQ(rig.send(QStringLiteral("/api/hosts/uuid-2/restart"), false).statusCode, 200);
+    // The administrator is not held back.
+    CHECK_EQ(rig.send(kRestart, true).statusCode, 200);
+    CHECK_EQ(rig.send(kRestart, true).statusCode, 200);
+    CHECK_EQ(rig.send(QStringLiteral("/api/hosts/uuid-2/restart"), true).statusCode, 200);
+    CHECK_EQ(rig.manager.restarts, 3);
+    // And nobody else is let through after them.
+    CHECK_EQ(rig.send(kRestart, false).statusCode, 403);
     CHECK_EQ(rig.manager.restarts, 3);
 
-    // The administrator is not held back, and opens the window for the others.
-    rig.clock += 60000;
-    CHECK_EQ(rig.send(kRestart, true).statusCode, 200);
-    CHECK_EQ(rig.send(kRestart, true).statusCode, 200);
-    CHECK_EQ(rig.manager.restarts, 5);
-    CHECK_EQ(rig.send(kRestart, false).statusCode, 429);
-    CHECK_EQ(rig.manager.restarts, 5);
-
-    // Turned down before anything was done (no such host, no way to restart
-    // it): no window.
+    // What the host answers reaches the administrator as it is.
     Rig none;
-    for (int status : {404, 501}) {
+    for (int status : {404, 501, 502}) {
         none.manager.restartStatus = status;
-        CHECK_EQ(none.send(kRestart, false).statusCode, status);
+        CHECK_EQ(none.send(kRestart, true).statusCode, status);
     }
-    none.manager.restartStatus = 200;
-    CHECK_EQ(none.send(kRestart, false).statusCode, 200);
-    CHECK_EQ(none.manager.restarts, 3);
-
-    // Once something was tried, the window stays, whatever came of it.
-    Rig failed;
-    failed.manager.restartStatus = 502;
-    CHECK_EQ(failed.send(kRestart, false).statusCode, 502);
-    failed.manager.restartStatus = 200;
-    CHECK_EQ(failed.send(kRestart, false).statusCode, 429);
 }
 
 void pacedScans()
