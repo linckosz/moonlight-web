@@ -1151,7 +1151,8 @@ end;
 // keep what they have on any task, and the account the task runs as gets on
 // it what it has on the one the app registers itself — so the app, which
 // runs with that account's own rights, can drop or rewrite it when the box
-// is unticked or ticked again. No one else gets anything. '' when the
+// is unticked or ticked again. No one else gets anything, not even from the
+// tasks folder: P stops what it would hand down. '' when the
 // account's SID cannot be had: the task is then registered as before, and
 // the log says so (no account, no SID, no path in it).
 function LogonTaskSecurity(): String;
@@ -1187,7 +1188,7 @@ begin
     Log('WARNING: logon task: the account is not one person''s, registered without rights');
     Exit;
   end;
-  Result := 'D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;' + sid + ')';
+  Result := 'D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;' + sid + ')';
 end;
 
 procedure RegisterLogonTask();
