@@ -38,6 +38,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <vector>
 
 extern char** environ;
@@ -49,6 +50,41 @@ constexpr const char* kBus = "org.freedesktop.portal.Desktop";
 constexpr const char* kObject = "/org/freedesktop/portal/desktop";
 constexpr const char* kScreenCast = "org.freedesktop.portal.ScreenCast";
 constexpr const char* kRequest = "org.freedesktop.portal.Request";
+
+// ── The probe's questions to the portal: short, and not repeated when hung ──
+//
+// available() and sourceTypes() are asked by the engine's probe, which the
+// server runs on its main thread at every host list. A portal that is running
+// but does not answer — xdg-desktop-portal left behind a GNOME session, under
+// sway on the UM790Pro (18/12/2026) — held each question for sd-bus's default
+// 25 s: the server answered nothing for 50 s at a time, and the page's
+// requests took 100 s. A portal that answers does so in milliseconds; 2 s is
+// ample, and one that did not is left alone for a minute.
+constexpr uint64_t kProbeCallTimeoutUs = 2000000;
+constexpr int64_t kHungForgetUs = 60000000;
+std::atomic<int64_t> g_portalHungUntilUs{0};
+
+int64_t monotonicUs()
+{
+    timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<int64_t>(ts.tv_sec) * 1000000 + ts.tv_nsec / 1000;
+}
+
+bool portalHung()
+{
+    return monotonicUs() < g_portalHungUntilUs.load();
+}
+
+void notePortalAnswer(int r)
+{
+    if (r == -ETIMEDOUT) {
+        if (!portalHung())
+            log::warning("[native] the ScreenCast portal did not answer within 2 s — not "
+                         "asked again for a minute");
+        g_portalHungUntilUs.store(monotonicUs() + kHungForgetUs);
+    }
+}
 
 /// Our unique bus name as the portal spells it in an object path: the leading
 /// ':' dropped, every '.' an underscore. Getting this wrong is the classic way
@@ -339,6 +375,10 @@ PortalScreenCast::~PortalScreenCast()
 
 bool PortalScreenCast::available(std::string& reason)
 {
+    if (portalHung()) {
+        reason = "the ScreenCast portal did not answer a moment ago";
+        return false;
+    }
     sd_bus* bus = nullptr;
     int r = sd_bus_open_user(&bus);
     if (r < 0) {
@@ -346,10 +386,12 @@ bool PortalScreenCast::available(std::string& reason)
                  ") — a service without a user session has no portal";
         return false;
     }
+    sd_bus_set_method_call_timeout(bus, kProbeCallTimeoutUs);
     sd_bus_error error = SD_BUS_ERROR_NULL;
     uint32_t version = 0;
     r = sd_bus_get_property_trivial(bus, kBus, kObject, kScreenCast, "version", &error, 'u',
                                     &version);
+    notePortalAnswer(r);
     const std::string message = error.message ? error.message : std::strerror(r < 0 ? -r : 0);
     sd_bus_error_free(&error);
     sd_bus_unref(bus);
@@ -363,13 +405,16 @@ bool PortalScreenCast::available(std::string& reason)
 
 uint32_t PortalScreenCast::sourceTypes()
 {
+    if (portalHung()) return 0;
     sd_bus* bus = nullptr;
     if (sd_bus_open_user(&bus) < 0) return 0;
+    sd_bus_set_method_call_timeout(bus, kProbeCallTimeoutUs);
     sd_bus_error error = SD_BUS_ERROR_NULL;
     uint32_t types = 0;
-    if (sd_bus_get_property_trivial(bus, kBus, kObject, kScreenCast, "AvailableSourceTypes", &error,
-                                    'u', &types) < 0)
-        types = 0;
+    const int r = sd_bus_get_property_trivial(bus, kBus, kObject, kScreenCast,
+                                              "AvailableSourceTypes", &error, 'u', &types);
+    notePortalAnswer(r);
+    if (r < 0) types = 0;
     sd_bus_error_free(&error);
     sd_bus_unref(bus);
     return types;
