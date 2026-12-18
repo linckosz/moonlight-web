@@ -173,4 +173,38 @@ void run_owner_account_tests()
     CHECK(!isServiceAccount(system));
     forget(product);
 #endif
+
+    SECTION("OwnerAccount: only one person's SID is given rights on the logon task");
+    CHECK(isPersonSidText(QStringLiteral("S-1-5-21-1004336348-1177238915-682003330-1001")));
+    CHECK(isPersonSidText(QStringLiteral("S-1-5-21-1-2-3-500")));
+    CHECK(isPersonSidText(QStringLiteral("S-1-12-1-1234567890-1234567890-1234567890-123456789")));
+    // Groups, well-known accounts and the system's own: never
+    CHECK(!isPersonSidText(QStringLiteral("S-1-5-32-544")));
+    CHECK(!isPersonSidText(QStringLiteral("S-1-1-0")));
+    CHECK(!isPersonSidText(QStringLiteral("S-1-5-11")));
+    CHECK(!isPersonSidText(QStringLiteral("S-1-5-4")));
+    CHECK(!isPersonSidText(QStringLiteral("S-1-5-18")));
+    CHECK(!isPersonSidText(QStringLiteral("S-1-5-19")));
+    CHECK(!isPersonSidText(QStringLiteral("S-1-5-20")));
+    // Not the four numbers a person's account has, or not digits only
+    CHECK(!isPersonSidText(QStringLiteral("S-1-5-21-1-2-3")));
+    CHECK(!isPersonSidText(QStringLiteral("S-1-5-21-1-2-3-4-5")));
+    CHECK(!isPersonSidText(QStringLiteral("S-1-5-21-1-2-3-4)(A;;FA;;;WD")));
+    CHECK(!isPersonSidText(QStringLiteral("S-1-5-21-1-2-3-4\n")));
+    CHECK(!isPersonSidText(QStringLiteral(" S-1-5-21-1-2-3-4")));
+    CHECK(!isPersonSidText(QStringLiteral("S-1-5-21-12345678901-2-3-4")));
+    CHECK(!isPersonSidText(QString()));
+
+#ifdef _WIN32
+    SECTION("OwnerAccount: the account-SID verb is that verb and two arguments only");
+    char verb[] = "--account-sid";
+    char exe[] = "MoonlightWeb.exe";
+    char a[] = "a";
+    char* four[] = {exe, verb, a, a};
+    char* three[] = {exe, verb, a};
+    char* other[] = {exe, a, a, a};
+    CHECK(isAccountSidVerb(4, four));
+    CHECK(!isAccountSidVerb(3, three));
+    CHECK(!isAccountSidVerb(4, other));
+#endif
 }

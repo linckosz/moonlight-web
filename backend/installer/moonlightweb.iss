@@ -1091,7 +1091,7 @@ end;
 // machine ends up installed, green, and with no autostart, no update task and
 // no virtual display task. A domain account keeps its domain: that one is a
 // real authority.
-function TaskPrincipal(): String;
+function TaskPrincipalName(): String;
 var
   domain: String;
 begin
@@ -1099,17 +1099,106 @@ begin
   if (domain = '') or (Uppercase(domain) = 'WORKGROUP') then
     domain := GetEnv('COMPUTERNAME');
   if domain = '' then
-    Result := TaskXmlEscape(GetEnv('USERNAME'))
+    Result := GetEnv('USERNAME')
   else
-    Result := TaskXmlEscape(domain + '\' + GetEnv('USERNAME'));
+    Result := domain + '\' + GetEnv('USERNAME');
+end;
+
+// The same account, escaped for the task XML.
+function TaskPrincipal(): String;
+begin
+  Result := TaskXmlEscape(TaskPrincipalName());
+end;
+
+// One run of digits, 1 to 10 of them, from position `pos` of `s` up to the
+// next '-' or the end. Returns the position after it, 0 when there is none.
+function SkipSidNumber(const s: String; pos: Integer): Integer;
+var
+  start: Integer;
+begin
+  Result := 0;
+  start := pos;
+  while (pos <= Length(s)) and (s[pos] >= '0') and (s[pos] <= '9') do
+    pos := pos + 1;
+  if (pos = start) or (pos - start > 10) then Exit;
+  Result := pos;
+end;
+
+// Written the way one person's account is, digits only: S-1-5-21-a-b-c-d (a
+// local or a domain account) or S-1-12-1-a-b-c-d (an Entra ID one). The same
+// rule as the exe's (common/OwnerAccount.h, isPersonSidText): never a group,
+// a well-known account or the system's.
+function IsPersonSid(const s: String): Boolean;
+var
+  pos, i: Integer;
+begin
+  Result := False;
+  if Copy(s, 1, 9) = 'S-1-5-21-' then pos := 10
+  else if Copy(s, 1, 9) = 'S-1-12-1-' then pos := 10
+  else Exit;
+  for i := 1 to 4 do begin
+    pos := SkipSidNumber(s, pos);
+    if pos = 0 then Exit;
+    if i < 4 then begin
+      if (pos > Length(s)) or (s[pos] <> '-') then Exit;
+      pos := pos + 1;
+    end;
+  end;
+  Result := pos = Length(s) + 1;
+end;
+
+// The logon task's security descriptor: the system and the administrators
+// keep what they have on any task, and the account the task runs as gets on
+// it what it has on the one the app registers itself — so the app, which
+// runs with that account's own rights, can drop or rewrite it when the box
+// is unticked or ticked again. No one else gets anything. '' when the
+// account's SID cannot be had: the task is then registered as before, and
+// the log says so (no account, no SID, no path in it).
+function LogonTaskSecurity(): String;
+var
+  sidPath: String;
+  raw: AnsiString;
+  sid: String;
+  rc: Integer;
+begin
+  Result := '';
+  sidPath := ExpandConstant('{tmp}\mw-sid.txt');
+  // Only what this run writes is read: nothing left there before it.
+  DeleteFile(sidPath);
+  if FileExists(sidPath) then begin
+    Log('WARNING: logon task: the account file could not be cleared, registered without rights');
+    Exit;
+  end;
+  if not Exec(ExpandConstant('{app}\{#MyAppExe}'),
+              '--account-sid "' + TaskPrincipalName() + '" "' + sidPath + '"',
+              ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, rc) or (rc <> 0) then begin
+    Log(Format('WARNING: logon task: the account could not be read (%d), registered without rights', [rc]));
+    DeleteFile(sidPath);
+    Exit;
+  end;
+  if not LoadStringFromFile(sidPath, raw) then begin
+    Log('WARNING: logon task: the account file could not be read, registered without rights');
+    DeleteFile(sidPath);
+    Exit;
+  end;
+  DeleteFile(sidPath);
+  sid := String(raw);
+  if not IsPersonSid(sid) then begin
+    Log('WARNING: logon task: the account is not one person''s, registered without rights');
+    Exit;
+  end;
+  Result := 'D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;' + sid + ')';
 end;
 
 procedure RegisterLogonTask();
 var
-  user, xml, xmlPath, exePath: String;
+  user, xml, xmlPath, exePath, security: String;
   rc: Integer;
 begin
   user := TaskPrincipal();
+  security := LogonTaskSecurity();
+  if security <> '' then
+    security := '<SecurityDescriptor>' + security + '</SecurityDescriptor>';
   exePath := TaskXmlEscape(ExpandConstant('{app}\{#MyAppExe}'));
   // No <?xml?> declaration: schtasks' MSXML rejects a declared encoding when
   // the file bytes don't match it exactly ("unable to switch the encoding" —
@@ -1117,7 +1206,7 @@ begin
   // pure-ASCII file always parses; TaskXmlEscape keeps it pure ASCII.
   xml :=
     '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">' + #13#10 +
-    '  <RegistrationInfo><Author>MoonlightWeb</Author></RegistrationInfo>' + #13#10 +
+    '  <RegistrationInfo><Author>MoonlightWeb</Author>' + security + '</RegistrationInfo>' + #13#10 +
     '  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>' + user + '</UserId></LogonTrigger></Triggers>' + #13#10 +
     '  <Principals><Principal id="Author">' +
     '<UserId>' + user + '</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel>' +

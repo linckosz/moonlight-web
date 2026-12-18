@@ -18,11 +18,16 @@
 #include "OwnerAccount.h"
 #include "Edition.h"
 
+#include <QByteArray>
+#include <QDir>
+#include <QRegularExpression>
+
 #ifdef Q_OS_WIN
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 #include <sddl.h>
+#include <shellapi.h>
 
 #include <string>
 #include <vector>
@@ -230,6 +235,68 @@ SetupAccount setupAccount(const QString& sid)
 #else
     Q_UNUSED(sid);
     return SetupAccount::Unknown;
+#endif
+}
+
+bool isPersonSidText(const QString& sid)
+{
+    static const QRegularExpression person(
+        QStringLiteral("\\AS-1-(5-21|12-1)(-[0-9]{1,10}){4}\\z"));
+    return person.match(sid).hasMatch();
+}
+
+bool isAccountSidVerb(int argc, char** argv)
+{
+    return argc == 4 && argv[1] && qstrcmp(argv[1], "--account-sid") == 0;
+}
+
+AccountSid runAccountSidVerb()
+{
+#ifdef Q_OS_WIN
+    int count = 0;
+    LPWSTR* args = ::CommandLineToArgvW(::GetCommandLineW(), &count);
+    if (!args) return AccountSid::BadArguments;
+    const std::wstring account = count == 4 ? std::wstring(args[2]) : std::wstring();
+    const std::wstring file = count == 4 ? std::wstring(args[3]) : std::wstring();
+    ::LocalFree(args);
+    if (account.empty() || file.empty() ||
+        !QDir::isAbsolutePath(QString::fromStdWString(file)))
+        return AccountSid::BadArguments;
+
+    DWORD sidSize = 0;
+    DWORD domainSize = 0;
+    SID_NAME_USE use = SidTypeUnknown;
+    ::LookupAccountNameW(nullptr, account.c_str(), nullptr, &sidSize, nullptr, &domainSize, &use);
+    if (sidSize == 0 || domainSize == 0) return AccountSid::NotAPerson;
+    std::vector<BYTE> sid(sidSize);
+    std::vector<wchar_t> domain(domainSize);
+    if (!::LookupAccountNameW(nullptr, account.c_str(), sid.data(), &sidSize, domain.data(),
+                              &domainSize, &use) ||
+        use != SidTypeUser)
+        return AccountSid::NotAPerson;
+    LPWSTR text = nullptr;
+    if (!::ConvertSidToStringSidW(sid.data(), &text)) return AccountSid::NotAPerson;
+    const QString sidText = QString::fromWCharArray(text);
+    ::LocalFree(text);
+    if (!isPersonSidText(sidText)) return AccountSid::NotAPerson;
+
+    // CREATE_NEW: never through a file, or a link, that was there before.
+    const HANDLE out = ::CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                     FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (out == INVALID_HANDLE_VALUE) return AccountSid::NotWritten;
+    const QByteArray bytes = sidText.toLatin1();
+    DWORD written = 0;
+    const bool ok = ::WriteFile(out, bytes.constData(), static_cast<DWORD>(bytes.size()),
+                                &written, nullptr) &&
+                    written == static_cast<DWORD>(bytes.size());
+    ::CloseHandle(out);
+    if (!ok) {
+        ::DeleteFileW(file.c_str());
+        return AccountSid::NotWritten;
+    }
+    return AccountSid::Written;
+#else
+    return AccountSid::BadArguments;
 #endif
 }
 

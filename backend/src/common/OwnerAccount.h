@@ -124,4 +124,30 @@ enum class SetupAccount
 };
 SetupAccount setupAccount(const QString& sid);
 
+/// Whether `sid` is written the way one person's account is, digits only:
+/// S-1-5-21-a-b-c-d (a local or a domain account) or S-1-12-1-a-b-c-d (an
+/// Entra ID one). Never a group, a well-known account or the system's.
+bool isPersonSidText(const QString& sid);
+
+/// What the installer is told when it asks for the SID of the account its
+/// logon task runs as (`--account-sid <account> <file>`), so that account
+/// gets on the task the rights it has on the one the app registers itself.
+/// The values are the verb's exit codes; on Written, and only then, <file>
+/// holds the SID's text, nothing else.
+enum class AccountSid
+{
+    Written = 0,      ///< the SID of a person's account, written to <file>
+    BadArguments = 2, ///< not two arguments, or <file> not an absolute path
+    NotAPerson = 3,   ///< no such account, or not one person's
+    NotWritten = 4,   ///< <file> already there, or could not be written
+};
+
+/// Whether this command line is the verb, as its only use: the verb and two
+/// arguments.
+bool isAccountSidVerb(int argc, char** argv);
+
+/// Runs the verb, reading its arguments from the wide command line (account
+/// names are not all in the ANSI code page). Starts nothing, logs nothing.
+AccountSid runAccountSidVerb();
+
 } // namespace mw::owneraccount
