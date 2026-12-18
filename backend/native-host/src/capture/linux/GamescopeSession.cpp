@@ -667,6 +667,18 @@ bool gamescopeSessionAlive(const GamescopeRecord& record)
     return unitActive(record.unit);
 }
 
+std::string gamescopeLogTail(const GamescopeRecord& record)
+{
+    const std::string prefix = "moonlightweb-gamescope-";
+    if (record.unit.compare(0, prefix.size(), prefix) != 0) return std::string();
+    std::string tail = logTail(recordPath(record.unit.substr(prefix.size())) + ".log");
+    const std::string home = homeDir();
+    if (!home.empty())
+        for (size_t at = tail.find(home); at != std::string::npos; at = tail.find(home, at + 1))
+            tail.replace(at, home.size(), "~");
+    return tail;
+}
+
 void keepGamescopeSession(const GamescopeRecord& record, int lingerSeconds)
 {
     run({"systemctl", "--user", "stop", record.unit + "-linger.timer",

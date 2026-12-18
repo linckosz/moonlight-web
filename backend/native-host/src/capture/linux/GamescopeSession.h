@@ -519,6 +519,11 @@ bool openGamescopeSession(const GamescopeApp& app, int width, int height, int re
 /// Whether the session's unit still runs: false once its app has quit.
 bool gamescopeSessionAlive(const GamescopeRecord& record);
 
+/// The last lines gamescope and the app in it wrote to the session's log, the
+/// home directory written ~: what says why an app quit as it started. "" when
+/// there is no log.
+std::string gamescopeLogTail(const GamescopeRecord& record);
+
 /// The ten-minute timer, armed anew: called by each stream on the session,
 /// at the start and then every minute — the last one to stop leaves it to
 /// fire, a stream that died included.
