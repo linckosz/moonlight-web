@@ -297,6 +297,9 @@ signals:
     /// [0, feedcount::kMaxCount] (FeedSubscriberCount.h). Heard by its
     /// SharedFeed alone, and only from the worker it runs.
     void feedSubscribers(int count);
+    /// The pair this worker's stream settled on: "udp" or "tcp", once
+    /// (StreamPath.h).
+    void pairReported(const QString& via);
     /// A stream the server counted on its shared ports ("iceMuxShared" in its
     /// config) is on a socket of its own after all: the server could not make
     /// the share, or the worker refused it ({"event":"iceMux","op":"refused"}).
@@ -351,6 +354,7 @@ private:
     bool m_ResponseEmitted = false;
     bool m_EndedEmitted = false;
     bool m_ViewerConnectedEmitted = false;
+    bool m_PairEmitted = false;
     bool m_FirstFrameSeen = false;
     /// A quit or one of the notices was sent: whatever follows is no crash.
     bool m_StopAsked = false;

@@ -94,6 +94,7 @@ void run_client_unique_id_tests();
 void run_controller_offset_tests();
 void run_multiseat_tests();
 void run_session_metrics_tests();
+void run_stream_path_tests();
 void run_error_reports_tests();
 void run_feedback_tests();
 void run_us_scancode_tests();
@@ -314,6 +315,7 @@ int main(int argc, char** argv)
     run_controller_offset_tests();
     run_multiseat_tests();
     run_session_metrics_tests();
+    run_stream_path_tests();
     run_error_reports_tests();
     run_feedback_tests();
     run_us_scancode_tests();

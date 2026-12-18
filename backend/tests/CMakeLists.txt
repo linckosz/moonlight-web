@@ -137,6 +137,7 @@ add_executable(run_tests
     test_controller_offset.cpp
     test_multiseat.cpp
     test_session_metrics.cpp
+    test_stream_path.cpp
     test_error_reports.cpp
     test_feedback.cpp
     test_us_scancode.cpp

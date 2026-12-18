@@ -187,6 +187,7 @@ import {
     settledStreamState,
     shouldRelaunchAfterCrash,
 } from './stream/CrashRelaunch.js';
+import { noteFailedRung } from './stream/FailedRungs.js';
 import { GuestLadder } from './stream/GuestLadder.js';
 import * as iosAudioUnlock from './audio/iosAudioUnlock.js';
 import { init as i18nInit, applyDOM, t } from './i18n/i18n.js';
@@ -4296,6 +4297,9 @@ export const MoonlightApp = {
         this._transportChain = Array.isArray(result.transport_chain) ? result.transport_chain : [];
         this._transportIndex =
             typeof result.transport_index === 'number' ? result.transport_index : 0;
+        // A stream's first rung starts the list of failed ones anew.
+        if (this._transportIndex === 0) this._failedRungs = [];
+        this._rungStartedAt = Date.now();
 
         // The backend dropped a transport the admin setting asked for by name
         // (wss cannot run through the rendezvous — it needs the TLS connection
@@ -5487,6 +5491,12 @@ export const MoonlightApp = {
 
         const chain = this._transportChain || [];
         const cur = this._transportIndex || 0;
+        // Told with the next start, whichever rung that is (FailedRungs.js).
+        this._failedRungs = noteFailedRung(
+            this._failedRungs || [],
+            chain[cur],
+            this._rungStartedAt ? Date.now() - this._rungStartedAt : 0,
+        );
 
         // Back after a worker crash, and the host refused: that stream is not
         // this page's to take back any more (another device streams the host
@@ -5671,7 +5681,11 @@ export const MoonlightApp = {
             noUdp: this._noLocalUdp === true,
         });
         if (next < chain.length) {
-            console.warn(`[MW] Transport ${chain[cur]} failed (${reason}) — trying ${chain[next]}`);
+            const tried = (this._failedRungs || []).find((r) => r.rung === chain[cur]);
+            console.warn(
+                `[MW] Transport ${chain[cur]} failed after ${Math.round((tried ? tried.ms : 0) / 1000)} s` +
+                    ` (${reason}) — trying ${chain[next]}`,
+            );
             Toast.warning(
                 t('transport.connectFailed', {
                     from: this._transportLabel(chain[cur]),
@@ -5991,6 +6005,7 @@ export const MoonlightApp = {
             ...this._lastStreamingSettings,
             ...(this._degradeOverrides || {}),
             transport_index: nextIndex,
+            failed_rungs: this._failedRungs || [],
         };
         try {
             const result = await BackendClient.launchApp(

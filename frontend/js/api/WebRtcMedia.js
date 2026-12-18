@@ -119,6 +119,9 @@ export class WebRtcMedia {
         this.pc = null;
         this.dataChannels = { input: null };
         this.connected = false;
+        // Set when the page walks the transport chain (StreamView): a failure
+        // is then the page's to call an error or not (_onError).
+        this._chainFallback = false;
         // A share-link guest, never paired: no MW-BIND hello (StreamView sets it).
         this._unpairedGuest = false;
 
@@ -1091,7 +1094,12 @@ export class WebRtcMedia {
     // =========================================================================
 
     _onError(message) {
-        console.error('[WebRtcMedia] Error:', message);
+        // A rung of the chain that fails before the stream is up is not yet
+        // an error: the page tries the next one, and says the error itself
+        // when none is left (app.js). A stream lost once up stays an error.
+        if (this._chainFallback && !this.connected)
+            console.warn('[WebRtcMedia] This transport failed:', message);
+        else console.error('[WebRtcMedia] Error:', message);
         if (this.onError) this.onError(new Error(message));
         if (this.onClose) this.onClose();
         this.close();

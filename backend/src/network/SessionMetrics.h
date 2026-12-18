@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 
@@ -36,9 +37,10 @@ class QNetworkAccessManager;
  * What is sent
  * ------------
  * Resolution, frame rate, negotiated codec, HDR/4:4:4 flags, a bitrate band,
- * the backend family, the transport that won, whether the viewer was on the LAN
+ * the backend family, the transport asked for, whether the viewer was on the LAN
  * or the internet, a coarse device class, whether it was the owner or an
- * invited player, and — when it ends — how long it lasted.
+ * invited player, and — when it ends — how long it lasted, the path it went
+ * over (udp | tcp | ws) and how many rungs of the chain failed before it (0-4).
  *
  * What is NOT sent, ever
  * ----------------------
@@ -84,6 +86,8 @@ public:
         QString net;       ///< loopback | private | tunnel | public
         QString client;    ///< desktop | mobile | tablet | tv
         QString kind;      ///< owner | player
+        QString via;       ///< udp | tcp | ws, or empty: sent at the end only
+        int failed = 0;    ///< rungs that failed before this one, 0-4: end only
     };
 
     /// enabled: this machine has not opted out
@@ -111,6 +115,10 @@ public:
     /// Coarse device class from a browser User-Agent: desktop | mobile | tablet
     /// | tv. The header itself never leaves this process — only this token does.
     static QString clientClass(const QString& userAgent);
+
+    /// What only the end report adds: "via" (udp | tcp | ws, or empty) and
+    /// "failed" (0-4), whatever Facts holds.
+    static QJsonObject endFields(const Facts& facts);
 
     /// The build's OS and architecture as the censuses name them (windows |
     /// macos | linux, x64 | arm64): compile-time tokens, never QSysInfo's names.

@@ -25,6 +25,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QStringList>
 #include <QSysInfo>
 
 // Same compile-time tokens the version census uses, for the same reason:
@@ -113,6 +114,18 @@ QString SessionMetrics::clientClass(const QString& userAgent)
     return QStringLiteral("desktop");
 }
 
+QJsonObject SessionMetrics::endFields(const Facts& facts)
+{
+    // Tokens of this file's own, and a small count: nothing the page or the
+    // worker wrote goes through as it was.
+    static const QStringList kVia{QStringLiteral("udp"), QStringLiteral("tcp"),
+                                  QStringLiteral("ws")};
+    return QJsonObject{
+        {QStringLiteral("via"), kVia.contains(facts.via) ? facts.via : QString()},
+        {QStringLiteral("failed"), qBound(0, facts.failed, 4)},
+    };
+}
+
 void SessionMetrics::reportStart(const Facts& facts)
 {
     post("start", facts, QString(), 0);
@@ -153,6 +166,11 @@ void SessionMetrics::post(const char* event, const Facts& facts, const QString& 
         {QStringLiteral("kind"), facts.kind},
     };
     if (!extraKey.isEmpty()) body.insert(extraKey, extraValue);
+    if (qstrcmp(event, "end") == 0) {
+        const QJsonObject end = endFields(facts);
+        for (auto it = end.begin(); it != end.end(); ++it)
+            body.insert(it.key(), it.value());
+    }
 
     QNetworkRequest req{QUrl(m_url)};
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));

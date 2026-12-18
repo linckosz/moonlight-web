@@ -172,6 +172,7 @@
 #include "streaming/DataChannelRelay.h"
 #include "streaming/DisplayAwayAnswer.h"
 #include "streaming/MediaTrackRelay.h"
+#include "streaming/StreamPath.h"
 #include "streaming/StreamRelay.h"
 #include "streaming/TransportPriorities.h"
 #include "streaming/ConsoleSession.h"
@@ -6155,6 +6156,18 @@ int main(int argc, char* argv[])
         qInfo() << "[Session] Attempt" << (reqTransportIndex + 1) << "/" << transportChain.size()
                 << ":" << chainMode << "internal=" << internalTransport
                 << "iceTcp=" << enableIceTcp;
+        // The rungs the page says it tried before this one: only names of this
+        // chain and their whole seconds are kept (StreamPath.h); a malformed
+        // field is not heard, and never fails the start.
+        {
+            const QList<streampath::Failed> failed =
+                streampath::readFailed(body.value(QStringLiteral("failed_rungs")), transportChain);
+            sessionFacts->failed = static_cast<int>(failed.size());
+            if (!failed.isEmpty())
+                qInfo().noquote() << "[Session] Rungs that failed before this one:"
+                                  << streampath::describe(failed);
+        }
+        sessionFacts->via = streampath::viaOfMode(chainMode);
 
         // The browser's codec (Settings → Video codec, « PyroWave (Wired LAN
         // only) »): asked as ultra_codec by a page that decodes it, for a native
@@ -6915,6 +6928,15 @@ int main(int argc, char* argv[])
                     });
                 });
             }
+            // The pair this stream settled on, for the end report and the log;
+            // a standby leg says nothing of the stream it stands in for.
+            if (!standby)
+                QObject::connect(worker, &StreamWorkerHost::pairReported, qApp,
+                                 [sessionFacts, chainMode](const QString& via) {
+                                     sessionFacts->via = via;
+                                     qInfo().noquote()
+                                         << "[Session] Stream path:" << chainMode << "over" << via;
+                                 });
             QObject::connect(
                 worker, &StreamWorkerHost::responseReady, qApp,
                 [respond, worker, &g_Pool, &g_DualSupport, hostAppVersion, hostName,
@@ -9754,6 +9776,13 @@ int main(int argc, char* argv[])
                                         "machine will not ask again";
                          });
 
+        // The pair the guest's stream settled on, for the end report and the log
+        QObject::connect(worker, &StreamWorkerHost::pairReported, qApp,
+                         [sessionFacts, slot](const QString& via) {
+                             sessionFacts->via = via;
+                             qInfo().noquote()
+                                 << "[Session] Player slot" << slot << "stream path: over" << via;
+                         });
         QObject::connect(
             worker, &StreamWorkerHost::responseReady, qApp,
             [respond, &g_LiveSunshineUids, &g_StreamEnds, &shareManager, &sessionMetrics,

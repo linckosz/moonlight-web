@@ -233,6 +233,10 @@ signals:
     /// All DataChannels/tracks are open and ready for data.
     void dataChannelsOpen();
 
+    /// ICE settled on a pair: over TCP or not. Emitted on a libdatachannel
+    /// thread; carries nothing else (no address, no port).
+    void pairSelected(bool tcp);
+
     /// Session ended (disconnect / error).
     void sessionEnded();
 

@@ -82,4 +82,28 @@ void run_session_metrics_tests()
              QString("tv"));
     CHECK_EQ(SessionMetrics::clientClass("Mozilla/5.0 (Web0S; Linux/SmartTV) Safari"),
              QString("tv"));
+
+    // The end report adds two closed values, whatever the facts hold.
+    {
+        SessionMetrics::Facts facts;
+        QJsonObject end = SessionMetrics::endFields(facts);
+        CHECK_EQ(end.size(), 2);
+        CHECK_EQ(end.value("via").toString(), QString());
+        CHECK_EQ(end.value("failed").toInt(), 0);
+        facts.via = QStringLiteral("tcp");
+        facts.failed = 2;
+        end = SessionMetrics::endFields(facts);
+        CHECK_EQ(end.value("via").toString(), QString("tcp"));
+        CHECK_EQ(end.value("failed").toInt(), 2);
+        facts.via = QStringLiteral("TCP");
+        facts.failed = 50;
+        end = SessionMetrics::endFields(facts);
+        CHECK_EQ(end.value("via").toString(), QString());
+        CHECK_EQ(end.value("failed").toInt(), 4);
+        facts.via = QStringLiteral("tcp\nx");
+        facts.failed = -3;
+        end = SessionMetrics::endFields(facts);
+        CHECK_EQ(end.value("via").toString(), QString());
+        CHECK_EQ(end.value("failed").toInt(), 0);
+    }
 }

@@ -2122,7 +2122,12 @@ export class WebRtcDataChannel {
     // =========================================================================
 
     _onError(message) {
-        console.error('[WebRTC] Error:', message);
+        // A rung of the chain that fails before the stream is up is not yet
+        // an error: the page tries the next one, and says the error itself
+        // when none is left (app.js). A stream lost once up stays an error.
+        if (this._chainFallback && !this.connected)
+            console.warn('[WebRTC] This transport failed:', message);
+        else console.error('[WebRTC] Error:', message);
         if (this.onError) this.onError(new Error(message));
         if (this.onClose) this.onClose();
         this.close();

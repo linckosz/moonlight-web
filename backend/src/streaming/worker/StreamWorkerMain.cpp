@@ -47,6 +47,7 @@
 #include "../../backend/streambackend/NativeHostBackend.h"
 #include "../MediaTrackRelay.h"
 #include "../MicUplink.h"
+#include "../StreamPath.h"
 #include "../StreamRelay.h"
 #include "../SignalingServer.h"
 #include "../IMediaEngine.h"
@@ -1590,22 +1591,33 @@ int runStreamWorker(QCoreApplication& app)
         viewerUpSent = true;
         emitEvent({{QStringLiteral("event"), QStringLiteral("viewerUp")}});
     };
+    // The pair ICE settled on, told once and with nothing but its transport
+    // (streaming/StreamPath.h): the first one is the stream's path.
+    static bool pairSent = false;
+    const auto pairUp = [](bool tcp) {
+        if (pairSent) return;
+        pairSent = true;
+        emitEvent(streampath::pairLine(tcp));
+    };
     QObject::connect(session, &StreamSession::relayCreated, qApp,
-                     [&state, viewerUp](DataChannelRelay* r) {
+                     [&state, viewerUp, pairUp](DataChannelRelay* r) {
                          state.relay = r;
                          QObject::connect(r, &DataChannelRelay::sessionEnded, qApp,
                                           []() { teardownAndExit(0); });
                          QObject::connect(r, &RelayBase::dataChannelsOpen, qApp, viewerUp);
+                         QObject::connect(r, &RelayBase::pairSelected, qApp, pairUp,
+                                          Qt::QueuedConnection);
                          relayMouseKeys(r->mediaEngine());
                      });
-    QObject::connect(session, &StreamSession::mediaTrackRelayCreated, qApp,
-                     [&state, viewerUp](MediaTrackRelay* r) {
-                         state.mediaRelay = r;
-                         QObject::connect(r, &MediaTrackRelay::sessionEnded, qApp,
-                                          []() { teardownAndExit(0); });
-                         QObject::connect(r, &RelayBase::dataChannelsOpen, qApp, viewerUp);
-                         relayMouseKeys(r->mediaEngine());
-                     });
+    QObject::connect(
+        session, &StreamSession::mediaTrackRelayCreated, qApp,
+        [&state, viewerUp, pairUp](MediaTrackRelay* r) {
+            state.mediaRelay = r;
+            QObject::connect(r, &MediaTrackRelay::sessionEnded, qApp, []() { teardownAndExit(0); });
+            QObject::connect(r, &RelayBase::dataChannelsOpen, qApp, viewerUp);
+            QObject::connect(r, &RelayBase::pairSelected, qApp, pairUp, Qt::QueuedConnection);
+            relayMouseKeys(r->mediaEngine());
+        });
     QObject::connect(
         session, &StreamSession::streamRelayCreated, qApp, [&state, viewerUp](StreamRelay* r) {
             state.streamRelay = r;

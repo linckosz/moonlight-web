@@ -150,6 +150,7 @@ void RelayBase::logSelectedCandidatePair(rtc::PeerConnection& pc, const char* lo
     }
     qInfo() << logTag << "Selected candidate pair: local" << describeCandidate(local) << "-> remote"
             << describeCandidate(remote);
+    emit pairSelected(local.transportType() != rtc::Candidate::TransportType::Udp);
     // On the server's shared ports, the peer it may now trust for this agent
     mw::icemuxclient::confirmed(remote);
 }

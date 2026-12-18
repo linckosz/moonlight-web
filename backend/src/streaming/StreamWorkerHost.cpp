@@ -19,6 +19,7 @@
 #include "CaptureKey.h"
 #include "ConsoleSession.h"
 #include "FeedSubscriberCount.h"
+#include "StreamPath.h"
 #include "HidParkingTransfer.h"
 #include "IceMuxHandles.h"
 #include "MuxRefuse.h"
@@ -813,6 +814,15 @@ void StreamWorkerHost::onStdoutData(const QByteArray& data)
             // line is not heard (FeedSubscriberCount.h).
             if (const std::optional<int> count = feedcount::readReport(event))
                 emit feedSubscribers(*count);
+        } else if (type == QLatin1String("pair")) {
+            // Exactly {event, via} with via "udp" or "tcp", heard once; any
+            // other line is not heard (StreamPath.h).
+            if (const std::optional<QString> via = streampath::readPair(event)) {
+                if (!m_PairEmitted) {
+                    m_PairEmitted = true;
+                    emit pairReported(*via);
+                }
+            }
         } else if (!line.trimmed().isEmpty()) {
             qWarning() << "[StreamWorkerHost] Unknown worker event:" << line.constData();
         }
