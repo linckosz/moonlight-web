@@ -602,6 +602,7 @@ if(MW_BUILD_TESTS)
         tests/test_mac_session.cpp
         tests/test_vpl_params.cpp
         tests/test_openh264.cpp
+        tests/test_nv12_upload.cpp
         tests/test_bgra_to_i420.cpp
         tests/test_ds4_mapping.cpp
         tests/test_hid_descriptor.cpp

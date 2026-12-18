@@ -91,6 +91,14 @@ struct LinuxRouteFacts
     /// under the minimums, the pixel proof at its opening failed — or "".
     bool vulkanEncoderBuilt = false;
     std::string vulkanEncoderRefusal;
+
+    /// The display's GPU cannot encode and another one does (the Selector's
+    /// crossGpuCopy, on two different cards): the picture is converted where
+    /// it is, read back, and uploaded to the other GPU's VA-API. And why that
+    /// pair could not run in this session — VA-API on the other GPU refused,
+    /// GL on the display's could not read its frame — or "" while it can.
+    bool crossGpu = false;
+    std::string crossGpuRefusal;
 };
 
 struct LinuxRoute
@@ -105,7 +113,11 @@ struct LinuxRoute
     {
         Gl,
         Vulkan,
-        Cpu
+        Cpu,
+        /// Converted on the display's GPU (GL, or the CPU on shared memory),
+        /// read back to system memory, uploaded to VA-API — on another GPU
+        /// (crossGpu), or on the same one under the bench key convert=readback.
+        Readback
     };
     Encoder encoder = Encoder::Vaapi;
     Conversion conversion = Conversion::Gl;
@@ -239,6 +251,32 @@ inline LinuxRoute chooseLinuxRoute(const LinuxRouteFacts& f)
         return cpuRoute("the stream started again after a crash: the CPU encodes it, "
                         "the GPU the next stream",
                         false);
+
+    // ── The picture crosses to another GPU ──
+    // The display's GPU cannot encode, another one does: neither Vulkan chain
+    // nor a GPU conversion into the encoder's surface can span two cards, so
+    // the one pair that can runs — converted where the picture is, read back,
+    // uploaded. The bench key convert=readback runs the same pair on one GPU.
+    // When it cannot start, the CPU encodes rather than no stream at all.
+    const bool readbackKey = f.convertKey == EncoderTuning::ConvertLinux::Readback;
+    if (f.crossGpu || readbackKey) {
+        const char* where = f.crossGpu ? "the display's GPU cannot encode, another GPU does"
+                                       : "the bench key convert=readback";
+        if (!f.crossGpuRefusal.empty())
+            return cpuRoute(std::string(where) + ", but the picture could not cross to it (" +
+                                f.crossGpuRefusal + "): the CPU encodes",
+                            true);
+        if (f.encoder != EncoderApi::VaApi || f.vaapiUnusable)
+            return cpuRoute(std::string(where) + ", but not through VA-API: the CPU encodes",
+                            true);
+        LinuxRoute r;
+        r.encoder = LinuxRoute::Encoder::Vaapi;
+        r.conversion = LinuxRoute::Conversion::Readback;
+        r.pipeline = VideoPipeline::Vaapi;
+        r.route = f.sharedMemory ? "CPU → read back → VA-API" : "EGL → read back → VA-API";
+        r.reason = where;
+        return r;
+    }
 
     // ── The encoder ──
     VideoPipeline wanted = VideoPipeline::Auto;
