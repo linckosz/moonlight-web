@@ -23,6 +23,8 @@ import { openSignalingSocket } from '../net/tunnelBridge.js';
 import {
     beginHandshake,
     helloMessage,
+    noKeyHelloMessage,
+    bindRefusedReason,
     signAnswer,
     verifyHostSignature,
     extractFingerprint,
@@ -372,6 +374,7 @@ export class WebRtcDataChannel {
         // signalling comes this way — video and input get their own peer
         // connection either way, negotiated over whichever this is.
         this.signalingWs = openSignalingSocket(this.signalingUrl);
+        const ws = this.signalingWs;
 
         if (this._wssMode) {
             // ── WSS mode: direct WebSocket binary passthrough ────────────────
@@ -445,16 +448,17 @@ export class WebRtcDataChannel {
                 // unsigned offer, which a key this browser holds from pairing
                 // with the same host as its owner would refuse (S9.2, 11/10).
                 if (this._unpairedGuest) return;
-                beginHandshake().then((identity) => {
-                    this._mwBind = identity;
-                    if (identity) this._sendSignaling(helloMessage(identity));
-                });
+                this._announceKey(ws);
             };
 
             this.signalingWs.onmessage = (evt) => {
                 if (this._stopping) return;
                 try {
                     const msg = JSON.parse(evt.data);
+                    if (msg?.type === 'bind_refused') {
+                        this._onBindRefused(msg, ws);
+                        return;
+                    }
                     this._handleSignalingMessage(msg);
                 } catch (e) {
                     console.warn('[WebRTC] Invalid signaling message:', e.message);
@@ -489,8 +493,9 @@ export class WebRtcDataChannel {
                 );
                 this._wsHadError = false; // Reset so onclose can trigger its own error
 
-                // If already connected (DCs open) or stopping, WS close is expected
-                if (this.connected || this._stopping) return;
+                // If already connected (DCs open) or stopping, WS close is expected.
+                // After the host's bind_refused the launch has already ended.
+                if (this.connected || this._stopping || this._bindRefused) return;
 
                 if (this._iceConnected) {
                     console.log(
@@ -1210,6 +1215,41 @@ export class WebRtcDataChannel {
     // =========================================================================
     // Signaling handlers
     // =========================================================================
+
+    /**
+     * MW-BIND-v1: announce our key and nonce, or, when this browser cannot read
+     * its key, a hello that names none and says why (the host refuses it at
+     * once instead of waiting for a hello that would never come). Not used once
+     * the socket is no longer this launch's.
+     */
+    _announceKey(ws) {
+        beginHandshake().then(({ identity, why }) => {
+            if (this._stopping || ws !== this.signalingWs) return;
+            this._mwBind = identity;
+            if (identity) {
+                this._sendSignaling(helloMessage(identity));
+            } else {
+                console.error('[MW-BIND] No pairing key to announce: ' + why);
+                this._sendSignaling(noKeyHelloMessage(why));
+            }
+        });
+    }
+
+    /**
+     * The host refused the pairing and said so before closing: the launch ends
+     * here, with no next transport. Taken only from this launch's signalling
+     * socket, and only until the connection is up; after that it is ignored.
+     * It never touches the stored key and never starts a pairing.
+     */
+    _onBindRefused(msg, ws) {
+        if (ws !== this.signalingWs || this._bindRefused) return;
+        if (this.connected || this._iceConnected) {
+            console.warn('[WebRTC] bind_refused after the connection was up — ignored');
+            return;
+        }
+        this._bindRefused = true;
+        this._onError(bindRefusedReason(msg));
+    }
 
     _handleSignalingMessage(msg) {
         if (msg.type === 'sdp') {

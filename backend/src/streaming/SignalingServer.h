@@ -18,6 +18,7 @@
 #pragma once
 
 #include "server/NetClassify.h"
+#include "BindRefusal.h"
 
 #include <QObject>
 #include <QWebSocketServer>
@@ -305,8 +306,10 @@ private:
     /// browser's nonce has arrived, since the host's signature covers it.
     void sendSignedOffer();
     /// Refuse the connection and say why. Closes the WS without ever reaching
-    /// setRemoteDescription, so no DTLS state exists when we give up.
-    void abortSignaling(const QString& reason);
+    /// setRemoteDescription, so no DTLS state exists when we give up. A
+    /// pairing refusal on a session with a key is first told to the browser
+    /// (mw::bind::message), so its launch ends there.
+    void abortSignaling(const QString& reason, mw::bind::Refusal refusal = mw::bind::Refusal::None);
 
     /// How long the signed offer waits for the browser's hello before giving up.
     static constexpr int kHelloTimeoutMs = 15000;

@@ -1288,6 +1288,7 @@
         "noCandidate": "This browser gives the stream no network address (a privacy setting). If this server has a link, open MoonlightWeb with it; otherwise allow it in the browser's settings.",
         "identityRefused": "This host could not prove its identity, so the stream was not started. If MoonlightWeb was reinstalled on it, pair this browser again with a PIN.",
         "keyRefused": "This host refused this browser, so the stream was not started. Pair it again with a PIN.",
+        "keyUnreadable": "This browser can no longer read its pairing key (site data blocked or cleared, or a private window), so the stream was not started. Allow this site's data, then pair it again with a PIN.",
         "hostKeyMissing": "This browser no longer holds this host's key, so it could not check the host and the stream was not started. Pair it again with a PIN.",
         "hostKeyMissingOnHost": "The stream was not started: this page could not check the host. Open MoonlightWeb again from its icon on this PC, then launch the stream.",
         "enterPin": "Enter a PIN",

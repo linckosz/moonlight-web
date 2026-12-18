@@ -173,6 +173,7 @@ add_executable(run_tests
     test_tcp443_demand.cpp
     test_allowed_ports.cpp
     test_mux_refuse.cpp
+    test_bind_refusal.cpp
     test_ice_mux_handles.cpp
     test_owner_account.cpp
     test_logger_rotation.cpp

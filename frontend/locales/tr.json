@@ -1288,6 +1288,7 @@
         "noCandidate": "Bu tarayıcı yayına hiçbir ağ adresi vermiyor (bir gizlilik ayarı). Bu sunucunun bir bağlantısı varsa MoonlightWeb'i bu bağlantıyla açın; yoksa tarayıcının ayarlarından buna izin verin.",
         "identityRefused": "Bu ana bilgisayar kimliğini kanıtlayamadı, bu yüzden yayın başlatılmadı. Üzerine MoonlightWeb yeniden kurulduysa bu tarayıcıyı bir PIN ile yeniden eşleştirin.",
         "keyRefused": "Bu ana bilgisayar bu tarayıcıyı reddetti, bu yüzden yayın başlatılmadı. Bir PIN ile yeniden eşleştirin.",
+        "keyUnreadable": "This browser can no longer read its pairing key (site data blocked or cleared, or a private window), so the stream was not started. Allow this site's data, then pair it again with a PIN.",
         "hostKeyMissing": "Bu tarayıcı artık bu ana bilgisayarın anahtarını tutmuyor, bu yüzden ana bilgisayarı denetleyemedi ve yayın başlatılmadı. Bir PIN ile yeniden eşleştirin.",
         "hostKeyMissingOnHost": "Yayın başlatılmadı: bu sayfa ana bilgisayarı denetleyemedi. MoonlightWeb'i bu bilgisayardaki simgesinden yeniden açın, ardından yayını başlatın.",
         "enterPin": "Bir PIN girin",

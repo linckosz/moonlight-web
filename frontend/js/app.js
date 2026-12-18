@@ -205,6 +205,7 @@ import {
     HOST_KEY_MISSING,
     IDENTITY_CHANGED,
     KEY_REFUSED,
+    KEY_UNREADABLE,
     askPinRebind,
     isBindRefusal,
     noteLocalPrivilege,
@@ -5615,16 +5616,20 @@ export const MoonlightApp = {
                 if (!this._askPinForIdentity()) this._showKeyRefused('login.identityChanged');
                 return;
             }
+            const keyUnreadable = reason === KEY_UNREADABLE;
             console.error(
                 `[MW] ${chain[cur] || '?'}: ` +
                     (hostRefusedUs
                         ? 'the host refused our key'
-                        : noHostKey
-                          ? "no stored key of the host's to check its offer"
-                          : 'the host failed MW-BIND') +
+                        : keyUnreadable
+                          ? 'the host refused a hello that named no key'
+                          : noHostKey
+                            ? "no stored key of the host's to check its offer"
+                            : 'the host failed MW-BIND') +
                     ' — ending the launch, no fallback transport',
             );
             if (hostRefusedUs) this._showKeyRefused();
+            else if (keyUnreadable) this._showKeyRefused('transport.keyUnreadable');
             else if (noHostKey) this._showKeyRefused(this._hostKeyMissingWords());
             else Toast.error(t('transport.identityRefused'));
             this._endAfterFailedLaunch();

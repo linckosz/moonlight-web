@@ -24,6 +24,8 @@ import { openSignalingSocket } from '../net/tunnelBridge.js';
 import {
     beginHandshake,
     helloMessage,
+    noKeyHelloMessage,
+    bindRefusedReason,
     signAnswer,
     verifyHostSignature,
     extractFingerprint,
@@ -261,6 +263,7 @@ export class WebRtcMedia {
 
         console.log('[WebRtcMedia] Connecting to signaling:', this.signalingUrl);
         this.signalingWs = openSignalingSocket(this.signalingUrl);
+        const ws = this.signalingWs;
 
         this.signalingWs.onopen = () => {
             this._wsHadOpen = true;
@@ -270,16 +273,17 @@ export class WebRtcMedia {
             // offer until this arrives, since its signature covers the nonce.
             // Not for a share-link guest: see WebRtcDataChannel.
             if (this._unpairedGuest) return;
-            beginHandshake().then((identity) => {
-                this._mwBind = identity;
-                if (identity) this._sendSignaling(helloMessage(identity));
-            });
+            this._announceKey(ws);
         };
 
         this.signalingWs.onmessage = (evt) => {
             if (this._stopping) return;
             try {
                 const msg = JSON.parse(evt.data);
+                if (msg?.type === 'bind_refused') {
+                    this._onBindRefused(msg, ws);
+                    return;
+                }
                 this._handleSignalingMessage(msg);
             } catch (e) {
                 console.warn('[WebRtcMedia] Invalid signaling message:', e.message);
@@ -313,7 +317,8 @@ export class WebRtcMedia {
                     (evt.reason ? ', reason=' + evt.reason : ''),
             );
 
-            if (this.connected || this._stopping) return;
+            // After the host's bind_refused the launch has already ended.
+            if (this.connected || this._stopping || this._bindRefused) return;
 
             if (this._iceConnected) {
                 console.log(
@@ -739,6 +744,31 @@ export class WebRtcMedia {
     // =========================================================================
     // Signaling handlers
     // =========================================================================
+
+    /** MW-BIND-v1 hello, with or without a key: see WebRtcDataChannel. */
+    _announceKey(ws) {
+        beginHandshake().then(({ identity, why }) => {
+            if (this._stopping || ws !== this.signalingWs) return;
+            this._mwBind = identity;
+            if (identity) {
+                this._sendSignaling(helloMessage(identity));
+            } else {
+                console.error('[MW-BIND] No pairing key to announce: ' + why);
+                this._sendSignaling(noKeyHelloMessage(why));
+            }
+        });
+    }
+
+    /** The host's bind_refused: final, see WebRtcDataChannel. */
+    _onBindRefused(msg, ws) {
+        if (ws !== this.signalingWs || this._bindRefused) return;
+        if (this.connected || this._iceConnected) {
+            console.warn('[WebRtcMedia] bind_refused after the connection was up — ignored');
+            return;
+        }
+        this._bindRefused = true;
+        this._onError(bindRefusedReason(msg));
+    }
 
     _handleSignalingMessage(msg) {
         if (msg.type === 'sdp') {

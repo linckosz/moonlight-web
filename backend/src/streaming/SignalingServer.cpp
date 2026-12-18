@@ -600,12 +600,25 @@ void SignalingServer::onWsTextMessage(const QString& message)
 
         const QString claimedKeyId = msg["key_id"].toString();
         const QString expectedKeyId = PairingCrypto::keyId(m_BrowserSpki);
-        if (!m_BrowserSpki.isEmpty() && claimedKeyId != expectedKeyId) {
+        const auto refusal =
+            mw::bind::forHello(!m_BrowserSpki.isEmpty(), claimedKeyId, expectedKeyId);
+        if (refusal == mw::bind::Refusal::NoKey) {
+            // The browser could not read its own pairing key, and says so
+            // rather than staying silent. Refused at once instead of after the
+            // hello timeout; why is one word of a fixed list, never the text
+            // that came.
+            abortSignaling(QStringLiteral("the browser cannot read its pairing key (%1)")
+                               .arg(mw::bind::helloWhy(msg["why"].toString())),
+                           refusal);
+            return;
+        }
+        if (refusal == mw::bind::Refusal::OtherKey) {
             // The browser is offering to sign with a key this session is not
             // paired with. Refusing here rather than at the answer keeps the
             // failure legible instead of surfacing as a bad signature.
             abortSignaling(QStringLiteral("hello announced key %1, session is paired with %2")
-                               .arg(claimedKeyId.left(12), expectedKeyId.left(12)));
+                               .arg(claimedKeyId.left(12), expectedKeyId.left(12)),
+                           refusal);
             return;
         }
 
@@ -641,20 +654,23 @@ void SignalingServer::onWsTextMessage(const QString& message)
             const QString remoteFingerprint = SdpFingerprint::extract(sdp);
             if (remoteFingerprint.isEmpty()) {
                 abortSignaling(
-                    QStringLiteral("the SDP answer does not commit to one sha-256 fingerprint"));
+                    QStringLiteral("the SDP answer does not commit to one sha-256 fingerprint"),
+                    mw::bind::Refusal::BadSig);
                 return;
             }
 
             const QByteArray sig = QByteArray::fromBase64(msg["sig"].toString().toUtf8());
             if (sig.isEmpty()) {
-                abortSignaling(QStringLiteral("the SDP answer carries no signature"));
+                abortSignaling(QStringLiteral("the SDP answer carries no signature"),
+                               mw::bind::Refusal::BadSig);
                 return;
             }
 
             const QByteArray signed_ = PairingCrypto::browserDigestInput(
                 m_HostId, m_NonceHost, m_LocalFingerprint, remoteFingerprint);
             if (!PairingCrypto::verify(m_BrowserSpki, signed_, sig)) {
-                abortSignaling(QStringLiteral("the SDP answer's signature does not verify"));
+                abortSignaling(QStringLiteral("the SDP answer's signature does not verify"),
+                               mw::bind::Refusal::BadSig);
                 return;
             }
 
@@ -1148,7 +1164,7 @@ void SignalingServer::setPairingIdentity(const QString& hostId, const QByteArray
     m_BrowserSpki = browserSpki;
 }
 
-void SignalingServer::abortSignaling(const QString& reason)
+void SignalingServer::abortSignaling(const QString& reason, mw::bind::Refusal refusal)
 {
     qCritical() << "[SignalingServer] MW-BIND-v1 refused the connection:" << reason;
 
@@ -1156,6 +1172,13 @@ void SignalingServer::abortSignaling(const QString& reason)
     // verifying ahead of setRemoteDescription is that on this path no DTLS
     // state was ever created, so there is nothing to tear down.
     if (m_WsClient && m_WsClient->isValid()) {
+        // Said first, on the same socket, so the page ends its launch with the
+        // right words instead of reading the close as a dropped connection and
+        // trying its next transport. Only for a session with a key.
+        const QJsonObject said = mw::bind::message(!m_BrowserSpki.isEmpty(), refusal);
+        if (!said.isEmpty())
+            m_WsClient->sendTextMessage(
+                QString::fromUtf8(QJsonDocument(said).toJson(QJsonDocument::Compact)));
         m_WsClient->close(QWebSocketProtocol::CloseCodePolicyViolated,
                           QStringLiteral("pairing verification failed"));
     }
@@ -1244,8 +1267,10 @@ void SignalingServer::onLocalSdp(const std::string& sdp)
         QTimer::singleShot(kHelloTimeoutMs, this, [this]() {
             if (m_HelloReceived || m_PendingOffer.empty()) return;
             if (!m_WsClient || !m_WsClient->isValid()) return;
-            abortSignaling(QStringLiteral(
-                "the browser never announced its pairing key — reload the page to update it"));
+            abortSignaling(
+                QStringLiteral(
+                    "the browser never announced its pairing key — reload the page to update it"),
+                mw::bind::Refusal::NoHello);
         });
         return;
     }

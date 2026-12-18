@@ -122,6 +122,13 @@ export function clearPinRebind() {
 export const KEY_REFUSED = 'key_refused';
 
 /**
+ * The host refused a hello that named no key: this browser could not read its
+ * own pairing key (site data blocked or cleared, a private window). Final like
+ * KEY_REFUSED; the words tell the person what to allow before pairing again.
+ */
+export const KEY_UNREADABLE = 'key_unreadable';
+
+/**
  * This browser holds no key of the host's to check its offer with: its stored
  * record lost it, or was made before the host had one. Off the host machine (see
  * mayTakeUncheckedOffer) an offer nobody can check proves nothing, signed or not,
@@ -197,6 +204,7 @@ export function isBindRefusal(reason) {
         reason === IDENTITY_REFUSED ||
         reason === IDENTITY_CHANGED ||
         reason === KEY_REFUSED ||
+        reason === KEY_UNREADABLE ||
         reason === HOST_KEY_MISSING
     );
 }
@@ -287,6 +295,8 @@ function openDb() {
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
+        // Another tab holds an older version open: this open would wait for it.
+        req.onblocked = () => reject(new Error('the pairing key store is blocked'));
     });
 }
 
@@ -573,14 +583,69 @@ export async function commitPairing(pending, hostPublicKeyBase64, hostId, option
  * Start a connection's MW-BIND-v1 exchange: load this browser's identity and
  * draw the nonce the host's signature will have to cover.
  *
- * Returns null when this browser has no pairing key at all, which is the
- * pre-MW-BIND-v1 case; the caller then runs the old unsigned exchange.
+ * Never rejects. Resolves to { identity, why: '' }, or to { identity: null, why }
+ * when this browser has no key to announce, why being one word of
+ * NO_KEY_REASONS: no WebCrypto or IndexedDB, a store that refused or failed, a
+ * store that did not answer within timeoutMs, the first-run wizard's loopback
+ * origin, or anything else. The caller then sends noKeyHelloMessage(why).
  */
-export async function beginHandshake() {
-    const identity = await loadOrCreateIdentity();
-    if (!identity) return null;
-    identity.nonceB = generateNonce();
-    return identity;
+export async function beginHandshake({ timeoutMs = HANDSHAKE_TIMEOUT_MS } = {}) {
+    try {
+        if (onPlainLoopback()) return { identity: null, why: 'loopback' };
+        if (!globalThis.crypto?.subtle || !globalThis.indexedDB) {
+            return { identity: null, why: 'no_crypto' };
+        }
+        let timer;
+        const late = new Promise((resolve) => {
+            timer = setTimeout(() => resolve(TIMED_OUT), timeoutMs);
+        });
+        // A store that answers after the deadline is not waited for, and what
+        // it gives then is not used: the hello has gone already.
+        const identity = await Promise.race([loadOrCreateIdentity(), late]);
+        clearTimeout(timer);
+        if (identity === TIMED_OUT) return { identity: null, why: 'timeout' };
+        if (!identity) return { identity: null, why: 'store' };
+        identity.nonceB = generateNonce();
+        return { identity, why: '' };
+    } catch (e) {
+        return { identity: null, why: e?.message === PLAIN_LOOPBACK ? 'loopback' : 'error' };
+    }
+}
+
+/** How long the key store may take before the hello says it could not be read. */
+export const HANDSHAKE_TIMEOUT_MS = 3000;
+
+const TIMED_OUT = Symbol('timed out');
+
+/**
+ * Why this browser has no key to announce, as beginHandshake says it: one word
+ * of a fixed list, the only thing the host is told and writes down.
+ */
+export const NO_KEY_REASONS = Object.freeze(['no_crypto', 'store', 'timeout', 'loopback', 'error']);
+
+/**
+ * The hello of a browser that cannot read its pairing key: it names no key, and
+ * says why in one word of NO_KEY_REASONS. A session paired with a key refuses it
+ * at once (bind_refused, no_key); a session without one takes it like any
+ * hello, as it took the silence before.
+ */
+export function noKeyHelloMessage(why) {
+    return {
+        type: 'hello',
+        protocol: PROTOCOL,
+        key_id: '',
+        why: NO_KEY_REASONS.includes(why) ? why : 'error',
+    };
+}
+
+/**
+ * What the host's bind_refused message means for the launch: KEY_UNREADABLE
+ * when it refused a hello that named no key, KEY_REFUSED for any other code.
+ * Read only from the launch's own signalling socket, and only until the
+ * exchange is over (see the relays).
+ */
+export function bindRefusedReason(msg) {
+    return msg?.why === 'no_key' ? KEY_UNREADABLE : KEY_REFUSED;
 }
 
 /**

@@ -1288,6 +1288,7 @@
         "noCandidate": "Ce navigateur ne donne aucune adresse réseau au stream (un réglage de confidentialité). Si ce serveur a un lien, ouvrez MoonlightWeb par ce lien ; sinon, autorisez-la dans les réglages du navigateur.",
         "identityRefused": "Cet hôte n'a pas pu prouver son identité, le stream n'a donc pas été lancé. Si MoonlightWeb y a été réinstallé, appairez à nouveau ce navigateur avec un PIN.",
         "keyRefused": "Cet hôte a refusé ce navigateur, le stream n'a donc pas été lancé. Appairez-le à nouveau avec un PIN.",
+        "keyUnreadable": "Ce navigateur ne peut plus lire sa clé d'appairage (données du site bloquées ou effacées, ou fenêtre privée), le stream n'a donc pas été lancé. Autorisez les données de ce site, puis appairez-le à nouveau avec un PIN.",
         "hostKeyMissing": "Ce navigateur n'a plus la clé de cet hôte : il n'a pas pu le vérifier, le stream n'a donc pas été lancé. Appairez-le à nouveau avec un PIN.",
         "hostKeyMissingOnHost": "Le stream n'a pas été lancé : cette page n'a pas pu vérifier l'hôte. Rouvrez MoonlightWeb depuis son icône sur ce PC, puis relancez le stream.",
         "enterPin": "Saisir un PIN",
