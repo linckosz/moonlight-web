@@ -1110,18 +1110,18 @@ begin
   Result := TaskXmlEscape(TaskPrincipalName());
 end;
 
-// One run of digits, 1 to 10 of them, from position `pos` of `s` up to the
+// One run of digits, 1 to 10 of them, from position `p` of `s` up to the
 // next '-' or the end. Returns the position after it, 0 when there is none.
-function SkipSidNumber(const s: String; pos: Integer): Integer;
+function SkipSidNumber(const s: String; p: Integer): Integer;
 var
   start: Integer;
 begin
   Result := 0;
-  start := pos;
-  while (pos <= Length(s)) and (s[pos] >= '0') and (s[pos] <= '9') do
-    pos := pos + 1;
-  if (pos = start) or (pos - start > 10) then Exit;
-  Result := pos;
+  start := p;
+  while (p <= Length(s)) and (s[p] >= '0') and (s[p] <= '9') do
+    p := p + 1;
+  if (p = start) or (p - start > 10) then Exit;
+  Result := p;
 end;
 
 // Written the way one person's account is, digits only: S-1-5-21-a-b-c-d (a
@@ -1130,21 +1130,21 @@ end;
 // a well-known account or the system's.
 function IsPersonSid(const s: String): Boolean;
 var
-  pos, i: Integer;
+  p, i: Integer;
 begin
   Result := False;
-  if Copy(s, 1, 9) = 'S-1-5-21-' then pos := 10
-  else if Copy(s, 1, 9) = 'S-1-12-1-' then pos := 10
+  if Copy(s, 1, 9) = 'S-1-5-21-' then p := 10
+  else if Copy(s, 1, 9) = 'S-1-12-1-' then p := 10
   else Exit;
   for i := 1 to 4 do begin
-    pos := SkipSidNumber(s, pos);
-    if pos = 0 then Exit;
+    p := SkipSidNumber(s, p);
+    if p = 0 then Exit;
     if i < 4 then begin
-      if (pos > Length(s)) or (s[pos] <> '-') then Exit;
-      pos := pos + 1;
+      if (p > Length(s)) or (s[p] <> '-') then Exit;
+      p := p + 1;
     end;
   end;
-  Result := pos = Length(s) + 1;
+  Result := p = Length(s) + 1;
 end;
 
 // The logon task's security descriptor: the system and the administrators
