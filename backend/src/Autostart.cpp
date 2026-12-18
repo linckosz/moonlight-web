@@ -108,8 +108,9 @@ QString xmlEscape(QString s)
 
 } // namespace
 
-bool installLoginItem()
+bool installLoginItem(bool* denied)
 {
+    if (denied) *denied = false;
     const QString exe = QCoreApplication::applicationFilePath();
     const QString logDir =
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/logs");
@@ -162,8 +163,9 @@ bool installLoginItem()
     return true;
 }
 
-bool removeLoginItem()
+bool removeLoginItem(bool* denied)
 {
+    if (denied) *denied = false;
     const QString path = plistPath();
     if (!QFile::exists(path)) return true;
     // Not unloaded either: launchd only reads the plist at login, and this
@@ -280,8 +282,9 @@ QString keptEnvPrefix(const QByteArray& installed)
 
 } // namespace
 
-bool installLoginItem()
+bool installLoginItem(bool* denied)
 {
+    if (denied) *denied = false;
     const QString path = entryPath();
     const QString entry = entryText(keptEnvPrefix(installedEntry(path)));
     QDir().mkpath(QFileInfo(path).absolutePath());
@@ -312,8 +315,9 @@ void refreshLoginItem()
     installLoginItem();
 }
 
-bool removeLoginItem()
+bool removeLoginItem(bool* denied)
 {
+    if (denied) *denied = false;
     const QString path = entryPath();
     if (!QFile::exists(path)) return true;
     if (!QFile::remove(path)) {
@@ -452,8 +456,9 @@ QString currentUser()
 
 } // namespace
 
-bool installLoginItem()
+bool installLoginItem(bool* denied)
 {
+    if (denied) *denied = false;
     ComScope com;
     if (!com.usable()) return false;
     ComPtr<ITaskService> service;
@@ -501,6 +506,7 @@ bool installLoginItem()
     const HRESULT hr = root->RegisterTask(name.b, definition.b, TASK_CREATE_OR_UPDATE, none, none,
                                           TASK_LOGON_INTERACTIVE_TOKEN, none, registered.out());
     if (FAILED(hr)) {
+        if (denied) *denied = hr == E_ACCESSDENIED;
         Logger::warning(QStringLiteral("Autostart: registering task \"%1\" failed: %2")
                             .arg(taskName(), hresultText(hr)));
         return false;
@@ -509,8 +515,9 @@ bool installLoginItem()
     return true;
 }
 
-bool removeLoginItem()
+bool removeLoginItem(bool* denied)
 {
+    if (denied) *denied = false;
     ComScope com;
     if (!com.usable()) return false;
     ComPtr<ITaskService> service;
@@ -521,6 +528,7 @@ bool removeLoginItem()
     const HRESULT hr = root->DeleteTask(name.b, 0);
     if (hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) return true;
     if (FAILED(hr)) {
+        if (denied) *denied = hr == E_ACCESSDENIED;
         Logger::warning(QStringLiteral("Autostart: deleting task \"%1\" failed: %2")
                             .arg(taskName(), hresultText(hr)));
         return false;

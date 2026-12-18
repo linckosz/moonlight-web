@@ -2556,23 +2556,7 @@ export class AdminView {
         // item the OS refused to write must not show as written.
         const autostartChk = this.container.querySelector('#chk-autostart');
         if (autostartChk) {
-            autostartChk.addEventListener('change', async () => {
-                const enabled = autostartChk.checked;
-                try {
-                    const res = await BackendClient.saveAdminSettings({
-                        autostart_enabled: enabled,
-                    });
-                    this._autostartEnabled = res?.autostart_enabled === true;
-                    autostartChk.checked = this._autostartEnabled;
-                    Toast.success(
-                        this._autostartEnabled ? t('admin.autostartOn') : t('admin.autostartOff'),
-                    );
-                } catch (err) {
-                    console.error('[Admin] Failed to save start-at-login setting:', err);
-                    Toast.error(t('admin.saveFailed', { message: err.message }));
-                    autostartChk.checked = !enabled; // revert
-                }
-            });
+            autostartChk.addEventListener('change', () => this._saveAutostart(autostartChk));
         }
 
         // ── Viewers' microphones (issue #69) ───────────────────────────────
@@ -3488,6 +3472,30 @@ export class AdminView {
                         </p>
                     </div>
         `;
+    }
+
+    /**
+     * Save the start-at-login box. The server answers with what the OS now
+     * holds, and the box follows that answer rather than the click. A refusal
+     * by the system says what to do about it, not only that it failed.
+     * @param {HTMLInputElement} chk
+     */
+    async _saveAutostart(chk) {
+        const enabled = chk.checked;
+        try {
+            const res = await BackendClient.saveAdminSettings({ autostart_enabled: enabled });
+            this._autostartEnabled = res?.autostart_enabled === true;
+            chk.checked = this._autostartEnabled;
+            Toast.success(
+                this._autostartEnabled ? t('admin.autostartOn') : t('admin.autostartOff'),
+            );
+        } catch (err) {
+            console.error('[Admin] Failed to save start-at-login setting:', err);
+            if (err?.responseBody?.code === 'autostart_denied')
+                Toast.error(t('admin.autostartDenied'));
+            else Toast.error(t('admin.saveFailed', { message: err.message }));
+            chk.checked = !enabled; // revert
+        }
     }
 
     /**

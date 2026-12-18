@@ -1387,7 +1387,18 @@ void registerSystemRoutes(HttpServer& server, AppSettings& appSettings, AuthMana
             if (!Autostart::isSupported())
                 return HttpResponse::error(409, "Start at login is not available here");
             const bool enabled = body["autostart_enabled"].toBool();
-            const bool ok = enabled ? Autostart::installLoginItem() : Autostart::removeLoginItem();
+            bool denied = false;
+            const bool ok = enabled ? Autostart::installLoginItem(&denied)
+                                    : Autostart::removeLoginItem(&denied);
+            // Refused by the system: the login item was made with more rights
+            // than this user has. The page says what to do about it.
+            if (!ok && denied)
+                return HttpResponse::json(
+                    QJsonObject{{QStringLiteral("error"),
+                                 QStringLiteral("Start at login was set up by the installer, "
+                                                "with administrator rights")},
+                                {QStringLiteral("code"), QStringLiteral("autostart_denied")}},
+                    403);
             if (!ok)
                 return HttpResponse::error(500, enabled ? "Could not enable start at login"
                                                         : "Could not disable start at login");

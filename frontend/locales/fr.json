@@ -836,6 +836,7 @@
         "autostartDesc": "Démarre l'hôte en arrière-plan à chaque ouverture de session, avec son icône dans la barre des tâches et sans ouvrir de navigateur. Le même réglage est dans le menu de l'icône.",
         "autostartOn": "MoonlightWeb se lancera à l'ouverture de session",
         "autostartOff": "MoonlightWeb ne se lancera plus à l'ouverture de session",
+        "autostartDenied": "Le lancement à l'ouverture de session a été mis en place par l'installeur, avec les droits administrateur. Relancez l'installeur pour le modifier.",
         "certAuth": "Authentification par certificat",
         "enableCertAuth": "Activer l'authentification par certificat",
         "certAuthDesc": "Une fois activé, les utilisateurs distants peuvent téléverser un fichier de certificat au lieu de saisir un PIN. Le certificat est un long jeton aléatoire qui ne change jamais — générez-le une fois et partagez-le de manière sécurisée.",
@@ -1584,6 +1585,7 @@
             "quitServer": "&Quitter le serveur",
             "autostartOnFailed": "Impossible d'activer le lancement à l'ouverture de session",
             "autostartOffFailed": "Impossible de désactiver le lancement à l'ouverture de session",
+            "autostartDenied": "Le lancement à l'ouverture de session a été mis en place par l'installeur, avec les droits administrateur. Relancez l'installeur pour le modifier.",
             "restarting": "Redémarrage du serveur…",
             "pairedDevice": "un appareil appairé",
             "letIn": "Navigateur à l'adresse %1 admis par %2 jusqu'à %3, en HTTP non chiffré. Vous pouvez le révoquer dans Sessions actives."

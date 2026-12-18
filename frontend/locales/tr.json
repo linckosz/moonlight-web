@@ -836,6 +836,7 @@
         "autostartDesc": "Her oturum açılışında ana bilgisayarı arka planda, sistem tepsisi simgesiyle ve tarayıcı penceresi olmadan başlatır. Aynı anahtar tepsi menüsündedir.",
         "autostartOn": "MoonlightWeb oturum açılışında başlayacak",
         "autostartOff": "MoonlightWeb artık oturum açılışında başlamayacak",
+        "autostartDenied": "Oturum açılışında başlatma, yükleyici tarafından yönetici haklarıyla ayarlandı. Değiştirmek için yükleyiciyi yeniden çalıştırın.",
         "certAuth": "Sertifika Kimlik Doğrulaması",
         "enableCertAuth": "Sertifika kimlik doğrulamasını etkinleştir",
         "certAuthDesc": "Etkinleştirildiğinde uzak kullanıcılar PIN girmek yerine bir sertifika dosyası yükleyebilir. Sertifika, asla değişmeyen uzun ve rastgele bir belirteçtir — bir kez oluşturun ve güvenli bir şekilde paylaşın.",
@@ -1584,6 +1585,7 @@
             "quitServer": "Sunucuyu &kapat",
             "autostartOnFailed": "Oturum açılışında başlatma etkinleştirilemedi",
             "autostartOffFailed": "Oturum açılışında başlatma devre dışı bırakılamadı",
+            "autostartDenied": "Oturum açılışında başlatma, yükleyici tarafından yönetici haklarıyla ayarlandı. Değiştirmek için yükleyiciyi yeniden çalıştırın.",
             "restarting": "Sunucu yeniden başlatılıyor…",
             "pairedDevice": "eşleştirilmiş bir cihaz",
             "letIn": "%1 adresindeki tarayıcıya %2 tarafından %3 saatine kadar şifresiz HTTP üzerinden izin verildi. Bunu Etkin Oturumlar bölümünden iptal edebilirsiniz."

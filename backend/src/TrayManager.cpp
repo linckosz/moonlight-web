@@ -666,14 +666,22 @@ void TrayManager::refreshAutostart()
 void TrayManager::onAutostartToggled(bool on)
 {
     qInfo() << "[TrayManager]" << (on ? "Enabling" : "Disabling") << "start at login";
-    const bool ok = on ? Autostart::installLoginItem() : Autostart::removeLoginItem();
+    bool denied = false;
+    const bool ok =
+        on ? Autostart::installLoginItem(&denied) : Autostart::removeLoginItem(&denied);
     if (!ok) {
-        qWarning() << "[TrayManager] Start at login could not be" << (on ? "enabled" : "disabled");
+        qWarning() << "[TrayManager] Start at login could not be" << (on ? "enabled" : "disabled")
+                   << (denied ? "(refused)" : "");
+        // Refused: the item was made with more rights than this user has, so
+        // the notice says what to do about it instead of only that it failed.
+        const QString text = denied ? tr("Start at login was set up by the installer, with "
+                                         "administrator rights. Run the installer again to "
+                                         "change it.")
+                             : on   ? tr("Could not enable start at login")
+                                    : tr("Could not disable start at login");
         if (m_TrayIcon)
-            m_TrayIcon->showMessage(mw::edition::displayName(),
-                                    on ? tr("Could not enable start at login")
-                                       : tr("Could not disable start at login"),
-                                    QSystemTrayIcon::Warning, 5000);
+            m_TrayIcon->showMessage(mw::edition::displayName(), text, QSystemTrayIcon::Warning,
+                                    8000);
     }
     refreshAutostart();
 }
