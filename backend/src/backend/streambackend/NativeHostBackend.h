@@ -149,8 +149,9 @@ public:
     static void setEncodeGpuNow(std::function<QString(const QString& screenKey)> lookUp);
 
     /// Whether a physical display's card offers the GPU that encodes it
-    /// (device.gpuChoice): on Windows alone, where the copy from one GPU to
-    /// another the choice costs is the engine's own.
+    /// (device.gpuChoice): on Windows and Linux, where the copy from one GPU
+    /// to another the choice costs is the engine's own (on Linux through
+    /// system memory, the cross-GPU pair). Not on macOS.
     static bool encodeGpuChoiceOffered();
 
     /// The GPUs the card of the physical display @p key (displayKeyForApp)
