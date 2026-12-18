@@ -836,7 +836,7 @@
         "autostartDesc": "Startet den Host bei jeder Anmeldung im Hintergrund, mit seinem Symbol im Infobereich und ohne Browserfenster. Derselbe Schalter ist im Menü des Symbols im Infobereich.",
         "autostartOn": "MoonlightWeb startet bei der Anmeldung",
         "autostartOff": "MoonlightWeb startet nicht mehr bei der Anmeldung",
-        "autostartDenied": "Der Start bei Anmeldung wurde vom Installationsprogramm mit Administratorrechten eingerichtet. Führen Sie das Installationsprogramm erneut aus, um ihn zu ändern.",
+        "autostartDenied": "Der Start bei Anmeldung wurde vom Installationsprogramm mit Administratorrechten eingerichtet. Führe das Installationsprogramm erneut aus, um ihn zu ändern.",
         "certAuth": "Zertifikatsauthentifizierung",
         "enableCertAuth": "Zertifikatsauthentifizierung aktivieren",
         "certAuthDesc": "Wenn aktiviert, können Remote-Nutzer eine Zertifikatsdatei hochladen, statt eine PIN einzugeben. Das Zertifikat ist ein langes, zufälliges Token, das sich nie ändert — generiere es einmal und teile es auf sicherem Weg.",
@@ -1585,7 +1585,7 @@
             "quitServer": "Server &beenden",
             "autostartOnFailed": "Start bei Anmeldung konnte nicht aktiviert werden",
             "autostartOffFailed": "Start bei Anmeldung konnte nicht deaktiviert werden",
-            "autostartDenied": "Der Start bei Anmeldung wurde vom Installationsprogramm mit Administratorrechten eingerichtet. Führen Sie das Installationsprogramm erneut aus, um ihn zu ändern.",
+            "autostartDenied": "Der Start bei Anmeldung wurde vom Installationsprogramm mit Administratorrechten eingerichtet. Führe das Installationsprogramm erneut aus, um ihn zu ändern.",
             "restarting": "Server wird neu gestartet…",
             "pairedDevice": "ein gekoppeltes Gerät",
             "letIn": "Browser unter %1, zugelassen von %2 bis %3, über unverschlüsseltes HTTP. Du kannst ihn unter Aktive Sitzungen widerrufen."
