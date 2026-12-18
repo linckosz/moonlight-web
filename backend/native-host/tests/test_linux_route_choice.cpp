@@ -586,4 +586,71 @@ void run_linux_route_choice_tests()
         f = amd();
         CHECK(chooseLinuxRoute(f).encoder == LinuxRoute::Encoder::Vaapi);
     }
+
+    SECTION("LinuxRoute — a display whose GPU cannot encode, another GPU that does: the picture "
+            "is read back and uploaded to that GPU's VA-API, whatever the vendor table says");
+    {
+        // An NVIDIA display, an Intel that encodes through VA-API (issue: a
+        // hybrid laptop or desktop on Linux).
+        LinuxRouteFacts f;
+        f.encoder = EncoderApi::VaApi;
+        f.codec = Codec::Hevc;
+        f.vendorId = 0x10DE;
+        f.crossGpu = true;
+        f.vulkanConvertBuilt = true;
+        f.vulkanEncoderBuilt = true;
+        LinuxRoute r = chooseLinuxRoute(f);
+        CHECK(r.encoder == LinuxRoute::Encoder::Vaapi);
+        CHECK(r.conversion == LinuxRoute::Conversion::Readback);
+        CHECK(r.pipeline == VideoPipeline::Vaapi);
+        CHECK(!r.refused);
+        CHECK(contains(r.reason, "cannot encode"));
+        CHECK(contains(r.route, "read back"));
+
+        // Neither Vulkan chain spans two cards: the bench key asking for one
+        // does not move the cross-GPU pair.
+        f.benchKey = VideoPipeline::Vulkan;
+        CHECK(chooseLinuxRoute(f).conversion == LinuxRoute::Conversion::Readback);
+        f.benchKey = VideoPipeline::Auto;
+
+        // The portal's shared memory crosses too, converted on the CPU.
+        f.sharedMemory = true;
+        r = chooseLinuxRoute(f);
+        CHECK(r.conversion == LinuxRoute::Conversion::Readback);
+        CHECK(contains(r.route, "CPU"));
+        f.sharedMemory = false;
+
+        // The pair could not start (VA-API on the other GPU, GL on the
+        // display's): the CPU encodes, and says why.
+        f.crossGpuRefusal = "VA-API on the encoding GPU: invalid parameter";
+        r = chooseLinuxRoute(f);
+        CHECK(r.encoder == LinuxRoute::Encoder::Cpu);
+        CHECK(r.refused);
+        CHECK(contains(r.reason, "could not cross"));
+        CHECK(contains(r.reason, "invalid parameter"));
+        f.crossGpuRefusal.clear();
+
+        // Nothing encodes through VA-API on the other GPU: the CPU.
+        f.encoder = EncoderApi::Software;
+        CHECK(chooseLinuxRoute(f).encoder == LinuxRoute::Encoder::Cpu);
+        f.encoder = EncoderApi::VaApi;
+        f.vaapiUnusable = true;
+        CHECK(chooseLinuxRoute(f).encoder == LinuxRoute::Encoder::Cpu);
+        f.vaapiUnusable = false;
+
+        // Back after a crash: the CPU, as on any machine.
+        f.afterCrash = true;
+        CHECK(chooseLinuxRoute(f).encoder == LinuxRoute::Encoder::Cpu);
+    }
+
+    SECTION("LinuxRoute — one GPU: nothing crosses unless the bench key convert=readback asks");
+    {
+        LinuxRouteFacts f = amd();
+        CHECK(chooseLinuxRoute(f).conversion != LinuxRoute::Conversion::Readback);
+        f.convertKey = EncoderTuning::ConvertLinux::Readback;
+        LinuxRoute r = chooseLinuxRoute(f);
+        CHECK(r.conversion == LinuxRoute::Conversion::Readback);
+        CHECK(r.encoder == LinuxRoute::Encoder::Vaapi);
+        CHECK(contains(r.reason, "convert=readback"));
+    }
 }

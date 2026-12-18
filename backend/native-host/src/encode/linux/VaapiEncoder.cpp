@@ -19,6 +19,7 @@
 
 #include "../../core/Log.h"
 #include "../../core/Selector.h"
+#include "../Nv12Upload.h"
 #include "../ParameterSets.h"
 #include "../RateControl.h"
 
@@ -173,6 +174,11 @@ struct VaapiEncoder::Impl
     VAContextID context = VA_INVALID_ID;
 
     VASurfaceID input = VA_INVALID_SURFACE;
+    /// The image uploadI420() copies through where the driver will not map the
+    /// input surface itself (vaDeriveImage refused once: not asked again).
+    VAImage uploadImage = {};
+    bool haveUploadImage = false;
+    bool deriveRefused = false;
     VASurfaceID recon[kReconSurfaces] = {};
     int reconCurrent = 0;
     VABufferID coded = VA_INVALID_ID;
@@ -1325,6 +1331,79 @@ bool VaapiEncoder::setBitrate(int bitrateKbps, std::string& error)
     return true;
 }
 
+bool VaapiEncoder::uploadI420(const I420Picture& picture, std::string& error)
+{
+    if (!d->display || d->input == VA_INVALID_SURFACE) {
+        error = "the encoder is not open";
+        return false;
+    }
+    // The surface itself where the driver maps it: one copy, no second pass.
+    VAImage image = {};
+    image.image_id = VA_INVALID_ID;
+    bool derived = false;
+    if (!d->deriveRefused) {
+        const VAStatus status = vaDeriveImage(d->display, d->input, &image);
+        if (status == VA_STATUS_SUCCESS && image.format.fourcc == VA_FOURCC_NV12) {
+            derived = true;
+        } else {
+            if (status == VA_STATUS_SUCCESS) vaDestroyImage(d->display, image.image_id);
+            d->deriveRefused = true;
+            log::info("[native] VA-API: the input surface is not mapped by this driver — "
+                      "the picture goes through an image, then into the surface");
+        }
+    }
+    if (!derived) {
+        if (!d->haveUploadImage) {
+            VAImageFormat format = {};
+            format.fourcc = VA_FOURCC_NV12;
+            format.byte_order = VA_LSB_FIRST;
+            format.bits_per_pixel = 12;
+            const VAStatus status =
+                vaCreateImage(d->display, &format, m_Width, m_Height, &d->uploadImage);
+            if (status != VA_STATUS_SUCCESS) {
+                error = "could not make an image to upload into: " + vaText(status);
+                return false;
+            }
+            d->haveUploadImage = true;
+        }
+        image = d->uploadImage;
+    }
+
+    void* mapped = nullptr;
+    VAStatus status = vaMapBuffer(d->display, image.buf, &mapped);
+    if (status != VA_STATUS_SUCCESS) {
+        if (derived) vaDestroyImage(d->display, image.image_id);
+        error = "could not map the image to upload into: " + vaText(status);
+        return false;
+    }
+    Nv12Destination dst;
+    dst.y = static_cast<uint8_t*>(mapped) + image.offsets[0];
+    dst.uv = static_cast<uint8_t*>(mapped) + image.offsets[1];
+    dst.pitchY = static_cast<int>(image.pitches[0]);
+    dst.pitchUV = static_cast<int>(image.pitches[1]);
+    dst.width = m_Width;
+    dst.height = m_Height;
+    const bool written = uploadI420AsNv12(picture, dst);
+    vaUnmapBuffer(d->display, image.buf);
+    if (derived) vaDestroyImage(d->display, image.image_id);
+    if (!written) {
+        error = "the picture read back (" + std::to_string(picture.width) + "x" +
+                std::to_string(picture.height) + ") is not the encoder's " +
+                std::to_string(m_Width) + "x" + std::to_string(m_Height);
+        return false;
+    }
+    if (!derived) {
+        status = vaPutImage(d->display, d->input, image.image_id, 0, 0,
+                            static_cast<unsigned>(m_Width), static_cast<unsigned>(m_Height), 0, 0,
+                            static_cast<unsigned>(m_Width), static_cast<unsigned>(m_Height));
+        if (status != VA_STATUS_SUCCESS) {
+            error = "could not copy the picture into the input surface: " + vaText(status);
+            return false;
+        }
+    }
+    return true;
+}
+
 void VaapiEncoder::stop()
 {
     if (!d) return;
@@ -1335,6 +1414,7 @@ void VaapiEncoder::stop()
         if (d->haveExport)
             for (unsigned i = 0; i < d->exported.num_objects; ++i)
                 ::close(d->exported.objects[i].fd);
+        if (d->haveUploadImage) vaDestroyImage(d->display, d->uploadImage.image_id);
         if (d->input != VA_INVALID_SURFACE) vaDestroySurfaces(d->display, &d->input, 1);
         if (d->recon[0] != VA_INVALID_SURFACE)
             vaDestroySurfaces(d->display, d->recon, kReconSurfaces);

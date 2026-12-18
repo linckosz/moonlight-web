@@ -19,6 +19,7 @@
 
 #include "../../convert/linux/GlConvert.h"
 #include "../EncoderOutput.h"
+#include "../OpenH264Encoder.h"
 #include "mw/native/Capabilities.h"
 #include "mw/native/EncoderTuning.h"
 
@@ -123,6 +124,13 @@ public:
     /// The input surface, as GlConvert wants it. Valid after init(); the fds
     /// belong to the encoder and live until stop().
     const convert::Nv12Target& inputTarget() const { return m_Input; }
+
+    /// Write  picture, in system memory, into the input surface: the
+    /// cross-GPU pair's way in, where no converter on this GPU can render into
+    /// it (the picture was converted on another GPU and read back). Its size
+    /// must be the encoder's (inputTarget()). Through the surface itself where
+    /// the driver maps it, through an image it then copies in otherwise.
+    bool uploadI420(const I420Picture& picture, std::string& error);
 
     /// Encode whatever the converter last wrote into the input surface.
     /// Blocking: returns with the bitstream ready.

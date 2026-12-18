@@ -211,8 +211,10 @@ const char* const kUsage =
     "  pipeline=auto|vaapi|vulkan  over the setting and the vendor table: vaapi is the chain\n"
     "                              without Vulkan (GL, then VA-API), vulkan the Vulkan Video\n"
     "                              one, taken once its pixel proof passes\n"
-    "  convert=gl|vulkan           the conversion in front of VA-API: GL, or Vulkan compute\n"
-    "                              (the split route)\n"
+    "  convert=gl|vulkan|readback  the conversion in front of VA-API: GL, or Vulkan compute\n"
+    "                              (the split route), or readback: GL on the display's GPU,\n"
+    "                              read back, uploaded to VA-API (the cross-GPU pair, here\n"
+    "                              on one GPU)\n"
     "  priovk=normal|high          the Vulkan queues' priority (default: high with\n"
     "                              CAP_SYS_NICE, normal without)\n"
     "  portaldmabuf=0|1            the portal asked for DMA-BUF (default 1); 0: shared memory\n"
@@ -587,6 +589,8 @@ bool applyTuningKey(const QString& key, const QString& value, mw::native::Encode
             tuning.convertLinux = C::Gl;
         else if (c == "vulkan")
             tuning.convertLinux = C::Vulkan;
+        else if (c == "readback")
+            tuning.convertLinux = C::Readback;
         else
             ok = false;
     } else if (key == "priovk") {

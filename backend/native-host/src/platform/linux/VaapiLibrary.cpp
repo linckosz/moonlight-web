@@ -66,8 +66,11 @@ MW_LAZY_FORWARD(g_Va, VAStatus, vaEndPicture, (VADisplay dpy, VAContextID contex
 MW_LAZY_FORWARD(g_Va, VAStatus, vaSyncSurface, (VADisplay dpy, VASurfaceID render_target), (dpy, render_target), VA_STATUS_ERROR_UNIMPLEMENTED)
 MW_LAZY_FORWARD(g_Va, VAStatus, vaExportSurfaceHandle, (VADisplay dpy, VASurfaceID surface_id, uint32_t mem_type, uint32_t flags, void* descriptor), (dpy, surface_id, mem_type, flags, descriptor), VA_STATUS_ERROR_UNIMPLEMENTED)
 
-// The tests read surfaces back; the module itself never does.
+// Images: the tests read surfaces back through them, and the cross-GPU pair
+// writes its picture in (VaapiEncoder::uploadI420).
 MW_LAZY_FORWARD(g_Va, VAStatus, vaCreateImage, (VADisplay dpy, VAImageFormat* format, int width, int height, VAImage* image), (dpy, format, width, height, image), VA_STATUS_ERROR_UNIMPLEMENTED)
 MW_LAZY_FORWARD(g_Va, VAStatus, vaGetImage, (VADisplay dpy, VASurfaceID surface, int x, int y, unsigned int width, unsigned int height, VAImageID image), (dpy, surface, x, y, width, height, image), VA_STATUS_ERROR_UNIMPLEMENTED)
 MW_LAZY_FORWARD(g_Va, VAStatus, vaDestroyImage, (VADisplay dpy, VAImageID image), (dpy, image), VA_STATUS_ERROR_UNIMPLEMENTED)
+MW_LAZY_FORWARD(g_Va, VAStatus, vaDeriveImage, (VADisplay dpy, VASurfaceID surface, VAImage* image), (dpy, surface, image), VA_STATUS_ERROR_UNIMPLEMENTED)
+MW_LAZY_FORWARD(g_Va, VAStatus, vaPutImage, (VADisplay dpy, VASurfaceID surface, VAImageID image, int src_x, int src_y, unsigned int src_width, unsigned int src_height, int dest_x, int dest_y, unsigned int dest_width, unsigned int dest_height), (dpy, surface, image, src_x, src_y, src_width, src_height, dest_x, dest_y, dest_width, dest_height), VA_STATUS_ERROR_UNIMPLEMENTED)
 // clang-format on

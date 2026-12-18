@@ -375,7 +375,10 @@ struct EncoderTuning
     {
         Default,
         Gl,
-        Vulkan
+        Vulkan,
+        /// GL on the display's GPU, the planes read back to system memory and
+        /// uploaded to VA-API: the cross-GPU pair, forced on a one-GPU machine.
+        Readback
     };
     ConvertLinux convertLinux = ConvertLinux::Default;
     /// The Vulkan conversion's queue priority. The engine's own is HIGH when
@@ -757,6 +760,7 @@ struct EncoderTuning
         if (cadence == Cadence::Deadline) add("cadence=deadline");
         if (convertLinux == ConvertLinux::Gl) add("convert=gl");
         if (convertLinux == ConvertLinux::Vulkan) add("convert=vulkan");
+        if (convertLinux == ConvertLinux::Readback) add("convert=readback");
         if (prioVk == PriorityVk::Normal) add("priovk=normal");
         if (prioVk == PriorityVk::High) add("priovk=high");
         if (portalDmabuf != Choice::Default)
