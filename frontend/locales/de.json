@@ -1288,7 +1288,7 @@
         "noCandidate": "Dieser Browser gibt dem Stream keine Netzwerkadresse (eine Datenschutzeinstellung). Wenn dieser Server einen Link hat, öffne MoonlightWeb damit; andernfalls erlaube es in den Einstellungen des Browsers.",
         "identityRefused": "Dieser Host konnte seine Identität nicht nachweisen, daher wurde der Stream nicht gestartet. Wenn MoonlightWeb darauf neu installiert wurde, kopple diesen Browser erneut mit einer PIN.",
         "keyRefused": "Dieser Host hat diesen Browser abgelehnt, daher wurde der Stream nicht gestartet. Kopple ihn erneut mit einer PIN.",
-        "keyUnreadable": "This browser can no longer read its pairing key (site data blocked or cleared, or a private window), so the stream was not started. Allow this site's data, then pair it again with a PIN.",
+        "keyUnreadable": "Dieser Browser kann seinen Kopplungsschlüssel nicht mehr lesen (Websitedaten blockiert oder gelöscht, oder privates Fenster), daher wurde der Stream nicht gestartet. Erlaube die Daten dieser Website und kopple ihn dann erneut mit einer PIN.",
         "hostKeyMissing": "Dieser Browser hat den Schlüssel dieses Hosts nicht mehr, daher konnte er den Host nicht prüfen, und der Stream wurde nicht gestartet. Kopple ihn erneut mit einer PIN.",
         "hostKeyMissingOnHost": "Der Stream wurde nicht gestartet: Diese Seite konnte den Host nicht prüfen. Öffne MoonlightWeb erneut über sein Symbol auf diesem PC und starte dann den Stream.",
         "enterPin": "PIN eingeben",

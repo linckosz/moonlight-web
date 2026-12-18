@@ -1288,7 +1288,7 @@
         "noCandidate": "Este navegador não dá nenhum endereço de rede à transmissão (uma configuração de privacidade). Se este servidor tiver um link, abra o MoonlightWeb por ele; caso contrário, permita isso nas configurações do navegador.",
         "identityRefused": "Este host não conseguiu provar a identidade dele, então a transmissão não foi iniciada. Se o MoonlightWeb foi reinstalado nele, pareie este navegador de novo com um PIN.",
         "keyRefused": "Este host recusou este navegador, então a transmissão não foi iniciada. Pareie-o de novo com um PIN.",
-        "keyUnreadable": "This browser can no longer read its pairing key (site data blocked or cleared, or a private window), so the stream was not started. Allow this site's data, then pair it again with a PIN.",
+        "keyUnreadable": "Este navegador não consegue mais ler a sua chave de pareamento (dados do site bloqueados ou apagados, ou janela privada), por isso o stream não foi iniciado. Permita os dados deste site e depois pareie-o novamente com um PIN.",
         "hostKeyMissing": "Este navegador não tem mais a chave deste host, então não conseguiu verificar o host e a transmissão não foi iniciada. Pareie-o de novo com um PIN.",
         "hostKeyMissingOnHost": "A transmissão não foi iniciada: esta página não conseguiu verificar o host. Abra o MoonlightWeb de novo pelo ícone dele neste PC e depois inicie a transmissão.",
         "enterPin": "Digitar um PIN",

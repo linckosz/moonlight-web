@@ -1288,7 +1288,7 @@
         "noCandidate": "このブラウザーはストリームにネットワークアドレスを渡しません（プライバシー設定）。このサーバーにリンクがある場合は、そのリンクで MoonlightWeb を開いてください。ない場合は、ブラウザーの設定で許可してください。",
         "identityRefused": "このホストは身元を証明できなかったため、ストリームを開始しませんでした。ホストに MoonlightWeb を再インストールした場合は、PIN でこのブラウザーを再度ペアリングしてください。",
         "keyRefused": "このホストがこのブラウザーを拒否したため、ストリームを開始しませんでした。PIN で再度ペアリングしてください。",
-        "keyUnreadable": "This browser can no longer read its pairing key (site data blocked or cleared, or a private window), so the stream was not started. Allow this site's data, then pair it again with a PIN.",
+        "keyUnreadable": "このブラウザーはペアリングキーを読み取れなくなりました（サイトデータがブロックまたは削除された、またはプライベートウィンドウ）。そのためストリームは開始されませんでした。このサイトのデータを許可してから、PIN で再度ペアリングしてください。",
         "hostKeyMissing": "このブラウザーはこのホストのキーを保持していないため、ホストを確認できず、ストリームを開始しませんでした。PIN で再度ペアリングしてください。",
         "hostKeyMissingOnHost": "ストリームを開始しませんでした: このページはホストを確認できませんでした。この PC のアイコンから MoonlightWeb を開き直してから、ストリームを起動してください。",
         "enterPin": "PIN を入力",
