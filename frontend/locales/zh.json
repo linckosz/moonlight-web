@@ -836,6 +836,7 @@
         "autostartDesc": "每次登录时在后台启动主机，只显示托盘图标，不打开浏览器窗口。托盘菜单中也有同一开关。",
         "autostartOn": "MoonlightWeb 将在登录时启动",
         "autostartOff": "MoonlightWeb 不再在登录时启动",
+        "autostartDenied": "登录时启动由安装程序以管理员权限设置。要更改它，请重新运行安装程序。",
         "certAuth": "证书身份验证",
         "enableCertAuth": "启用证书身份验证",
         "certAuthDesc": "启用后，远程用户可以上传证书文件而无需输入 PIN 码。证书是一个永不更改的长随机令牌——生成一次并安全地分享即可。",
@@ -1584,6 +1585,7 @@
             "quitServer": "退出服务器(&Q)",
             "autostartOnFailed": "无法启用登录时启动",
             "autostartOffFailed": "无法停用登录时启动",
+            "autostartDenied": "登录时启动由安装程序以管理员权限设置。要更改它，请重新运行安装程序。",
             "restarting": "正在重新启动服务器…",
             "pairedDevice": "一台已配对的设备",
             "letIn": "位于 %1 的浏览器已由 %2 准许进入，有效至 %3，使用未加密的 HTTP。你可以在“活动会话”中撤销。"

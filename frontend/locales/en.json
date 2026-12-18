@@ -836,6 +836,7 @@
         "autostartDesc": "Launches the host in the background at every login, with its tray icon and no browser window. The same switch is in the tray menu.",
         "autostartOn": "MoonlightWeb will start at login",
         "autostartOff": "MoonlightWeb will no longer start at login",
+        "autostartDenied": "Start at login was set up by the installer, with administrator rights. Run the installer again to change it.",
         "certAuth": "Certificate Authentication",
         "enableCertAuth": "Enable certificate authentication",
         "certAuthDesc": "When enabled, remote users can upload a certificate file instead of entering a PIN. The certificate is a long random token that never changes — generate it once and share it securely.",
@@ -1584,6 +1585,7 @@
             "quitServer": "&Quit Server",
             "autostartOnFailed": "Could not enable start at login",
             "autostartOffFailed": "Could not disable start at login",
+            "autostartDenied": "Start at login was set up by the installer, with administrator rights. Run the installer again to change it.",
             "restarting": "Restarting the server…",
             "pairedDevice": "a paired device",
             "letIn": "Browser at %1 let in by %2 until %3, over unencrypted HTTP. You can revoke it in Active sessions."

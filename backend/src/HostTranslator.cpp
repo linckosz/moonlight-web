@@ -46,6 +46,9 @@ const QList<HostTranslator::Text>& HostTranslator::texts()
         {"&Quit Server", "tray.quitServer"},
         {"Could not enable start at login", "tray.autostartOnFailed"},
         {"Could not disable start at login", "tray.autostartOffFailed"},
+        {"Start at login was set up by the installer, with administrator rights. Run the "
+         "installer again to change it.",
+         "tray.autostartDenied"},
         {"Restarting the server…", "tray.restarting"},
         {"a paired device", "tray.pairedDevice"},
         {"Browser at %1 let in by %2 until %3, over unencrypted HTTP. You can revoke it in "
