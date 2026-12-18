@@ -1773,6 +1773,11 @@ body.streaming-active::after {
     z-index: 300;
     box-sizing: border-box;
     width: min(380px, calc(100% - 16px));
+    /* A phone on its side is shorter than the bar with a control's keys:
+       it scrolls, Done stays within reach. */
+    max-height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     display: flex;
     flex-direction: column;
     gap: 9px;
@@ -1935,14 +1940,28 @@ body.streaming-active::after {
 .tp-key-rows:empty {
     display: none;
 }
+/* The list has a line of its own, as wide as the bar: a long key name
+   ("← Seta para a esquerda") is read whole, in every language. */
 .tp-key-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.2fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: center;
-    gap: 6px;
+    gap: 4px 6px;
 }
 .tp-key-name {
+    grid-row: 1;
+    grid-column: 1;
     font-weight: 600;
+}
+.tp-key-press {
+    grid-row: 1;
+    grid-column: 2;
+}
+.tp-key-select {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
 }
 .tp-key-press {
     box-sizing: border-box;
