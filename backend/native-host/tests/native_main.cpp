@@ -80,6 +80,7 @@ void run_mac_session_tests();
 void run_vpl_params_tests();
 void run_openh264_tests();
 void run_nv12_upload_tests();
+void run_portal_virtual_gpu_tests();
 void run_bgra_to_i420_tests();
 void run_ds4_mapping_tests();
 void run_hid_descriptor_tests();
@@ -189,6 +190,7 @@ int main(int argc, char** argv)
 #ifdef MW_NATIVE_OPENH264
     RUN(openh264);
     RUN(nv12_upload);
+    RUN(portal_virtual_gpu);
 #endif
     RUN(bgra_to_i420);
     RUN(ds4_mapping);

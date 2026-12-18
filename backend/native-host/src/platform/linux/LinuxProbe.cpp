@@ -29,6 +29,7 @@
 #include "../../core/Log.h"
 #include "../../core/Probe.h"
 #include "../../encode/OpenH264Encoder.h"
+#include "../../core/PortalVirtualGpu.h"
 #if defined(MW_NATIVE_LINUX_VULKAN)
 #include "../../encode/linux/Dav1dDecoder.h"
 #include "vulkan/VulkanDevice.h"
@@ -638,18 +639,16 @@ Unavailability enumerate(Capabilities& caps)
     }
 
     if (portalVirtual) {
-        // Encoded where an encoder is: the compositor renders it on whichever
-        // GPU it likes, and the portal hands it over like any of its streams.
-        const GpuInfo* gpu = nullptr;
-        for (const GpuInfo& g : caps.gpus)
-            if (!gpu && !g.encoders.empty() && !g.codecs.empty()) gpu = &g;
-        if (!gpu && !caps.gpus.empty()) gpu = &caps.gpus.front();
+        // On the compositor's GPU, where its buffers come from: encoded there
+        // when it encodes, read back and encoded on another GPU when it does
+        // not (core/PortalVirtualGpu.h).
+        const int virtualGpuId = portalVirtualGpuId(caps);
         int nextId = 0;
         for (const DisplayInfo& d : caps.displays)
             nextId = std::max(nextId, d.id + 1);
         DisplayInfo virt;
         virt.id = nextId;
-        virt.gpuId = gpu ? gpu->id : -1;
+        virt.gpuId = virtualGpuId;
         // Nominal: the real size is the client's, set when the stream starts.
         virt.width = 1920;
         virt.height = 1080;
