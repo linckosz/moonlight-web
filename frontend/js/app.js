@@ -6166,8 +6166,10 @@ export const MoonlightApp = {
      *
      * With @p cut, the host takes one session: this stream ends first, and the
      * same app starts again the way a quality change does there (the relaunch
-     * under its loader and frozen picture), onto the shared feed. Only ever
-     * toward the feed: the owner stays on it until it stops.
+     * under its loader and frozen picture), onto the shared feed. The owner
+     * stays on it until it stops, unless the feed is given up on: then the
+     * order is the way back (feed false), the same relaunch onto an encoder of
+     * its own, behind its last picture.
      * @param {boolean} feed
      * @param {boolean} [cut]
      */
@@ -6178,8 +6180,12 @@ export const MoonlightApp = {
         if (this._standbyView || this._standbyLaunching) return;
         if (this._plainHttpTv) return;
         if (cut === true) {
-            if (!feed || this._relaunching) return;
-            console.log('[MW] The host asks for the shared feed, after a cut');
+            if (this._relaunching) return;
+            console.log(
+                feed
+                    ? '[MW] The host asks for the shared feed, after a cut'
+                    : "[MW] The shared feed is gone, back on this stream's own encoder",
+            );
             this._relaunchTransport(this._transportIndex || 0);
             return;
         }

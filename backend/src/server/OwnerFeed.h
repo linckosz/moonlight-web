@@ -38,7 +38,8 @@
  * owner never sees a cut. On a GameStream host that takes one session, the
  * owner's stream is cut instead: its guests' feed waits for that cut, and the
  * owner's start that follows rides the feed (Relaunch). The owner then stays
- * on the feed until it stops.
+ * on the feed until it stops. A feed given up on (it died again and again)
+ * sends the owner back to its own encoder the same way, behind a relaunch.
  *
  * Pure rules, no Qt event loop: main.cpp feeds them and acts on what they say.
  */
@@ -369,7 +370,8 @@ inline bool holdsForCut(Way way, const QList<DirectLeg>& legs, int ending = 0)
 }
 
 /// The order to the owner's page: which stream to watch, and whether its
-/// stream ends first (the host takes one session).
+/// stream ends first: the host takes one session, or, back to its own encoder,
+/// the feed it watched was given up on and has no picture left to switch from.
 struct FeedOrder
 {
     bool feed = false;

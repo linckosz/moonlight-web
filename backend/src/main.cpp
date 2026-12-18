@@ -4193,17 +4193,29 @@ int main(int argc, char* argv[])
         }
     };
 
-    // The feed died three times running: its guests leave, and rejoin on
-    // encoders of their own (their page's Join).
-    QObject::connect(&sharedFeed, &SharedFeed::failedForGood, qApp,
-                     [&g_Pool, &detachWorkerSlot, &noteEndedBy](const QSet<int>& guestSlots) {
-                         for (int slot : guestSlots)
-                             if (slot >= kOwnerSlots && slot < kTotalSlots &&
-                                 g_Pool.at(slot).worker) {
-                                 noteEndedBy(slot, ConnectionHistory::EndedBy::Server);
-                                 detachWorkerSlot(slot, false, false);
-                             }
-                     });
+    // The feed died three times running, or was given up on: its guests leave,
+    // and rejoin on encoders of their own (their page's Join). The owner who
+    // watched it is told to come back on its own encoder, the way a cut
+    // brings it onto the feed: its page relaunches the stream behind its last
+    // picture, and the launch finds the feed given up on.
+    QObject::connect(
+        &sharedFeed, &SharedFeed::failedForGood, qApp,
+        [&g_Pool, &detachWorkerSlot, &noteEndedBy](const QSet<int>& guestSlots,
+                                                   const QSet<int>& riderSlots) {
+            for (int slot : guestSlots)
+                if (slot >= kOwnerSlots && slot < kTotalSlots && g_Pool.at(slot).worker) {
+                    noteEndedBy(slot, ConnectionHistory::EndedBy::Server);
+                    detachWorkerSlot(slot, false, false);
+                }
+            for (int slot : riderSlots)
+                if (slot >= 0 && slot < kOwnerSlots)
+                    if (auto* worker = g_Pool.workerAs<StreamWorkerHost>(slot)) {
+                        qInfo() << "[OwnerFeed] slot" << slot
+                                << ": the shared feed is gone, its page is told to come back"
+                                   " on its own encoder";
+                        worker->sendControl(OwnerFeed::order(false, true));
+                    }
+        });
 
     // The share manager decided a player's stream must end (the eight hours ran
     // out, or too many wrong PINs). It knows nothing about workers — this does.

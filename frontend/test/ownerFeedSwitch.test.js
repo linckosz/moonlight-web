@@ -151,10 +151,20 @@ describe('the cut, on a host that takes one session', () => {
         expect(seamless).not.toHaveBeenCalled();
     });
 
-    it('never cuts back to an encoder of its own', () => {
+    it('relaunches onto an encoder of its own when the feed is given up on', () => {
         const relaunch = vi.spyOn(MoonlightApp, '_relaunchTransport').mockImplementation(() => {});
         const seamless = vi.spyOn(MoonlightApp, '_seamlessRelaunch').mockImplementation(() => {});
         MoonlightApp.streamView = view({ _fedLeg: true });
+        MoonlightApp._transportIndex = 1;
+        MoonlightApp._onFeedMode(false, true);
+        expect(relaunch).toHaveBeenCalledWith(1);
+        expect(seamless).not.toHaveBeenCalled();
+    });
+
+    it('does not cut back a stream that is not on the feed', () => {
+        const relaunch = vi.spyOn(MoonlightApp, '_relaunchTransport').mockImplementation(() => {});
+        const seamless = vi.spyOn(MoonlightApp, '_seamlessRelaunch').mockImplementation(() => {});
+        MoonlightApp.streamView = view();
         MoonlightApp._onFeedMode(false, true);
         expect(relaunch).not.toHaveBeenCalled();
         expect(seamless).not.toHaveBeenCalled();

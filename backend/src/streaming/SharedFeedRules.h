@@ -169,6 +169,15 @@ inline bool joinable(const JoinState& s, JoinBy by)
     return s.running && !s.held && !s.relaunching;
 }
 
+/// Whether a guest that wants another feed (another app, display or height)
+/// may replace the running one: only when nobody watches it, neither another
+/// guest nor the owner riding it. A watched feed stays, and that guest
+/// encodes on its own.
+inline bool replaceable(int otherGuests, int riders)
+{
+    return otherGuests == 0 && riders == 0;
+}
+
 /// The host's fields of a guest worker's @p config: exactly what that worker
 /// is given to reach the same host, for the feed's configuration line.
 inline QJsonObject hostFieldsOf(const QJsonObject& config)

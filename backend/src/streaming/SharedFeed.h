@@ -250,9 +250,11 @@ signals:
     void refusedBeside();
     /// A GameStream host's feed has its session there (sessionUpForMs).
     void sessionUp();
-    /// The feed died kMaxFailures times in a row: the guests of @p guestSlots must
-    /// leave and rejoin, each on an encoder of its own.
-    void failedForGood(const QSet<int>& guestSlots);
+    /// The feed died kMaxFailures times in a row, or was given up on: the
+    /// guests of @p guestSlots must leave and rejoin, each on an encoder of its
+    /// own, and the owner slots of @p riderSlots that watched it go back to
+    /// their own encoder.
+    void failedForGood(const QSet<int>& guestSlots, const QSet<int>& riderSlots);
     /// Guests came or went, or the feed was given up: the owner's switch
     /// (OwnerFeed::Switch) reads guestCount() again.
     void guestsChanged();

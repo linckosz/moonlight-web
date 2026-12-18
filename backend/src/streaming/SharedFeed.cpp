@@ -140,13 +140,13 @@ bool SharedFeed::acquire(const Spec& spec, int slot, Ticket& out)
     QSet<int> others = m_Guests;
     others.remove(slot);
     if (m_Worker && !spec.sameFeed(m_Spec)) {
-        // The owner moved to another display: a feed with nobody on it is
-        // replaced, one with guests is theirs, and this guest encodes on its
-        // own.
-        if (!others.isEmpty()) {
+        // The owner moved to another display: a feed nobody watches is
+        // replaced; one with guests, or with the owner on it, is theirs, and
+        // this guest encodes on its own.
+        if (!sharedfeedrules::replaceable(int(others.size()), int(m_Riders.size()))) {
             qInfo() << "[SharedFeed] slot" << slot << "wants app" << spec.appId << "at"
                     << spec.height << "— the feed shows app" << m_Spec.appId << "at"
-                    << m_Spec.height << "to other guests: this guest encodes on its own";
+                    << m_Spec.height << "to others: this guest encodes on its own";
             return false;
         }
         stopWorker();
@@ -407,9 +407,10 @@ void SharedFeed::giveUp(const char* why)
     qWarning() << "[SharedFeed]" << why << "— given up on for this share, its" << m_Guests.size()
                << "guest(s) take their own way";
     const QSet<int> guestSlots = m_Guests;
+    const QSet<int> riderSlots = m_Riders;
     m_Guests.clear();
     dropRiders();
-    emit failedForGood(guestSlots);
+    emit failedForGood(guestSlots, riderSlots);
     emit guestsChanged();
 }
 
@@ -694,9 +695,10 @@ void SharedFeed::onEnded(StreamWorkerHost* worker)
         qWarning() << "[SharedFeed] the feed died" << m_Failures
                    << "times running — its guests rejoin on encoders of their own";
         const QSet<int> guestSlots = m_Guests;
+        const QSet<int> riderSlots = m_Riders;
         m_Guests.clear();
         dropRiders();
-        emit failedForGood(guestSlots);
+        emit failedForGood(guestSlots, riderSlots);
         emit guestsChanged();
         return;
     }

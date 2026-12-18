@@ -845,15 +845,6 @@ void NativeMediaEngine::onFeedControl(const QJsonObject& message)
         qInfo() << "[NativeMediaEngine] the shared feed goes" << codec
                 << "— this guest's browser rejoins in it";
         emit sharedFeedCodecChanged(codec);
-        return;
-    }
-    if (type == QLatin1String("bye")) {
-        // The feed said it ends: an end on purpose, which the page shows as
-        // the calm exit of a stream stopped on the host. A feed lost without
-        // a word (onFeedLost) is the host failing.
-        qInfo() << "[NativeMediaEngine] the shared feed ends — so does this guest's session";
-        m_Connected.store(false, std::memory_order_release);
-        emit connectionTerminated(kEndedWithSharedFeed);
     }
 }
 
