@@ -290,6 +290,23 @@ export function resolvePad(gp) {
 /** The on-screen controller's value in the pad picker; a padKey has a colon. */
 const TOUCH_PAD_ENTRY = 'touch-pad';
 
+/**
+ * How the dialog offers its devices: a list when there is a choice, a name
+ * when there is one device in use, and a button when the only device is the
+ * on-screen controller not yet in use, so that picking it is one tap.
+ * @param {number} padCount real pads connected
+ * @param {boolean} hasTouchPad the on-screen controller is offered
+ * @param {boolean} touchActive the on-screen controller is in use
+ * @returns {'none'|'select'|'name'|'touchName'|'touchButton'}
+ */
+export function padPickerKind(padCount, hasTouchPad, touchActive) {
+    const options = padCount + (hasTouchPad ? 1 : 0);
+    if (options === 0) return 'none';
+    if (options > 1) return 'select';
+    if (!hasTouchPad) return 'name';
+    return touchActive ? 'touchName' : 'touchButton';
+}
+
 export class GamepadRemapDialog {
     /**
      * @param {{ container?: HTMLElement, padKey?: string|null,
@@ -467,7 +484,19 @@ export class GamepadRemapDialog {
                     </select>
                 </label>`
                 : '';
-        if (pads.length > 1 || this._touchPad) {
+        const pickerKind = padPickerKind(pads.length, !!this._touchPad, this._touchPadActive());
+        if (pickerKind === 'touchButton') {
+            this._els.pad.innerHTML = `
+                <button type="button" class="btn btn-secondary gamepad-remap-touch">${escapeHtml(this._touchPad.label)}</button>`;
+            this._els.pad.querySelector('button').addEventListener('click', () => {
+                this._touchPad.active = true;
+                this._touchPad.onPick();
+                this.close();
+            });
+        } else if (pickerKind === 'touchName') {
+            this._els.pad.innerHTML = `
+                <span class="gamepad-remap-name">${escapeHtml(this._touchPad.label)}</span>`;
+        } else if (pickerKind === 'select') {
             const onScreen = this._touchPad
                 ? `<option value="${TOUCH_PAD_ENTRY}" ${this._touchPadActive() ? 'selected' : ''}>${escapeHtml(this._touchPad.label)}</option>`
                 : '';
@@ -497,7 +526,7 @@ export class GamepadRemapDialog {
                 if (this._onPadChange) this._onPadChange(this._key);
                 this._syncPads(true);
             });
-        } else if (pads.length === 1) {
+        } else if (pickerKind === 'name') {
             this._els.pad.innerHTML = `
                 <span class="gamepad-remap-name">${escapeHtml(padName(pads[0]))}</span>
                 ${remote ? '' : sourceBadge(res.source)}

@@ -6,7 +6,7 @@
  * kept for their next visit.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { GamepadRemapDialog } from '../js/ui/GamepadRemapDialog.js';
+import { GamepadRemapDialog, padPickerKind } from '../js/ui/GamepadRemapDialog.js';
 import { guestTouchPadMode, rememberGuestTouchPadMode } from '../js/ui/PlayerJoinView.js';
 
 const realPad = (index, id) => ({
@@ -54,9 +54,42 @@ describe('the on-screen controller in the controller dialog', () => {
         vi.unstubAllGlobals();
     });
 
-    it('is the only entry with no real pad, so a phone can still pick it', () => {
-        open({ label: 'On screen', active: false, onPick: vi.fn() });
-        expect(Array.from(picker().options).map((o) => o.textContent)).toEqual(['On screen']);
+    const touchButton = () => document.querySelector('.gamepad-remap-pad .gamepad-remap-touch');
+
+    it('is a button with no real pad, so a phone picks it in one tap', () => {
+        const onPick = vi.fn();
+        open({ label: 'On screen', active: false, onPick });
+        expect(picker()).toBeNull();
+        expect(touchButton().textContent).toBe('On screen');
+        touchButton().click();
+        expect(onPick).toHaveBeenCalledTimes(1);
+        expect(dialog.isOpen).toBe(false);
+    });
+
+    it('becomes a button when the only real pad is unplugged', () => {
+        const onPick = vi.fn();
+        const touchPad = { label: 'On screen', active: false, onPick };
+        pads = [
+            realPad(0, 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 02fd)'),
+        ];
+        open(touchPad);
+        expect(picker().options.length).toBe(2);
+        pads = [];
+        dialog._syncPads();
+        expect(picker()).toBeNull();
+        touchButton().click();
+        expect(onPick).toHaveBeenCalledTimes(1);
+        expect(touchPad.active).toBe(true);
+        expect(dialog.isOpen).toBe(false);
+    });
+
+    it('is shown by name while in use with no real pad', () => {
+        open({ label: 'On screen', active: true, onPick: vi.fn() });
+        expect(picker()).toBeNull();
+        expect(touchButton()).toBeNull();
+        expect(document.querySelector('.gamepad-remap-pad .gamepad-remap-name').textContent).toBe(
+            'On screen',
+        );
     });
 
     it('comes first, before the real pads', () => {
@@ -110,6 +143,26 @@ describe('the on-screen controller in the controller dialog', () => {
         ];
         open(null);
         expect(picker()).toBeNull();
+    });
+});
+
+describe('how the dialog offers its devices', () => {
+    it('offers nothing with no device', () => {
+        expect(padPickerKind(0, false, false)).toBe('none');
+    });
+    it('lists them when there is a choice', () => {
+        expect(padPickerKind(2, false, false)).toBe('select');
+        expect(padPickerKind(1, true, false)).toBe('select');
+        expect(padPickerKind(1, true, true)).toBe('select');
+    });
+    it('names a single real pad', () => {
+        expect(padPickerKind(1, false, false)).toBe('name');
+    });
+    it('names the on-screen controller alone in use', () => {
+        expect(padPickerKind(0, true, true)).toBe('touchName');
+    });
+    it('makes the on-screen controller alone and unused a button', () => {
+        expect(padPickerKind(0, true, false)).toBe('touchButton');
     });
 });
 
