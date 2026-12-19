@@ -231,6 +231,29 @@ stats.@MW_DOMAIN@ {
 stream.@MW_DOMAIN@ {
 	@SITE_TLS_LINE@
 	import no_index
+
+	# The list of a CI staging build (deploy-stg-list.sh), production only: read
+	# from a host folder outside the checkout, so no tag carries it. Exactly the
+	# names official.js asks for (STAGING), lower case; a missing one is a 404,
+	# and every other /v1/interfaces/ path is served as stream_site's /v1/*
+	# serves it, from the release lists of the deployed tag. A longer path than
+	# /v1/*, so Caddy runs this handle before that one.
+	handle /v1/interfaces/* {
+		import bootstrap_headers
+		@staging_list path_regexp ^/v1/interfaces/\d{1,4}\.\d{1,4}\.\d{1,4}\.g[0-9a-f]{3}[-.]stg\.json$
+		handle @staging_list {
+			root * /srv/stg-lists
+			uri strip_prefix /v1/interfaces
+			file_server
+		}
+		handle {
+			encode zstd gzip
+			file_server {
+				hide CNAME
+			}
+		}
+	}
+
 	import stream_site
 }
 

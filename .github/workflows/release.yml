@@ -13,7 +13,9 @@
 #   • v* tag         → `0.3.0`, PROD edition, published to every user.
 #   • channel=staging → `<last tag>.g<3-char sha>-stg` (e.g. 0.3.0.gb7c-stg), PROD
 #     edition (MoonlightWeb, installs over the release, production
-#     introduction server), artifacts only — a hidden production build.
+#     introduction server), artifacts only — a hidden production build. The
+#     entry page opens it there once its lists are published
+#     (deploy/powerdns/deploy-stg-list.sh).
 #   • channel=dev (the default) → `<last tag>.g<3-char sha>-dev`, DEV edition:
 #     MoonlightWebDev installs BESIDE a production MoonlightWeb instead of over
 #     it, under its own name, state, ports, staging server and blue icons

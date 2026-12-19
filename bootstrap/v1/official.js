@@ -30,14 +30,33 @@ export const WEB_MANIFEST = '/manifest.webmanifest';
 
 /**
  * A release's version, as CI stamps it from a v* tag. A build of anything in
- * between reads 0.4.0.g412, 0.4.0.g412-dev or 0.4.0.g412-stg, and no list can
- * describe it.
+ * between reads 0.4.0.g412, 0.4.0.g412-dev or 0.4.0.g412-stg: no release list
+ * describes it, and only a staging build may have one of its own (STAGING).
  */
 const RELEASE = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 
 /** Whether @p version names a release, and so a list. */
 export function isRelease(version) {
     return typeof version === 'string' && RELEASE.test(version);
+}
+
+/**
+ * A build of CI's staging channel: `<x.y.z>.g<3 hex>-stg`, or `.stg` where its
+ * Linux packages stamp it (dpkg and rpm take no dash there). The machine writes
+ * that exact form into its pages, so each form has a list of its own, published
+ * on production by its owner (deploy/powerdns/deploy-stg-list.sh). Lower case
+ * only, as CI writes it.
+ */
+export const STAGING = /^\d{1,4}\.\d{1,4}\.\d{1,4}\.g[0-9a-f]{3}[-.]stg$/;
+
+/** Whether @p version names a CI staging build, which may have a list. */
+export function isStaging(version) {
+    return typeof version === 'string' && STAGING.test(version);
+}
+
+/** Whether a list may be asked for @p version: a release's, or a staging build's. */
+export function mayHaveList(version) {
+    return isRelease(version) || isStaging(version);
 }
 
 /**
@@ -75,7 +94,8 @@ export const PRODUCTION_ENFORCES = true;
  *                 run — is let through: no list can know it, and that server is
  *                 where those builds are tried.
  *   anything      production. Refused once PRODUCTION_ENFORCES is true, and
- *   else          until then reported.
+ *   else          until then reported. A staging build is held there to the
+ *                 list its owner published for it, and refused without one.
  *
  * @returns {{enforce: boolean, unreleasedAllowed: boolean}}
  */
@@ -179,14 +199,15 @@ export async function officialDigest(path, bytes) {
 }
 
 /**
- * The list of one release, from the introduction server: path → digest.
+ * The list of one release, or of one staging build, from the introduction
+ * server: path → digest.
  *
  * @returns {Promise<Map<string, string>|null>} null when no list exists for that
  *   version, which is the server's answer for a version that was never released
  * @throws when the list could not be read, which says nothing about the machine
  */
 export async function fetchList(version, fetchImpl = globalThis.fetch) {
-    if (!isRelease(version)) return null;
+    if (!mayHaveList(version)) return null;
     const response = await fetchImpl(`${LIST_PATH}${version}.json`, { cache: 'no-cache' });
     if (response.status === 404) return null;
     if (!response.ok)

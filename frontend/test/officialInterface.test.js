@@ -28,7 +28,10 @@ import {
     fetchList,
     interfacePolicy,
     isRelease,
+    isStaging,
     judgeFile,
+    mayHaveList,
+    STAGING,
     officialDigest,
     PRODUCTION_ENFORCES,
     WEB_MANIFEST,
@@ -109,6 +112,30 @@ describe('the version a machine announces', () => {
         ]) {
             expect(isRelease(v)).toBe(false);
         }
+    });
+
+    it('names a staging build in both its stampings, and nothing else', () => {
+        expect(isStaging('0.5.1.g33f-stg')).toBe(true);
+        expect(isStaging('0.5.1.g33f.stg')).toBe(true);
+        expect(isStaging('0.5.1')).toBe(false);
+        expect(isStaging('0.5.1.g33f-dev')).toBe(false);
+        expect(isStaging(null)).toBe(false);
+        expect(mayHaveList('0.5.1')).toBe(true);
+        expect(mayHaveList('0.5.1.g33f-stg')).toBe(true);
+    });
+
+    it('serves a staging list in production by the same pattern it asks with', () => {
+        const caddy = readFileSync(
+            join(REPO, 'deploy', 'powerdns', 'caddy', 'Caddyfile.tmpl'),
+            'utf8',
+        );
+        const line = /@staging_list path_regexp \^\/v1\/interfaces\/(\S+)\\\.json\$/.exec(caddy);
+        expect(line).not.toBeNull();
+        expect(`^${line[1]}$`).toBe(STAGING.source);
+        const script = readFileSync(join(REPO, 'deploy', 'powerdns', 'deploy-stg-list.sh'), 'utf8');
+        const re = /^NAME_RE='\^(\S+)\\\.json\$'$/m.exec(script);
+        expect(re).not.toBeNull();
+        expect(`^${re[1]}$`.replaceAll('[0-9]', '\\d')).toBe(STAGING.source);
     });
 });
 
@@ -252,6 +279,49 @@ describe('the list of a release', () => {
         expect(await fetchList(null, fetchImpl)).toBeNull();
         expect(fetchImpl).not.toHaveBeenCalled();
         expect(await fetchList('9.9.9', answer(404, {}))).toBeNull();
+    });
+
+    it('is asked for a staging build by the exact name it announces, either stamping', async () => {
+        for (const version of ['0.5.1.g33f-stg', '0.5.1.g33f.stg']) {
+            const seen = [];
+            const fetchImpl = async (url) => {
+                seen.push(url);
+                return answer(200, { version, files })();
+            };
+            const list = await fetchList(version, fetchImpl);
+            expect(seen).toEqual([`/v1/interfaces/${version}.json`]);
+            expect([...list.keys()]).toEqual(['/index.html', '/js/app.js']);
+        }
+        expect(await fetchList('0.5.1.g33f-stg', answer(404, {}))).toBeNull();
+    });
+
+    it('is refused when it names another stamping of the same build', async () => {
+        await expect(
+            fetchList('0.5.1.g33f.stg', answer(200, { version: '0.5.1.g33f-stg', files })),
+        ).rejects.toThrow('malformed');
+    });
+
+    it('is never asked for a name that is no release nor staging build', async () => {
+        const fetchImpl = vi.fn(answer(200, {}));
+        for (const v of [
+            '0.5.1.g33f-STG',
+            '0.5.1.g33f.STG',
+            '0.5.1.g33F-stg',
+            '0.5.1.g33f-stgx',
+            '0.5.1.g33f.stg.x',
+            '0.5.1.g33-stg',
+            '0.5.1.g33fa-stg',
+            '0.5.1.g33f-dev',
+            '0.5.1.g33f.dev',
+            '0.5.1.g33f',
+            '0.5.1-stg',
+            '../0.5.1.g33f-stg',
+            '0.5.1.g33f-stg/x',
+        ]) {
+            expect(mayHaveList(v)).toBe(false);
+            expect(await fetchList(v, fetchImpl)).toBeNull();
+        }
+        expect(fetchImpl).not.toHaveBeenCalled();
     });
 
     it('is a failure of the page, not a verdict, when it cannot be read', async () => {

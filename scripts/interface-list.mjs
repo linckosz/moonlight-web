@@ -32,6 +32,12 @@
                                                               as <origin> serves
                                                               it must be the
                                                               committed one
+     node scripts/interface-list.mjs staging 0.5.1.g33f \     the two lists of a
+       --ref <full sha> --out <dir>                           CI staging build
+                                                              (-stg and .stg),
+                                                              into <dir>; run on
+                                                              production by
+                                                              deploy-stg-list.sh
 
    A release commit carries its own list: build it with --ref HEAD on the commit
    that will be tagged, and commit it there. Until the tag exists, `check` holds
@@ -49,6 +55,8 @@ import { fileURLToPath } from 'node:url';
 import {
     canonicalBytes,
     isRelease,
+    isStaging,
+    mayHaveList,
     LIST_PATH,
     PRODUCTION_ENFORCES,
     WEB_MANIFEST,
@@ -144,7 +152,8 @@ function withVersion(bytes, version) {
 
 /** The list of release @p version, from @p ref, as the JSON the server serves. */
 export function buildList(version, ref) {
-    if (!isRelease(version)) throw new Error(`${version} is not a release version (x.y.z)`);
+    if (!mayHaveList(version))
+        throw new Error(`${version} names no list (x.y.z, or a staging build x.y.z.gHHH-stg)`);
     const blobs = frontendBlobs(ref).filter((b) => served(b.rel));
     if (!blobs.some((b) => b.rel === 'index.html'))
         throw new Error(`${ref} has no frontend/index.html`);
@@ -233,11 +242,47 @@ function main(argv) {
 
     if (command === 'live') return live(rest[0], rest[1], Number(option('--wait') || 2700));
 
+    if (command === 'staging') return staging(rest[0], option('--ref'), option('--out'));
+
     console.error(
         'usage: interface-list.mjs build <x.y.z> [--ref <ref>] | check [--release <x.y.z>] ' +
-            '| live <x.y.z> <origin> [--wait <seconds>]',
+            '| live <x.y.z> <origin> [--wait <seconds>] ' +
+            '| staging <x.y.z.gHHH> --ref <sha> --out <dir>',
     );
     return 2;
+}
+
+/**
+ * The two lists of the CI staging build @p base (x.y.z.gHHH), from commit @p sha:
+ * `<base>-stg.json`, as Windows and macOS stamp the version, and `<base>.stg.json`,
+ * as the Linux packages do. Each is built with its own name, since a machine
+ * writes that name into its pages. Written into @p outDir, never beside the
+ * release lists: they are not committed (deploy/powerdns/deploy-stg-list.sh puts
+ * them on production). The commit is only read, through git, never checked out.
+ */
+export function staging(base, sha, outDir) {
+    if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}\.g[0-9a-f]{3}$/.test(base || '')) {
+        console.error('staging: the build is named x.y.z.gHHH (3 lower-case hex)');
+        return 2;
+    }
+    if (!/^[0-9a-f]{40}$/.test(sha || '') || !isCommit(sha)) {
+        console.error('staging: --ref takes a full commit sha (40 hex) that exists here');
+        return 2;
+    }
+    if (!sha.startsWith(base.slice(base.lastIndexOf('.g') + 2))) {
+        console.error(`staging: ${base} was not cut from ${sha}`);
+        return 2;
+    }
+    if (!outDir || !fs.statSync(outDir, { throwIfNoEntry: false })?.isDirectory()) {
+        console.error('staging: --out takes an existing directory');
+        return 2;
+    }
+    for (const version of [`${base}-stg`, `${base}.stg`]) {
+        if (!isStaging(version)) throw new Error(`${version} is not a staging name`);
+        fs.writeFileSync(path.join(outDir, `${version}.json`), buildList(version, sha));
+        console.log(`built ${version}.json from ${sha}`);
+    }
+    return 0;
 }
 
 /**

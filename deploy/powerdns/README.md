@@ -808,8 +808,18 @@ will be tagged. The bootstrap watchdog compares them like the scripts.
   its list, and lets a build between releases through. Production refuses
   from v0.4.1 (`PRODUCTION_ENFORCES`, in both `official.js` and `sw.js`); it
   only reported in the browser console before.
-- **Builds between releases are refused by production**: CI's `staging`
-  channel (`x.y.z.gSHA-stg`) included. Point them at staging
+- **Builds between releases are refused by production**, except a build of
+  CI's `staging` channel (`x.y.z.gSHA-stg`, `.stg` in the Linux packages) whose
+  lists its owner published there: `deploy-stg-list.sh <full sha> --apply`,
+  run here once that build exists. It builds the two lists of that commit of
+  `main` with this checkout's `scripts/interface-list.mjs`, offline in a
+  container pinned by digest (`NODE_IMAGE`, pulled once:
+  `docker pull <NODE_IMAGE>`), and writes them to `/root/mw-stg-lists`
+  (create it once, `mkdir -m 0755 /root/mw-stg-lists`, before the deploy that
+  mounts it), which `stream.` serves under `/v1/interfaces/`. No tag carries
+  them; `deploy-prod.sh` leaves them. `deploy-stg-list.sh --prune --apply`
+  removes those cut from a release older than the latest, and all but the ten
+  newest builds. Other builds between releases: point them at staging
   (`MW_DOMAIN=dev.{MW_DOMAIN}`, above).
 - **The way back**, if a list turns genuine machines away: set
   `PRODUCTION_ENFORCES` to false in both files on a commit over the running
@@ -824,6 +834,7 @@ deploy/powerdns/
 ├── install.sh               # one-shot installer (Docker, security, firewall, up)
 ├── deploy-prod.sh           # PRODUCTION: move to a tag, rebuild only what it changed
 ├── deploy-packages.sh       # PRODUCTION: put a release's APT/DNF tree in /root/mw-packages
+├── deploy-stg-list.sh       # PRODUCTION: publish the lists of one CI staging build
 ├── backup-prod.sh           # PRODUCTION: dated cold-backup ZIP, three kept, before every deploy
 ├── errors.sh                # from your machine: fetch the error reports, delete them once read
 ├── renew-certs.sh           # re-issue TLS certs once DNS delegation has propagated

@@ -289,6 +289,10 @@ services:
       # fixed host path outside the checkout, filled by deploy-packages.sh and
       # left untouched by deploy-prod.sh moving the checkout to another tag.
       - /root/mw-packages:/srv/packages:ro
+      # Lists of CI staging builds (stream.{domain}/v1/interfaces/<x.y.z>.g<sha>-stg.json),
+      # written by deploy-stg-list.sh from a commit on main. Outside the checkout
+      # for the same reason: no tag carries them, and deploy-prod.sh leaves them.
+      - /root/mw-stg-lists:/srv/stg-lists:ro
     # mw-edge as well: stream.dev.${MW_DOMAIN} is proxied to the staging
     # project's Caddy (mw-dev-caddy), which joins that network from its own
     # compose file. Nothing else crosses it.
