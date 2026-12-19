@@ -746,7 +746,7 @@
         "touchPadEditorDone": "Bitti",
         "touchPadCustomize": "Yerleşim ve görünüm",
         "touchPadCustomizeButton": "Denetleyiciyi özelleştir…",
-        "touchPadCustomizeDesc": "Hazır yerleşimler, boyut, opaklık ve her denetimin yeri. Bu cihaz için, dikey ve yatayda ayrı ayrı saklanır.",
+        "touchPadCustomizeDesc": "Denetleyici türü (oyun kolu veya klavye ve fare), hazır yerleşimler, boyut, opaklık ve her denetimin yeri. Hepsi bu cihaz için saklanır; denetimlerin yeri dikey ve yatayda ayrı ayrı saklanır.",
         "touchPadSummarySize": "Boyut %{{size}}",
         "touchPadSummaryOpacity": "Opaklık %{{opacity}}",
         "touchPadSummaryMoved": "denetimler taşındı",

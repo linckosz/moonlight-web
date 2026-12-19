@@ -746,7 +746,7 @@
         "touchPadEditorDone": "Fertig",
         "touchPadCustomize": "Layout und Aussehen",
         "touchPadCustomizeButton": "Controller anpassen…",
-        "touchPadCustomizeDesc": "Voreinstellungen, Größe, Deckkraft und Position jedes Bedienelements. Für dieses Gerät gespeichert, getrennt für Hoch- und Querformat.",
+        "touchPadCustomizeDesc": "Steuerungstyp (Gamepad oder Tastatur und Maus), Voreinstellungen, Größe, Deckkraft und Position jedes Bedienelements. Alles für dieses Gerät gespeichert; die Position der Bedienelemente getrennt für Hoch- und Querformat.",
         "touchPadSummarySize": "Größe {{size}}%",
         "touchPadSummaryOpacity": "Deckkraft {{opacity}}%",
         "touchPadSummaryMoved": "Bedienelemente verschoben",

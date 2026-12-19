@@ -746,7 +746,7 @@
         "touchPadEditorDone": "Concluído",
         "touchPadCustomize": "Layout e aparência",
         "touchPadCustomizeButton": "Personalizar o controle…",
-        "touchPadCustomizeDesc": "Predefinições, tamanho, opacidade e a posição de cada comando. Guardados para este dispositivo, separadamente na vertical e na horizontal.",
+        "touchPadCustomizeDesc": "Tipo de controle (controle ou teclado e mouse), predefinições, tamanho, opacidade e a posição de cada comando. Tudo guardado para este dispositivo; a posição dos comandos, separadamente na vertical e na horizontal.",
         "touchPadSummarySize": "Tamanho {{size}}%",
         "touchPadSummaryOpacity": "Opacidade {{opacity}}%",
         "touchPadSummaryMoved": "comandos movidos",

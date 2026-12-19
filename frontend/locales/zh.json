@@ -746,7 +746,7 @@
         "touchPadEditorDone": "完成",
         "touchPadCustomize": "布局与外观",
         "touchPadCustomizeButton": "自定义屏幕手柄…",
-        "touchPadCustomizeDesc": "预设、大小、不透明度以及每个控件的位置。按此设备保存，横向与纵向分开记录。",
+        "touchPadCustomizeDesc": "控制器类型（手柄或键盘和鼠标）、预设、大小、不透明度以及每个控件的位置。全部按此设备保存；控件位置在横向与纵向分开记录。",
         "touchPadSummarySize": "大小 {{size}}%",
         "touchPadSummaryOpacity": "不透明度 {{opacity}}%",
         "touchPadSummaryMoved": "已移动控件",

@@ -746,7 +746,7 @@
         "touchPadEditorDone": "Terminé",
         "touchPadCustomize": "Disposition et apparence",
         "touchPadCustomizeButton": "Personnaliser la manette…",
-        "touchPadCustomizeDesc": "Préréglages, taille, opacité et place de chaque commande. Gardés pour cet appareil, séparément en portrait et en paysage.",
+        "touchPadCustomizeDesc": "Type de manette (manette de jeu ou clavier et souris), préréglages, taille, opacité et place de chaque commande. Gardés pour cet appareil ; la place des commandes, séparément en portrait et en paysage.",
         "touchPadSummarySize": "Taille {{size}} %",
         "touchPadSummaryOpacity": "Opacité {{opacity}} %",
         "touchPadSummaryMoved": "commandes déplacées",

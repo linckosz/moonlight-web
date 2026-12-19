@@ -746,7 +746,7 @@
         "touchPadEditorDone": "Done",
         "touchPadCustomize": "Layout and look",
         "touchPadCustomizeButton": "Customize the controller…",
-        "touchPadCustomizeDesc": "Presets, size, opacity and where each control sits. Kept for this device, separately in portrait and landscape.",
+        "touchPadCustomizeDesc": "Controller type (gamepad or keyboard and mouse), presets, size, opacity and where each control sits. All kept for this device; the layout is kept separately in portrait and landscape.",
         "touchPadSummarySize": "Size {{size}}%",
         "touchPadSummaryOpacity": "Opacity {{opacity}}%",
         "touchPadSummaryMoved": "controls moved",

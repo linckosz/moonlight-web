@@ -746,7 +746,7 @@
         "touchPadEditorDone": "完了",
         "touchPadCustomize": "配置と外観",
         "touchPadCustomizeButton": "コントローラーをカスタマイズ…",
-        "touchPadCustomizeDesc": "プリセット、サイズ、不透明度、各コントロールの位置。このデバイスに縦向き・横向き別々に保存されます。",
+        "touchPadCustomizeDesc": "コントローラーの種類（ゲームパッドまたはキーボードとマウス）、プリセット、サイズ、不透明度、各コントロールの位置。すべてこのデバイスに保存されます。コントロールの位置は縦向きと横向きで別々に保存されます。",
         "touchPadSummarySize": "サイズ {{size}}%",
         "touchPadSummaryOpacity": "不透明度 {{opacity}}%",
         "touchPadSummaryMoved": "コントロール移動済み",
