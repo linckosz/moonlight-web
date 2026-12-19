@@ -64,7 +64,7 @@ type config struct {
 	unusedTTL   time.Duration // MW_RDV_UNUSED_CLAIM_DAYS  (default 7; 0 = never)
 	flushDelay  time.Duration // MW_RDV_FLUSH_DELAY_MS     (default 2000; 0 = every write at once)
 	maxPeerPerM int           // MW_RDV_MAX_PEER_PER_MIN   (default 30; 0 = unlimited)
-	maxSessions int           // MW_RDV_MAX_SESSIONS       (default 4, per host)
+	maxSessions int           // MW_RDV_MAX_SESSIONS       (default 4, per host; 0 = unlimited)
 	maxMessage  int           // MW_RDV_MAX_MESSAGE_BYTES  (default 64 KiB)
 	pingEvery   time.Duration // MW_RDV_PING_SECONDS       (default 45s)
 	minProto    int           // MW_RDV_MIN_PROTO          (default 1; see protoCurrent)
@@ -112,7 +112,7 @@ func loadConfig() config {
 		unusedTTL:   time.Duration(envInt("MW_RDV_UNUSED_CLAIM_DAYS", 7, 0, 3650)) * 24 * time.Hour,
 		flushDelay:  time.Duration(envInt("MW_RDV_FLUSH_DELAY_MS", 2000, 0, 60000)) * time.Millisecond,
 		maxPeerPerM: envInt("MW_RDV_MAX_PEER_PER_MIN", 30, 0, 100000),
-		maxSessions: envInt("MW_RDV_MAX_SESSIONS", 4, 1, 64),
+		maxSessions: envInt("MW_RDV_MAX_SESSIONS", 4, 0, 1000000),
 		maxMessage:  envInt("MW_RDV_MAX_MESSAGE_BYTES", 64*1024, 1024, 1024*1024),
 		pingEvery:   time.Duration(envInt("MW_RDV_PING_SECONDS", 45, 10, 300)) * time.Second,
 		// Raising this is how clients too old to keep serving are retired: they
@@ -586,7 +586,11 @@ func main() {
 		// the one thing this service must not do.
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	log.Printf("[mw-rendezvous] listening on %s — %d claims on file, ping %s, %d sessions/host, %d KiB max message, close after %s",
-		cfg.listen, store.count(), cfg.pingEvery, cfg.maxSessions, cfg.maxMessage/1024, cfg.closeDelay)
+	perHost := "unlimited"
+	if cfg.maxSessions > 0 {
+		perHost = strconv.Itoa(cfg.maxSessions)
+	}
+	log.Printf("[mw-rendezvous] listening on %s — %d claims on file, ping %s, %s sessions/host, %d KiB max message, close after %s",
+		cfg.listen, store.count(), cfg.pingEvery, perHost, cfg.maxMessage/1024, cfg.closeDelay)
 	log.Fatal(srv.ListenAndServe())
 }

@@ -138,14 +138,14 @@ type hostLine struct {
 // addSession registers a browser against this line, or returns the refusal code
 // to hand back. It reports "offline" for a line that shut down between the hub
 // lookup and here — the same code an unknown id gets, so the distinction never
-// reaches the caller.
+// reaches the caller. A max of 0 means no cap.
 func (h *hostLine) addSession(s *session, max int) (code string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.gone {
 		return codeOffline
 	}
-	if len(h.sessions) >= max {
+	if max > 0 && len(h.sessions) >= max {
 		return codeBusy
 	}
 	h.sessions[s.id] = s

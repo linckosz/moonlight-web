@@ -147,7 +147,7 @@ The stack cannot do these for you:
 |---|---|---|
 | `POST /v1/claim` | An instance, once | Registers its identifier, presenting `X-MW-Owner`. The store keeps `HMAC(token)` keyed by the identifier (trust-on-first-use); every later use of that identifier must present the matching token. Rate-limited per client IP (`MW_RDV_MAX_NEW_PER_HOUR`, default 20). `DELETE` on the same path releases a claim — only for the holder of the token. |
 | `GET /v1/host` (upgrade) | An instance, continuously | The held line. Authenticated with the same ownership token. Keep-alives both ways; a line that goes quiet is hung up rather than left to rot. |
-| `GET /v1/peer` (upgrade) | A browser | Asks for one identifier, gets a session on that host's line. Rate-limited per client IP (`MW_RDV_MAX_PEER_PER_MIN`, default 30) and capped per host (`MW_RDV_MAX_SESSIONS`, default 4). |
+| `GET /v1/peer` (upgrade) | A browser | Asks for one identifier, gets a session on that host's line. Rate-limited per client IP (`MW_RDV_MAX_PEER_PER_MIN`, default 30) and capped per host (`MW_RDV_MAX_SESSIONS`, default 4, 0 = unlimited). |
 
 **Versioning — two numbers, neither is the app version.** The production server serves every installed instance at once (0.3.0, 0.3.1, …), so the protocol carries its own version, in two layers:
 
