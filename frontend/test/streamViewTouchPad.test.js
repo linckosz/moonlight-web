@@ -901,17 +901,105 @@ describe('the on-screen controller in WASD mode, towards the host', () => {
         expect(keys(view)).toEqual(['keydown KeyA', 'keydown KeyA']);
     });
 
-    it('turns the camera with the right button held for as long as the finger is down', () => {
-        const view = makeView();
-        view._touchPadCamera('down');
-        view._touchPadCamera('move', 3, -2);
-        view._touchPadCamera('up');
-        view._touchPadCamera('up');
-        expect(view._sendMouseButton.mock.calls).toEqual([
-            [3, true],
-            [3, false],
-        ]);
-        expect(view._sendRelativeMouse).toHaveBeenCalledWith(6, -4);
+    describe('the camera stick as a TrackPoint', () => {
+        /** @type {((t: number) => void)[]} */
+        let frames;
+        let now;
+        beforeEach(() => {
+            frames = [];
+            now = 1000;
+            vi.spyOn(performance, 'now').mockImplementation(() => now);
+            vi.stubGlobal('requestAnimationFrame', (cb) => frames.push(cb));
+            vi.stubGlobal('cancelAnimationFrame', () => frames.splice(0));
+        });
+        afterEach(() => {
+            vi.restoreAllMocks();
+            vi.unstubAllGlobals();
+        });
+        /** Runs the frame waiting, `ms` after the last one. */
+        const frame = (ms) => {
+            now += ms;
+            const cb = frames.shift();
+            if (cb) cb(now);
+        };
+        const sent = (view) =>
+            view._sendRelativeMouse.mock.calls.reduce(
+                ([x, y], [dx, dy]) => [x + dx, y + dy],
+                [0, 0],
+            );
+
+        it('holds the right button for as long as the finger is down', () => {
+            const view = makeView();
+            view._touchPadCamera('down');
+            view._touchPadCamera('up');
+            view._touchPadCamera('up');
+            expect(view._sendMouseButton.mock.calls).toEqual([
+                [3, true],
+                [3, false],
+            ]);
+        });
+
+        it('moves the mouse on its own while the stick is held, at the speed of its tilt', () => {
+            const view = makeView();
+            view._touchPadCamera('down');
+            view._touchPadCamera('tilt', 1, 0);
+            for (let i = 0; i < 10; i++) frame(20);
+            // 1000 counts a second pushed all the way: 200 in 200 ms.
+            expect(sent(view)).toEqual([200, 0]);
+            expect(view._sendRelativeMouse.mock.calls.every(([dx]) => Number.isInteger(dx))).toBe(
+                true,
+            );
+        });
+
+        it('goes slower than its share for a small push: the square of the tilt', () => {
+            const view = makeView();
+            view._touchPadCamera('down');
+            view._touchPadCamera('tilt', 0, -0.5);
+            for (let i = 0; i < 50; i++) frame(20);
+            // A quarter of full speed for a second, the fractions kept.
+            expect(sent(view)[1]).toBe(-250);
+        });
+
+        it('stops when the stick is back at rest or let go', () => {
+            const view = makeView();
+            view._touchPadCamera('down');
+            view._touchPadCamera('tilt', 1, 0);
+            frame(20);
+            view._touchPadCamera('tilt', 0, 0);
+            expect(frames).toHaveLength(0);
+            view._touchPadCamera('tilt', 1, 0);
+            frame(20);
+            view._touchPadCamera('up');
+            expect(frames).toHaveLength(0);
+            expect(view._touchPadTrackTilt).toBeNull();
+        });
+
+        it('does not jump after the page paused its frames', () => {
+            const view = makeView();
+            view._touchPadCamera('down');
+            view._touchPadCamera('tilt', 1, 0);
+            frame(5000);
+            expect(sent(view)).toEqual([50, 0]);
+        });
+
+        it('turns at the speed the viewer set', () => {
+            const view = makeView();
+            view._touchPadPrefs = { camera: 0.5 };
+            view._touchPadCamera('down');
+            view._touchPadCamera('tilt', -1, 0);
+            for (let i = 0; i < 10; i++) frame(20);
+            expect(sent(view)).toEqual([-100, 0]);
+        });
+
+        it('sends no move without a connection, and keeps going for when it is back', () => {
+            const view = makeView();
+            view._touchPadCamera('down');
+            view.webrtc = null;
+            view._touchPadCamera('tilt', 1, 0);
+            frame(20);
+            expect(view._sendRelativeMouse).not.toHaveBeenCalled();
+            expect(frames).toHaveLength(1);
+        });
     });
 
     it('sends nothing without a connection', () => {
@@ -921,14 +1009,6 @@ describe('the on-screen controller in WASD mode, towards the host', () => {
         view._touchPadCamera('down');
         expect(view._sendKeyEvent).not.toHaveBeenCalled();
         expect(view._sendMouseButton).not.toHaveBeenCalled();
-    });
-
-    it('turns the camera at the speed the viewer set', () => {
-        const view = makeView();
-        view._touchPadPrefs = { camera: 0.5 };
-        view._touchPadCamera('down');
-        view._touchPadCamera('move', 4, -2);
-        expect(view._sendRelativeMouse).toHaveBeenCalledWith(4, -2);
     });
 
     describe('a key per button', () => {

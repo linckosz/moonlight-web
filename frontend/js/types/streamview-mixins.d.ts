@@ -65,6 +65,15 @@ declare module '../ui/StreamView.js' {
         /** Keyboard and mouse profile: holds on each key and mouse button. */
         _touchPadKeyHolds: Map<string, number> | null;
         _touchPadMouseHolds: Map<number, number> | null;
+        /** Keyboard and mouse profile: the camera stick's tilt while it moves the mouse. */
+        _touchPadTrackTilt: {
+            ax: number;
+            ay: number;
+            at: number;
+            carryX: number;
+            carryY: number;
+        } | null;
+        _touchPadTrackFrame: number;
         _stopTouchWatch: (() => void) | null;
         /** Suppress the one-shot gesture-hint slide on the next activation. */
         _suppressShortcutsSlide: boolean;

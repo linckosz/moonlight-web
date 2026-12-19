@@ -1140,13 +1140,21 @@ describe('the WASD stick', () => {
             expect(onKeys).toHaveBeenCalledTimes(3);
         });
 
-        it('turns the camera with the right stick, by how far the finger moved', () => {
+        it('tells the right stick its tilt, once per change, past the dead zone', () => {
             state.stickDown('right', 300, 100, 50);
             expect(onCamera).toHaveBeenLastCalledWith('down');
-            state.stickMove('right', 310, 95);
-            expect(onCamera).toHaveBeenLastCalledWith('move', 10, -5);
-            state.stickMove('right', 310, 95);
+            state.stickMove('right', 302, 100);
+            expect(onCamera).toHaveBeenCalledTimes(1);
+            state.stickMove('right', 350, 100);
+            expect(onCamera).toHaveBeenLastCalledWith('tilt', 1, 0);
+            state.stickMove('right', 380, 100);
             expect(onCamera).toHaveBeenCalledTimes(2);
+            // The ring followed the finger to 330: back at 300 is a push left.
+            state.stickMove('right', 300, 100);
+            const [type, ax, ay] = onCamera.mock.calls[2];
+            expect(type).toBe('tilt');
+            expect(ax).toBeLessThan(0);
+            expect(ay).toBe(0);
             expect(state.axes).toEqual([0, 0, 0, 0]);
             state.stickUp('right');
             expect(onCamera).toHaveBeenLastCalledWith('up');

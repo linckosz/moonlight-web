@@ -122,7 +122,7 @@ export class TouchPadState {
      *           onLateChange?: (() => void)|null,
      *           wasd?: boolean,
      *           onKeys?: ((keys: Set<string>) => void)|null,
-     *           onCamera?: ((type: 'down'|'move'|'up', dx?: number, dy?: number) => void)|null,
+     *           onCamera?: ((type: 'down'|'tilt'|'up', ax?: number, ay?: number) => void)|null,
      *           keyButtons?: boolean,
      *           onButton?: ((index: number, down: boolean) => void)|null }} [options]
      *   `vibrate` is navigator.vibrate where there is one and the viewer wants
@@ -130,8 +130,8 @@ export class TouchPadState {
      *   `onLateChange` is told of a change no touch event will report.
      *   `wasd`: the left stick holds keys (WASD_KEYS) and `onKeys` is told of
      *   each change of what it holds; the right stick is the camera, and
-     *   `onCamera` is told when a finger comes down on it, of each move in the
-     *   layer's pixels, and when it goes. Neither stick moves the pad's axes.
+     *   `onCamera` is told when a finger comes down on it, of each change of its
+     *   tilt (-1 to 1 past the dead zone, as an axis), and when it goes. Neither stick moves the pad's axes.
      *   `keyButtons` (the keyboard and mouse profile): no button moves the pad
      *   either; `onButton` is told of each one taken and let go (its first
      *   finger down, its last one up), and Menu is a button like the others,
@@ -281,7 +281,7 @@ export class TouchPadState {
         if (this._sticks.has(side)) return false;
         if (this._wasd) {
             // No click in WASD mode: a tap of the thumb is no L3 or R3 there.
-            this._sticks.set(side, { x, y, fingerX: x, fingerY: y, radius });
+            this._sticks.set(side, { x, y, fingerX: x, fingerY: y, radius, ax: 0, ay: 0 });
             if (side === 'right' && this._onCamera) this._onCamera('down');
             return true;
         }
@@ -310,15 +310,17 @@ export class TouchPadState {
         const stick = this._sticks.get(side);
         if (!stick) return;
         const { ox, oy, ax, ay } = stickFromFinger(stick, x, y, stick.radius);
-        const dx = x - stick.fingerX;
-        const dy = y - stick.fingerY;
         stick.x = ox;
         stick.y = oy;
         stick.fingerX = x;
         stick.fingerY = y;
         if (this._wasd) {
             if (side === 'left') this._holdKeys(wasdFromStick(ax, ay));
-            else if (this._onCamera && (dx || dy)) this._onCamera('move', dx, dy);
+            else if (this._onCamera && (ax !== stick.ax || ay !== stick.ay)) {
+                stick.ax = ax;
+                stick.ay = ay;
+                this._onCamera('tilt', ax, ay);
+            }
             return;
         }
         if (Math.hypot(x - stick.startX, y - stick.startY) > TAP_MOVE_PX) stick.moved = true;

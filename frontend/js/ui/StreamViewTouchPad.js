@@ -52,11 +52,17 @@ const UNPLUG_HOLD_MS = 600;
  */
 const KEYBOARD_GONE_MS = 200;
 /**
- * Mouse counts per pixel the finger moves on the camera stick (keyboard and
- * mouse profile), at the camera speed of 100 %, before the mouse sensitivity
- * of Settings.
+ * Mouse counts per second with the camera stick (keyboard and mouse profile)
+ * pushed all the way, at the camera speed of 100 %, before the mouse
+ * sensitivity of Settings. As a TrackPoint, the tilt sets the speed: its
+ * square, so a small push is fine aim and a full one crosses the screen.
  */
-const CAMERA_GAIN = 2;
+const CAMERA_SPEED = 1000;
+/**
+ * The longest step one frame may count: a page that was hidden and paused its
+ * frames does not jump on its return.
+ */
+const CAMERA_MAX_STEP_MS = 50;
 /** The host's right mouse button (1-based), held while the camera turns. */
 const CAMERA_BUTTON = 3;
 
@@ -278,7 +284,7 @@ export class StreamViewTouchPad {
             onLateChange: poke,
             wasd: kbm,
             onKeys: (keys) => this._touchPadKeys(keys),
-            onCamera: (type, dx, dy) => this._touchPadCamera(type, dx, dy),
+            onCamera: (type, ax, ay) => this._touchPadCamera(type, ax, ay),
             keyButtons: kbm,
             onButton: (index, down) => this._touchPadButton(index, down),
         });
@@ -416,24 +422,77 @@ export class StreamViewTouchPad {
     }
 
     /**
-     * Keyboard and mouse profile: the right stick turns the camera as a mouse
-     * does in such a game, the right button held for as long as the finger is
-     * on it, at the speed the viewer set (touch_pad_camera).
+     * Keyboard and mouse profile: the right stick moves the mouse as a
+     * TrackPoint does, the tilt setting its speed for as long as the finger
+     * holds it, at the speed the viewer set (touch_pad_camera), the right
+     * button held for as long as the finger is on it.
      * @this {StreamViewInstance}
-     * @param {'down'|'move'|'up'} type
-     * @param {number} [dx] in the layer's pixels
-     * @param {number} [dy]
+     * @param {'down'|'tilt'|'up'} type
+     * @param {number} [ax] the tilt, -1 to 1, as an axis
+     * @param {number} [ay]
      */
-    _touchPadCamera(type, dx = 0, dy = 0) {
+    _touchPadCamera(type, ax = 0, ay = 0) {
         if (type === 'down') {
             this._touchPadHoldMouse(CAMERA_BUTTON, true);
-        } else if (type === 'move') {
-            if (!this.webrtc) return;
-            const gain = CAMERA_GAIN * this._touchPadPref('camera');
-            this._sendRelativeMouse(dx * gain, dy * gain);
+        } else if (type === 'tilt') {
+            this._touchPadTrack(ax, ay);
         } else {
+            this._touchPadTrack(0, 0);
             this._touchPadHoldMouse(CAMERA_BUTTON, false);
         }
+    }
+
+    /**
+     * The camera stick's tilt now: the mouse moves at its speed on each frame
+     * until it is back at rest.
+     * @this {StreamViewInstance}
+     * @param {number} ax
+     * @param {number} ay
+     */
+    _touchPadTrack(ax, ay) {
+        if (!ax && !ay) {
+            if (this._touchPadTrackFrame) cancelAnimationFrame(this._touchPadTrackFrame);
+            this._touchPadTrackFrame = 0;
+            this._touchPadTrackTilt = null;
+            return;
+        }
+        const was = this._touchPadTrackTilt;
+        this._touchPadTrackTilt = {
+            ax,
+            ay,
+            at: was ? was.at : performance.now(),
+            carryX: was ? was.carryX : 0,
+            carryY: was ? was.carryY : 0,
+        };
+        if (!this._touchPadTrackFrame) {
+            this._touchPadTrackFrame = requestAnimationFrame((t) => this._touchPadTrackStep(t));
+        }
+    }
+
+    /**
+     * One frame of the camera stick: the mouse goes as far as its speed takes
+     * it since the last one, in whole counts, the rest kept for the next.
+     * @this {StreamViewInstance}
+     * @param {number} now
+     */
+    _touchPadTrackStep(now) {
+        this._touchPadTrackFrame = 0;
+        const tilt = this._touchPadTrackTilt;
+        if (!tilt) return;
+        const ms = Math.min(CAMERA_MAX_STEP_MS, Math.max(0, now - tilt.at));
+        tilt.at = now;
+        if (this.webrtc) {
+            const mag = Math.hypot(tilt.ax, tilt.ay);
+            const per = (CAMERA_SPEED * this._touchPadPref('camera') * mag * ms) / 1000;
+            const x = tilt.ax * per + tilt.carryX;
+            const y = tilt.ay * per + tilt.carryY;
+            const outX = Math.trunc(x);
+            const outY = Math.trunc(y);
+            tilt.carryX = x - outX;
+            tilt.carryY = y - outY;
+            if (outX || outY) this._sendRelativeMouse(outX, outY);
+        }
+        this._touchPadTrackFrame = requestAnimationFrame((t) => this._touchPadTrackStep(t));
     }
 
     /**
@@ -751,6 +810,7 @@ export class StreamViewTouchPad {
         this._stopTouchWatch = null;
         if (this._touchPadKbdTimer) clearTimeout(this._touchPadKbdTimer);
         this._touchPadKbdTimer = null;
+        this._touchPadTrack(0, 0);
         if (this._touchPadView) this._touchPadView.destroy();
         this._touchPadView = null;
         this._touchPadState = null;
