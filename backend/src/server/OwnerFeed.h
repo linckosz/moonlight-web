@@ -230,13 +230,25 @@ inline bool sameSecret(const QString& a, const QString& b)
     return diff == 0;
 }
 
+/**
+ * Whether a request comes from the host's own network: from this LAN
+ * (AuthManager::fromThisLan), or from a public address that is this network's
+ * own (@p publicOnHostNetwork, NetClassify::sharesHostNetwork on the peer's
+ * address). Both are worked out by the server from the request's peer
+ * address, never from a header or anything the page says.
+ */
+inline bool onHostNetwork(bool fromThisLan, bool publicOnHostNetwork)
+{
+    return fromThisLan || publicOnHostNetwork;
+}
+
 /// A standby launch, as the launch handler read it.
 struct StandbyAsk
 {
     /// The multi-session gate let it through as a standby (GateAction::Standby).
     bool passedGate = false;
-    /// AuthManager::fromThisLan on this request.
-    bool fromThisLan = false;
+    /// onHostNetwork on this request.
+    bool onHostNetwork = false;
     /// Its slot (0 or 1), and who asks, from the request's authentication.
     int slot = -1;
     StreamOwner requester;
@@ -268,13 +280,13 @@ struct LiveOwner
  * successor of the owner's own live stream, @p live — the other owner slot,
  * on the same host and app, started by the same owner from the same page
  * and the same authenticated device (a localhost stream has none: direct) —
- * on this network, while @p switchWants says Feed. Anything else is a direct
- * standby, as before. The feed running is the caller's last check
- * (SharedFeed::join).
+ * on the host's own network (onHostNetwork), while @p switchWants says Feed.
+ * Anything else is a direct standby. The feed running is the caller's last
+ * check (SharedFeed::join).
  */
 inline bool mayJoin(const StandbyAsk& ask, const LiveOwner& live, Leg switchWants)
 {
-    if (!ask.passedGate || !ask.fromThisLan) return false;
+    if (!ask.passedGate || !ask.onHostNetwork) return false;
     if (ask.slot < 0 || ask.slot >= kOwnerSlots) return false;
     if (!live.live || live.slot < 0 || live.slot >= kOwnerSlots || live.slot == ask.slot)
         return false;
@@ -325,6 +337,20 @@ inline bool mayRide(const QString& provider, bool thisAppsHostFeed, bool dualOff
     if (provider == QLatin1String("native")) return mayJoin(ask, live, switchWants);
     if (wayFor(provider, dualOffered) != Way::Seamless || !thisAppsHostFeed) return false;
     return mayJoin(ask, live, switchWants);
+}
+
+/**
+ * Whether the owner's page is told to switch, the seamless way, from the live
+ * stream on its owner slot: always back from the feed (@p onFeed); toward the
+ * feed only where its standby could ride it (mayJoin), that is, the live
+ * stream has an authenticated device (@p hasSessionToken: a localhost stream
+ * has none) and was started from the host's own network (@p onHostNetwork,
+ * SessionPool::Slot::onHostNetwork). Anything else stays on its own encoder,
+ * and is never told to start a standby that could not ride.
+ */
+inline bool mayOrderSeamless(bool onFeed, bool hasSessionToken, bool onHostNetwork)
+{
+    return onFeed || (hasSessionToken && onHostNetwork);
 }
 
 /// An owner's direct leg on the feed's host and app, as the server holds its

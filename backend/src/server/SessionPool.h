@@ -87,8 +87,13 @@ public:
         // (AuthManager::fromThisLan, from its peer's address, never a header),
         // and was a TV on plain HTTP: written at each start of the slot,
         // false when free. Whether an owner's stream can ride its app's feed
-        // after a cut (OwnerFeed::ridesAfterCut).
+        // after a cut (OwnerFeed::ridesAfterCut). onHostNetwork: that request
+        // came from the host's own network, this LAN or a public address that
+        // is this network's own (OwnerFeed::onHostNetwork): whether the
+        // owner's page may be told to switch to its app's feed
+        // (OwnerFeed::mayOrderSeamless).
         bool fromThisLan = false;
+        bool onHostNetwork = false;
         bool lanHttp = false;
 
         // Multi-backend routing. Unused by the GameStream path; filled once

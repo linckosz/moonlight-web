@@ -3840,7 +3840,7 @@ int main(int argc, char* argv[])
         sl.streamOwner = StreamOwner{};
         sl.screenKey.clear();
         sl.encodeGpu.clear();
-        sl.fromThisLan = sl.lanHttp = false;
+        sl.fromThisLan = sl.onHostNetwork = sl.lanHttp = false;
         sl.appId = 0;
         sl.videoHeight = sl.videoWidth = 0;
         if (onVirtualDisplay) VirtualDisplayJob::instance().releaseSoon();
@@ -4060,11 +4060,16 @@ int main(int argc, char* argv[])
         // the owner's (SharedFeed::refusedBeside), and the owner's stream is
         // then cut instead, which an order spent here would hold back.
         const bool feedUp = !sharedFeed.hostFeed() || sharedFeed.sessionUpForMs() >= 0;
-        // Never a cut to a stream that could not ride the feed after it.
+        // Never a cut to a stream that could not ride the feed after it, and
+        // never a seamless order toward a feed its standby could not ride
+        // (OwnerFeed::mayOrderSeamless).
         const bool mayOrder =
             cut ? target >= 0 && OwnerFeed::ridesAfterCut({true, g_Pool.at(target).fromThisLan,
                                                            g_Pool.at(target).lanHttp})
-                : feedUp;
+                : feedUp && target >= 0 &&
+                      OwnerFeed::mayOrderSeamless(live == OwnerFeed::Leg::Feed,
+                                                  !g_Pool.at(target).sessionToken.isEmpty(),
+                                                  g_Pool.at(target).onHostNetwork);
         std::optional<OwnerFeed::Leg> order;
         if (mayOrder) order = cut ? ownerSwitch.dueToFeed(now, live) : ownerSwitch.due(now, live);
         if (order) {
@@ -6863,13 +6868,14 @@ int main(int argc, char* argv[])
                                               sharedFeed.appId() == appId;
                 const bool dualOffered = provider != NativeHostBackend::typeName() &&
                                          g_DualSupport.offered(hostUuidCopy, hostAppVersion);
-                ownerMayRide =
-                    OwnerFeed::mayRide(provider, thisAppsHostFeed, dualOffered,
-                                       {standbyPassedGate, AuthManager::fromThisLan(req), reqSlot,
-                                        standbyRequester, uid, hostUuidCopy, appId, sessionToken},
-                                       {g_Pool.live(liveSlot), liveSlot, live.hostUuid, live.appId,
-                                        live.owner, live.clientUniqueId, live.sessionToken},
-                                       wants);
+                ownerMayRide = OwnerFeed::mayRide(
+                    provider, thisAppsHostFeed, dualOffered,
+                    {standbyPassedGate,
+                     OwnerFeed::onHostNetwork(AuthManager::fromThisLan(req), clientSameNetwork),
+                     reqSlot, standbyRequester, uid, hostUuidCopy, appId, sessionToken},
+                    {g_Pool.live(liveSlot), liveSlot, live.hostUuid, live.appId, live.owner,
+                     live.clientUniqueId, live.sessionToken},
+                    wants);
             }
             // The owner's start after its stream ended beside its app's feed,
             // on a GameStream host of one session: it rides that feed on the
@@ -6892,8 +6898,10 @@ int main(int argc, char* argv[])
             const bool ownerFeedPlainHttp = (ownerMayRide || ownerRidesAfterCut) && req.lanHttp;
             // This request's network, from its peer's address (never a
             // header), and whether it is a TV on plain HTTP: its slot keeps
-            // them (SessionPool::Slot::fromThisLan).
+            // them (SessionPool::Slot::fromThisLan, onHostNetwork).
             const bool reqFromThisLan = AuthManager::fromThisLan(req);
+            const bool reqOnHostNetwork =
+                OwnerFeed::onHostNetwork(reqFromThisLan, clientSameNetwork);
             const bool reqLanHttp = req.lanHttp;
             // Whether it did ride: the page's answer says so (a boolean).
             auto ownerFed = std::make_shared<bool>(false);
@@ -7152,7 +7160,7 @@ int main(int argc, char* argv[])
                             sl.streamOwner = StreamOwner{};
                             sl.screenKey.clear();
                             sl.encodeGpu.clear();
-                            sl.fromThisLan = sl.lanHttp = false;
+                            sl.fromThisLan = sl.onHostNetwork = sl.lanHttp = false;
                         }
                         respond(HttpResponse::json(r, 200));
                         return;
@@ -7367,7 +7375,7 @@ int main(int argc, char* argv[])
                         sl.streamOwner = StreamOwner{};
                         sl.screenKey.clear();
                         sl.encodeGpu.clear();
-                        sl.fromThisLan = sl.lanHttp = false;
+                        sl.fromThisLan = sl.onHostNetwork = sl.lanHttp = false;
                         sl.coopSessionId.clear();
                         sl.appId = 0;
                         sl.videoHeight = sl.videoWidth = 0;
@@ -7394,8 +7402,9 @@ int main(int argc, char* argv[])
                                 &g_LastStandbyStartMs, hostUuidCopy, uid, sessionToken, streamOwner,
                                 virtualStream, signInReservationId, &heldStreams, ownerMayRide,
                                 ownerRidesAfterCut, ownerFeedH264, ownerFeedPlainHttp, ownerFed,
-                                &sharedFeed, &ownerRiders, streamId, reqFromThisLan, reqLanHttp,
-                                provider, &ownerDirectRunning, directKey, ownerDirectGone,
+                                &sharedFeed, &ownerRiders, streamId, reqFromThisLan,
+                                reqOnHostNetwork, reqLanHttp, provider, &ownerDirectRunning,
+                                directKey, ownerDirectGone,
                                 ownerBackend = host->backendType](QJsonObject cfg) {
                 // Quitting: no new worker (common/QuitSignals.h).
                 if (mw::quitting()) return;
@@ -7497,6 +7506,7 @@ int main(int argc, char* argv[])
                 sl.videoWidth = cfg["width"].toInt(0);
                 sl.screenKey = captureKeyFor(ownerBackend, appId);
                 sl.fromThisLan = reqFromThisLan;
+                sl.onHostNetwork = reqOnHostNetwork;
                 sl.lanHttp = reqLanHttp;
                 // An owner's direct stream on a GameStream host: its session
                 // there is gone with its worker, which a feed held for the
@@ -9998,7 +10008,7 @@ int main(int argc, char* argv[])
                     sl.streamOwner = StreamOwner{};
                     sl.screenKey.clear();
                     sl.encodeGpu.clear();
-                    sl.fromThisLan = sl.lanHttp = false;
+                    sl.fromThisLan = sl.onHostNetwork = sl.lanHttp = false;
                     sl.coopSessionId.clear();
                     sl.appId = 0;
                     sl.videoHeight = sl.videoWidth = 0;

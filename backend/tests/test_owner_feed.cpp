@@ -169,11 +169,66 @@ void testMayJoinNeedsTheLiveOwnerSlot()
 
 void testMayJoinOnThisNetworkOnly()
 {
-    SECTION("owner feed: an owner whose request is not from this network stays on its own "
+    SECTION("owner feed: an owner whose request is not from the host's network stays on its own "
             "encoder");
     OwnerFeed::StandbyAsk away = ask();
-    away.fromThisLan = false;
+    away.onHostNetwork = false;
     CHECK(!OwnerFeed::mayJoin(away, live(), Leg::Feed));
+}
+
+void testMayJoinFromAPublicAddressOfTheHostsNetwork()
+{
+    SECTION("owner feed: an owner on the host's network through a public link rides the feed, "
+            "seamless on the native host and on a GameStream host offered a second session");
+    using OwnerFeed::onHostNetwork;
+    // This LAN, a public address of the host's own network, both, neither.
+    CHECK(onHostNetwork(true, false));
+    CHECK(onHostNetwork(false, true));
+    CHECK(onHostNetwork(true, true));
+    CHECK(!onHostNetwork(false, false));
+    OwnerFeed::StandbyAsk viaLink = ask();
+    viaLink.onHostNetwork = onHostNetwork(false, true);
+    CHECK(OwnerFeed::mayJoin(viaLink, live(), Leg::Feed));
+    CHECK(OwnerFeed::mayRide(QStringLiteral("native"), false, false, viaLink, live(), Leg::Feed));
+    CHECK(OwnerFeed::mayRide(QStringLiteral("gamestream"), true, true, viaLink, live(), Leg::Feed));
+    // Every other check holds as on this LAN.
+    CHECK(!OwnerFeed::mayJoin(viaLink, live(), Leg::Direct));
+    OwnerFeed::StandbyAsk otherDevice = viaLink;
+    otherDevice.sessionToken = QStringLiteral("dev-b");
+    CHECK(!OwnerFeed::mayJoin(otherDevice, live(), Leg::Feed));
+    OwnerFeed::StandbyAsk otherPage = viaLink;
+    otherPage.device = QStringLiteral("FEDCBA9876543210");
+    CHECK(!OwnerFeed::mayJoin(otherPage, live(), Leg::Feed));
+    OwnerFeed::StandbyAsk mallory = viaLink;
+    mallory.requester = session("mallory");
+    CHECK(!OwnerFeed::mayJoin(mallory, live(), Leg::Feed));
+    OwnerFeed::StandbyAsk ungated = viaLink;
+    ungated.passedGate = false;
+    CHECK(!OwnerFeed::mayJoin(ungated, live(), Leg::Feed));
+    OwnerFeed::StandbyAsk noToken = viaLink;
+    noToken.sessionToken.clear();
+    CHECK(!OwnerFeed::mayJoin(noToken, live(), Leg::Feed));
+    // A GameStream host kept to one session: the cut keeps this LAN alone.
+    CHECK(
+        !OwnerFeed::mayRide(QStringLiteral("gamestream"), true, false, viaLink, live(), Leg::Feed));
+    CHECK(!OwnerFeed::ridesAfterCut({true, false, false}));
+    CHECK(OwnerFeed::ridesAfterCut({true, true, false}));
+}
+
+void testTheSeamlessOrderOnlyWhereTheStandbyCanRide()
+{
+    SECTION("owner feed: the page is told to switch to the feed only where its standby could "
+            "ride it, and always told back from the feed");
+    using OwnerFeed::mayOrderSeamless;
+    // On its own encoder: an authenticated device on the host's network.
+    CHECK(mayOrderSeamless(false, true, true));
+    // On localhost (no device token), or from outside the host's network.
+    CHECK(!mayOrderSeamless(false, false, true));
+    CHECK(!mayOrderSeamless(false, true, false));
+    CHECK(!mayOrderSeamless(false, false, false));
+    // On the feed: the way back is always open.
+    CHECK(mayOrderSeamless(true, false, false));
+    CHECK(mayOrderSeamless(true, true, true));
 }
 
 void testTheWayByHost()
@@ -226,7 +281,7 @@ void testMayRideOnAGameStreamHost()
     mallory.requester = session("mallory");
     CHECK(!mayRide(gameStream, true, true, mallory, live(), Leg::Feed));
     OwnerFeed::StandbyAsk away = ask();
-    away.fromThisLan = false;
+    away.onHostNetwork = false;
     CHECK(!mayRide(gameStream, true, true, away, live(), Leg::Feed));
     OwnerFeed::StandbyAsk ungated = ask();
     ungated.passedGate = false;
@@ -747,6 +802,8 @@ void run_owner_feed_tests()
     testMayJoin();
     testMayJoinNeedsTheLiveOwnerSlot();
     testMayJoinOnThisNetworkOnly();
+    testMayJoinFromAPublicAddressOfTheHostsNetwork();
+    testTheSeamlessOrderOnlyWhereTheStandbyCanRide();
     testTheWayByHost();
     testMayRideOnAGameStreamHost();
     testPairedDevice();
