@@ -116,11 +116,16 @@ export class StreamViewTouchPad {
 
     /**
      * Whether the controller is a keyboard and a mouse to the host. An
-     * invitation's guest has the pad: their place is a controller's.
+     * invitation's guest has the pad: their place is a controller's. A device
+     * that joined its owner's stream follows its settings, as the owner does,
+     * when its keyboard and mouse reach the host. Decided once, with the
+     * controller: a mouse given or taken later does not turn it into another.
      * @this {StreamViewInstance}
      */
     _touchPadKbm() {
-        return !this._playerMode && this._touchPadPref('profile') === 'kbm';
+        if (this._touchPadState) return !!this._touchPadKeyMap;
+        if (this._touchPadPref('profile') !== 'kbm') return false;
+        return !this._playerMode || (this._joined === true && this._mouseAllowed !== false);
     }
 
     /**

@@ -322,6 +322,63 @@ describe('the on-screen controller in the stream', () => {
             expect(view._touchPadKbm()).toBe(false);
         });
 
+        it('a guest given the keyboard and mouse still has a pad, declared to the host', async () => {
+            const view = makeView({
+                _playerMode: true,
+                _gamepadAllowed: true,
+                _mouseAllowed: true,
+                _touchPadPrefs: { mode: 'always', profile: 'kbm' },
+            });
+            view._mountTouchPad();
+            await flush();
+            expect(view._touchPadKbm()).toBe(false);
+            expect(view._gamepadManager.hasVirtual()).toBe(true);
+            expect(sent(send, 'gamepadconnect').length).toBe(1);
+        });
+
+        it("a device that joined its owner's stream follows its profile, as the owner does", async () => {
+            const view = makeView({
+                _playerMode: true,
+                _joined: true,
+                _gamepadAllowed: true,
+                _mouseAllowed: true,
+                _touchPadPrefs: { mode: 'always', profile: 'kbm' },
+            });
+            view._mountTouchPad();
+            await flush();
+            expect(view._touchPadKbm()).toBe(true);
+            expect(shown(view)).toBe(true);
+            expect(view._touchPadPlugged()).toBe(true);
+            expect(view._gamepadManager.hasVirtual()).toBe(false);
+            expect(sent(send, 'gamepadconnect').length).toBe(0);
+        });
+
+        it('a device that joined without the keyboard and mouse keeps the pad', async () => {
+            const view = makeView({
+                _playerMode: true,
+                _joined: true,
+                _gamepadAllowed: true,
+                _mouseAllowed: false,
+                _touchPadPrefs: { mode: 'always', profile: 'kbm' },
+            });
+            expect(view._touchPadKbm()).toBe(false);
+        });
+
+        it('stays what it was built as when the mouse is given or taken later', async () => {
+            const view = makeView({
+                _playerMode: true,
+                _joined: true,
+                _gamepadAllowed: true,
+                _mouseAllowed: true,
+                _touchPadPrefs: { mode: 'always', profile: 'kbm' },
+            });
+            view._mountTouchPad();
+            await flush();
+            view._mouseAllowed = false;
+            expect(view._touchPadKbm()).toBe(true);
+            expect(view._touchPadPlugged()).toBe(true);
+        });
+
         it('Always: shown even with a mouse, and stays beside a real pad', async () => {
             media['(any-pointer: fine)'] = true;
             let frame = null;
