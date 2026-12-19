@@ -215,6 +215,23 @@ void testMayJoinFromAPublicAddressOfTheHostsNetwork()
     CHECK(OwnerFeed::ridesAfterCut({true, true, false}));
 }
 
+void testAGuestOnTheHostsNetworkKeepsTheLanSize()
+{
+    SECTION("shared stream: a guest on the host's network through a public link keeps this "
+            "network's size, while its rights stay those of the Internet");
+    const double wide = 16.0 / 9.0;
+    const SharedStream::Base base = SharedStream::ownerBase(2160, 3840);
+    // Not from this LAN, from a public address of the host's own network.
+    const bool fromThisLan = false;
+    const bool lan = OwnerFeed::onHostNetwork(fromThisLan, true);
+    CHECK(lan);
+    CHECK(!fromThisLan);
+    CHECK_EQ(SharedStream::feedPicture(base, !lan, wide).height, 1200);
+    // Anywhere else on the Internet: the Internet's size.
+    CHECK_EQ(SharedStream::feedPicture(base, !OwnerFeed::onHostNetwork(false, false), wide).height,
+             768);
+}
+
 void testTheSeamlessOrderOnlyWhereTheStandbyCanRide()
 {
     SECTION("owner feed: the page is told to switch to the feed only where its standby could "
@@ -804,6 +821,7 @@ void run_owner_feed_tests()
     testMayJoinOnThisNetworkOnly();
     testMayJoinFromAPublicAddressOfTheHostsNetwork();
     testTheSeamlessOrderOnlyWhereTheStandbyCanRide();
+    testAGuestOnTheHostsNetworkKeepsTheLanSize();
     testTheWayByHost();
     testMayRideOnAGameStreamHost();
     testPairedDevice();

@@ -9857,7 +9857,11 @@ int main(int argc, char* argv[])
                                                          g_Pool.at(owner).videoWidth)
                                : SharedStream::ownerBase(0, 0),
                     limits.height, limits.width, limits.fps, static_cast<int>(maxKbps));
-                feedSpec.lan = AuthManager::fromThisLan(req);
+                // Its size and bitrate only: the host's own network, this LAN
+                // or a public address that is this network's own
+                // (OwnerFeed::onHostNetwork). Its rights read fromThisLan.
+                feedSpec.lan =
+                    OwnerFeed::onHostNetwork(AuthManager::fromThisLan(req), clientSameNetwork);
             }
         }
         auto feedTicket = std::make_shared<SharedFeed::Ticket>();
