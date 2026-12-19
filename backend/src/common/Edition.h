@@ -67,6 +67,10 @@ QString displayNameFor(bool devBuild, bool devFlag);
 /// build already reads 0.3.0.gb7c-dev, or 0.3.0.gb7c.dev on Linux).
 QString versionFor(const QString& base, bool dev);
 
+/// Whether `version` is a CI staging build's: it ends in "-stg", or ".stg" in
+/// the Linux packages. Case matters (CI writes it in lower case).
+bool isStagingVersion(const QString& version);
+
 /// The launcher's name: what the installer registered this build under (the
 /// executable, the service, the scheduled tasks, the LaunchAgent). A property
 /// of the build alone — a --dev run of the production binary is still started
@@ -85,6 +89,9 @@ bool isDevBuild();
 bool devFlag();
 /// Either of the two: wears the DEV name, icons, ports and staging server.
 bool isDev();
+/// Built by CI's staging channel (isStagingVersion(MW_VERSION)): the
+/// production edition, on the staging server by default.
+bool isStagingBuild();
 
 QString dataName();
 QString displayName();

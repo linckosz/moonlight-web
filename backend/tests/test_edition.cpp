@@ -45,6 +45,18 @@ void run_edition_tests()
     CHECK_EQ(versionFor(QStringLiteral("0.3.0.gb7c-stg"), false), QStringLiteral("0.3.0.gb7c-stg"));
     CHECK_EQ(versionFor(QStringLiteral("0.3.0.g412"), true), QStringLiteral("0.3.0.g412-dev"));
 
+    // A CI staging build, and nothing else, is recognised as one.
+    CHECK(isStagingVersion(QStringLiteral("0.5.1.g33f-stg")));
+    CHECK(isStagingVersion(QStringLiteral("0.5.1.g33f.stg")));
+    CHECK(!isStagingVersion(QStringLiteral("0.5.1")));
+    CHECK(!isStagingVersion(QStringLiteral("0.5.1.g33f-dev")));
+    CHECK(!isStagingVersion(QStringLiteral("0.5.1.g33f.dev")));
+    CHECK(!isStagingVersion(QStringLiteral("stg")));
+    CHECK(!isStagingVersion(QString()));
+    CHECK(!isStagingVersion(QStringLiteral("0.5.1-stgx")));
+    CHECK(!isStagingVersion(QStringLiteral("0.5.1.stg.x")));
+    CHECK(!isStagingVersion(QStringLiteral("0.5.1.g33f-STG")));
+
     // The DEV ports stay off the production ones and off the GameStream range.
     CHECK(kDevHttpPort != 80 && kDevHttpsPort != 443);
     CHECK(kDevSignalingPort > 48010);

@@ -71,6 +71,16 @@ QString versionFor(const QString& base, bool dev)
     return base + QStringLiteral("-dev");
 }
 
+bool isStagingVersion(const QString& version)
+{
+    return version.endsWith(QLatin1String("-stg")) || version.endsWith(QLatin1String(".stg"));
+}
+
+bool isStagingBuild()
+{
+    return isStagingVersion(QStringLiteral(MW_VERSION));
+}
+
 void init(int argc, char** argv)
 {
     g_devFlag = false;
