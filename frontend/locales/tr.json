@@ -1081,7 +1081,7 @@
         "pointerLockRefusedLookFree": "Bu tarayıcı fareyi kilitlemez: bir oyun işaretçiyi gizlediğinde bunun yerine fare hareketini alır.",
         "showKeyboard": "Ekran klavyesini göster",
         "zoomTouch": "Yakınlaştır",
-        "zoomTouchHint": "Yakınlaştır: görüntüyü iki parmakla yakınlaştırın, iki veya üç parmakla kaydırın. Kapalı: parmaklar yeniden ana bilgisayara dokunur",
+        "zoomTouchHint": "Yakınlaştır: görüntüyü iki parmakla yakınlaştırın, bir veya daha fazla parmakla kaydırın. Kapalı: parmaklar yeniden ana bilgisayara dokunur",
         "live": "Canlı",
         "disconnected": "Bağlantı kesildi",
         "streamDisconnected": "Yayın bağlantısı kesildi",

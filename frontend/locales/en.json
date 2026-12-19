@@ -1081,7 +1081,7 @@
         "pointerLockRefusedLookFree": "This browser won't lock the mouse: when a game hides the pointer, it gets mouse movement instead.",
         "showKeyboard": "Show on-screen keyboard",
         "zoomTouch": "Zoom",
-        "zoomTouchHint": "Zoom: pinch to zoom the picture, two or three fingers to move it. Off: the fingers touch the host again",
+        "zoomTouchHint": "Zoom: pinch to zoom the picture, one finger or more to move it. Off: the fingers touch the host again",
         "live": "Live",
         "disconnected": "Disconnected",
         "streamDisconnected": "Stream disconnected",

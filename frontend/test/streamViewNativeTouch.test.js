@@ -330,14 +330,16 @@ describe('the Zoom button of native touch', () => {
         expect(sent).toEqual([]);
     });
 
-    it('on: two or three fingers move the picture, one alone does nothing', () => {
+    it('on: one, two or three fingers move the picture', () => {
         view._setTouchSupported(true);
         btn().click();
         view._zoom = 2;
         const one = finger(1, layer, 50, 50);
         view._touchesBesideNative(touchEvent('touchstart', [one]));
         view._touchesBesideNative(touchEvent('touchmove', [finger(1, layer, 90, 50)]));
-        expect(view._panX).toBe(0);
+        expect(view._panX).toBe(40);
+        view._touchesBesideNative(touchEvent('touchend', [finger(1, layer, 90, 50)], []));
+        view._panX = 0;
         const three = [1, 2, 3].map((id) => finger(id, layer, 40 * id, 50));
         view._touchesBesideNative(touchEvent('touchstart', three.slice(1), three));
         const moved = three.map((f) => ({ ...f, clientX: f.clientX - 30, clientY: 40 }));

@@ -1081,7 +1081,7 @@
         "pointerLockRefusedLookFree": "Ce navigateur ne verrouille pas la souris : quand un jeu cache le pointeur, il reçoit ses mouvements à la place.",
         "showKeyboard": "Afficher le clavier à l'écran",
         "zoomTouch": "Zoom",
-        "zoomTouchHint": "Zoom : pincez pour zoomer l'image, deux ou trois doigts pour la déplacer. Coupé : les doigts touchent de nouveau l'hôte",
+        "zoomTouchHint": "Zoom : pincez pour zoomer l'image, un doigt ou plus pour la déplacer. Coupé : les doigts touchent de nouveau l'hôte",
         "live": "En direct",
         "disconnected": "Déconnecté",
         "streamDisconnected": "Flux déconnecté",

@@ -41,7 +41,7 @@ import { Icons } from './icons.js';
  *
  * The Zoom button in the bar lends the picture back to the viewer's eyes for
  * a while: on, the fingers that start on the picture zoom it here (pinch, 1×
- * to 8×) and move it (two or three fingers), and nothing of them reaches the
+ * to 8×) and move it (one finger or more), and nothing of them reaches the
  * host. Off, they are the host's touches again, on the picture as it is shown
  * — zoomed or not: _mediaRect() measures the picture with its zoom and pan,
  * so a finger lands on the host where it lands on the picture.
@@ -230,15 +230,15 @@ export class StreamViewNativeTouch {
 
     /**
      * The zooming fingers as they are now: two pinch the picture, 1× to 8×,
-     * around the point between them; two or more move it where they go.
-     * One finger alone does nothing, and nothing is sent to the host.
+     * around the point between them; one, two or three move it where they go.
+     * Nothing is sent to the host.
      * @this {StreamViewInstance}
      * @param {Touch[]} down the zooming fingers still on the glass
      */
     _nativeZoomMove(down) {
         const count = down.length;
         const prev = this._zoomPrev;
-        if (count < 2) {
+        if (count < 1) {
             this._zoomPrev = null;
             return;
         }
