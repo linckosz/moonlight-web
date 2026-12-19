@@ -214,12 +214,21 @@ private:
     /// attached to that CRTC. Re-run on every start(), because a mode change
     /// can re-route all of it.
     bool resolveTopology(std::string& error);
-    /// Export the primary plane's current buffer into @p frame.
-    bool exportFramebuffer(uint32_t fbId, KmsFrame& frame, std::string& error);
+    /// Export the primary plane's current buffer into @p frame. @p fbId is
+    /// the buffer read in the end (see readPrimaryFramebuffer); the previous
+    /// frame's fds are kept when nothing could be read.
+    bool exportFramebuffer(uint32_t& fbId, KmsFrame& frame, std::string& error, int& errorCode);
     /// The buffers of @p fbId, on @p planeId of this capture's CRTC: read here
     /// when this process holds CAP_SYS_ADMIN, else by moonlightweb-kms
     /// (KmsHelperClient.h), which a package gives the capability to instead.
-    bool readFramebuffer(uint32_t planeId, uint32_t fbId, KmsBuffer& out, std::string& error);
+    /// @p errorCode is the helper's errno (ENOENT: the buffer left the plane).
+    bool readFramebuffer(uint32_t planeId, uint32_t fbId, KmsBuffer& out, std::string& error,
+                         int* errorCode = nullptr);
+    /// readFramebuffer() on the primary plane, where a buffer that left the
+    /// plane before the helper read it is followed: the plane is read again
+    /// and its new buffer taken, up to kLeftPlaneRereads times. @p fbId is
+    /// updated to the buffer read.
+    bool readPrimaryFramebuffer(uint32_t& fbId, KmsBuffer& out, std::string& error, int& errorCode);
     /// Which window of a buffer of that size the primary plane scans out for
     /// this display — the whole of it, or its part of an X11 root window.
     ScanoutWindow primaryWindow(int bufferWidth, int bufferHeight);
@@ -265,6 +274,10 @@ private:
     bool m_ScaledSaid = false;
     /// See lostReason().
     std::string m_LostReason;
+    /// Vblanks whose buffers all left the plane before they were read; the
+    /// first such vblank said once per start.
+    LeftPlaneStreak m_LeftPlane;
+    bool m_LeftPlaneSaid = false;
     /// The primary and cursor planes' "rotation"; zero where the driver has
     /// none, which is a plane that never turns.
     uint32_t m_PropRotation = 0;

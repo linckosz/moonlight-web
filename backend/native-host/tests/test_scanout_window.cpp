@@ -142,4 +142,18 @@ void run_scanout_window_tests()
     CHECK(!scanoutWindow(0, 0, 1920, 1080, 0, 0, 1920, 1080).usable);
     CHECK(!scanoutWindow(1920, 1080, 0, 0, 0, 0, 0, 0).usable);
     CHECK(!scanoutWindow(4480, 1440, 1920, 1080, -1, 0, 1920, 1080).usable);
+
+    // Buffers that leave the plane before they are read: tolerated for half
+    // a second from the first miss, then a lost display; a read ends it.
+    LeftPlaneStreak streak;
+    CHECK(streak.missed(0));
+    CHECK(streak.missed(16667));
+    CHECK(streak.missed(499999));
+    CHECK(!streak.missed(500000));
+    streak.read();
+    CHECK(streak.missed(2000000));
+    CHECK(streak.missed(2400000));
+    streak.read();
+    CHECK(streak.missed(2450000));
+    CHECK(!streak.missed(2950000));
 }
