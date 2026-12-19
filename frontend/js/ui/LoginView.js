@@ -32,7 +32,7 @@ import { escapeHtml } from '../util/escapeHtml.js';
 import { InstanceMenu } from './InstanceMenu.js';
 import { currentInstanceRef, listInstances } from '../util/instances.js';
 import { tunnelHostId } from '../net/tunnelBridge.js';
-import { pinRebindAsked } from '../util/pairingCrypto.js';
+import { pinRebindAsked, takeKeyRenewed } from '../util/pairingCrypto.js';
 
 /** The session name last signed in under (see rememberedMachineName). */
 const MACHINE_NAME_KEY = 'mw-session-name';
@@ -55,6 +55,9 @@ export class LoginView {
         // (pairingCrypto.askPinRebind): the screen says so, and the PIN is proved
         // or sent nowhere (BackendClient.validatePin).
         this._identityChanged = pinRebindAsked();
+        // Sent here by the entry page because this browser has a new pairing key
+        // and the machine refused the session of the old one (takeKeyRenewed).
+        this._keyRenewed = takeKeyRenewed(tunnelHostId());
 
         // Internal state
         this._loading = true;
@@ -311,6 +314,7 @@ export class LoginView {
             <div class="login-form login-form--pin">
                 ${this._sessionKeyRefused ? `<p class="login-subtitle" id="login-session-key-refused">${t('login.sessionOtherBrowser')}</p>` : ''}
                 ${this._identityChanged ? `<p class="login-subtitle" id="login-identity-changed">${t('login.identityChanged')}</p>` : ''}
+                ${this._keyRenewed ? `<p class="login-subtitle" id="login-key-renewed">${t('login.keyRenewed')}</p>` : ''}
                 <p class="login-subtitle">${t('login.pinSubtitle')}</p>
 
                 <!-- Machine name -->

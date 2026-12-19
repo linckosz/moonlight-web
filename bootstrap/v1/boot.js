@@ -644,6 +644,38 @@ async function shellIsTrusted(cache, files, manifest, check, { report = true } =
     return cacheMatchesManifest(cache, files, manifest.sha256);
 }
 
+/** The code the machine answers a session cookie of another pairing key with. */
+const KEY_MISMATCH = 'session_key_mismatch';
+
+/**
+ * Is this the machine refusing our session cookie because it belongs to another
+ * pairing key? A 401 carrying exactly that code, nothing else: any other answer,
+ * or a body that does not read, is left to the ordinary failure. Read from a
+ * clone, so the caller still has the response whole.
+ */
+async function isKeyMismatch(response) {
+    if (response?.status !== 401) return false;
+    try {
+        const body = await response.clone().json();
+        return body?.error === KEY_MISMATCH;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Tell the application, for this machine and this tab only, that its PIN screen
+ * is shown because this browser has a new pairing key. The application reads it
+ * once and removes it (see keyRenewed in frontend/js/util/pairingCrypto.js).
+ */
+function markKeyRenewed(hostId) {
+    try {
+        sessionStorage.setItem(`mw-key-renewed:${hostId}`, '1');
+    } catch {
+        /* no storage: the PIN screen comes all the same, without the sentence */
+    }
+}
+
 /**
  * Pull the application down and put it where the service worker will find it.
  *
@@ -660,7 +692,17 @@ async function shellIsTrusted(cache, files, manifest, check, { report = true } =
 async function fetchShell(tunnel, hostId) {
     say('Checking for updates…', '');
 
-    const manifestResponse = await tunnel.fetch('/api/app/manifest');
+    let manifestResponse = await tunnel.fetch('/api/app/manifest');
+    // A browser with a new pairing key (its old one gone from its storage) still
+    // holds the session cookie of the old one, and the machine refuses that
+    // cookie on this channel. The session is dropped here, once, and the
+    // interface asked for again without it: the application then opens on its
+    // PIN screen, the one way to a session of this key.
+    if (await isKeyMismatch(manifestResponse)) {
+        tunnel.forgetSession();
+        markKeyRenewed(hostId);
+        manifestResponse = await tunnel.fetch('/api/app/manifest');
+    }
     if (!manifestResponse.ok) throw new Error('your machine did not describe its interface');
     const manifest = await manifestResponse.json();
 

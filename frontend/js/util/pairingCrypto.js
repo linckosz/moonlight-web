@@ -114,6 +114,24 @@ export function clearPinRebind() {
 }
 
 /**
+ * Was this tab sent to the PIN screen of `hostId` because this browser has a
+ * new pairing key? Set by the entry page (bootstrap/v1/boot.js, markKeyRenewed)
+ * when the machine refused the session cookie of the old key. Read once: the
+ * mark is removed whatever it holds, and only the exact value '1' counts.
+ */
+export function takeKeyRenewed(hostId) {
+    if (!hostId) return false;
+    const key = `mw-key-renewed:${hostId}`;
+    try {
+        const said = sessionStorage.getItem(key) === '1';
+        sessionStorage.removeItem(key);
+        return said;
+    } catch {
+        return false;
+    }
+}
+
+/**
  * The same refusal seen from the other side: the HOST refused our key. It ends
  * the launch for the same reason, and says something else to the person: the
  * host proved nothing wrong about itself, this browser is the one that is not

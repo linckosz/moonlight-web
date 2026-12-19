@@ -405,6 +405,7 @@
         "pinSubtitle": "Digite o PIN exibido na página de administração do servidor",
         "sessionOtherBrowser": "Esta sessão foi pareada com outro navegador. Digite um PIN para parear este; o outro continua com a sessão iniciada.",
         "identityChanged": "Este host agora apresenta uma identidade diferente. Digite um PIN do proprietário dele para parear este navegador de novo.",
+        "keyRenewed": "Este navegador tem uma nova chave de pareamento: pareie-o de novo com um PIN.",
         "proofUnavailable": "Esta conexão não consegue provar a identidade do host com um PIN (um proxy, ou um MoonlightWeb mais antigo no host). Abra-o pelo endereço dele na rede local, ou atualize-o.",
         "hostKeyReplaced": "A identidade deste host mudou desde o último pareamento deste navegador. Se o proprietário não o reinstalou nem o redefiniu, avise-o.",
         "certSubtitle": "Envie seu arquivo de certificado para se autenticar",

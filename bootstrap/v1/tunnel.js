@@ -635,6 +635,16 @@ class CookieJar {
         }
         this._save();
     }
+
+    /**
+     * Drop every cookie of this host, kept or not, as signing out does: both
+     * stores are written empty under this host's key. Nothing of another host's
+     * jar, and nothing of the pairing key, is touched.
+     */
+    forget() {
+        this.jar.clear();
+        this._save();
+    }
 }
 
 /** A WebSocket-shaped view of one signalling socket carried over the channel. */
@@ -1409,6 +1419,14 @@ export class Tunnel {
         // 204 and 304 must be built with a null body or the constructor throws.
         const bodyless = head.s === 204 || head.s === 304 || head.s < 200;
         return new Response(bodyless ? null : body, { status: head.s, headers });
+    }
+
+    /**
+     * Forget the session this page holds on this host: every request after
+     * this one goes without a cookie, as a browser that never signed in.
+     */
+    forgetSession() {
+        this._cookies.forget();
     }
 
     /** One HTTP request over the channel. Same shape as window.fetch. */

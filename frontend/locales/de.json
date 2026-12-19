@@ -405,6 +405,7 @@
         "pinSubtitle": "Gib die PIN ein, die auf der Admin-Seite des Servers angezeigt wird",
         "sessionOtherBrowser": "Diese Sitzung wurde mit einem anderen Browser gekoppelt. Gib eine PIN ein, um diesen zu koppeln; der andere bleibt angemeldet.",
         "identityChanged": "Dieser Host weist jetzt eine andere Identität vor. Gib eine PIN von seinem Besitzer ein, um diesen Browser erneut zu koppeln.",
+        "keyRenewed": "Dieser Browser hat einen neuen Kopplungsschlüssel: Kopple ihn erneut mit einer PIN.",
         "proofUnavailable": "Diese Verbindung kann die Identität des Hosts nicht mit einer PIN nachweisen (ein Proxy oder ein älteres MoonlightWeb auf dem Host). Öffne ihn über seine Adresse im lokalen Netzwerk oder aktualisiere ihn.",
         "hostKeyReplaced": "Die Identität dieses Hosts hat sich seit der letzten Kopplung dieses Browsers geändert. Wenn sein Besitzer ihn weder neu installiert noch zurückgesetzt hat, sag ihm Bescheid.",
         "certSubtitle": "Lade deine Zertifikatsdatei hoch, um dich zu authentifizieren",
