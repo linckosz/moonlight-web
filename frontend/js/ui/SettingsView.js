@@ -3316,29 +3316,6 @@ export class SettingsView {
                             ${option('ignore', pad.outside, 'settings.touchPadOutsideIgnore')}
                         </select>
                     </div>
-                    <div class="settings-field">
-                        <label class="settings-label" for="settings-touch-pad-profile">${t('settings.touchPadProfile')}</label>
-                        <select id="settings-touch-pad-profile" class="settings-select">
-                            ${option('pad', pad.profile, 'settings.touchPadProfilePad')}
-                            ${option('kbm', pad.profile, 'settings.touchPadProfileKbm')}
-                        </select>
-                        <span class="setting-desc">${t('settings.touchPadProfileDesc')}</span>
-                    </div>
-                    <div class="settings-field settings-touch-pad-camera-field"
-                         ${pad.profile === 'kbm' ? '' : 'hidden'}>
-                        <label class="settings-label" for="settings-touch-pad-camera">
-                            ${t('settings.touchPadCamera')} <strong id="settings-touch-pad-camera-value">${Math.round(pad.camera * 100)}</strong>%
-                        </label>
-                        <span class="setting-desc">${t('settings.touchPadCameraDesc')}</span>
-                        <input type="range" id="settings-touch-pad-camera"
-                               class="settings-slider"
-                               min="25" max="400" step="5"
-                               value="${Math.round(pad.camera * 100)}" />
-                        <div class="settings-slider-labels">
-                            <span>25%</span>
-                            <span>400%</span>
-                        </div>
-                    </div>
                 </div>`;
     }
 
@@ -3346,7 +3323,8 @@ export class SettingsView {
     _readTouchPadSection() {
         const field = (name) => this.container.querySelector('#settings-touch-pad-' + name);
         if (!field('mode')) return this._touchPad;
-        // Size, opacity, layout and style are the editor's: what it last handed back.
+        // Size, opacity, layout, type, keys and camera are the editor's: what it
+        // last handed back.
         return touchPadSettings({
             touch_pad_mode: field('mode').value,
             touch_pad_scale: this._touchPad.scale,
@@ -3355,15 +3333,16 @@ export class SettingsView {
             touch_pad_outside: field('outside').value,
             touch_pad_layout: this._touchPad.layout,
             touch_pad_style: this._touchPad.style,
-            touch_pad_profile: field('profile').value,
+            touch_pad_profile: this._touchPad.profile,
             touch_pad_keys: this._touchPad.keys,
-            touch_pad_camera: Number(field('camera').value) / 100,
+            touch_pad_camera: this._touchPad.camera,
         });
     }
 
     /**
-     * One line for what the editor holds: the pad style when it is not the
-     * Xbox one, preset, size, opacity, moved controls.
+     * One line for what the editor holds: the keyboard and mouse profile, or
+     * the pad style when it is not the Xbox one, preset, size, opacity, moved
+     * controls.
      */
     _touchPadSummary() {
         const pad = this._touchPad;
@@ -3375,10 +3354,13 @@ export class SettingsView {
         const moved = ['landscape', 'portrait'].some(
             (o) => Object.keys((pad.layout && pad.layout[o]) || {}).length > 0,
         );
-        const style = {
-            ps: 'settings.touchPadStylePs',
-            switch: 'settings.touchPadStyleSwitch',
-        }[pad.style];
+        const style =
+            pad.profile === 'kbm'
+                ? 'settings.touchPadProfileKbm'
+                : {
+                      ps: 'settings.touchPadStylePs',
+                      switch: 'settings.touchPadStyleSwitch',
+                  }[pad.style];
         return [
             ...(style ? [t(style)] : []),
             t(preset),
@@ -3398,25 +3380,15 @@ export class SettingsView {
             this._refreshShortcutsSection();
         });
         field('edit').addEventListener('click', () => this._openTouchPadLayoutEditor());
-        for (const name of ['vibrate', 'outside', 'camera']) {
+        for (const name of ['vibrate', 'outside']) {
             field(name).addEventListener('change', () => this._autoSave());
         }
-        field('profile').addEventListener('change', () => {
-            const kbm = field('profile').value === 'kbm';
-            const camera = this.container.querySelector('.settings-touch-pad-camera-field');
-            if (camera) camera.hidden = !kbm;
-            this._touchPad = { ...this._touchPad, profile: kbm ? 'kbm' : 'pad' };
-            this._autoSave();
-        });
-        field('camera').addEventListener('input', () => {
-            const value = this.container.querySelector('#settings-touch-pad-camera-value');
-            if (value) value.textContent = String(Math.round(Number(field('camera').value)));
-        });
     }
 
     /**
-     * Preset, size, opacity and places, in one editor that draws the controller
-     * as a stream does.
+     * Type (a pad, or a keyboard and a mouse), preset, size, opacity, places,
+     * keys and the camera's speed, in one editor that draws the controller as
+     * a stream does.
      */
     _openTouchPadLayoutEditor() {
         this._touchPadEditor = new TouchPadLayoutEditor(document.body, {
@@ -3424,11 +3396,9 @@ export class SettingsView {
             scale: this._touchPad.scale,
             opacity: this._touchPad.opacity,
             style: this._touchPad.style,
-            // The profile on the page, saved or not yet: the editor draws it.
-            profile:
-                this.container.querySelector('#settings-touch-pad-profile')?.value ||
-                this._touchPad.profile,
+            profile: this._touchPad.profile,
             keys: this._touchPad.keys,
+            camera: this._touchPad.camera,
             onChange: (layout, look) => {
                 this._touchPad = { ...this._touchPad, ...look, layout };
                 const summary = this.container.querySelector('#settings-touch-pad-summary');

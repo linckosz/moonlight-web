@@ -331,14 +331,21 @@ describe('TouchPadLayoutEditor', () => {
                 scale: 1.2,
                 opacity: 0.4,
                 style: 'xbox',
+                profile: 'pad',
                 keys: {},
+                camera: 1,
             });
         });
 
         it('renames the buttons after the pad picked, and hands the style back on Done', () => {
             build(touchPadLayouts(), 1180, 820, { style: 'ps' });
             const select = container.querySelector('.tp-layout-editor-style select');
-            expect([...select.options].map((o) => o.value)).toEqual(['xbox', 'ps', 'switch']);
+            expect([...select.options].map((o) => o.value)).toEqual([
+                'xbox',
+                'ps',
+                'switch',
+                'kbm',
+            ]);
             expect(select.value).toBe('ps');
             const drawn = () =>
                 container.querySelector('.touch-pad [data-control="a"]').textContent;
@@ -371,8 +378,10 @@ describe('TouchPadLayoutEditor', () => {
             expect(stageEl.classList.contains('tp-bg-default')).toBe(false);
             container.querySelector('[data-act="done"]').click();
             expect(Object.keys(onChange.mock.calls[0][1]).sort()).toEqual([
+                'camera',
                 'keys',
                 'opacity',
+                'profile',
                 'scale',
                 'style',
             ]);
@@ -500,9 +509,79 @@ describe('TouchPadLayoutEditor', () => {
         it('keeps the keys out of sight, and as they were, with the pad profile', () => {
             build(touchPadLayouts(), 1180, 820, { profile: 'pad', keys: { a: 'KeyF' } });
             expect(container.querySelector('.tp-layout-editor-keys').hidden).toBe(true);
+            expect(container.querySelector('.tp-layout-editor-camera').hidden).toBe(true);
             expect(layer().querySelector('.is-wasd')).toBeNull();
             container.querySelector('[data-act="done"]').click();
             expect(onChange.mock.calls[0][1].keys).toEqual({ a: 'KeyF' });
+        });
+
+        const type = () => container.querySelector('.tp-layout-editor-style select');
+        const choose = (value) => {
+            type().value = value;
+            type().dispatchEvent(new Event('change'));
+        };
+        const camera = () => container.querySelector('.tp-layout-editor-camera-speed input');
+
+        it('is one more controller type, with the camera speed saved', () => {
+            build(touchPadLayouts(), 1180, 820, { profile: 'kbm', style: 'ps', camera: 2 });
+            expect(type().value).toBe('kbm');
+            expect(container.querySelector('.tp-layout-editor-camera').hidden).toBe(false);
+            expect(camera().value).toBe('200');
+            expect(
+                container.querySelector('.tp-layout-editor-camera-speed strong').textContent,
+            ).toBe('200');
+        });
+
+        it('turns on from the controller type list, keeping the places and the look', () => {
+            build(touchPadLayouts({ preset: 'left' }), 1180, 820, {
+                profile: 'pad',
+                style: 'switch',
+            });
+            choose('kbm');
+            expect(container.querySelector('.tp-layout-editor-camera').hidden).toBe(false);
+            expect(container.querySelector('.tp-layout-editor-keys').hidden).toBe(false);
+            expect(layer().querySelector('.touch-pad-ring.is-wasd')).not.toBeNull();
+            expect(layer().querySelector('.touch-pad-btn[data-control="a"]').textContent).toBe('␣');
+            pick('a');
+            expect(rows().length).toBe(1);
+            // The presets stay: a left-handed keyboard and mouse is one.
+            expect(
+                container.querySelector('[data-preset="left"]').getAttribute('aria-pressed'),
+            ).toBe('true');
+            camera().value = '150';
+            camera().dispatchEvent(new Event('input'));
+            expect(
+                container.querySelector('.tp-layout-editor-camera-speed strong').textContent,
+            ).toBe('150');
+            container.querySelector('[data-act="done"]').click();
+            const [layout, look] = onChange.mock.calls[0];
+            expect(layout.preset).toBe('left');
+            expect(look).toMatchObject({ profile: 'kbm', style: 'switch', camera: 1.5 });
+        });
+
+        it('turns off by picking a pad, which names the buttons again', () => {
+            kbm({ a: 'KeyF' });
+            pick('a');
+            choose('ps');
+            expect(container.querySelector('.tp-layout-editor-camera').hidden).toBe(true);
+            expect(container.querySelector('.tp-layout-editor-keys').hidden).toBe(true);
+            expect(rows().length).toBe(0);
+            expect(layer().querySelector('.is-wasd')).toBeNull();
+            expect(layer().querySelector('.touch-pad-btn[data-control="a"]').textContent).toBe('✕');
+            container.querySelector('[data-act="done"]').click();
+            // The keys are kept for the next time.
+            expect(onChange.mock.calls[0][1]).toMatchObject({
+                profile: 'pad',
+                style: 'ps',
+                keys: { a: 'KeyF' },
+            });
+        });
+
+        it('keeps nothing of a type tried and cancelled', () => {
+            build(touchPadLayouts(), 1180, 820, { profile: 'pad' });
+            choose('kbm');
+            container.querySelector('[data-act="cancel"]').click();
+            expect(onChange).not.toHaveBeenCalled();
         });
     });
 });

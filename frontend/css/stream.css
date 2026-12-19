@@ -1906,7 +1906,13 @@ body.streaming-active::after {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
 }
+/* The keyboard and mouse profile's camera speed, under the controller type
+   that turns it on, as wide as the bar. */
+.tp-layout-editor-camera[hidden] {
+    display: none;
+}
 .tp-bar-look label,
+.tp-layout-editor-camera label,
 .tp-layout-editor-size {
     display: flex;
     flex-direction: column;
