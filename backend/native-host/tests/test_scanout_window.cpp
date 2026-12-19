@@ -101,6 +101,23 @@ void run_scanout_window_tests()
     CHECK(!w.usable);
     w = scanoutWindow(2560, 1440, 1920, 1080, 0, 0, 2560, 1440, {true, 0, 0, 2560, 1440});
     CHECK(!w.usable);
+    // A fractional scale rounds the plane's target down: sway at 1.5 shows a
+    // 1706×960 buffer on 2559×1440 of a 2560×1440 mode. Still the whole
+    // display; 2 pixels short is the most taken, in either direction.
+    w = scanoutWindow(1706, 960, 2560, 1440, 0, 0, 1706, 960, {true, 0, 0, 2559, 1440});
+    CHECK(w.usable);
+    CHECK(w.scaled);
+    CHECK_EQ(w.width, 1706);
+    CHECK_EQ(w.height, 960);
+    w = scanoutWindow(1706, 960, 2560, 1440, 0, 0, 1706, 960, {true, 0, 0, 2558, 1438});
+    CHECK(w.usable);
+    w = scanoutWindow(1706, 960, 2560, 1440, 0, 0, 1706, 960, {true, 0, 0, 2557, 1440});
+    CHECK(!w.usable);
+    w = scanoutWindow(1706, 960, 2560, 1440, 0, 0, 1706, 960, {true, 0, 0, 2560, 1437});
+    CHECK(!w.usable);
+    // Nor past the display's edge.
+    w = scanoutWindow(1706, 960, 2560, 1440, 0, 0, 1706, 960, {true, 0, 0, 2561, 1440});
+    CHECK(!w.usable);
     // Nor a window past the buffer, nor an empty one.
     w = scanoutWindow(2304, 1296, 3840, 2160, 0, 0, 2400, 1296, whole);
     CHECK(!w.usable);

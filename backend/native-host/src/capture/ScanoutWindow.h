@@ -38,7 +38,8 @@ namespace mw::native::capture {
 /// The plane says which window: SRC_X/Y/W/H. A window at the display's own size
 /// is always taken. A plane that SCALES its source (SRC smaller or larger than
 /// the mode) is taken only when the caller can scale it back and the plane
-/// still covers the whole display (CRTC_X/Y/W/H = the mode): a wlroots
+/// still covers the whole display (CRTC_X/Y at 0, CRTC_W/H the mode's size
+/// within kScaledEdgeSlack): a wlroots
 /// compositor (sway 1.12) puts a fullscreen game's own buffer straight on the
 /// primary plane at a fractional scale — a 2304×1296 buffer on a 3840×2160
 /// panel. Refused, that was a lost display at every flip and a restart loop
@@ -73,6 +74,11 @@ struct ScanoutTarget
     int64_t height = 0;
 };
 
+/// The pixels a scaling plane may leave uncovered at the right or bottom edge
+/// and still count as covering the whole display: a fractional scale's
+/// rounding (sway shows 1706 × 1.5 on 2559 columns of a 2560 mode).
+inline constexpr int kScaledEdgeSlack = 2;
+
 /// @param bufferWidth/Height the framebuffer's size (GETFB2)
 /// @param modeWidth/Height   the display's mode
 /// @param srcX..srcH         the primary plane's SRC rectangle, in whole pixels
@@ -97,8 +103,14 @@ inline ScanoutWindow scanoutWindow(int bufferWidth, int bufferHeight, int modeWi
     if (srcW != modeWidth || srcH != modeHeight) {
         // Scaled: only onto the whole display — the plane's target at the
         // mode's size is also what says the mode did not change under us.
-        if (!target.acceptScaled || target.x != 0 || target.y != 0 || target.width != modeWidth ||
-            target.height != modeHeight)
+        // A fractional scale rounds the target down: sway at 1.5 shows a
+        // 1706-wide window on 2559 of 2560 columns. A border that thin is
+        // still the whole display, not another mode.
+        const auto covers = [](int64_t shown, int mode) {
+            return shown <= mode && shown >= mode - kScaledEdgeSlack;
+        };
+        if (!target.acceptScaled || target.x != 0 || target.y != 0 ||
+            !covers(target.width, modeWidth) || !covers(target.height, modeHeight))
             return window;
         window.scaled = true;
         window.width = static_cast<int>(srcW);
