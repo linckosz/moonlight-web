@@ -123,4 +123,28 @@ inline ScanoutWindow scanoutWindow(int bufferWidth, int bufferHeight, int modeWi
     return window;
 }
 
+/// How many times a buffer that left the primary plane before it could be
+/// read is looked up again on the plane, within the same vblank.
+inline constexpr int kLeftPlaneRereads = 3;
+
+/// A capture that reads the plane's current buffer through another process
+/// races the compositor: an app shown directly on the plane (issue #81) flips
+/// right after the vblank, and the buffer may be gone before it is read. A
+/// vblank where every buffer left the plane keeps the last picture; buffers
+/// that keep leaving it for kLostAfterUs are a lost display.
+struct LeftPlaneStreak
+{
+    static constexpr int64_t kLostAfterUs = 500000;
+    int64_t sinceUs = -1;
+
+    /// A vblank whose buffers all left the plane: true while still tolerated.
+    bool missed(int64_t nowUs)
+    {
+        if (sinceUs < 0) sinceUs = nowUs;
+        return nowUs - sinceUs < kLostAfterUs;
+    }
+    /// A buffer was read: the streak ends.
+    void read() { sinceUs = -1; }
+};
+
 } // namespace mw::native::capture

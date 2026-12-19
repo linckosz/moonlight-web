@@ -623,7 +623,9 @@ bool KmsCapture::start(std::string& error)
     }
     if (p->fb_id) {
         KmsBuffer buffer;
-        if (!readFramebuffer(m_PrimaryPlane, p->fb_id, buffer, error)) {
+        uint32_t fbId = p->fb_id;
+        int errorCode = 0;
+        if (!readPrimaryFramebuffer(fbId, buffer, error, errorCode)) {
             drmModeFreePlane(p);
             stop();
             return false;
@@ -654,6 +656,8 @@ bool KmsCapture::start(std::string& error)
     m_WindowSaid = false;
     m_ScaledSaid = false;
     m_LostReason.clear();
+    m_LeftPlane.read();
+    m_LeftPlaneSaid = false;
     m_InPlaceSaid = false;
     m_InPlaceFrames = 0;
     m_CursorFbId = 0;
@@ -678,19 +682,44 @@ bool KmsCapture::start(std::string& error)
 }
 
 bool KmsCapture::readFramebuffer(uint32_t planeId, uint32_t fbId, KmsBuffer& out,
-                                 std::string& error)
+                                 std::string& error, int* errorCode)
 {
+    if (errorCode) *errorCode = 0;
     if (m_Helper)
         return m_Helper->read(static_cast<uint32_t>(m_CardIndex), m_CrtcId, planeId, fbId, out,
-                              error);
+                              error, errorCode);
     return readOwnFramebuffer(m_Card, fbId, out, error);
 }
 
-bool KmsCapture::exportFramebuffer(uint32_t fbId, KmsFrame& frame, std::string& error)
+bool KmsCapture::readPrimaryFramebuffer(uint32_t& fbId, KmsBuffer& out, std::string& error,
+                                        int& errorCode)
+{
+    // The helper only hands out the buffer the plane shows when it reads it.
+    // A compositor that flips right after the vblank (a fullscreen app shown
+    // directly, issue #81) can replace it in between: its new one is taken.
+    for (int reread = 0;; ++reread) {
+        if (readFramebuffer(m_PrimaryPlane, fbId, out, error, &errorCode)) return true;
+        if (errorCode != ENOENT || reread == kLeftPlaneRereads) return false;
+        drmModePlane* p = drmModeGetPlane(m_Card, m_PrimaryPlane);
+        if (!p) return false;
+        const uint32_t shown = p->fb_id;
+        const uint32_t crtc = p->crtc_id;
+        drmModeFreePlane(p);
+        if (!shown || crtc != m_CrtcId) return false;
+        fbId = shown;
+    }
+}
+
+bool KmsCapture::exportFramebuffer(uint32_t& fbId, KmsFrame& frame, std::string& error,
+                                   int& errorCode)
 {
     KmsBuffer buffer;
-    if (!readFramebuffer(m_PrimaryPlane, fbId, buffer, error)) return false;
+    if (!readPrimaryFramebuffer(fbId, buffer, error, errorCode)) return false;
 
+    // The previous buffer's fds go now, with the new one replacing them — see
+    // the note in acquire(). Not before: a buffer that could not be read
+    // leaves the last picture whole.
+    closeFrameFds();
     frame = KmsFrame{};
     frame.width = static_cast<int>(buffer.width);
     frame.height = static_cast<int>(buffer.height);
@@ -1008,15 +1037,33 @@ AcquireStatus KmsCapture::acquire(int timeoutMs, KmsFrame& frame)
         if (fbId != m_LastFbId || redrawn) {
             // A flip shows whatever was drawn before it: the flag goes with it.
             if (!redrawn && m_InPlace) m_InPlace();
-            // The previous buffer's fds go now, with a new one about to replace
-            // it — see the note at the top.
-            closeFrameFds();
+            // The previous buffer's fds go once a new one is read (in
+            // exportFramebuffer) — see the note at the top.
             std::string error;
-            if (!exportFramebuffer(fbId, frame, error)) {
+            int errorCode = 0;
+            uint32_t readFb = fbId;
+            if (!exportFramebuffer(readFb, frame, error, errorCode)) {
+                // Every buffer left the plane before it was read: the last
+                // picture stays, the next vblank tries again — for a while.
+                if (errorCode == ENOENT && m_LeftPlane.missed(steadyNowUs())) {
+                    if (!m_LeftPlaneSaid) {
+                        m_LeftPlaneSaid = true;
+                        log::info("[native] KMS: the plane's buffer was replaced before it "
+                                  "could be read — keeping the last picture and trying again "
+                                  "at the next vblank");
+                    }
+                    if (steadyNowUs() >= deadlineUs)
+                        return cursorMoved ? AcquireStatus::PointerOnly : AcquireStatus::Timeout;
+                    continue;
+                }
                 log::warning("[native] KMS: " + error);
-                m_LostReason = "the buffer could not be exported";
+                m_LostReason = errorCode == ENOENT
+                                   ? "the plane's buffers kept being replaced before they "
+                                     "could be read"
+                                   : "the buffer could not be exported";
                 return AcquireStatus::Lost;
             }
+            m_LeftPlane.read();
             // The picture's window of the buffer: all of it, or — an X11
             // desktop over several screens — this display's part of the root
             // window (ScanoutWindow.h). Anything else is the mode changing
@@ -1070,7 +1117,7 @@ AcquireStatus KmsCapture::acquire(int timeoutMs, KmsFrame& frame)
                 frame.width = m_Width;
                 frame.height = m_Height;
             }
-            m_LastFbId = fbId;
+            m_LastFbId = readFb;
             // The vblank timestamp is CLOCK_MONOTONIC, which is what
             // steady_clock is on Linux: same domain, no conversion.
             frame.capturedUs = steadyNowUs();
