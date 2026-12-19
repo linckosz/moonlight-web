@@ -928,15 +928,13 @@ describe('the on-screen controller in WASD mode, towards the host', () => {
                 [0, 0],
             );
 
-        it('holds the right button for as long as the finger is down', () => {
+        it('holds no mouse button, as a TrackPoint', () => {
             const view = makeView();
             view._touchPadCamera('down');
+            view._touchPadCamera('tilt', 1, 0);
+            frame(20);
             view._touchPadCamera('up');
-            view._touchPadCamera('up');
-            expect(view._sendMouseButton.mock.calls).toEqual([
-                [3, true],
-                [3, false],
-            ]);
+            expect(view._sendMouseButton).not.toHaveBeenCalled();
         });
 
         it('moves the mouse on its own while the stick is held, at the speed of its tilt', () => {
@@ -1051,20 +1049,25 @@ describe('the on-screen controller in WASD mode, towards the host', () => {
             ]);
         });
 
-        it('keeps the right button down while the camera or L3 still holds it', () => {
-            const view = withMap();
-            view._touchPadCamera('down');
+        it('keeps a mouse button down while another control still holds it', () => {
+            const view = withMap({ rt: 'MouseRight' });
             view._touchPadButton(PAD.L3, true);
+            view._touchPadButton(PAD.RT, true);
             view._touchPadButton(PAD.L3, false);
             expect(view._heldMouseButtons.has(3)).toBe(true);
-            view._touchPadButton(PAD.L3, true);
-            view._touchPadCamera('up');
-            expect(view._heldMouseButtons.has(3)).toBe(true);
-            view._touchPadButton(PAD.L3, false);
+            view._touchPadButton(PAD.RT, false);
             expect(view._sendMouseButton.mock.calls).toEqual([
                 [3, true],
                 [3, false],
             ]);
+        });
+
+        it('lets the camera stick leave L3 alone', () => {
+            const view = withMap();
+            view._touchPadButton(PAD.L3, true);
+            view._touchPadCamera('down');
+            view._touchPadCamera('up');
+            expect(view._heldMouseButtons.has(3)).toBe(true);
         });
 
         it('holds a key two controls share until both let go', () => {

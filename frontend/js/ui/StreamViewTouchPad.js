@@ -63,8 +63,6 @@ const CAMERA_SPEED = 1000;
  * frames does not jump on its return.
  */
 const CAMERA_MAX_STEP_MS = 50;
-/** The host's right mouse button (1-based), held while the camera turns. */
-const CAMERA_BUTTON = 3;
 
 /** Whether a mouse or a trackpad is around, as the browser sees it. */
 function hasFinePointer() {
@@ -424,22 +422,16 @@ export class StreamViewTouchPad {
     /**
      * Keyboard and mouse profile: the right stick moves the mouse as a
      * TrackPoint does, the tilt setting its speed for as long as the finger
-     * holds it, at the speed the viewer set (touch_pad_camera), the right
-     * button held for as long as the finger is on it.
+     * holds it, at the speed the viewer set (touch_pad_camera). It holds no
+     * button: a game that turns its camera with one has it on a button.
      * @this {StreamViewInstance}
      * @param {'down'|'tilt'|'up'} type
      * @param {number} [ax] the tilt, -1 to 1, as an axis
      * @param {number} [ay]
      */
     _touchPadCamera(type, ax = 0, ay = 0) {
-        if (type === 'down') {
-            this._touchPadHoldMouse(CAMERA_BUTTON, true);
-        } else if (type === 'tilt') {
-            this._touchPadTrack(ax, ay);
-        } else {
-            this._touchPadTrack(0, 0);
-            this._touchPadHoldMouse(CAMERA_BUTTON, false);
-        }
+        if (type === 'tilt') this._touchPadTrack(ax, ay);
+        else if (type === 'up') this._touchPadTrack(0, 0);
     }
 
     /**

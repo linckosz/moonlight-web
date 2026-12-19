@@ -645,7 +645,7 @@ export function touchPadKeyMap(own = {}) {
     return { ...TOUCH_PAD_DEFAULT_KEYS, ...touchPadKeys(own) };
 }
 
-/** How fast the camera stick turns, as a share of its speed in 0.5.1 (1). */
+/** How fast the camera stick moves the mouse, 1 being its normal speed. */
 export const TOUCH_PAD_CAMERA_MIN = 0.25;
 export const TOUCH_PAD_CAMERA_MAX = 4;
 
