@@ -2506,21 +2506,12 @@ int main(int argc, char* argv[])
     // MW_DOMAIN or MW_RENDEZVOUS_URL in the environment wins — that is how a
     // dev build is pointed at production to check compatibility — while the
     // domain CI bakes into a release binary must not.
-    // A staging build from CI (version ending in -stg, .stg on Linux) is the
-    // production edition but is not a release: it goes to the staging server
-    // too, which is where builds between releases are opened.
     // A LAN-only instance talks to no introduction server, staging included.
-    const bool stagingBuild = mw::edition::isStagingBuild();
-    if ((devMode || stagingBuild) && !mw::edition::lanOnly() &&
-        qEnvironmentVariableIsEmpty("MW_DOMAIN") &&
+    if (devMode && !mw::edition::lanOnly() && qEnvironmentVariableIsEmpty("MW_DOMAIN") &&
         qEnvironmentVariableIsEmpty("MW_RENDEZVOUS_URL")) {
         qputenv("MW_DOMAIN", "dev.moonlightweb.top");
-        if (devMode)
-            Logger::info("[--dev] MW_DOMAIN defaulted to dev.moonlightweb.top (staging); set "
-                         "MW_DOMAIN=moonlightweb.top to target production");
-        else
-            Logger::info("[staging build] MW_DOMAIN defaulted to dev.moonlightweb.top (staging); "
-                         "set MW_DOMAIN=moonlightweb.top to target production");
+        Logger::info("[--dev] MW_DOMAIN defaulted to dev.moonlightweb.top (staging); set "
+                     "MW_DOMAIN=moonlightweb.top to target production");
     }
     applyEmbeddedEnvDefaults();
     if (mw::edition::lanOnly())

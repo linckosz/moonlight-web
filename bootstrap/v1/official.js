@@ -73,8 +73,7 @@ export const PRODUCTION_ENFORCES = true;
  *                 from its list is refused there first. A build of anything in
  *                 between — what developers and CI's dev and staging channels
  *                 run — is let through: no list can know it, and that server is
- *                 where those builds are tried: dev and staging builds hold
- *                 their line there by default.
+ *                 where those builds are tried.
  *   anything      production. Refused once PRODUCTION_ENFORCES is true, and
  *   else          until then reported.
  *
