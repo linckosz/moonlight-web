@@ -30,7 +30,7 @@ DEST=/root/mw-stg-lists
 KEEP=10
 # node:22-bookworm carries git, which interface-list.mjs reads the commit with.
 # Pulled once by hand (README, Official interfaces); `docker run --pull never`.
-NODE_IMAGE='node:22-bookworm@sha256:__DIGEST__'
+NODE_IMAGE='node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31'
 # The names official.js asks for, and Caddyfile.tmpl serves: one pattern.
 NAME_RE='^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}\.g[0-9a-f]{3}[-.]stg\.json$'
 
@@ -89,10 +89,6 @@ publish() {
     fi
     if ! git merge-base --is-ancestor "$sha" origin/main; then
         echo "refusing: $sha is not on origin/main" >&2
-        exit 1
-    fi
-    if [[ "$NODE_IMAGE" == *__DIGEST__* ]]; then
-        echo "refusing: NODE_IMAGE is not pinned yet" >&2
         exit 1
     fi
 
