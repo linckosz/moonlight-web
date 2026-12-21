@@ -26,6 +26,16 @@ const svg = (body) =>
 export const Icons = {
     // Power (was ⏻) — offline status + Wake-on-LAN button
     power: svg('<path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/>'),
+    // Command — shortcuts to send to the streamed PC
+    command: svg(
+        '<path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 0 0 0-6z"/>',
+    ),
+    // Sliders — settings of the running stream
+    sliders: svg(
+        '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+    ),
+    // Moon — suspend the streamed PC
+    moon: svg('<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>'),
     // Check (was ✔) — paired / ready status
     check: svg('<polyline points="20 6 9 17 4 12"/>'),
     // Lock (was 🔒) — online but not paired

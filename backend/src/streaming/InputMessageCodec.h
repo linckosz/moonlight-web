@@ -1006,8 +1006,17 @@ inline QString inputMethodText(const QVector<TextStep>& steps, KeyboardMode mode
 ///
 /// @returns the characters left to the host's input method (inputMethodText),
 ///          for the page to say why they may not arrive.
-inline QString sendText(IMediaEngine& engine, const QString& text)
+///
+/// @p exact sends it as text whatever the host is taken for: a command typed
+/// into Windows, where a US position types another sign on another layout.
+/// A template so the tests can drive it without an engine.
+template <typename Engine>
+inline QString sendText(Engine& engine, const QString& text, bool exact = false)
 {
+    if (exact) {
+        if (!text.isEmpty()) engine.sendUtf8Text(text);
+        return {};
+    }
     const std::shared_ptr<const mw::native::HostKeyboardLayout> layout = engine.hostTextLayout();
     const KeyboardMode mode = engine.keyboardMode();
     const QVector<TextStep> steps = planText(text, mode, layout.get());

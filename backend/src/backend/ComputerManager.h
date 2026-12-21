@@ -21,6 +21,7 @@
 #include <QMap>
 #include <QSet>
 #include <QTimer>
+#include <QDeadlineTimer>
 #include <QElapsedTimer>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -30,6 +31,7 @@
 #include <functional>
 #include <memory>
 
+#include "HostWatch.h"
 #include "NvComputer.h"
 #include "PairingOwners.h"
 #include "NvHTTP.h"
@@ -96,6 +98,10 @@ public:
     // GameStream host has no such path — Sunshine's REST needs a web-UI password
     // MoonlightWeb deliberately does not keep — and answers 501.
     void handleRestartHost(const QString& uuid, ResponseCallback respond);
+
+    /// @p uuid was just suspended from its stream: poll it often, and take its
+    /// first poll without an answer for offline (HostWatch).
+    void expectHostDown(const QString& uuid);
 
     // Wake-on-LAN — broadcasts a magic packet to the host's MAC on the LAN
     std::pair<int, QJsonObject> handleWakeHost(const QString& uuid);
@@ -279,6 +285,11 @@ private:
     bool m_HostsLoaded = false;
 
     QTimer* m_PollTimer = nullptr;
+
+    // Hosts suspended or woken a moment ago, polled at HostWatch::kPollMs.
+    HostWatch m_Watch{[] { return QDeadlineTimer::current().deadline(); }};
+    QTimer* m_WatchTimer = nullptr;
+    void startWatching();
     QNetworkAccessManager* m_Nam = nullptr;
     NvHTTP* m_Http = nullptr;
 

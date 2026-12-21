@@ -15,6 +15,8 @@
  * this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { escapeHtml } from '../util/escapeHtml.js';
+
 /**
  * Where the touch buttons go in the stream bar's flow: the gamepad button,
  * then the keyboard button, then Share and Stop. The mark on the left (title,
@@ -66,4 +68,28 @@ export function placeGamepadButton(header, pad) {
 export function quitLabelKey({ playerMode = false, joined = false, compact = false } = {}) {
     if (playerMode && !joined) return 'player.leave';
     return compact ? 'stream.stop' : 'stream.stopStreaming';
+}
+
+/**
+ * A button of the stream bar with an icon and a label; on a narrow bar the icon
+ * alone shows.
+ * @param {{id: string, icon: string, label: string, hint: string, onPress: () => void}} opts
+ *        `label` and `hint` are plain text
+ * @returns {HTMLButtonElement}
+ */
+export function barButton({ id, icon, label, hint, onPress }) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = id;
+    btn.className = 'btn btn-secondary stream-bar-btn';
+    btn.title = hint;
+    btn.setAttribute('aria-label', label);
+    btn.innerHTML = `${icon}<span class="stream-bar-label">${escapeHtml(label)}</span>`;
+    btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        // Space in the game would press it again.
+        btn.blur();
+        onPress();
+    });
+    return btn;
 }

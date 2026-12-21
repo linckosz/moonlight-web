@@ -23,6 +23,18 @@ namespace {
 
 /// A keydown message as the browser sends it. `character` is what the client's
 /// layout produced; `nonUs` says the US layout puts something else there.
+/// What sendText needs of an engine, on a host of an unknown OS.
+struct TextEngine
+{
+    QStringList texts;
+    int keys = 0;
+
+    std::shared_ptr<const mw::native::HostKeyboardLayout> hostTextLayout() const { return {}; }
+    KeyboardMode keyboardMode() const { return KeyboardMode::Positional; }
+    void sendUtf8Text(const QString& text) { texts.append(text); }
+    void sendKeyEvent(short, bool, char, char) { ++keys; }
+};
+
 QJsonObject key(int vk, const QString& code, const QString& character = QString(),
                 bool nonUs = false)
 {
@@ -279,6 +291,27 @@ void run_keyboard_layout_tests()
         const KeyPlan plan = resolveKey(dead, KeyboardMode::Native, LayoutFidelity::Always);
         CHECK(!plan.isText());
         CHECK_EQ(plan.keyCode, static_cast<short>(0xE2));
+    }
+
+    // ── Text sent as it is (the Suspend button's command) ────────────────────
+    SECTION("sendText — exact text is never typed as US keys");
+    {
+        const QString command = "powershell [A]::B('c',0);";
+        TextEngine unknownOs;
+        CHECK(InputMsg::sendText(unknownOs, command, true).isEmpty());
+        CHECK_EQ(unknownOs.texts.size(), 1);
+        CHECK(unknownOs.texts.value(0) == command);
+        CHECK_EQ(unknownOs.keys, 0);
+
+        // Without it, a host of an unknown OS gets keys, as before.
+        TextEngine asBefore;
+        InputMsg::sendText(asBefore, command);
+        CHECK(asBefore.texts.isEmpty());
+        CHECK_EQ(asBefore.keys, static_cast<int>(2 * command.size()));
+
+        TextEngine nothing;
+        InputMsg::sendText(nothing, QString(), true);
+        CHECK(nothing.texts.isEmpty());
     }
 
     // ── Press and release must resolve the same way ──────────────────────────

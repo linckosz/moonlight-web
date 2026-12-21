@@ -573,6 +573,15 @@ void ComputerManager::startPolling()
     connect(m_PollTimer, &QTimer::timeout, this, &ComputerManager::onPollTick);
     m_PollTimer->start();
 
+    m_WatchTimer = new QTimer(this);
+    m_WatchTimer->setInterval(HostWatch::kPollMs);
+    connect(m_WatchTimer, &QTimer::timeout, this, [this]() {
+        if (m_Watch.active())
+            onPollTick();
+        else
+            m_WatchTimer->stop();
+    });
+
     // Backup poll timer: every 60 seconds, safety-net refresh. Skips hosts
     // already being polled (see onBackupPollTick) to avoid a second concurrent
     // connection to the same single-threaded Sunshine server.
@@ -592,6 +601,18 @@ NvAddress ComputerManager::pollAddressFor(const NvComputer* host) const
     const QVector<NvAddress> addrs = host->uniqueAddresses();
     if (addrs.isEmpty()) return NvAddress();
     return addrs.at(m_PollAddrIndex.value(host->uuid, 0) % addrs.size());
+}
+
+void ComputerManager::startWatching()
+{
+    if (m_WatchTimer && !m_WatchTimer->isActive()) m_WatchTimer->start();
+}
+
+void ComputerManager::expectHostDown(const QString& uuid)
+{
+    if (!findHostByUuid(uuid)) return;
+    m_Watch.expectDown(uuid);
+    startWatching();
 }
 
 void ComputerManager::onPollTick()
@@ -767,11 +788,13 @@ void ComputerManager::onPollReplyFinished()
                                 .arg(OFFLINE_FAILURE_THRESHOLD)
                                 .arg(host->name, reason));
         }
-        if (host->consecutivePollFailures >= OFFLINE_FAILURE_THRESHOLD &&
+        if (host->consecutivePollFailures >=
+                m_Watch.failuresToOffline(uuid, OFFLINE_FAILURE_THRESHOLD) &&
             host->state != NvComputer::CS_OFFLINE) {
             host->state = NvComputer::CS_OFFLINE;
             changed = true;
         }
+        if (host->state == NvComputer::CS_OFFLINE) m_Watch.seen(uuid, false);
     };
 
     if (reply->error() != QNetworkReply::NoError) {
@@ -811,6 +834,7 @@ void ComputerManager::onPollReplyFinished()
                 updateHostOnProof(newState, xml, pollAddr);
             } else if (newState.uuid == host->uuid) {
                 host->consecutivePollFailures = 0;
+                m_Watch.seen(uuid, true);
                 // This address works: update() has just made it activeAddress, so
                 // index 0 is it. Stay there until it stops answering.
                 m_PollAddrIndex.remove(uuid);
@@ -1481,6 +1505,9 @@ std::pair<int, QJsonObject> ComputerManager::handleWakeHost(const QString& uuid)
 
     if (!sentAny)
         return {500, {{"status", "error"}, {"message", "Failed to send Wake-on-LAN packet"}}};
+
+    m_Watch.expectUp(uuid);
+    startWatching();
 
     Logger::info(QString("Wake-on-LAN sent to %1 (%2)")
                      .arg(host->name, QString::fromUtf8(host->macAddress.toHex(':'))));

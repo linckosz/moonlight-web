@@ -375,7 +375,7 @@ describe('the compact bar', () => {
     });
 
     it('starts under the width a phone or a docked inspector leaves', () => {
-        expect(COMPACT_BAR_PX).toBe(700);
+        expect(COMPACT_BAR_PX).toBe(880);
     });
 
     it('takes Fullscreen and the sound group out of the middle', () => {
