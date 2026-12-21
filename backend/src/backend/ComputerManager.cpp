@@ -39,6 +39,7 @@
 #include "SunshineInstaller.h"
 #include "common/Logger.h"
 #include "MdnsSelf.h"
+#include "network/ArpTable.h"
 #include "server/AppSettings.h"
 #include "server/HostAppImage.h"
 
@@ -1407,7 +1408,7 @@ std::pair<int, QJsonObject> ComputerManager::handleRenameHost(const QString& uui
 // Resolve a host's MAC from the OS ARP cache. Sunshine often omits the MAC in
 // serverinfo, so we capture it from ARP while the host is reachable (the entry
 // is guaranteed present right after a successful poll). Returns 6 bytes, or
-// empty if unavailable. Windows-only; other platforms return empty.
+// empty if unavailable. Windows and Linux; other platforms return empty.
 QByteArray ComputerManager::resolveMacFromArp(const QString& ip)
 {
 #ifdef Q_OS_WIN
@@ -1427,6 +1428,10 @@ QByteArray ComputerManager::resolveMacFromArp(const QString& ip)
             return out;
     }
     return {};
+#elif defined(Q_OS_LINUX)
+    QFile arp(QStringLiteral("/proc/net/arp"));
+    if (!arp.open(QIODevice::ReadOnly)) return {};
+    return ArpTable::macFor(arp.readAll(), ip);
 #else
     Q_UNUSED(ip)
     return {};

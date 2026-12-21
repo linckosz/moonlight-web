@@ -53,6 +53,7 @@ void run_viewer_notices_tests();
 void run_host_translator_tests();
 void run_host_os_probe_tests();
 void run_host_address_input_tests();
+void run_arp_table_tests();
 void run_send_backlog_tests();
 void run_relay_frame_log_tests();
 void run_ice_priority_tests();
@@ -275,6 +276,7 @@ int main(int argc, char** argv)
     run_host_translator_tests();
     run_host_os_probe_tests();
     run_host_address_input_tests();
+    run_arp_table_tests();
     run_send_backlog_tests();
     run_relay_frame_log_tests();
     run_ice_priority_tests();
