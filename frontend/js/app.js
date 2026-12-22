@@ -124,6 +124,7 @@ import {
     chroma444Codec,
     chroma444DeclineReason,
     hevcClientDecodes,
+    av1ClientDecodes,
     IS_GECKO,
 } from './util/BrowserDetect.js';
 import {
@@ -178,6 +179,8 @@ import {
     setStreamLimits,
     streamLimits,
 } from './util/StreamLimits.js';
+import { openLiveSettings } from './ui/liveSettings.js';
+import { saveLiveChoice } from './util/liveSettingsStore.js';
 import { startAspectProbe } from './stream/AspectProbe.js';
 import { AutoCeilingSession } from './stream/AutoCeilingSession.js';
 import { autoCeilingMemory } from './util/AutoCeiling.js';
@@ -2822,6 +2825,8 @@ export const MoonlightApp = {
         // Counted for a link straight to one app, which tells from it whether its
         // card's press reached a launch (_serveAppLink).
         this._launchCalls = (this._launchCalls || 0) + 1;
+        // Another launch, a codec fallback included: that choice showed nothing.
+        this._liveChoice = null;
         // A launch is already in flight or a stream is active — ignore. A second
         // launch here would trigger a backend take-over of the session the user
         // just started. (HostListView blocks card clicks too; this covers every
@@ -2934,6 +2939,7 @@ export const MoonlightApp = {
             this._degradeLevel = 0;
             this._degradeOverrides = {};
             this._lastDegradeTime = 0;
+            this._qualityHeldSaid = false;
             this._enhancementAutoForced = false;
             // Automatic quality-upgrade state (see _maybeUpgradeQuality).
             this._lastCongSignal = 0;
@@ -3387,6 +3393,8 @@ export const MoonlightApp = {
                 },
             );
         this._fpsAuto = fpsAuto;
+        // Which Auto the live settings' Auto goes back to (_applyLiveSettings).
+        this._autoResolution = isAutoMode(choice.mode) ? choice.mode : 'auto';
         const askedFps = streamingSettings.stream_fps;
         const decodeLimit = await hardwareDecodeLimit(streamingSettings.video_codec);
         const askAt = this._autoCeilingAsk(
@@ -5100,8 +5108,13 @@ export const MoonlightApp = {
         };
         sv.onHostDisplayFormat = (msg) => this._onHostDisplayFormat(msg);
         sv.onClientScreenChanged = (device) => this._onClientScreenChanged(device);
+        sv.onLiveSettings = () => this._openLiveSettings();
         // onLive: the first picture on screen — the rung it came by works.
-        sv.onLive = () => this._noteRungCarried();
+        // Settings changed by hand are kept from there on, too.
+        sv.onLive = () => {
+            this._noteRungCarried();
+            this._keepLiveChoice();
+        };
         sv.autoCeilingIdle = () => !!(this._standbyView || this._relaunching);
         const ceiling = this._autoCeiling;
         sv.autoCeilingMeter = ceiling ? ceiling.meter(performance.now()) : null;
@@ -6022,6 +6035,7 @@ export const MoonlightApp = {
         // the loser's session kills the winner's stream.
         if (this._relaunching) return;
         this._relaunching = true;
+        this._liveChangePending = false;
         this._noteLiveQuality();
         let failReason = null;
         try {
@@ -6251,13 +6265,14 @@ export const MoonlightApp = {
 
     /**
      * @param {number} relaunchIndex transport chain index to relaunch on
-     * @param {{hostChange?: boolean}} [opts] hostChange: the native host's
-     *   display moved — the one reason a share does not pin the stream
+     * @param {{hostChange?: boolean, byHand?: boolean}} [opts] what a share does
+     *   not pin the stream against: the native host's display moved
+     *   (hostChange), the owner's own choice (byHand)
      */
     _qualityRelaunch(relaunchIndex, opts = {}) {
         // Belt and braces: the entry points already bail out, but nothing else
         // should be able to relaunch a shared stream by accident.
-        if (!opts.hostChange && this._sharePinsQuality()) {
+        if (!opts.hostChange && !opts.byHand && this._sharePinsQuality()) {
             console.log('[MW] Quality transition skipped: a share is active');
             return;
         }
@@ -6428,6 +6443,10 @@ export const MoonlightApp = {
                 : false;
         if (this._standbyView !== sv) return;
         this._restoreLiveQuality();
+        // The owner is waiting for this one: said, as nothing on screen does.
+        if (this._liveChangePending) Toast.warning(t('liveSettings.failed'));
+        this._liveChangePending = false;
+        this._liveChoice = null;
         // A climb on a standby costs nothing when it fails: the live stream
         // never stopped, and the next step takes the classic relaunch.
         if (this._climbBack) this._enhancementAutoForced = this._climbBack.autoForced;
@@ -6508,6 +6527,8 @@ export const MoonlightApp = {
         if (typeof result.dual_supported === 'boolean') this._dualSupported = result.dual_supported;
         this._noteLiveQuality();
         this._climbBack = null;
+        this._liveChangePending = false;
+        this._keepLiveChoice();
 
         this.streamView = sv;
         sv.onFirstFrame = null;
@@ -6601,6 +6622,12 @@ export const MoonlightApp = {
         // Sharing pins the stream: see _qualityRelaunch. Bail out here rather
         // than at the relaunch, so no toast promises a step that never happens.
         if (this._sharePinsQuality()) return;
+        // What the viewer named is not the ladder's to lower.
+        const named = this._namedQuality();
+        if (named.height && named.bitrate) {
+            this._noteQualityHeld();
+            return;
+        }
         const now = performance.now();
         // 15s floor between two ladder steps: enough for the relaunched stream
         // to show whether the previous step fixed the congestion, short enough
@@ -6644,7 +6671,7 @@ export const MoonlightApp = {
         const factor = this._degradeLevel === 1 ? 0.5 : 0.7;
         let newBitrate = Math.max(2000, Math.round(curBitrate * factor));
 
-        if (curHeight > 720) {
+        if (curHeight > 720 && !named.height) {
             // Resolution one rung down alongside the bitrate cut, never below
             // 720p (the bitrate alone keeps descending once 720p is reached).
             const next = [2160, 1440, 1080, 720].find((r) => r < curHeight);
@@ -6691,11 +6718,18 @@ export const MoonlightApp = {
                 this._enhancementAutoForced = true;
                 toastKey = 'stream.degradeResolutionUpscale';
             }
+        } else if (named.height && newBitrate < curBitrate) {
+            // A named resolution stays: the bitrate alone goes down for it.
+            toastKey = 'stream.degradeBitrate';
+            toastParams.mbps = (newBitrate / 1000).toFixed(1);
         } else if (!onMedia && !o.transport_mode) {
             o.transport_mode = 'webrtc-media-udp';
             relaunchIndex = 0; // forced mode is first in the recomputed chain
             toastKey = 'stream.degradeMedia';
-        } else if (o.stream_fps === undefined && curFps > 60) {
+        } else if (named.bitrate) {
+            this._noteQualityHeld();
+            return;
+        } else if (o.stream_fps === undefined && curFps > 60 && !named.fps) {
             o.stream_fps = 60;
             toastParams.mbps = (newBitrate / 1000).toFixed(1);
             toastKey = 'stream.degradeBitrateFps';
@@ -6707,7 +6741,7 @@ export const MoonlightApp = {
             // SCTP/ICE state, same effect as a manual stop/start).
             toastKey = 'stream.degradeRestart';
         }
-        if (newBitrate < curBitrate) o.stream_bitrate = newBitrate;
+        if (newBitrate < curBitrate && !named.bitrate) o.stream_bitrate = newBitrate;
 
         console.warn(
             '[MW] Sustained congestion — degrade step ' + this._degradeLevel + ':',
@@ -6715,6 +6749,200 @@ export const MoonlightApp = {
         );
         Toast.warning(t(toastKey, toastParams));
         this._qualityRelaunch(relaunchIndex);
+    },
+
+    /**
+     * Which values of the live stream the viewer named, in Settings or while it
+     * plays, rather than left to Auto.
+     */
+    _namedQuality() {
+        const settings = this._lastStreamingSettings || {};
+        return {
+            height: !isAutoMode(readResolutionChoice(settings).mode),
+            fps: this._fpsAuto === false,
+            bitrate: settings.stream_bitrate_auto === false,
+        };
+    },
+
+    /** Say once per stream that the network struggles and the quality stays. */
+    _noteQualityHeld() {
+        if (this._qualityHeldSaid) return;
+        this._qualityHeldSaid = true;
+        console.warn('[MW] Sustained congestion — the quality was chosen by hand and stays');
+        Toast.info(t('stream.degradeHeld'));
+    },
+
+    // ── Settings changed by hand, while it plays ──────────────────────────
+
+    /** The window of the stream bar's Settings button (ui/liveSettings.js). */
+    async _openLiveSettings() {
+        const sv = this.streamView;
+        const host = this._lastStreamHost;
+        if (!sv || !sv._rootEl || !host || !this._lastStreamingSettings) return;
+        const [hevc, av1] = await Promise.all([hevcClientDecodes(), av1ClientDecodes()]);
+        // Stopped, or swapped for another view, while the browser answered.
+        if (this.streamView !== sv || !sv._rootEl) return;
+        openLiveSettings({
+            root: sv._rootEl,
+            settings: { ...this._lastStreamingSettings, ...(this._degradeOverrides || {}) },
+            hostCodecs: host.serverCodecModeSupport,
+            decodes: { hevc, av1 },
+            auto: {
+                height: isAutoMode(readResolutionChoice(this._lastStreamingSettings).mode),
+                fps: this._fpsAuto === true,
+                codec: this._codecAuto === true,
+            },
+            onApply: (choice) => this._applyLiveSettings(choice),
+            onClose: () => sv._refocusCapture(),
+        });
+    },
+
+    /**
+     * Change this stream's settings, and this browser's for the next ones once
+     * a picture came with them (_keepLiveChoice). The usual quality relaunch, seamless where
+     * the host runs two sessions; a bitrate alone on the native host moves
+     * between two frames.
+     * @param {import('./ui/liveSettings.js').LiveChoice} choice what changed
+     */
+    async _applyLiveSettings({ height, fps, mbps, codec }) {
+        const autoCodec = codec === CODEC_AUTO ? await this._autoCodecHere() : null;
+        const settings = this._lastStreamingSettings;
+        const host = this._lastStreamHost;
+        if (!this.streamView || !settings || !host) return;
+        if (this._standbyView || this._standbyLaunching || this._relaunching) {
+            Toast.info(t('liveSettings.busy'));
+            return;
+        }
+        // What the owner names outranks what the ladder had brought it down to.
+        const ladder = this._degradeOverrides || {};
+        const native = host.backendType === 'native';
+        if (codec !== undefined) {
+            settings.video_codec = autoCodec || codec;
+            settings.codec_auto = autoCodec !== null;
+            this._codecAuto = settings.codec_auto;
+            // As the H.264 fallback does: what next to no browser decodes.
+            if (settings.video_codec === 'h264') settings.hdr_enabled = false;
+            if (settings.video_codec !== 'hevc') settings.chroma_444_enabled = false;
+        }
+        if (fps !== undefined) {
+            delete ladder.stream_fps;
+            this._fpsAuto = fps === 'auto';
+            settings.stream_fps = fps === 'auto' ? 0 : fps;
+            this._applyResolvedFps(settings);
+        }
+        if (mbps !== undefined) {
+            delete ladder.stream_bitrate;
+            settings.stream_bitrate_auto = mbps === 'auto';
+            settings.stream_bitrate =
+                mbps === 'auto'
+                    ? this._autoBitrateFor(
+                          settings,
+                          settings.stream_height || 1080,
+                          settings.stream_aspect || '16:9',
+                      )
+                    : limitBitrateKbps(mbps * 1000);
+        }
+        if (height !== undefined) {
+            delete ladder.stream_height;
+            if (settings.stream_bitrate_auto !== false) delete ladder.stream_bitrate;
+            if (this._enhancementAutoForced) {
+                delete ladder.video_enhancement;
+                delete ladder.video_enhancement_algo;
+                this._enhancementAutoForced = false;
+            }
+            this._originalStreamHeight = undefined;
+            settings.stream_resolution =
+                height === 'auto' ? this._autoResolution || 'auto' : 'fixed';
+            if (height !== 'auto') settings.stream_height = height;
+        }
+        // Weighed together, as at launch: an Auto one gives way to the other.
+        if (height !== undefined || fps !== undefined) this._resolveLiveSize(settings, host);
+        // Nothing is left to the ladder: nor may it climb back later on.
+        const named = this._namedQuality();
+        let relaunchIndex = this._transportIndex || 0;
+        if (named.height && named.bitrate) {
+            // Its transport named the first entry of the chain it is taken out of.
+            if (ladder.transport_mode) relaunchIndex = 0;
+            this._degradeOverrides = {};
+            this._degradeLevel = 0;
+            this._enhancementAutoForced = false;
+        }
+        this._qualityHeldSaid = false;
+        // A moment for the new settings before the ladder judges them.
+        this._lastDegradeTime = performance.now();
+        this._climbBack = null;
+        console.log('[MW] Settings changed by hand:', JSON.stringify({ height, fps, mbps, codec }));
+        if (native && height === undefined && fps === undefined && codec === undefined) {
+            this.streamView.sendClientBitrate(settings.stream_bitrate);
+            this._noteLiveQuality();
+            saveLiveChoice({ mbps });
+            return;
+        }
+        Toast.info(t('liveSettings.applying'));
+        this._liveChangePending = true;
+        this._liveChoice = { height, fps, mbps, codec };
+        this._qualityRelaunch(relaunchIndex, { byHand: true });
+    },
+
+    /** The stream shows with the settings chosen by hand: keep them. */
+    _keepLiveChoice() {
+        const choice = this._liveChoice;
+        this._liveChoice = null;
+        if (choice) saveLiveChoice(choice);
+    },
+
+    /** The codec Auto asks this host for, as at launch (autoLaunchCodec). */
+    async _autoCodecHere() {
+        const host = this._lastStreamHost;
+        const av1 = hevcFailedHere()
+            ? { hardware: await av1HardwareHere({ gecko: IS_GECKO }), gecko: IS_GECKO }
+            : {};
+        return autoLaunchCodec(
+            (host && host.serverCodecModeSupport) || 0,
+            undefined,
+            undefined,
+            undefined,
+            av1,
+        );
+    },
+
+    /** Write the size that @p settings' resolution choice and frame rate come to. */
+    _resolveLiveSize(settings, host) {
+        const native = host.backendType === 'native';
+        const choice = readResolutionChoice(settings);
+        const fpsAuto = this._fpsAuto === true;
+        const askedFps = settings.stream_fps;
+        const sizeAt = (autoMaxHeight) =>
+            resolveStreamSize(
+                {
+                    mode: choice.mode,
+                    height: settings.stream_height,
+                    customWidth: choice.customWidth,
+                    customHeight: choice.customHeight,
+                },
+                {
+                    nativeHost: native,
+                    touch: IS_HANDHELD,
+                    tv: IS_TV,
+                    virtualDisplay: this._sizeOnVirtualDisplay === true,
+                    autoMaxHeight,
+                    lan: this._viewerOnLan === true,
+                    hostAspect: native ? loadHostAspect(host.uuid) : null,
+                },
+            );
+        const size = sizeAt(autoMaxHeightFor(this._autoCeilingBudget()));
+        const limit = knownHardwareDecodeLimit(settings.video_codec);
+        const bounded = this._capToDecoder(
+            this._applyPixelBudget(settings, size, choice.mode, fpsAuto),
+            limit,
+        );
+        if (this._autoCeiling)
+            this._autoCeiling.weigh(
+                this._autoCeilingAsk(sizeAt, settings, askedFps, choice.mode, fpsAuto, limit),
+                isAutoMode(choice.mode) || fpsAuto,
+            );
+        this._sizeFollowsScreen = size.followsScreen && this._lastStreamApp?.isGamescope !== true;
+        this._applyResolvedSize(settings, bounded);
     },
 
     // ── Automatic quality upgrade ─────────────────────────────────────────

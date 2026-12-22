@@ -1075,7 +1075,8 @@ body.ios .settings-checkbox-label input[type='checkbox']:checked::before {
 }
 /* Back-to-console button: sits beside Stop in the stream header, so it stays
    reachable whatever the stream is showing. */
-.stream-console-btn {
+.stream-console-btn,
+.stream-bar-btn {
     margin-right: var(--space-2);
 }
 

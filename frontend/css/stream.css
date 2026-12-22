@@ -166,6 +166,32 @@ body.streaming-active::after {
 .stream-header.is-compact .stream-brand {
     order: -1;
 }
+/* Statistics, Settings and Suspend move into the Shortcuts window (StreamView
+   _openShortcuts): a phone has room for one more button, not four. */
+.stream-header.is-compact #btn-stream-stats,
+.stream-header.is-compact #btn-stream-settings,
+.stream-header.is-compact #btn-stream-suspend {
+    display: none;
+}
+.stream-header.is-compact .share-btn,
+.stream-header.is-compact .stream-quit-btn {
+    padding-left: 10px;
+    padding-right: 10px;
+}
+/* Statistics, while its card shows. */
+.stream-bar-btn[aria-pressed='true'] {
+    color: var(--accent, #35c98f);
+}
+/* Their labels only where they stay clear of the centred Fullscreen. */
+@media (max-width: 1759px) {
+    .stream-bar-btn {
+        padding-left: 10px;
+        padding-right: 10px;
+    }
+    .stream-bar-label {
+        display: none;
+    }
+}
 .stream-header.is-compact .btn-stream-fs,
 .stream-header.is-compact .stream-volume,
 .stream-header.is-compact .btn-stream-mic.is-docked {
@@ -548,6 +574,64 @@ body.streaming-active::after {
     background: rgba(240, 192, 64, 0.12);
     border-color: rgba(240, 192, 64, 0.28);
     color: rgba(255, 255, 255, 0.92);
+}
+
+/* ── Settings of the running stream ─────────────────────────────────── */
+.live-settings-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 14px;
+    margin-top: 16px;
+}
+.live-settings-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--text-2);
+}
+
+/* ── The bar's buttons a compact bar has no room for ─────────────────── */
+.host-shortcuts-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+}
+.host-shortcuts-actions .btn {
+    flex: 1 1 140px;
+}
+
+/* ── Shortcuts to send to the host: one button each ─────────────────── */
+/* Two classes: share.css comes later and has its own width. */
+.share-popin.host-shortcuts-popin {
+    width: min(680px, 100%);
+}
+.host-shortcuts-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 8px;
+    margin-top: 14px;
+}
+.host-shortcut {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 44px;
+    padding: 8px 12px;
+    font: inherit;
+    text-align: left;
+    color: #fff;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 4px;
+    cursor: pointer;
+}
+.host-shortcut:hover,
+.host-shortcut:focus-visible {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.4);
 }
 
 /* ── Streaming stats overlay (top-LEFT, discreet glass card) ───────── */
@@ -2080,6 +2164,7 @@ body.streaming-active::after {
 }
 .stream-quit-btn,
 .stream-console-btn,
+.stream-bar-btn,
 .stream-support-btn {
     position: relative;
     z-index: 300;

@@ -1243,6 +1243,36 @@ export async function hevcClientDecodes() {
     return hevcProbe;
 }
 
+let av1Probe = null;
+
+/**
+ * Whether this browser decodes AV1 at all (8-bit, 1080p). Probed once per page;
+ * a browser that cannot be asked is trusted, as for HEVC.
+ * @returns {Promise<boolean>}
+ */
+export async function av1ClientDecodes() {
+    if (!av1Probe) {
+        av1Probe = (async () => {
+            if (
+                typeof VideoDecoder === 'undefined' ||
+                typeof VideoDecoder.isConfigSupported !== 'function'
+            )
+                return true;
+            try {
+                const r = await VideoDecoder.isConfigSupported({
+                    codec: 'av01.0.08M.08',
+                    codedWidth: 1920,
+                    codedHeight: 1080,
+                });
+                return !!(r && r.supported);
+            } catch (e) {
+                return false;
+            }
+        })();
+    }
+    return av1Probe;
+}
+
 /** True when the app runs as an installed PWA (no browser chrome). */
 export const IS_STANDALONE =
     window.navigator.standalone === true ||

@@ -182,7 +182,7 @@ import { ShareMenu } from './ShareMenu.js';
 import { GuestPresence } from './SharePresence.js';
 import { JoinedPeople } from './JoinedPeople.js';
 import { idleEndBody, leftStreamText } from './MultiSessionText.js';
-import { noticeDialog } from './ConfirmDialog.js';
+import { confirmAction, noticeDialog } from './ConfirmDialog.js';
 import { openSupportPage, showSupportButton } from '../util/supportNudge.js';
 import { BMC_LOGO } from './bmcLogo.js';
 import { COMPACT_BAR_PX, fitStreamBrand, rowLimit } from './streamBrandFit.js';
@@ -193,7 +193,14 @@ import {
     FIT_NO_FS_COMBO,
     FIT_NONE,
 } from './gamingHelperFit.js';
-import { placeGamepadButton, placeKeyboardButton, quitLabelKey } from './streamBarButtons.js';
+import {
+    barButton,
+    placeGamepadButton,
+    placeKeyboardButton,
+    quitLabelKey,
+} from './streamBarButtons.js';
+import { canSuspendHost, suspendThroughRunBox } from './suspendHost.js';
+import { canSendShortcuts, shortcutMessages, shortcutsHtml } from './hostShortcuts.js';
 import { StreamViewKeyboard } from './StreamViewKeyboard.js';
 import { StreamViewTouch } from './StreamViewTouch.js';
 import { StreamViewTouchPad } from './StreamViewTouchPad.js';
@@ -1394,6 +1401,8 @@ export class StreamView {
         this._offScreenChange = null;
         this._screenSizeSeen = null;
         this.onClientScreenChanged = null;
+        // The Settings button of the bar: the app opens its window (_wireLiveView).
+        this.onLiveSettings = null;
         // The host heals a lost frame with a delta (NVENC reference
         // invalidation, /start says so): after a gap this view names the
         // frames it missed and keeps decoding, instead of discarding deltas
@@ -4847,6 +4856,10 @@ export class StreamView {
         this._mountGuestPresence();
         this._mountJoinedPeople();
         this._mountSupportButton();
+        this._mountSuspendButton();
+        this._mountShortcutsButton();
+        this._mountLiveSettingsButton();
+        this._mountStatsButton();
         // The buttons above now sit on the bar: the mark gives up what no
         // longer fits beside them (streamBrandFit.js).
         this._positionGamingOverlay();
@@ -5183,6 +5196,7 @@ export class StreamView {
             panY: this._panY,
             kbdVisible: this._kbdVisible === true,
             statsClosed: this._statsClosed === true,
+            statsShown: this._statsShown(),
             touchPad: this._touchPadSnapshot(),
         };
     }
@@ -5208,12 +5222,17 @@ export class StreamView {
         this._applyViewState(state);
     }
 
-    /** Carry the × dismissal of the stats card to this view. */
+    /** Carry the stats card to this view: closed by its ×, or shown by hand. */
     _adoptOverlayDismissals(s) {
+        if (s.statsShown) {
+            this._showPerfStats = true;
+            this._statsClosed = false;
+        }
         if (s.statsClosed) {
             this._statsClosed = true;
             if (this._overlayEl) this._overlayEl.style.display = 'none';
         }
+        this._syncStatsButton();
     }
 
     _applyViewState(s) {
@@ -7143,6 +7162,7 @@ export class StreamView {
         if (el === this._overlayEl) {
             this._statsClosed = true;
             if (this._overlayEl) this._overlayEl.style.display = 'none';
+            this._syncStatsButton();
         }
     }
 
@@ -13411,6 +13431,206 @@ export class StreamView {
         key('keyup', VK_CONTROL);
     }
 
+    /** The Statistics button, left of Settings, for whoever owns the stream. Idempotent. */
+    _mountStatsButton() {
+        if (!this._rootEl || this._playerMode) return;
+        if (this._rootEl.querySelector('#btn-stream-stats')) return;
+        const next = this._rootEl.querySelector(
+            '#btn-stream-settings, #btn-stream-shortcuts, #btn-stream-suspend, #btn-stream-quit',
+        );
+        if (!next) return;
+        next.before(
+            barButton({
+                id: 'btn-stream-stats',
+                icon: Icons.activity,
+                label: t('stream.remoteStats'),
+                hint: t('stream.scStats'),
+                onPress: () => this._toggleStatsFromMenu(),
+            }),
+        );
+        this._syncStatsButton();
+    }
+
+    /** The button lit while the card shows, however it was shown or closed. */
+    _syncStatsButton() {
+        const btn = this._rootEl && this._rootEl.querySelector('#btn-stream-stats');
+        if (btn) btn.setAttribute('aria-pressed', String(this._statsShown()));
+    }
+
+    _statsShown() {
+        return !!(this._showPerfStats && !this._statsClosed);
+    }
+
+    /** The Settings button, left of Shortcuts, for whoever owns the stream. Idempotent. */
+    _mountLiveSettingsButton() {
+        if (!this._rootEl || this._rootEl.querySelector('#btn-stream-settings')) return;
+        if (this._playerMode || !this.onLiveSettings) return;
+        const next = this._rootEl.querySelector(
+            '#btn-stream-shortcuts, #btn-stream-suspend, #btn-stream-quit',
+        );
+        if (!next) return;
+        next.before(
+            barButton({
+                id: 'btn-stream-settings',
+                icon: Icons.sliders,
+                label: t('liveSettings.button'),
+                hint: t('liveSettings.title'),
+                onPress: () => this.onLiveSettings && this.onLiveSettings(),
+            }),
+        );
+    }
+
+    /** The Shortcuts button, left of Suspend. Idempotent. */
+    _mountShortcutsButton() {
+        if (!this._rootEl || this._rootEl.querySelector('#btn-stream-shortcuts')) return;
+        const { _playerMode: playerMode, _plainHttp: plainHttp, host } = this;
+        if (!canSendShortcuts({ playerMode, plainHttp, host })) return;
+        const next = this._rootEl.querySelector('#btn-stream-suspend, #btn-stream-quit');
+        if (!next) return;
+        next.before(
+            barButton({
+                id: 'btn-stream-shortcuts',
+                icon: Icons.command,
+                label: t('hostShortcuts.button'),
+                hint: t('hostShortcuts.title'),
+                onPress: () => this._openShortcuts(),
+            }),
+        );
+    }
+
+    /** The window of shortcuts: a press on one sends it and closes the window. */
+    _openShortcuts() {
+        if (!this._rootEl || this._rootEl.querySelector('.host-shortcuts-overlay')) return;
+        const overlay = document.createElement('div');
+        overlay.className = 'share-popin-overlay host-shortcuts-overlay';
+        overlay.innerHTML = shortcutsHtml();
+        this._addCompactActions(overlay);
+        const close = () => {
+            document.removeEventListener('keydown', onKey, true);
+            overlay.remove();
+            this._refocusCapture();
+        };
+        const onKey = (e) => {
+            // The stream ended under the window: nothing left to close.
+            if (!overlay.isConnected) {
+                document.removeEventListener('keydown', onKey, true);
+                return;
+            }
+            if (e.key !== 'Escape') return;
+            e.preventDefault();
+            e.stopPropagation();
+            close();
+        };
+        // Capture: the stream's own Escape handling must not see this one.
+        document.addEventListener('keydown', onKey, true);
+        overlay.addEventListener('click', (e) => {
+            const target = /** @type {Element} */ (e.target);
+            const id = target.closest('[data-shortcut]')?.getAttribute('data-shortcut');
+            if (!id && target !== overlay && !target.closest('[data-close]')) return;
+            close();
+            if (id) this.sendShortcut(id);
+        });
+        this._rootEl.appendChild(overlay);
+        // Focus in the window, or what is typed over it goes to the host.
+        /** @type {HTMLElement|null} */ (overlay.querySelector('[data-shortcut]'))?.focus();
+    }
+
+    /**
+     * On a compact bar, the buttons it hides for want of room (stream.css):
+     * each closes the window and presses the bar's own.
+     */
+    _addCompactActions(overlay) {
+        const header = this._rootEl.querySelector('.stream-header');
+        if (!header || !header.classList.contains('is-compact')) return;
+        const row = document.createElement('div');
+        row.className = 'host-shortcuts-actions';
+        for (const id of ['btn-stream-stats', 'btn-stream-settings', 'btn-stream-suspend']) {
+            const own = /** @type {HTMLElement|null} */ (header.querySelector('#' + id));
+            if (!own) continue;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn btn-secondary';
+            btn.dataset.close = '';
+            btn.dataset.bar = id;
+            btn.innerHTML = own.innerHTML.replace(' class="stream-bar-label"', '');
+            // After the window's own handler has closed it.
+            btn.addEventListener('click', () => setTimeout(() => own.click(), 0));
+            row.appendChild(btn);
+        }
+        if (row.childElementCount) overlay.querySelector('.host-shortcuts-grid').before(row);
+    }
+
+    /** Send one shortcut of hostShortcuts() to the host. */
+    sendShortcut(id) {
+        if (!this.connected) {
+            Toast.show(t('hostShortcuts.notConnected'), 'error');
+            return;
+        }
+        for (const msg of shortcutMessages(id)) this._sendKeyEvent(msg);
+    }
+
+    /** The Suspend button, right before Stop. Idempotent. */
+    _mountSuspendButton() {
+        if (!this._rootEl || this._rootEl.querySelector('#btn-stream-suspend')) return;
+        const { _playerMode: playerMode, _plainHttp: plainHttp, host } = this;
+        if (!canSuspendHost({ playerMode, plainHttp, host })) return;
+        const quitBtn = this._rootEl.querySelector('#btn-stream-quit');
+        if (!quitBtn) return;
+        quitBtn.before(
+            barButton({
+                id: 'btn-stream-suspend',
+                icon: Icons.moon,
+                label: t('stream.suspend'),
+                hint: t('stream.suspendHint'),
+                onPress: () => this.suspendHost(),
+            }),
+        );
+    }
+
+    /**
+     * Suspend the host, once confirmed, and leave the stream. The app is not
+     * closed: it is still there when the host wakes up.
+     */
+    async suspendHost() {
+        const ending = () => this._quitting || this._manualQuitting || this._takenOver;
+        if (this._suspendAsked || this._suspending || ending()) return;
+        this._suspendAsked = true;
+        let yes = false;
+        try {
+            const answer = confirmAction(t('stream.suspendConfirm'), {
+                inPage: true,
+                danger: true,
+                confirmLabel: t('stream.suspend'),
+            });
+            // Focus in the dialog, or what is typed over it goes to the host.
+            /** @type {HTMLElement|null} */ (
+                document.querySelector('.mw-confirm-overlay [data-answer="no"]')
+            )?.focus();
+            yes = await answer;
+        } finally {
+            this._suspendAsked = false;
+        }
+        if (!yes || ending()) return;
+        if (!this.connected) {
+            Toast.show(t('stream.suspendNotConnected'), 'error');
+            return;
+        }
+        this._suspending = true;
+        try {
+            const sent = await suspendThroughRunBox({
+                shortcut: (id) => this.sendShortcut(id),
+                // As text, not US keys: the command's signs move with the layout.
+                text: (text) => this.webrtc.send({ type: 'textinput', text, exact: true }),
+                alive: () => this.connected && !ending(),
+            });
+            if (!sent) return;
+            this._hostSuspended = true;
+        } finally {
+            this._suspending = false;
+        }
+        this._handleManualQuit({ keepHostSession: true });
+    }
+
     /**
      * The chord that moves one desktop over, by host OS.
      *
@@ -15195,6 +15415,7 @@ export class StreamView {
             }
             this._updateOverlay();
         }
+        this._syncStatsButton();
     }
 
     /**
@@ -15339,6 +15560,18 @@ export class StreamView {
         } finally {
             this._quitDone();
         }
+    }
+
+    /** What this view's /quit tells the server. */
+    _quitBody({ keepHostSession, quitApp, dualFailed }) {
+        const body = { session_slot: this._sessionSlot };
+        if (this._slotUniqueId) body.client_uniqueid = this._slotUniqueId;
+        if (keepHostSession) body.keep_host_session = true;
+        if (quitApp) body.quit_app = true;
+        if (dualFailed) body.dual_failed = true;
+        // Its host is going to sleep: the server looks for that at once.
+        if (this._hostSuspended) body.suspending = true;
+        return body;
     }
 
     /** quit()'s body: everything between the guard and the hand-back. */
@@ -15583,11 +15816,7 @@ export class StreamView {
                 // dual-stream sibling keeps streaming untouched. Retiring also
                 // keeps the Sunshine app session alive (sessions share the
                 // running app — a /cancel would kill the successor's stream).
-                const quitExtras = { session_slot: this._sessionSlot };
-                if (this._slotUniqueId) quitExtras.client_uniqueid = this._slotUniqueId;
-                if (keepHostSession) quitExtras.keep_host_session = true;
-                if (quitApp) quitExtras.quit_app = true;
-                if (dualFailed) quitExtras.dual_failed = true;
+                const quitExtras = this._quitBody({ keepHostSession, quitApp, dualFailed });
                 const answer = await BackendClient.quitApp(this.host.uuid, quitExtras);
                 this.webrtc.close();
                 if (!silent) {

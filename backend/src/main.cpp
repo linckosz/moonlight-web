@@ -8136,6 +8136,8 @@ int main(int argc, char* argv[])
                 respond(*refused);
                 return;
             }
+            // The page's Suspend button: the host is going to sleep.
+            if (qbody["suspending"].toBool(false)) computerManager.expectHostDown(host->uuid);
             // Stop pressed while this page waited out a cut: its stream of
             // this host is not held for it any more.
             {

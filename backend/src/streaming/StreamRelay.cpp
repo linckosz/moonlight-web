@@ -760,7 +760,8 @@ void StreamRelay::onWsTextMessage(const QString& message)
         // cannot type text without an input method (InputMsg::planText).
         // What was left to that input method is named back to the page, which
         // says once why it may not arrive.
-        const QString viaIme = InputMsg::sendText(*m_Shim, msg["text"].toString());
+        const QString viaIme =
+            InputMsg::sendText(*m_Shim, msg["text"].toString(), msg["exact"].toBool(false));
         if (!viaIme.isEmpty() && m_WsClient &&
             m_WsClient->state() == QAbstractSocket::ConnectedState) {
             QJsonObject m;

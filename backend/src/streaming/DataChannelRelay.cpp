@@ -2314,7 +2314,8 @@ void DataChannelRelay::onInputMessage(const std::string& message, int64_t recvUs
         // cannot type text without an input method (InputMsg::planText).
         // What was left to that input method is named back to the page, which
         // says once why it may not arrive.
-        const QString viaIme = InputMsg::sendText(*m_Shim, msg["text"].toString());
+        const QString viaIme =
+            InputMsg::sendText(*m_Shim, msg["text"].toString(), msg["exact"].toBool(false));
         if (!viaIme.isEmpty() && m_InputDc && !m_Stopping.load()) {
             QJsonObject m;
             m["type"] = "textviaime";

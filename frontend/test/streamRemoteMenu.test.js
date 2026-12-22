@@ -73,6 +73,8 @@ function view(overrides = {}) {
         _openRemoteMenu: P._openRemoteMenu,
         _closeRemoteMenu: P._closeRemoteMenu,
         _toggleStatsFromMenu: P._toggleStatsFromMenu,
+        _syncStatsButton: P._syncStatsButton,
+        _statsShown: P._statsShown,
         _closeOverlayEl: P._closeOverlayEl,
         _holdPads: P._holdPads,
         _releasePads: P._releasePads,
