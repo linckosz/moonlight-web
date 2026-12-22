@@ -186,6 +186,8 @@ describe('applying to the live stream', () => {
         '_liveQuality',
         '_autoResolution',
         '_autoCeiling',
+        '_liveChoice',
+        '_launchCalls',
     ];
     let saved;
     let relaunch;
@@ -214,6 +216,7 @@ describe('applying to the live stream', () => {
 
     afterEach(() => {
         Object.assign(MoonlightApp, saved);
+        localStorage.clear();
     });
 
     const settings = () => MoonlightApp._lastStreamingSettings;
@@ -231,10 +234,44 @@ describe('applying to the live stream', () => {
         expect(relaunch).toHaveBeenCalledWith(2, { byHand: true });
     });
 
-    it('leaves the saved settings alone', () => {
-        const set = vi.spyOn(Storage.prototype, 'setItem');
+    const KEY = 'mw-streaming-settings';
+    const kept = () => JSON.parse(localStorage.getItem(KEY));
+
+    it('keeps the choice in this browser once a picture came with it, not before', () => {
+        localStorage.setItem(
+            KEY,
+            JSON.stringify({ stream_preset: 'balanced', mute_host_audio: 1 }),
+        );
         MoonlightApp._applyLiveSettings({ height: 720, mbps: 10 });
-        expect(set.mock.calls.filter(([k]) => k === 'mw-streaming-settings')).toHaveLength(0);
+        expect(kept()).toEqual({ stream_preset: 'balanced', mute_host_audio: 1 });
+        const sv = {};
+        MoonlightApp._wireLiveView(sv);
+        sv.onLive();
+        expect(kept()).toMatchObject({
+            stream_preset: 'custom',
+            stream_resolution: 'fixed',
+            stream_height: 720,
+            stream_bitrate_auto: false,
+            stream_bitrate: 10000,
+            mute_host_audio: 1,
+        });
+        // Once: a later picture writes nothing over what Settings may hold by then.
+        localStorage.setItem(KEY, '{"stream_preset":"quality"}');
+        sv.onLive();
+        expect(kept()).toEqual({ stream_preset: 'quality' });
+    });
+
+    it('does not keep a choice whose stream never showed', async () => {
+        localStorage.setItem(KEY, '{"stream_preset":"balanced"}');
+        MoonlightApp._applyLiveSettings({ codec: 'av1' });
+        // The decoder gave up: the fallback launch, here one that is ignored.
+        const state = MoonlightApp.state;
+        MoonlightApp.state = 'streaming';
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await MoonlightApp.launchApp({ uuid: 'u' }, { name: 'Desktop' }, 'h264');
+        MoonlightApp.state = state;
+        MoonlightApp._keepLiveChoice();
+        expect(kept()).toEqual({ stream_preset: 'balanced' });
     });
 
     it('an automatic bitrate follows the new size; a named one stays', () => {
@@ -247,6 +284,7 @@ describe('applying to the live stream', () => {
     });
 
     it('what is named outranks what congestion had brought down, the rest stays', () => {
+        settings().stream_bitrate_auto = true;
         MoonlightApp._degradeOverrides = { stream_height: 720, stream_fps: 60 };
         MoonlightApp._applyLiveSettings({ height: 1440 });
         expect(MoonlightApp._degradeOverrides).toEqual({ stream_fps: 60 });

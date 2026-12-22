@@ -1098,6 +1098,7 @@
         "degradeBitrateFps": "Rede instável — taxa de bits reduzida para {{mbps}} Mbps, limitada a 60 fps",
         "degradeMedia": "Rede instável — mudando para o transporte de vídeo nativo",
         "degradeRestart": "Rede instável — reiniciando o transporte de vídeo",
+        "degradeHeld": "Rede instável — mantendo a qualidade que você escolheu. Use Auto para que ela se adapte.",
         "degradeResolution": "Rede instável — resolução reduzida para {{res}}p",
         "degradeResolutionUpscale": "Rede instável — resolução reduzida para {{res}}p, upscaling ativado",
         "upgradeFps": "Rede estável — taxa de quadros restaurada",
@@ -1556,7 +1557,7 @@
     "liveSettings": {
         "button": "Ajustes",
         "title": "Ajustes da transmissão",
-        "note": "Somente para esta transmissão: seus ajustes salvos não mudam. A imagem pode congelar por um instante.",
+        "note": "Ficam salvos neste navegador para as próximas transmissões. A imagem pode congelar por um instante.",
         "bitrate": "Taxa de bits",
         "apply": "Aplicar",
         "applying": "Aplicando os novos ajustes…",

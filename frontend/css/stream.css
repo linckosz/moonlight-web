@@ -166,8 +166,9 @@ body.streaming-active::after {
 .stream-header.is-compact .stream-brand {
     order: -1;
 }
-/* Settings and Suspend move into the Shortcuts window (StreamView
-   _openShortcuts): a phone has room for one more button, not three. */
+/* Statistics, Settings and Suspend move into the Shortcuts window (StreamView
+   _openShortcuts): a phone has room for one more button, not four. */
+.stream-header.is-compact #btn-stream-stats,
 .stream-header.is-compact #btn-stream-settings,
 .stream-header.is-compact #btn-stream-suspend {
     display: none;
@@ -177,8 +178,12 @@ body.streaming-active::after {
     padding-left: 10px;
     padding-right: 10px;
 }
+/* Statistics, while its card shows. */
+.stream-bar-btn[aria-pressed='true'] {
+    color: var(--accent, #35c98f);
+}
 /* Their labels only where they stay clear of the centred Fullscreen. */
-@media (max-width: 1599px) {
+@media (max-width: 1759px) {
     .stream-bar-btn {
         padding-left: 10px;
         padding-right: 10px;

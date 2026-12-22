@@ -4859,6 +4859,7 @@ export class StreamView {
         this._mountSuspendButton();
         this._mountShortcutsButton();
         this._mountLiveSettingsButton();
+        this._mountStatsButton();
         // The buttons above now sit on the bar: the mark gives up what no
         // longer fits beside them (streamBrandFit.js).
         this._positionGamingOverlay();
@@ -5195,6 +5196,7 @@ export class StreamView {
             panY: this._panY,
             kbdVisible: this._kbdVisible === true,
             statsClosed: this._statsClosed === true,
+            statsShown: this._statsShown(),
             touchPad: this._touchPadSnapshot(),
         };
     }
@@ -5220,12 +5222,17 @@ export class StreamView {
         this._applyViewState(state);
     }
 
-    /** Carry the × dismissal of the stats card to this view. */
+    /** Carry the stats card to this view: closed by its ×, or shown by hand. */
     _adoptOverlayDismissals(s) {
+        if (s.statsShown) {
+            this._showPerfStats = true;
+            this._statsClosed = false;
+        }
         if (s.statsClosed) {
             this._statsClosed = true;
             if (this._overlayEl) this._overlayEl.style.display = 'none';
         }
+        this._syncStatsButton();
     }
 
     _applyViewState(s) {
@@ -7155,6 +7162,7 @@ export class StreamView {
         if (el === this._overlayEl) {
             this._statsClosed = true;
             if (this._overlayEl) this._overlayEl.style.display = 'none';
+            this._syncStatsButton();
         }
     }
 
@@ -13423,6 +13431,36 @@ export class StreamView {
         key('keyup', VK_CONTROL);
     }
 
+    /** The Statistics button, left of Settings, for whoever owns the stream. Idempotent. */
+    _mountStatsButton() {
+        if (!this._rootEl || this._playerMode) return;
+        if (this._rootEl.querySelector('#btn-stream-stats')) return;
+        const next = this._rootEl.querySelector(
+            '#btn-stream-settings, #btn-stream-shortcuts, #btn-stream-suspend, #btn-stream-quit',
+        );
+        if (!next) return;
+        next.before(
+            barButton({
+                id: 'btn-stream-stats',
+                icon: Icons.activity,
+                label: t('stream.remoteStats'),
+                hint: t('stream.scStats'),
+                onPress: () => this._toggleStatsFromMenu(),
+            }),
+        );
+        this._syncStatsButton();
+    }
+
+    /** The button lit while the card shows, however it was shown or closed. */
+    _syncStatsButton() {
+        const btn = this._rootEl && this._rootEl.querySelector('#btn-stream-stats');
+        if (btn) btn.setAttribute('aria-pressed', String(this._statsShown()));
+    }
+
+    _statsShown() {
+        return !!(this._showPerfStats && !this._statsClosed);
+    }
+
     /** The Settings button, left of Shortcuts, for whoever owns the stream. Idempotent. */
     _mountLiveSettingsButton() {
         if (!this._rootEl || this._rootEl.querySelector('#btn-stream-settings')) return;
@@ -13506,7 +13544,7 @@ export class StreamView {
         if (!header || !header.classList.contains('is-compact')) return;
         const row = document.createElement('div');
         row.className = 'host-shortcuts-actions';
-        for (const id of ['btn-stream-settings', 'btn-stream-suspend']) {
+        for (const id of ['btn-stream-stats', 'btn-stream-settings', 'btn-stream-suspend']) {
             const own = /** @type {HTMLElement|null} */ (header.querySelector('#' + id));
             if (!own) continue;
             const btn = document.createElement('button');
@@ -15377,6 +15415,7 @@ export class StreamView {
             }
             this._updateOverlay();
         }
+        this._syncStatsButton();
     }
 
     /**

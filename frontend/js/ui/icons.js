@@ -30,6 +30,8 @@ export const Icons = {
     command: svg(
         '<path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 0 0 0-6z"/>',
     ),
+    // Activity — the stats card of the stream
+    activity: svg('<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>'),
     // Sliders — settings of the running stream
     sliders: svg(
         '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',

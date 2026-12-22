@@ -1098,6 +1098,7 @@
         "degradeBitrateFps": "Kararsız ağ — bit hızı {{mbps}} Mbps'ye düşürüldü, 60 fps ile sınırlandı",
         "degradeMedia": "Kararsız ağ — yerel video taşımaya geçiliyor",
         "degradeRestart": "Kararsız ağ — video taşıma yeniden başlatılıyor",
+        "degradeHeld": "Kararsız ağ — seçtiğiniz kalite korunuyor. Uyum sağlaması için Otomatik'i seçin.",
         "degradeResolution": "Kararsız ağ — çözünürlük {{res}}p'ye düşürüldü",
         "degradeResolutionUpscale": "Kararsız ağ — çözünürlük {{res}}p'ye düşürüldü, yükseltme etkinleştirildi",
         "upgradeFps": "Ağ kararlı — kare hızı geri yüklendi",
@@ -1556,7 +1557,7 @@
     "liveSettings": {
         "button": "Ayarlar",
         "title": "Yayın ayarları",
-        "note": "Yalnızca bu yayın için: kayıtlı ayarlarınız değişmez. Görüntü bir an donabilir.",
+        "note": "Sonraki yayınlarınız için bu tarayıcıda saklanır. Görüntü bir an donabilir.",
         "bitrate": "Bit hızı",
         "apply": "Uygula",
         "applying": "Yeni ayarlar uygulanıyor…",

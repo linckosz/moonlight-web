@@ -1098,6 +1098,7 @@
         "degradeBitrateFps": "网络不稳定——码率已降至 {{mbps}} Mbps，帧率限制为 60 fps",
         "degradeMedia": "网络不稳定——正在切换到原生视频传输",
         "degradeRestart": "网络不稳定——正在重启视频传输",
+        "degradeHeld": "网络不稳定，保持您选择的画质。设为自动即可自适应。",
         "degradeResolution": "网络不稳定——分辨率已降至 {{res}}p",
         "degradeResolutionUpscale": "网络不稳定——分辨率已降至 {{res}}p，已启用超分",
         "upgradeFps": "网络稳定——帧率已恢复",
@@ -1556,7 +1557,7 @@
     "liveSettings": {
         "button": "设置",
         "title": "串流设置",
-        "note": "仅对本次串流生效，已保存的设置不会改变。画面可能会短暂停顿。",
+        "note": "会保存在此浏览器中，用于之后的串流。画面可能会短暂停顿。",
         "bitrate": "码率",
         "apply": "应用",
         "applying": "正在应用新设置…",

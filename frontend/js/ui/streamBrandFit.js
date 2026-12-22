@@ -47,7 +47,7 @@ export const MIN_NAME_TEXT_PX = 40;
  * right, icons only (.stream-header.is-compact): a phone, or a desktop window
  * with its inspector open, where the centred Fullscreen ran under the others.
  */
-export const COMPACT_BAR_PX = 880;
+export const COMPACT_BAR_PX = 960;
 
 /**
  * Where the mark must stop in a compact bar: `gap` short of the leftmost

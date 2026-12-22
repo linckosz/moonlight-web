@@ -1098,6 +1098,7 @@
         "degradeBitrateFps": "Instabiles Netzwerk — Bitrate auf {{mbps}} Mbit/s reduziert, auf 60 FPS begrenzt",
         "degradeMedia": "Instabiles Netzwerk — Wechsel zum nativen Videotransport",
         "degradeRestart": "Instabiles Netzwerk — Videotransport wird neu gestartet",
+        "degradeHeld": "Instabiles Netzwerk – die gewählte Qualität bleibt. Mit Auto passt sie sich an.",
         "degradeResolution": "Instabiles Netzwerk — Auflösung auf {{res}}p reduziert",
         "degradeResolutionUpscale": "Instabiles Netzwerk — Auflösung auf {{res}}p reduziert, Hochskalierung aktiviert",
         "upgradeFps": "Netzwerk stabil — Bildrate wiederhergestellt",
@@ -1556,7 +1557,7 @@
     "liveSettings": {
         "button": "Einstellungen",
         "title": "Stream-Einstellungen",
-        "note": "Nur für diesen Stream: Deine gespeicherten Einstellungen bleiben unverändert. Das Bild kann kurz einfrieren.",
+        "note": "Werden in diesem Browser für deine nächsten Streams gespeichert. Das Bild kann kurz einfrieren.",
         "bitrate": "Bitrate",
         "apply": "Anwenden",
         "applying": "Neue Einstellungen werden angewendet…",

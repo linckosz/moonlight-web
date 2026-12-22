@@ -1098,6 +1098,7 @@
         "degradeBitrateFps": "Unstable network — bitrate reduced to {{mbps}} Mbps, capped at 60 fps",
         "degradeMedia": "Unstable network — switching to the native video transport",
         "degradeRestart": "Unstable network — restarting the video transport",
+        "degradeHeld": "Unstable network — keeping the quality you chose. Set it to Auto to let it adapt.",
         "degradeResolution": "Unstable network — resolution reduced to {{res}}p",
         "degradeResolutionUpscale": "Unstable network — resolution reduced to {{res}}p, upscaling enabled",
         "upgradeFps": "Network stable — frame rate restored",
@@ -1556,7 +1557,7 @@
     "liveSettings": {
         "button": "Settings",
         "title": "Stream settings",
-        "note": "For this stream only: your saved settings do not change. The picture may freeze for a moment.",
+        "note": "Kept in this browser for your next streams. The picture may freeze for a moment.",
         "bitrate": "Bitrate",
         "apply": "Apply",
         "applying": "Applying the new settings…",

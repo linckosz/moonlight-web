@@ -180,6 +180,7 @@ import {
     streamLimits,
 } from './util/StreamLimits.js';
 import { openLiveSettings } from './ui/liveSettings.js';
+import { saveLiveChoice } from './util/liveSettingsStore.js';
 import { startAspectProbe } from './stream/AspectProbe.js';
 import { AutoCeilingSession } from './stream/AutoCeilingSession.js';
 import { autoCeilingMemory } from './util/AutoCeiling.js';
@@ -2824,6 +2825,8 @@ export const MoonlightApp = {
         // Counted for a link straight to one app, which tells from it whether its
         // card's press reached a launch (_serveAppLink).
         this._launchCalls = (this._launchCalls || 0) + 1;
+        // Another launch, a codec fallback included: that choice showed nothing.
+        this._liveChoice = null;
         // A launch is already in flight or a stream is active — ignore. A second
         // launch here would trigger a backend take-over of the session the user
         // just started. (HostListView blocks card clicks too; this covers every
@@ -2936,6 +2939,7 @@ export const MoonlightApp = {
             this._degradeLevel = 0;
             this._degradeOverrides = {};
             this._lastDegradeTime = 0;
+            this._qualityHeldSaid = false;
             this._enhancementAutoForced = false;
             // Automatic quality-upgrade state (see _maybeUpgradeQuality).
             this._lastCongSignal = 0;
@@ -5106,7 +5110,11 @@ export const MoonlightApp = {
         sv.onClientScreenChanged = (device) => this._onClientScreenChanged(device);
         sv.onLiveSettings = () => this._openLiveSettings();
         // onLive: the first picture on screen — the rung it came by works.
-        sv.onLive = () => this._noteRungCarried();
+        // Settings changed by hand are kept from there on, too.
+        sv.onLive = () => {
+            this._noteRungCarried();
+            this._keepLiveChoice();
+        };
         sv.autoCeilingIdle = () => !!(this._standbyView || this._relaunching);
         const ceiling = this._autoCeiling;
         sv.autoCeilingMeter = ceiling ? ceiling.meter(performance.now()) : null;
@@ -6438,6 +6446,7 @@ export const MoonlightApp = {
         // The owner is waiting for this one: said, as nothing on screen does.
         if (this._liveChangePending) Toast.warning(t('liveSettings.failed'));
         this._liveChangePending = false;
+        this._liveChoice = null;
         // A climb on a standby costs nothing when it fails: the live stream
         // never stopped, and the next step takes the classic relaunch.
         if (this._climbBack) this._enhancementAutoForced = this._climbBack.autoForced;
@@ -6519,6 +6528,7 @@ export const MoonlightApp = {
         this._noteLiveQuality();
         this._climbBack = null;
         this._liveChangePending = false;
+        this._keepLiveChoice();
 
         this.streamView = sv;
         sv.onFirstFrame = null;
@@ -6612,6 +6622,12 @@ export const MoonlightApp = {
         // Sharing pins the stream: see _qualityRelaunch. Bail out here rather
         // than at the relaunch, so no toast promises a step that never happens.
         if (this._sharePinsQuality()) return;
+        // What the viewer named is not the ladder's to lower.
+        const named = this._namedQuality();
+        if (named.height && named.bitrate) {
+            this._noteQualityHeld();
+            return;
+        }
         const now = performance.now();
         // 15s floor between two ladder steps: enough for the relaunched stream
         // to show whether the previous step fixed the congestion, short enough
@@ -6655,7 +6671,7 @@ export const MoonlightApp = {
         const factor = this._degradeLevel === 1 ? 0.5 : 0.7;
         let newBitrate = Math.max(2000, Math.round(curBitrate * factor));
 
-        if (curHeight > 720) {
+        if (curHeight > 720 && !named.height) {
             // Resolution one rung down alongside the bitrate cut, never below
             // 720p (the bitrate alone keeps descending once 720p is reached).
             const next = [2160, 1440, 1080, 720].find((r) => r < curHeight);
@@ -6702,11 +6718,18 @@ export const MoonlightApp = {
                 this._enhancementAutoForced = true;
                 toastKey = 'stream.degradeResolutionUpscale';
             }
+        } else if (named.height && newBitrate < curBitrate) {
+            // A named resolution stays: the bitrate alone goes down for it.
+            toastKey = 'stream.degradeBitrate';
+            toastParams.mbps = (newBitrate / 1000).toFixed(1);
         } else if (!onMedia && !o.transport_mode) {
             o.transport_mode = 'webrtc-media-udp';
             relaunchIndex = 0; // forced mode is first in the recomputed chain
             toastKey = 'stream.degradeMedia';
-        } else if (o.stream_fps === undefined && curFps > 60) {
+        } else if (named.bitrate) {
+            this._noteQualityHeld();
+            return;
+        } else if (o.stream_fps === undefined && curFps > 60 && !named.fps) {
             o.stream_fps = 60;
             toastParams.mbps = (newBitrate / 1000).toFixed(1);
             toastKey = 'stream.degradeBitrateFps';
@@ -6718,7 +6741,7 @@ export const MoonlightApp = {
             // SCTP/ICE state, same effect as a manual stop/start).
             toastKey = 'stream.degradeRestart';
         }
-        if (newBitrate < curBitrate) o.stream_bitrate = newBitrate;
+        if (newBitrate < curBitrate && !named.bitrate) o.stream_bitrate = newBitrate;
 
         console.warn(
             '[MW] Sustained congestion — degrade step ' + this._degradeLevel + ':',
@@ -6726,6 +6749,27 @@ export const MoonlightApp = {
         );
         Toast.warning(t(toastKey, toastParams));
         this._qualityRelaunch(relaunchIndex);
+    },
+
+    /**
+     * Which values of the live stream the viewer named, in Settings or while it
+     * plays, rather than left to Auto.
+     */
+    _namedQuality() {
+        const settings = this._lastStreamingSettings || {};
+        return {
+            height: !isAutoMode(readResolutionChoice(settings).mode),
+            fps: this._fpsAuto === false,
+            bitrate: settings.stream_bitrate_auto === false,
+        };
+    },
+
+    /** Say once per stream that the network struggles and the quality stays. */
+    _noteQualityHeld() {
+        if (this._qualityHeldSaid) return;
+        this._qualityHeldSaid = true;
+        console.warn('[MW] Sustained congestion — the quality was chosen by hand and stays');
+        Toast.info(t('stream.degradeHeld'));
     },
 
     // ── Settings changed by hand, while it plays ──────────────────────────
@@ -6754,8 +6798,8 @@ export const MoonlightApp = {
     },
 
     /**
-     * Change this stream's settings. The saved ones stay as they are: the next
-     * launch starts from them again. The usual quality relaunch, seamless where
+     * Change this stream's settings, and this browser's for the next ones once
+     * a picture came with them (_keepLiveChoice). The usual quality relaunch, seamless where
      * the host runs two sessions; a bitrate alone on the native host moves
      * between two frames.
      * @param {import('./ui/liveSettings.js').LiveChoice} choice what changed
@@ -6813,6 +6857,17 @@ export const MoonlightApp = {
         }
         // Weighed together, as at launch: an Auto one gives way to the other.
         if (height !== undefined || fps !== undefined) this._resolveLiveSize(settings, host);
+        // Nothing is left to the ladder: nor may it climb back later on.
+        const named = this._namedQuality();
+        let relaunchIndex = this._transportIndex || 0;
+        if (named.height && named.bitrate) {
+            // Its transport named the first entry of the chain it is taken out of.
+            if (ladder.transport_mode) relaunchIndex = 0;
+            this._degradeOverrides = {};
+            this._degradeLevel = 0;
+            this._enhancementAutoForced = false;
+        }
+        this._qualityHeldSaid = false;
         // A moment for the new settings before the ladder judges them.
         this._lastDegradeTime = performance.now();
         this._climbBack = null;
@@ -6820,11 +6875,20 @@ export const MoonlightApp = {
         if (native && height === undefined && fps === undefined && codec === undefined) {
             this.streamView.sendClientBitrate(settings.stream_bitrate);
             this._noteLiveQuality();
+            saveLiveChoice({ mbps });
             return;
         }
         Toast.info(t('liveSettings.applying'));
         this._liveChangePending = true;
-        this._qualityRelaunch(this._transportIndex || 0, { byHand: true });
+        this._liveChoice = { height, fps, mbps, codec };
+        this._qualityRelaunch(relaunchIndex, { byHand: true });
+    },
+
+    /** The stream shows with the settings chosen by hand: keep them. */
+    _keepLiveChoice() {
+        const choice = this._liveChoice;
+        this._liveChoice = null;
+        if (choice) saveLiveChoice(choice);
     },
 
     /** The codec Auto asks this host for, as at launch (autoLaunchCodec). */

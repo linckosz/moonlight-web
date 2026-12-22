@@ -22,7 +22,7 @@ import { bitrateSliderMax, limitFps, rungAllowed } from '../util/StreamLimits.js
 
 /**
  * The stream settings changed while it plays: resolution, frame rate, bitrate
- * and codec of THIS stream. The saved ones (Settings) are not touched.
+ * and codec, kept in this browser for its next streams (util/liveSettingsStore.js).
  *
  * @typedef {{height?: number|'auto', fps?: number|'auto', mbps?: number|'auto',
  *            codec?: string}} LiveChoice only what changed; codec may be 'auto' too
