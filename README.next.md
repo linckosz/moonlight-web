@@ -176,7 +176,7 @@ Using MoonlightWeb only as a front end? Set `"native_host_enabled": false` in [`
 
 ## Session sharing
 
-The **sharing board** invites up to four people into your session, each with their own stream, resolution and bitrate. Open it from the **Share** button of a running stream, or from a host's ⋯ menu before anything is streaming (the first guest's PIN then starts the app).
+The **sharing board** invites up to seven people into your session, each with their own stream, resolution and bitrate. Open it from the **Share** button of a running stream, or from a host's ⋯ menu before anything is streaming (the first guest's PIN then starts the app).
 
 ![The sharing board — who is invited, and what they may do](docs/screenshots/share.png)
 
@@ -197,6 +197,8 @@ Each player row gives **a link and a 6‑digit PIN**. Send them separately: the 
 - **Administrator windows** of a Windows host (an elevated console, a game run as administrator) stay closed to guests unless you open them in `server.json` ([how, and the risk](docs/wiki/06-Security.md#64c-invited-players-and-administrator-windows)).
 - **One invitation, one machine.** The first device to enter the PIN owns the link; any other attempt is refused and shown on the board.
 - **Regenerate** issues a new link and PIN and disconnects the old one.
+- **Add another Share link** adds a row under the last one; **Stop** ends a link and keeps its row, **Delete** removes the row and what it remembered.
+- **Seven seats in all**, shared by your links and by your own devices that join the stream. A link holds its seat as soon as it is started, even before anyone opens it, so seven unused links keep your other devices out until you stop or delete one.
 - **The link's address**: Automatic (your entry link, or the LAN when the PC has no internet access), or pinned per host from the board to the LAN, Tailscale or another network.
 - **Lifetime:** 1 h, 4 h, 8 h, 24 h, 48 h or unlimited. A guest can rejoin until you close the row, press Stop, or time runs out.
 - **Your quality stays fixed** while a link is live, so the auto ladder never restarts the stream under your guests.
