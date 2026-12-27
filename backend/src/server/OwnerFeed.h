@@ -59,7 +59,8 @@ enum class Leg
  * The switch of one app: what the owner should watch, and when the page is
  * told. Shared at once with a guest, alone again SharedStream::kBackToSoloMs
  * after the last; at most one switch per SharedStream::kRestartWindowMs, an
- * order held back waiting for the window's end.
+ * order held back waiting for the window's end. The way back after an order
+ * to the feed is the exception: it goes at its time, and starts the window.
  */
 class Switch
 {
@@ -73,15 +74,18 @@ public:
     /**
      * The order to give the owner's page now, if any. @p live is the leg the
      * owner watches (liveLeg): none while it is between two legs or has no
-     * stream, and then nothing is ordered. An order given starts the window.
+     * stream, and then nothing is ordered. An order given starts the window;
+     * the first way back after an order to the feed does not wait for it.
      */
     std::optional<Leg> due(qint64 nowMs, std::optional<Leg> live)
     {
         m_Shared.settle(nowMs);
         if (!live) return std::nullopt;
         const Leg want = wanted(nowMs);
-        if (want == *live || !m_Budget.mayRestart(nowMs)) return std::nullopt;
+        if (want == *live) return std::nullopt;
+        if (!backIsFree(want) && !m_Budget.mayRestart(nowMs)) return std::nullopt;
         m_Budget.restarted(nowMs);
+        m_BackFree = want == Leg::Feed;
         return want;
     }
 
@@ -103,16 +107,22 @@ public:
     qint64 nextCheck(qint64 nowMs, std::optional<Leg> live) const
     {
         qint64 next = m_Shared.offAt();
-        if (live && wanted(nowMs) != *live) {
-            const qint64 window = m_Budget.nextAt(nowMs);
+        const Leg want = wanted(nowMs);
+        if (live && want != *live) {
+            const qint64 window = backIsFree(want) ? nowMs : m_Budget.nextAt(nowMs);
             if (next < 0 || window < next) next = window;
         }
         return next;
     }
 
 private:
+    bool backIsFree(Leg want) const { return want == Leg::Direct && m_BackFree; }
+
     SharedStream::DelayedOff m_Shared{SharedStream::kBackToSoloMs};
     SharedStream::RestartBudget m_Budget;
+    /// An order to the feed was the last one given: the way back may go
+    /// before the window's end, once.
+    bool m_BackFree = false;
 };
 
 /// An owner slot (0 or 1) as the server holds it.

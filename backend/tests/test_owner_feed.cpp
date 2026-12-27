@@ -79,17 +79,40 @@ void testAGuestBackWithin30s()
     CHECK(!sw.due(240 * kSecond, Leg::Feed).has_value());
 }
 
-void testOneSwitchPer2Minutes()
+void testTheWayBackGoesAtItsTime()
 {
-    SECTION("owner feed: a second switch within 2 minutes waits for the window's end");
+    SECTION("owner feed: the way back goes 30 s after a guest that stayed a few seconds; the "
+            "next switch to the feed waits for 2 minutes after it");
     OwnerFeed::Switch sw;
     sw.guests(1, 0);
     CHECK(sw.due(0, Leg::Direct) == std::optional<Leg>(Leg::Feed));
     sw.guests(0, 10 * kSecond);
-    // Wanted Direct from 40 s, but the window runs until 120 s.
-    CHECK(!sw.due(40 * kSecond, Leg::Feed).has_value());
-    CHECK_EQ(sw.nextCheck(40 * kSecond, Leg::Feed), SharedStream::kRestartWindowMs);
-    CHECK(sw.due(SharedStream::kRestartWindowMs, Leg::Feed) == std::optional<Leg>(Leg::Direct));
+    CHECK(!sw.due(39 * kSecond, Leg::Feed).has_value());
+    CHECK_EQ(sw.nextCheck(39 * kSecond, Leg::Feed), 40 * kSecond);
+    CHECK(sw.due(40 * kSecond, Leg::Feed) == std::optional<Leg>(Leg::Direct));
+    // A guest again: the feed waits for the window the way back started.
+    sw.guests(1, 60 * kSecond);
+    CHECK(!sw.due(60 * kSecond, Leg::Direct).has_value());
+    CHECK_EQ(sw.nextCheck(60 * kSecond, Leg::Direct),
+             40 * kSecond + SharedStream::kRestartWindowMs);
+    CHECK(sw.due(40 * kSecond + SharedStream::kRestartWindowMs, Leg::Direct) ==
+          std::optional<Leg>(Leg::Feed));
+}
+
+void testAFailedWayBackWaitsForTheWindow()
+{
+    SECTION("owner feed: a way back that did not happen is asked again at the window's end, not "
+            "at every check");
+    OwnerFeed::Switch sw;
+    sw.guests(1, 0);
+    CHECK(sw.due(0, Leg::Direct) == std::optional<Leg>(Leg::Feed));
+    sw.guests(0, 10 * kSecond);
+    CHECK(sw.due(40 * kSecond, Leg::Feed) == std::optional<Leg>(Leg::Direct));
+    // The page kept the feed.
+    CHECK(!sw.due(45 * kSecond, Leg::Feed).has_value());
+    CHECK_EQ(sw.nextCheck(45 * kSecond, Leg::Feed), 40 * kSecond + SharedStream::kRestartWindowMs);
+    CHECK(sw.due(40 * kSecond + SharedStream::kRestartWindowMs, Leg::Feed) ==
+          std::optional<Leg>(Leg::Direct));
 }
 
 void testAFailedSwitchIsAskedAgain()
@@ -814,7 +837,8 @@ void run_owner_feed_tests()
 {
     testTheSwitch();
     testAGuestBackWithin30s();
-    testOneSwitchPer2Minutes();
+    testTheWayBackGoesAtItsTime();
+    testAFailedWayBackWaitsForTheWindow();
     testAFailedSwitchIsAskedAgain();
     testMayJoin();
     testMayJoinNeedsTheLiveOwnerSlot();
