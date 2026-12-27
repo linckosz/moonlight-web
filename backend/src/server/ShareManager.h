@@ -73,10 +73,12 @@ public:
     static constexpr int kFirstSlot = 2;
     static constexpr int kSlotCount = 7;
     static constexpr int kLastSlot = kFirstSlot + kSlotCount - 1;
-    /// The board's invitation rows: slots 2..5, as before. The seats above
-    /// them are for devices that join the stream only, and the board lists
-    /// one only while a device holds it.
-    static constexpr int kInviteSlotCount = 4;
+    /// The board's invitation rows: every guest seat. A link and a device that
+    /// joins take the same seats, first come first served: a link holds its
+    /// seat from START, opened or not, until Stop, Delete or its lifetime ends,
+    /// and a device that joins takes the highest free one. Seven links that
+    /// nobody opened therefore close the stream to devices that would join.
+    static constexpr int kInviteSlotCount = kSlotCount;
     static constexpr int kLastInviteSlot = kFirstSlot + kInviteSlotCount - 1;
 
     /// Default lifetime of an activation, and the choices the board offers.
@@ -198,8 +200,8 @@ public:
 
     static bool isPlayerSlot(int slot) { return slot >= kFirstSlot && slot <= kLastSlot; }
     static bool isInviteSlot(int slot) { return slot >= kFirstSlot && slot <= kLastInviteSlot; }
-    /// Whether the board lists @p row: an invitation row always, a seat above
-    /// them only while a joined device holds it.
+    /// Whether the board lists @p row: an invitation row always, and a seat a
+    /// joined device holds.
     static bool onBoard(const SlotStatus& row) { return isInviteSlot(row.slot) || row.booth; }
     /// Whether @p slot is one of the board's rows at this moment, for the
     /// owner's routes to answer about (a joined seat, to be refused).
@@ -227,8 +229,8 @@ public:
     // own here. The names say "booth": the stream PIN of 0.5.0 opened them.
 
     /// The highest player slot with nothing shared on it, -1 when every one is
-    /// taken. A join takes a free slot, the seats above the invitation rows
-    /// first; it never replaces an invitation.
+    /// taken. A join takes the highest free seat, links the lowest; neither
+    /// ever replaces the other.
     int freeSlot();
 
     /// Open @p slot for a signed-in device that just joined the stream: bound to
@@ -354,6 +356,27 @@ public:
     /// when Off. Handed out with the link and PIN, so the board knows which
     /// opening they belong to.
     QString opening(int slot);
+
+    /// Whether @p slot carries a live link that @p opening does not name: a
+    /// link someone else opened, which a new START must never replace. False
+    /// on a slot with nothing live.
+    bool heldByAnother(int slot, const QString& opening);
+
+    /// Why a START on @p slot, naming @p opening (a JSON string, or anything
+    /// else for none), is refused before anything is written: empty when it
+    /// may go ahead, "slot_taken" when the row carries a live link the START
+    /// does not name and another seat is free, "room_full" when none is.
+    QString startRefusal(int slot, const QJsonValue& opening);
+
+    /// Whether a Stop body asks to forget the row too: {"forget": true}, the
+    /// boolean only. Anything else, an unreadable body included, is a Stop.
+    static bool forgetAsked(const QByteArray& body);
+
+    /// The row forgets what it remembered: its name, the rights and the
+    /// lifetime the next START would use go back to the defaults. Only once
+    /// the row is Off: false while a link or a joined device is live on it,
+    /// and for a slot outside the board. Nothing else is touched.
+    bool forget(int slot);
 
     /// Players currently streaming — the number shown as "Share (n)".
     int streamingCount();

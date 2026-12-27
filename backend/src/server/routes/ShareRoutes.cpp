@@ -125,8 +125,8 @@ QJsonArray linkAddressesJson(const QList<LinkAddresses::Choice>& list)
 }
 
 /// Slot number from a :n path parameter, or -1 when it is not one of the
-/// board's rows: an invitation row, or a seat above them while a joined device
-/// holds it (and then only to be told it is not the owner's to manage).
+/// board's rows: any guest seat, a joined device's included (and that one
+/// only to be told it is not the owner's to manage).
 int slotParam(const HttpRequest& req, ShareManager& share)
 {
     bool ok = false;
@@ -357,6 +357,8 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
         QJsonObject obj;
         obj[QStringLiteral("slots")] = slotArray;
         obj[QStringLiteral("streaming")] = share.streamingCount();
+        // Every guest seat, links and joined devices alike: the board's maximum.
+        obj[QStringLiteral("seats_total")] = ShareManager::kSlotCount;
         // Whether this machine answers from outside at this moment. It changes
         // nothing about the links — an invitation outlives a line that comes and
         // goes — it only lets the board say so instead of letting an owner hand
@@ -497,6 +499,19 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
                      if (!ShareManager::isValidTtl(ttl))
                          return HttpResponse::error(400, "Unsupported lifetime");
 
+                     // A live link on this row is someone's. Only its own opening
+                     // regenerates it; any other START was meant for a free row and
+                     // must not end that link, its PIN and its guest. Checked here,
+                     // after every refusal and before anything is written, with no
+                     // return to the event loop before activate().
+                     const QJsonValue named = body.value(QStringLiteral("opening"));
+                     const QString taken = share.startRefusal(slot, named);
+                     if (!taken.isEmpty()) {
+                         const int code = taken == QLatin1String("room_full") ? 503 : 409;
+                         const QJsonObject err{{QStringLiteral("error"), taken}};
+                         return HttpResponse::json(err, code);
+                     }
+
                      QString token;
                      QString pin;
                      ShareManager::SlotStatus st;
@@ -617,6 +632,9 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
                      // must not be able to rejoin between the two.
                      if (deps.stopPlayerStream) deps.stopPlayerStream(slot, true);
                      share.deactivate(slot, ShareManager::EndReason::OwnerToggle);
+                     // Delete rather than Stop: the row forgets its name, rights and
+                     // lifetime too. The boolean true only; anything else is a Stop.
+                     if (ShareManager::forgetAsked(req.body)) share.forget(slot);
                      return HttpResponse::json(
                          slotJson(share.status().at(slot - ShareManager::kFirstSlot)));
                  });

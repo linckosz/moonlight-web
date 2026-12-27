@@ -1013,36 +1013,36 @@ void test_a_booth_join_is_bound_at_once()
     delete mgr;
 }
 
-void test_joins_fill_the_seats_above_the_invitation_rows()
+void test_links_and_joins_share_the_seats()
 {
-    SECTION("share: four invitation rows; joins take the highest free seat first");
-    CHECK_EQ(ShareManager::kLastInviteSlot, ShareManager::kFirstSlot + 3);
-    CHECK(ShareManager::kLastInviteSlot < ShareManager::kLastSlot);
+    SECTION("share: every guest seat is a row; links take it from below, joins from above");
+    CHECK_EQ(ShareManager::kInviteSlotCount, ShareManager::kSlotCount);
+    CHECK_EQ(ShareManager::kLastInviteSlot, ShareManager::kLastSlot);
     CHECK(ShareManager::isInviteSlot(ShareManager::kFirstSlot));
-    CHECK(ShareManager::isInviteSlot(ShareManager::kLastInviteSlot));
-    CHECK(!ShareManager::isInviteSlot(ShareManager::kLastInviteSlot + 1));
+    CHECK(ShareManager::isInviteSlot(ShareManager::kLastSlot));
+    CHECK(!ShareManager::isInviteSlot(ShareManager::kLastSlot + 1));
     CHECK(!ShareManager::isInviteSlot(ShareManager::kFirstSlot - 1));
 
     ShareManager* mgr = freshManager();
-    // The board lists its four rows, and nothing above them while empty.
+    // The board lists every seat, empty ones included.
     int listed = 0;
     for (const ShareManager::SlotStatus& row : mgr->status())
         if (ShareManager::onBoard(row)) ++listed;
-    CHECK_EQ(listed, ShareManager::kInviteSlotCount);
+    CHECK_EQ(listed, ShareManager::kSlotCount);
     CHECK(mgr->boardRow(ShareManager::kFirstSlot));
-    CHECK(!mgr->boardRow(ShareManager::kLastSlot));
+    CHECK(mgr->boardRow(ShareManager::kLastSlot));
     CHECK(!mgr->boardRow(0));
     CHECK(!mgr->boardRow(ShareManager::kLastSlot + 1));
 
-    // The board opens its own rows only.
+    // A link may go on any seat, the top one included; none outside them.
     QString t, p;
     ShareManager::SlotStatus st;
-    CHECK(!mgr->activate(ShareManager::kLastInviteSlot + 1, kHost, kApp, kTtl, t, p, st));
-    CHECK(!mgr->activate(ShareManager::kLastSlot, kHost, kApp, kTtl, t, p, st));
-    CHECK(mgr->activate(ShareManager::kLastInviteSlot, kHost, kApp, kTtl, t, p, st));
+    CHECK(!mgr->activate(ShareManager::kLastSlot + 1, kHost, kApp, kTtl, t, p, st));
+    CHECK(!mgr->activate(ShareManager::kFirstSlot - 1, kHost, kApp, kTtl, t, p, st));
+    CHECK(mgr->activate(ShareManager::kLastSlot, kHost, kApp, kTtl, t, p, st));
 
-    // Joins: the seats above the rows first, from the top, then the rows
-    // left free, from the top too; never the one the board opened.
+    // Joins: the highest free seat first, down to the lowest; never the one
+    // a link holds, opened or not.
     ShareManager::Permissions viewer;
     QList<int> taken;
     for (int slot = mgr->freeSlot(); slot >= 0; slot = mgr->freeSlot()) {
@@ -1052,13 +1052,14 @@ void test_joins_fill_the_seats_above_the_invitation_rows()
         taken.append(slot);
     }
     QList<int> expected;
-    for (int slot = ShareManager::kLastSlot; slot >= ShareManager::kFirstSlot; --slot)
-        if (slot != ShareManager::kLastInviteSlot) expected.append(slot);
+    for (int slot = ShareManager::kLastSlot - 1; slot >= ShareManager::kFirstSlot; --slot)
+        expected.append(slot);
     CHECK(taken == expected);
-    CHECK(!mgr->isBooth(ShareManager::kLastInviteSlot));
+    CHECK(!mgr->isBooth(ShareManager::kLastSlot));
+    CHECK(mgr->tokenIsLive(t));
 
-    // A joined device on an invitation row keeps it: the board can neither
-    // open the row again over it nor give its seat a deadline.
+    // A joined device keeps its seat: the board can neither open the row
+    // again over it nor give it a deadline.
     const int joinedRow = ShareManager::kFirstSlot;
     CHECK(mgr->isBooth(joinedRow));
     CHECK(!mgr->activate(joinedRow, kHost, kApp, kTtl, t, p, st));
@@ -1067,24 +1068,202 @@ void test_joins_fill_the_seats_above_the_invitation_rows()
     CHECK(!mgr->setTtl(joinedRow, kTtl));
     CHECK_EQ(mgr->expiresAt(joinedRow), qint64(0));
     CHECK_EQ(mgr->ttlSecs(joinedRow), qint64(0));
-    // The invitation the board opened beside it still takes both.
-    CHECK(mgr->setTtl(ShareManager::kLastInviteSlot, kTtl));
+    // The link beside it still takes both.
+    CHECK(mgr->setTtl(ShareManager::kLastSlot, kTtl));
 
-    // Still every slot in status(); the board lists them all now, the seats
-    // above its rows while a joined device holds them.
+    // Once its device has left, the seat is an empty row of the board again.
+    mgr->deactivate(joinedRow, ShareManager::EndReason::GuestLeft);
+    CHECK(!mgr->isBooth(joinedRow));
+    CHECK(mgr->boardRow(joinedRow));
     CHECK_EQ(mgr->status().size(), ShareManager::kSlotCount);
-    listed = 0;
-    for (const ShareManager::SlotStatus& row : mgr->status())
-        if (ShareManager::onBoard(row)) ++listed;
-    CHECK_EQ(listed, ShareManager::kSlotCount);
-    CHECK(mgr->boardRow(ShareManager::kLastSlot));
-    // Once its device has left, a seat above the rows is off the board again.
-    mgr->deactivate(ShareManager::kLastSlot, ShareManager::EndReason::GuestLeft);
-    CHECK(!mgr->boardRow(ShareManager::kLastSlot));
-    CHECK(!ShareManager::onBoard(mgr->status().last()));
 
     mgr->deactivateAll(ShareManager::EndReason::OwnerStop);
     delete mgr;
+}
+
+void test_a_start_never_takes_a_live_link()
+{
+    SECTION("share: a START ends a live link only when it names that link's opening");
+    ShareManager* mgr = freshManager();
+    const QJsonValue none;
+
+    // A free row: nothing in the way.
+    CHECK(mgr->startRefusal(kSlot, none).isEmpty());
+
+    QString first, pin;
+    ShareManager::SlotStatus st;
+    CHECK(mgr->activate(kSlot, kHost, kApp, kTtl, first, pin, st));
+    const QString opening = mgr->opening(kSlot);
+    CHECK(!opening.isEmpty());
+
+    // A second board that saw the row free: refused, the first link intact.
+    CHECK_EQ(mgr->startRefusal(kSlot, none), QStringLiteral("slot_taken"));
+    CHECK_EQ(mgr->startRefusal(kSlot, QJsonValue(QStringLiteral("not-it"))),
+             QStringLiteral("slot_taken"));
+    CHECK_EQ(mgr->startRefusal(kSlot, QJsonValue(1)), QStringLiteral("slot_taken"));
+    CHECK(mgr->tokenIsLive(first));
+    CHECK_EQ(mgr->opening(kSlot), opening);
+
+    // The board that opened it regenerates it by naming its opening.
+    CHECK(mgr->startRefusal(kSlot, QJsonValue(opening)).isEmpty());
+    QString second;
+    CHECK(mgr->activate(kSlot, kHost, kApp, kTtl, second, pin, st));
+    CHECK(!mgr->tokenIsLive(first));
+    CHECK(mgr->tokenIsLive(second));
+    // The old opening names nothing any more.
+    CHECK_EQ(mgr->startRefusal(kSlot, QJsonValue(opening)), QStringLiteral("slot_taken"));
+    CHECK(mgr->startRefusal(kSlot, QJsonValue(mgr->opening(kSlot))).isEmpty());
+
+    // Every other seat held, by links or joined devices: no seat left.
+    for (int slot = kSlot + 1; slot <= ShareManager::kLastSlot - 2; ++slot) {
+        QString tok, p2;
+        CHECK(mgr->activate(slot, kHost, kApp, kTtl, tok, p2, st));
+    }
+    ShareManager::Permissions viewer;
+    for (int slot = mgr->freeSlot(); slot >= 0; slot = mgr->freeSlot()) {
+        QString tok, cookie;
+        CHECK(mgr->activateBound(slot, kHost, kApp, viewer, QStringLiteral("X"), QString(), tok,
+                                 cookie));
+    }
+    CHECK_EQ(mgr->startRefusal(kSlot, none), QStringLiteral("room_full"));
+    CHECK(mgr->tokenIsLive(second));
+
+    mgr->deactivateAll(ShareManager::EndReason::OwnerStop);
+    delete mgr;
+
+    // A live link read back from a file without an id has no opening: no
+    // START names it, an empty one included. Stop, then START, still works.
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+                         QStringLiteral("/share.json");
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    const QJsonObject act{{QStringLiteral("tokenHash"), QStringLiteral("t")},
+                          {QStringLiteral("pinHash"), QStringLiteral("p")},
+                          {QStringLiteral("ttlSecs"), 3600},
+                          {QStringLiteral("expiresAt"), double(now + 3600)},
+                          {QStringLiteral("activatedAt"), double(now)},
+                          {QStringLiteral("hostUuid"), kHost},
+                          {QStringLiteral("appId"), kApp}};
+    const QJsonObject row{{QStringLiteral("slot"), kSlot}, {QStringLiteral("activation"), act}};
+    {
+        QFile f(path);
+        CHECK(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("slots"), QJsonArray{row}}}).toJson());
+    }
+    auto* fromFile = new ShareManager();
+    CHECK(fromFile->state(kSlot) != ShareManager::State::Off);
+    CHECK(fromFile->opening(kSlot).isEmpty());
+    CHECK_EQ(fromFile->startRefusal(kSlot, none), QStringLiteral("slot_taken"));
+    CHECK_EQ(fromFile->startRefusal(kSlot, QJsonValue(QString())), QStringLiteral("slot_taken"));
+    CHECK(fromFile->deactivate(kSlot, ShareManager::EndReason::OwnerToggle));
+    CHECK(fromFile->startRefusal(kSlot, none).isEmpty());
+    delete fromFile;
+    QFile::remove(path);
+}
+
+void test_delete_forgets_the_row()
+{
+    SECTION("share: Delete forgets a row's name, rights and lifetime, and nothing else");
+    // Only the boolean true asks for it.
+    CHECK(ShareManager::forgetAsked(QByteArrayLiteral("{\"forget\":true}")));
+    CHECK(!ShareManager::forgetAsked(QByteArrayLiteral("{\"forget\":false}")));
+    CHECK(!ShareManager::forgetAsked(QByteArrayLiteral("{\"forget\":\"true\"}")));
+    CHECK(!ShareManager::forgetAsked(QByteArrayLiteral("{\"forget\":1}")));
+    CHECK(!ShareManager::forgetAsked(QByteArrayLiteral("{}")));
+    CHECK(!ShareManager::forgetAsked(QByteArrayLiteral("forget")));
+    CHECK(!ShareManager::forgetAsked(QByteArray()));
+
+    ShareManager* mgr = freshManager();
+    const int other = kSlot + 1;
+    CHECK(mgr->setName(kSlot, QStringLiteral("Row A")));
+    CHECK(mgr->setName(other, QStringLiteral("Row B")));
+    ShareManager::Permissions gamer;
+    gamer.gamepad = true;
+    CHECK(mgr->setPermissions(kSlot, gamer));
+    CHECK(mgr->setTtl(kSlot, 3600));
+    CHECK(mgr->setLinkAddress(kHost, QStringLiteral("lan")));
+
+    // Live: Stop first. A row cannot forget under a link.
+    QString token, pin;
+    ShareManager::SlotStatus st;
+    CHECK(mgr->activate(kSlot, kHost, kApp, 3600, token, pin, st));
+    CHECK(!mgr->forget(kSlot));
+    CHECK_EQ(mgr->name(kSlot), QStringLiteral("Row A"));
+    CHECK(mgr->tokenIsLive(token));
+
+    // Stopped: the row may forget, and only it.
+    CHECK(mgr->deactivate(kSlot, ShareManager::EndReason::OwnerToggle));
+    CHECK(mgr->forget(kSlot));
+    const ShareManager::SlotStatus row = mgr->status().at(kSlot - ShareManager::kFirstSlot);
+    CHECK(row.name.isEmpty());
+    CHECK(row.permissions == ShareManager::Permissions{});
+    CHECK_EQ(row.ttlSecs, ShareManager::kTtlSecs);
+    CHECK_EQ(mgr->name(other), QStringLiteral("Row B"));
+    CHECK_EQ(mgr->linkAddress(kHost), QStringLiteral("lan"));
+
+    // Never a joined device's seat, and nothing outside the board.
+    const int seat = mgr->freeSlot();
+    QString tok, cookie;
+    CHECK(
+        mgr->activateBound(seat, kHost, kApp, gamer, QStringLiteral("X"), QString(), tok, cookie));
+    CHECK(!mgr->forget(seat));
+    CHECK(mgr->isBooth(seat));
+    CHECK(!mgr->forget(0));
+    CHECK(!mgr->forget(ShareManager::kLastSlot + 1));
+    delete mgr;
+
+    // What a row forgot stays forgotten after a restart.
+    auto* restarted = new ShareManager();
+    CHECK(restarted->name(kSlot).isEmpty());
+    CHECK_EQ(restarted->name(other), QStringLiteral("Row B"));
+    restarted->deactivateAll(ShareManager::EndReason::OwnerStop);
+    delete restarted;
+}
+
+void test_the_top_seats_are_read_back_like_the_others()
+{
+    SECTION("share: a row above the old four is read back with the same checks");
+    ShareManager* mgr = freshManager();
+    CHECK(mgr->setName(ShareManager::kLastSlot, QStringLiteral("Top")));
+    QString token, pin;
+    ShareManager::SlotStatus st;
+    CHECK(mgr->activate(ShareManager::kLastSlot, kHost, kApp, 3600, token, pin, st));
+    delete mgr;
+
+    auto* restarted = new ShareManager();
+    CHECK_EQ(restarted->name(ShareManager::kLastSlot), QStringLiteral("Top"));
+    CHECK(restarted->tokenIsLive(token));
+    restarted->deactivateAll(ShareManager::EndReason::OwnerStop);
+    delete restarted;
+
+    // A file with an expired link, an overlong name and a lifetime off the
+    // list on that seat: the link is gone, the name cut, the lifetime the
+    // default, as on any other row.
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+                         QStringLiteral("/share.json");
+    const qint64 past = QDateTime::currentSecsSinceEpoch() - 7200;
+    const QJsonObject act{{QStringLiteral("id"), QStringLiteral("act-old")},
+                          {QStringLiteral("tokenHash"), QStringLiteral("t")},
+                          {QStringLiteral("pinHash"), QStringLiteral("p")},
+                          {QStringLiteral("ttlSecs"), 3600},
+                          {QStringLiteral("expiresAt"), double(past + 3600)},
+                          {QStringLiteral("activatedAt"), double(past)},
+                          {QStringLiteral("hostUuid"), kHost},
+                          {QStringLiteral("appId"), kApp}};
+    const QJsonObject row{{QStringLiteral("slot"), ShareManager::kLastSlot},
+                          {QStringLiteral("name"), QString(80, QLatin1Char('n'))},
+                          {QStringLiteral("lastTtlSecs"), 123},
+                          {QStringLiteral("activation"), act}};
+    {
+        QFile f(path);
+        CHECK(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("slots"), QJsonArray{row}}}).toJson());
+    }
+    auto* fromFile = new ShareManager();
+    CHECK(fromFile->state(ShareManager::kLastSlot) == ShareManager::State::Off);
+    CHECK(fromFile->name(ShareManager::kLastSlot).size() <= ShareManager::kMaxNameLength);
+    CHECK_EQ(fromFile->status().last().ttlSecs, ShareManager::kTtlSecs);
+    delete fromFile;
+    QFile::remove(path);
 }
 
 void test_a_booth_join_is_never_saved()
@@ -1259,7 +1438,10 @@ void run_share_manager_tests()
     test_revoking_one_hosts_guests();
     test_unused_invitations_are_revoked_alone();
     test_a_booth_join_is_bound_at_once();
-    test_joins_fill_the_seats_above_the_invitation_rows();
+    test_links_and_joins_share_the_seats();
+    test_a_start_never_takes_a_live_link();
+    test_delete_forgets_the_row();
+    test_the_top_seats_are_read_back_like_the_others();
     test_a_booth_join_is_never_saved();
     test_a_booth_guests_level_is_not_the_rows();
     test_the_streams_end_sends_a_joined_device_back();

@@ -1275,7 +1275,7 @@ export class ShareBoard {
                 // Minting is destructive by design: the backend revokes the old
                 // activation (link, PIN, bound device and any live stream on it)
                 // before handing back a new pair.
-                await this._openRow(row.slot);
+                await this._openRow(row.slot, true);
             });
         }
     }
@@ -1297,8 +1297,12 @@ export class ShareBoard {
         }
     }
 
-    /** START (or regenerate): mint the link and PIN for this row. */
-    async _openRow(slot) {
+    /**
+     * START (or regenerate): mint the link and PIN for this row. Regenerating
+     * names the opening it replaces; the server never ends a live link that a
+     * START does not name, so two boards cannot take the same row.
+     */
+    async _openRow(slot, regenerate = false) {
         this._busySlots.add(slot);
         this._paint();
         try {
@@ -1312,6 +1316,10 @@ export class ShareBoard {
             // invitation binds to this device's stream of it.
             if (this.ctx.hostUuid) target.host_uuid = this.ctx.hostUuid;
             if (!this.ctx.streaming) target.app_id = this.appId;
+            if (regenerate) {
+                const opening = this._secrets.get(slot)?.opening || local?.opening;
+                if (opening) target.opening = opening;
+            }
             const data = await this._write(() =>
                 BackendClient.shareActivate(slot, target, ...this._pinArg()),
             );
@@ -1331,13 +1339,16 @@ export class ShareBoard {
             // an app that has gone away. Say so on the board, since a row that
             // simply stayed off would leave them clicking it again.
             console.warn('[ShareBoard] start failed:', err);
-            // No seat left (a device joined meanwhile, say): the same words as
-            // under the rows, not the server's code.
+            // No seat left, or this row taken meanwhile by another board or a
+            // device that joined: words, not the server's code. The refresh
+            // below shows who has the row now.
             const code = err?.responseBody?.error;
             this._error =
                 code === 'room_full'
                     ? t('sharing.seatsFull', { total: this._seatCapacity() })
-                    : code || t('sharing.openFailed');
+                    : code === 'slot_taken' || code === 'joined_seat'
+                      ? t('sharing.slotTaken')
+                      : code || t('sharing.openFailed');
         } finally {
             this._busySlots.delete(slot);
             await this.refresh();

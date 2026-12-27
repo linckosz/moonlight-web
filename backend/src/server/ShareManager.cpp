@@ -235,7 +235,7 @@ QList<ShareManager::SlotStatus> ShareManager::status()
 bool ShareManager::activate(int slot, const QString& hostUuid, int appId, qint64 ttlSecs,
                             QString& outToken, QString& outPin, SlotStatus& outStatus)
 {
-    // Only the board's rows: the seats above them are for joined devices.
+    // Only the board's rows, which are every guest seat.
     if (!isInviteSlot(slot)) return false;
     // Nor a row a joined device holds: opening it again would end its stream.
     if (isBooth(slot)) return false;
@@ -294,8 +294,8 @@ bool ShareManager::activate(int slot, const QString& hostUuid, int appId, qint64
 int ShareManager::freeSlot()
 {
     pruneExpired();
-    // Highest first, so the invitation rows stay free for the owner's links
-    // for as long as there is a seat above them.
+    // Highest first: links take the lowest rows on the board, so the two
+    // meet as late as they can. Whoever comes first keeps the seat.
     for (int slot = kLastSlot; slot >= kFirstSlot; --slot)
         if (!m_Slots[slot].activation.live()) return slot;
     return -1;
@@ -659,6 +659,46 @@ QString ShareManager::opening(int slot)
     const Slot* s = slotFor(slot);
     if (!s || !s->activation.live()) return {};
     return openingOf(s->activation.id);
+}
+
+bool ShareManager::heldByAnother(int slot, const QString& opening)
+{
+    pruneExpired();
+    const Slot* s = slotFor(slot);
+    if (!s || !s->activation.live()) return false;
+    // A link read back without an id has no opening to name: nothing does.
+    const QString current = openingOf(s->activation.id);
+    if (current.isEmpty()) return true;
+    return !constantTimeEquals(current, opening);
+}
+
+QString ShareManager::startRefusal(int slot, const QJsonValue& opening)
+{
+    if (!heldByAnother(slot, opening.isString() ? opening.toString() : QString())) return {};
+    return freeSlot() < 0 ? QStringLiteral("room_full") : QStringLiteral("slot_taken");
+}
+
+bool ShareManager::forgetAsked(const QByteArray& body)
+{
+    const QJsonValue forget =
+        QJsonDocument::fromJson(body).object().value(QStringLiteral("forget"));
+    return forget.isBool() && forget.toBool();
+}
+
+bool ShareManager::forget(int slot)
+{
+    pruneExpired();
+    if (!isInviteSlot(slot)) return false;
+    Slot* s = slotFor(slot);
+    // A link or a joined device is live: Stop first, then the row may forget.
+    if (!s || s->activation.live()) return false;
+    s->name.clear();
+    s->lastPermissions = Permissions{};
+    s->lastTtlSecs = kTtlSecs;
+    save();
+    emit slotChanged(slot);
+    Logger::info(QStringLiteral("[Share] Slot %1 forgot its name, rights and lifetime").arg(slot));
+    return true;
 }
 
 int ShareManager::streamingCount()

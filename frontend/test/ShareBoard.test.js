@@ -670,7 +670,7 @@ describe('ShareBoard', () => {
     });
 
     it('shows the guests and nobody else', async () => {
-        await openBoard([slot(2), slot(3, { state: 'shared' }), slot(4, { name: 'Ana' })]);
+        await openBoard([slot(2), slot(3, { state: 'shared' }), slot(4, { name: 'Row A' })]);
         // No owner line: it was a label with nothing to set, taking the top of
         // a board whose whole subject is the other three.
         const rows = document.querySelectorAll('.share-brow');
@@ -688,8 +688,8 @@ describe('ShareBoard', () => {
         // Idle rows the owner named stay listed (see the rows tests below).
         await openBoard([
             slot(2, { state: 'shared' }),
-            slot(3, { name: 'Sam' }),
-            slot(4, { name: 'Ana' }),
+            slot(3, { name: 'Row B' }),
+            slot(4, { name: 'Row A' }),
         ]);
 
         // Three rows, three detail blocks: nothing folds.
@@ -1015,7 +1015,7 @@ describe('ShareBoard', () => {
                 slot(2),
                 slot(3),
                 slot(4, { state: 'binded' }),
-                slot(5, { name: 'Ana' }),
+                slot(5, { name: 'Row A' }),
             ]);
             expect(listed()).toEqual([2, 4, 5]);
             expect(rowFor(4).querySelector('.share-delete-btn')).not.toBeNull();
@@ -1056,7 +1056,7 @@ describe('ShareBoard', () => {
         it('deletes a link through the backend and takes its row away', async () => {
             await openBoard([
                 slot(2, { state: 'shared' }),
-                slot(3, { state: 'binded', name: 'Sam' }),
+                slot(3, { state: 'binded', name: 'Row B' }),
                 slot(4),
             ]);
             BackendClient.getShareStatus.mockResolvedValue(
@@ -1069,7 +1069,7 @@ describe('ShareBoard', () => {
         });
 
         it('keeps the first row after a delete, back to a blank one', async () => {
-            await openBoard([slot(2, { state: 'shared', name: 'Ana' }), slot(3), slot(4)]);
+            await openBoard([slot(2, { state: 'shared', name: 'Row A' }), slot(3), slot(4)]);
             BackendClient.getShareStatus.mockResolvedValue(status([slot(2), slot(3), slot(4)]));
             rowFor(2).querySelector('.share-delete-btn').click();
             await vi.waitFor(() => expect(BackendClient.shareDelete).toHaveBeenCalledWith(2));
@@ -1134,6 +1134,48 @@ describe('ShareBoard', () => {
             await vi.waitFor(() =>
                 expect(document.querySelector('.share-board-note.is-warning')?.textContent).toBe(
                     'sharing.seatsFull {"total":7}',
+                ),
+            );
+        });
+    });
+
+    describe('never takes a row someone else has', () => {
+        const refused = (error, statusCode) =>
+            Object.assign(new Error(error), { statusCode, responseBody: { error } });
+
+        it('names the opening it replaces when it regenerates', async () => {
+            await openBoard([slot(2, { state: 'shared', opening: 'op-1' }), slot(3), slot(4)]);
+            await vi.waitFor(() => expect(BackendClient.shareCredentials).toHaveBeenCalled());
+            document.querySelector('.share-brow-detail[data-slot="2"] .share-regen-btn').click();
+            await vi.waitFor(() => expect(BackendClient.shareActivate).toHaveBeenCalled());
+            expect(BackendClient.shareActivate.mock.calls[0][1].opening).toBe('op-1');
+        });
+
+        it('sends no opening with a plain START', async () => {
+            await openBoard([slot(2), slot(3), slot(4)]);
+            rowFor(2).querySelector('.share-toggle-btn').click();
+            await vi.waitFor(() => expect(BackendClient.shareActivate).toHaveBeenCalled());
+            expect(BackendClient.shareActivate.mock.calls[0][1]).not.toHaveProperty('opening');
+        });
+
+        it('says the row was taken when the server refuses it for that', async () => {
+            await openBoard([slot(2), slot(3), slot(4)]);
+            BackendClient.shareActivate.mockRejectedValueOnce(refused('slot_taken', 409));
+            rowFor(2).querySelector('.share-toggle-btn').click();
+            await vi.waitFor(() =>
+                expect(document.querySelector('.share-board-note.is-warning')?.textContent).toBe(
+                    'sharing.slotTaken',
+                ),
+            );
+        });
+
+        it('says the same when a joined device holds the row', async () => {
+            await openBoard([slot(2), slot(3), slot(4)]);
+            BackendClient.shareActivate.mockRejectedValueOnce(refused('joined_seat', 403));
+            rowFor(2).querySelector('.share-toggle-btn').click();
+            await vi.waitFor(() =>
+                expect(document.querySelector('.share-board-note.is-warning')?.textContent).toBe(
+                    'sharing.slotTaken',
                 ),
             );
         });

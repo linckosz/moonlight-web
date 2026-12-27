@@ -1412,7 +1412,8 @@
         "addLink": "Ajouter un autre lien de partage",
         "deleteLink": "Supprimer ce lien",
         "seatsTaken": "{{taken}} places invités prises sur {{total}}",
-        "seatsFull": "Les {{total}} places invités sont prises : arrête ou supprime un lien pour en libérer une."
+        "seatsFull": "Les {{total}} places invités sont prises : arrête ou supprime un lien pour en libérer une.",
+        "slotTaken": "Quelqu'un vient de prendre cette ligne. Ajoute un autre lien pour partager."
     },
     "multiSession": {
         "otherDeviceWatching": "1 autre appareil regarde ce PC",
