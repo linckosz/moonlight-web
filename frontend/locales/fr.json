@@ -1408,7 +1408,11 @@
         "startTarget": "Partage : {{app}}",
         "noApps": "Cet hôte n'a encore aucune application à partager.",
         "unavailable": "Le partage de session n'est pas disponible sur ce serveur.",
-        "openFailed": "Impossible d'ouvrir cette invitation."
+        "openFailed": "Impossible d'ouvrir cette invitation.",
+        "addLink": "Ajouter un autre lien de partage",
+        "deleteLink": "Supprimer ce lien",
+        "seatsTaken": "{{taken}} places invités prises sur {{total}}",
+        "seatsFull": "Les {{total}} places invités sont prises : arrête ou supprime un lien pour en libérer une."
     },
     "multiSession": {
         "otherDeviceWatching": "1 autre appareil regarde ce PC",

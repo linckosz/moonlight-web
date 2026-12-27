@@ -126,6 +126,16 @@ export class ShareBoard {
          * @type {Map<number, number>}
          */
         this._pendingTtl = new Map();
+        /**
+         * Rows the owner asked for with "Add another Share link", or stopped,
+         * while this board is open. They stay listed while off. Every other off
+         * row but the first is left out: the board lists the links that exist,
+         * not every seat that could hold one.
+         * @type {Set<number>}
+         */
+        this._added = new Set();
+        /** Guest seats on the server, links and joined devices alike; 0 = not said. */
+        this._seatsTotal = 0;
         this._pollTimer = null;
         this.overlay = null;
         this._secrets = new Map(); // slot → {url, pin, reach, local_only} | {available:false}
@@ -350,6 +360,8 @@ export class ShareBoard {
         this._linkAddresses = Array.isArray(data.link_addresses) ? data.link_addresses : [];
         this._linkAddress = typeof data.link_address === 'string' ? data.link_address : 'auto';
         this._linkAddressMissing = data.link_address_missing === true;
+        this._seatsTotal =
+            Number.isInteger(data.seats_total) && data.seats_total > 0 ? data.seats_total : 0;
         this._pinRequired = data.share_pin_required === true;
         // Asked and not typed yet (open() asks it): nothing is read. Asked
         // only since the board opened: what it shows goes, and so does it.
@@ -398,7 +410,9 @@ export class ShareBoard {
             this._linkAddress,
             this._linkAddressMissing,
             this._linkAddresses.map((a) => `${a.id}=${a.address || ''}`),
+            this._seatsTotal,
             this.slots.map((s) => [
+                this._added.has(s.slot),
                 s.slot,
                 s.state,
                 s.joined === true,
@@ -513,8 +527,11 @@ export class ShareBoard {
                     : ''
             }
             <div class="share-board-rows">
-                ${this.slots.map((s, i) => this._playerRowHtml(s, i)).join('')}
+                ${this.slots
+                    .map((s, i) => (this._rowShown(s) ? this._playerRowHtml(s, i) : ''))
+                    .join('')}
             </div>
+            ${this._footHtml()}
         `;
 
         this.board
@@ -523,6 +540,78 @@ export class ShareBoard {
         this._wireAppPicker();
         this._wireLinkAddress();
         this.slots.forEach((s) => this._wirePlayerRow(s));
+        this.board.querySelector('.share-add-btn')?.addEventListener('click', () => {
+            const next = this._nextHiddenRow();
+            if (!next) return;
+            this._added.add(next.slot);
+            this._paint();
+            /** @type {HTMLElement | null} */ (
+                this.board?.querySelector(`.share-brow[data-slot="${next.slot}"] .share-name-input`)
+            )?.focus();
+        });
+    }
+
+    // ── Which rows are listed ───────────────────────────────────────────────
+
+    /**
+     * Every seat a guest can hold on this server, links and joined devices
+     * alike. The one place the board reads that maximum: the server's count
+     * when it gives one, else one seat per row it sent.
+     */
+    _seatCapacity() {
+        return this._seatsTotal || this.slots.length;
+    }
+
+    /** Seats held now: live links, whether opened or not, and joined devices. */
+    _seatsTaken() {
+        return this.slots.filter((s) => s.joined === true || (s.state && s.state !== 'off')).length;
+    }
+
+    /** The invitation row that is always listed, link or not: the lowest one. */
+    _firstInviteSlot() {
+        const slots = this.slots.filter((s) => !s.joined).map((s) => s.slot);
+        return slots.length ? Math.min(...slots) : -1;
+    }
+
+    /**
+     * Listed: a joined device, the first invitation row, a live link, a row
+     * the owner named (Stop keeps it), and a row added or stopped here.
+     */
+    _rowShown(row) {
+        if (row.joined) return true;
+        return (
+            row.slot === this._firstInviteSlot() ||
+            (!!row.state && row.state !== 'off') ||
+            !!row.name ||
+            this._added.has(row.slot) ||
+            this._busySlots.has(row.slot)
+        );
+    }
+
+    /** The lowest invitation row not listed yet: what "Add" brings in. */
+    _nextHiddenRow() {
+        return this.slots
+            .filter((s) => !s.joined && !this._rowShown(s))
+            .sort((a, b) => a.slot - b.slot)[0];
+    }
+
+    _footHtml() {
+        const total = this._seatCapacity();
+        const taken = Math.min(this._seatsTaken(), total);
+        const full = taken >= total;
+        const canAdd = !full && !!this._nextHiddenRow();
+        return `
+            <div class="share-board-foot">
+                <button class="share-add-btn" type="button" ${canAdd ? '' : 'disabled'}>
+                    ${Icons.plus}<span>${escapeHtml(t('sharing.addLink'))}</span>
+                </button>
+                <span class="share-seats" ${full ? 'data-full="1"' : ''}>${escapeHtml(
+                    full
+                        ? t('sharing.seatsFull', { total })
+                        : t('sharing.seatsTaken', { taken, total }),
+                )}</span>
+            </div>
+        `;
     }
 
     _appLabel() {
@@ -652,6 +741,9 @@ export class ShareBoard {
         const name = row.name || t('sharing.playerN', { n: index + 1 });
         const perms = row.permissions || { gamepad: false, keyboardMouse: false, hid: false };
         const level = row.access_level || 'viewer';
+        // Nothing to delete on the first row while it is a blank one: it stays
+        // listed whatever happens, so the button would do nothing.
+        const deletable = live || !!row.name || slot !== this._firstInviteSlot();
 
         // Header and detail are one block, not two stacked ones: the status rail
         // runs the full height of the player it belongs to, so where one guest
@@ -696,6 +788,14 @@ export class ShareBoard {
                             type="button" ${busy ? 'disabled' : ''}>
                         ${escapeHtml(busy ? t('sharing.working') : live ? t('sharing.stop') : t('sharing.start'))}
                     </button>
+                    ${
+                        deletable
+                            ? `<button class="btn btn-secondary share-delete-btn" type="button"
+                                       ${busy ? 'disabled' : ''}
+                                       title="${escapeHtml(t('sharing.deleteLink'))}"
+                                       aria-label="${escapeHtml(t('sharing.deleteLink'))}">${Icons.trash}</button>`
+                            : ''
+                    }
                 </span>
             </div>
             ${this._detailHtml(row)}
@@ -1082,6 +1182,9 @@ export class ShareBoard {
             if (row.state === 'off') this._openRow(slot);
             else this._closeRow(slot);
         });
+        el.querySelector('.share-delete-btn')?.addEventListener('click', () =>
+            this._deleteRow(slot),
+        );
 
         this._wireDetail(row);
     }
@@ -1228,7 +1331,13 @@ export class ShareBoard {
             // an app that has gone away. Say so on the board, since a row that
             // simply stayed off would leave them clicking it again.
             console.warn('[ShareBoard] start failed:', err);
-            this._error = err?.responseBody?.error || t('sharing.openFailed');
+            // No seat left (a device joined meanwhile, say): the same words as
+            // under the rows, not the server's code.
+            const code = err?.responseBody?.error;
+            this._error =
+                code === 'room_full'
+                    ? t('sharing.seatsFull', { total: this._seatCapacity() })
+                    : code || t('sharing.openFailed');
         } finally {
             this._busySlots.delete(slot);
             await this.refresh();
@@ -1239,11 +1348,39 @@ export class ShareBoard {
     async _closeRow(slot) {
         this._busySlots.add(slot);
         this._paint();
+        // A stopped row stays listed, ready to start again as it was set.
+        this._added.add(slot);
         try {
             await this._write(() => BackendClient.shareDeactivate(slot));
             this._secrets.delete(slot);
         } catch (err) {
             console.warn('[ShareBoard] stop failed:', err);
+        } finally {
+            this._busySlots.delete(slot);
+            await this.refresh();
+        }
+    }
+
+    /**
+     * DELETE: what STOP does, and the row forgets its name, rights and
+     * lifetime. It then leaves the list, unless it is the first row, which is
+     * always there and simply starts again from the defaults.
+     */
+    async _deleteRow(slot) {
+        this._added.delete(slot);
+        this._pendingTtl.delete(slot);
+        this._busySlots.add(slot);
+        this._paint();
+        try {
+            await this._write(() => BackendClient.shareDelete(slot));
+            this._secrets.delete(slot);
+            const local = this.slots.find((s) => s.slot === slot);
+            if (local) {
+                local.state = 'off';
+                local.name = '';
+            }
+        } catch (err) {
+            console.warn('[ShareBoard] delete failed:', err);
         } finally {
             this._busySlots.delete(slot);
             await this.refresh();

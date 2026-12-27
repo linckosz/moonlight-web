@@ -91,6 +91,14 @@ export const Icons = {
         '<polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/>' +
             '<path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
     ),
+    // Plus — add another share link under the last one
+    plus: svg('<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>'),
+    // Trash — delete a share link and what its row remembered
+    trash: svg(
+        '<polyline points="3 6 5 6 21 6"/>' +
+            '<path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>' +
+            '<path d="M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
+    ),
     // Speaker — the stream header's volume control: loud, quiet, muted
     volumeHigh: svg(
         '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>' +

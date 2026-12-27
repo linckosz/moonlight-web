@@ -25,6 +25,7 @@ vi.mock('../js/api/BackendClient.js', () => ({
         })),
         sharePermissions: vi.fn(async () => ({})),
         shareDeactivate: vi.fn(async () => ({})),
+        shareDelete: vi.fn(async () => ({})),
         shareTtl: vi.fn(async () => ({})),
         shareRename: vi.fn(async () => ({})),
         shareLinkAddress: vi.fn(async (host, id) => ({ link_address: id })),
@@ -669,7 +670,7 @@ describe('ShareBoard', () => {
     });
 
     it('shows the guests and nobody else', async () => {
-        await openBoard([slot(2), slot(3), slot(4)]);
+        await openBoard([slot(2), slot(3, { state: 'shared' }), slot(4, { name: 'Ana' })]);
         // No owner line: it was a label with nothing to set, taking the top of
         // a board whose whole subject is the other three.
         const rows = document.querySelectorAll('.share-brow');
@@ -684,7 +685,12 @@ describe('ShareBoard', () => {
     });
 
     it('shows every row’s half at all times, greyed until it is started', async () => {
-        await openBoard([slot(2, { state: 'shared' }), slot(3), slot(4)]);
+        // Idle rows the owner named stay listed (see the rows tests below).
+        await openBoard([
+            slot(2, { state: 'shared' }),
+            slot(3, { name: 'Sam' }),
+            slot(4, { name: 'Ana' }),
+        ]);
 
         // Three rows, three detail blocks: nothing folds.
         expect(document.querySelectorAll('.share-brow-detail')).toHaveLength(3);
@@ -984,5 +990,152 @@ describe('ShareBoard', () => {
         // The invitation's live row reads its link; the joined one does not.
         expect(BackendClient.shareCredentials).toHaveBeenCalledWith(2);
         expect(BackendClient.shareCredentials).not.toHaveBeenCalledWith(8);
+    });
+
+    // The board lists the links that exist, not every seat that could hold
+    // one: the first row always, then the live and named ones, then what the
+    // owner adds.
+    describe('lists the links that exist, and adds one on demand', () => {
+        const listed = () =>
+            [...document.querySelectorAll('.share-brow')].map((r) => Number(r.dataset.slot));
+        const addBtn = () =>
+            /** @type {HTMLButtonElement} */ (document.querySelector('.share-add-btn'));
+        const seats = () => document.querySelector('.share-seats');
+
+        it('shows the first row alone on a board with no link', async () => {
+            await openBoard([slot(2), slot(3), slot(4), slot(5)]);
+            expect(listed()).toEqual([2]);
+            // Nothing to delete on a blank first row: it stays whatever happens.
+            expect(rowFor(2).querySelector('.share-delete-btn')).toBeNull();
+            expect(addBtn().disabled).toBe(false);
+        });
+
+        it('lists a live link and a named row, wherever they sit', async () => {
+            await openBoard([
+                slot(2),
+                slot(3),
+                slot(4, { state: 'binded' }),
+                slot(5, { name: 'Ana' }),
+            ]);
+            expect(listed()).toEqual([2, 4, 5]);
+            expect(rowFor(4).querySelector('.share-delete-btn')).not.toBeNull();
+        });
+
+        it('adds the lowest row not listed, under the others, and no link yet', async () => {
+            await openBoard([slot(2, { state: 'shared' }), slot(3), slot(4), slot(5)]);
+            addBtn().click();
+            expect(listed()).toEqual([2, 3]);
+            expect(rowFor(3).dataset.state).toBe('off');
+            expect(BackendClient.shareActivate).not.toHaveBeenCalled();
+            addBtn().click();
+            addBtn().click();
+            expect(listed()).toEqual([2, 3, 4, 5]);
+            // Every row is listed: nothing left to add.
+            expect(addBtn().disabled).toBe(true);
+        });
+
+        it('keeps an added row through a poll that brings nothing new', async () => {
+            await openBoard([slot(2), slot(3), slot(4)]);
+            addBtn().click();
+            await board.refresh();
+            expect(listed()).toEqual([2, 3]);
+        });
+
+        it('keeps a stopped row listed, ready to start again', async () => {
+            await openBoard([slot(2, { state: 'shared' }), slot(3, { state: 'shared' }), slot(4)]);
+            BackendClient.getShareStatus.mockResolvedValue(
+                status([slot(2, { state: 'shared' }), slot(3), slot(4)]),
+            );
+            rowFor(3).querySelector('.share-toggle-btn').click();
+            await vi.waitFor(() => expect(BackendClient.shareDeactivate).toHaveBeenCalledWith(3));
+            await vi.waitFor(() => expect(rowFor(3)?.dataset.state).toBe('off'));
+            expect(listed()).toEqual([2, 3]);
+            expect(BackendClient.shareDelete).not.toHaveBeenCalled();
+        });
+
+        it('deletes a link through the backend and takes its row away', async () => {
+            await openBoard([
+                slot(2, { state: 'shared' }),
+                slot(3, { state: 'binded', name: 'Sam' }),
+                slot(4),
+            ]);
+            BackendClient.getShareStatus.mockResolvedValue(
+                status([slot(2, { state: 'shared' }), slot(3), slot(4)]),
+            );
+            rowFor(3).querySelector('.share-delete-btn').click();
+            await vi.waitFor(() => expect(BackendClient.shareDelete).toHaveBeenCalledWith(3));
+            await vi.waitFor(() => expect(listed()).toEqual([2]));
+            expect(BackendClient.shareDeactivate).not.toHaveBeenCalled();
+        });
+
+        it('keeps the first row after a delete, back to a blank one', async () => {
+            await openBoard([slot(2, { state: 'shared', name: 'Ana' }), slot(3), slot(4)]);
+            BackendClient.getShareStatus.mockResolvedValue(status([slot(2), slot(3), slot(4)]));
+            rowFor(2).querySelector('.share-delete-btn').click();
+            await vi.waitFor(() => expect(BackendClient.shareDelete).toHaveBeenCalledWith(2));
+            await vi.waitFor(() => expect(rowFor(2)?.dataset.state).toBe('off'));
+            expect(listed()).toEqual([2]);
+            expect(rowFor(2).querySelector('.share-delete-btn')).toBeNull();
+        });
+
+        it('takes away an added row that never had a link', async () => {
+            await openBoard([slot(2), slot(3), slot(4)]);
+            addBtn().click();
+            rowFor(3).querySelector('.share-delete-btn').click();
+            await vi.waitFor(() => expect(listed()).toEqual([2]));
+        });
+
+        it('counts joined devices and unopened links among the seats in use', async () => {
+            await openBoard(
+                [
+                    slot(2, { state: 'shared' }),
+                    slot(3),
+                    slot(4),
+                    slot(8, { state: 'binded', streaming: true, joined: true }),
+                ],
+                undefined,
+                { seats_total: 7 },
+            );
+            expect(seats().textContent).toBe('sharing.seatsTaken {"taken":2,"total":7}');
+            expect(seats().dataset.full).toBeUndefined();
+        });
+
+        it('reads the maximum from the server, else one seat per row it sent', async () => {
+            await openBoard([slot(2, { state: 'shared' }), slot(3), slot(4), slot(5)]);
+            expect(seats().textContent).toBe('sharing.seatsTaken {"taken":1,"total":4}');
+        });
+
+        it('offers nothing to add once every seat is held', async () => {
+            await openBoard(
+                [
+                    slot(2, { state: 'shared' }),
+                    slot(3, { state: 'binded' }),
+                    slot(4),
+                    slot(7, { state: 'binded', joined: true }),
+                    slot(8, { state: 'binded', joined: true }),
+                ],
+                undefined,
+                { seats_total: 4 },
+            );
+            expect(addBtn().disabled).toBe(true);
+            expect(seats().dataset.full).toBe('1');
+            expect(seats().textContent).toBe('sharing.seatsFull {"total":4}');
+        });
+
+        it('says no seat is left when the server refuses a start for it', async () => {
+            await openBoard([slot(2), slot(3), slot(4)], undefined, { seats_total: 7 });
+            BackendClient.shareActivate.mockRejectedValueOnce(
+                Object.assign(new Error('room_full'), {
+                    statusCode: 503,
+                    responseBody: { error: 'room_full' },
+                }),
+            );
+            rowFor(2).querySelector('.share-toggle-btn').click();
+            await vi.waitFor(() =>
+                expect(document.querySelector('.share-board-note.is-warning')?.textContent).toBe(
+                    'sharing.seatsFull {"total":7}',
+                ),
+            );
+        });
     });
 });

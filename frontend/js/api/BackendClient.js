@@ -953,6 +953,13 @@ export class BackendClient {
     static async shareDeactivate(slot) {
         return this.post(`/api/share/slots/${slot}/deactivate`);
     }
+    /**
+     * Delete a share: what STOP does, and the row forgets its name, rights and
+     * lifetime, so the next link made on it starts from the defaults.
+     */
+    static async shareDelete(slot) {
+        return this.post(`/api/share/slots/${slot}/deactivate`, { forget: true });
+    }
 
     // Several devices on one stream (multi_session_enabled, issue #68): a join
     // is signed by this browser's pairing key over the host's single-use

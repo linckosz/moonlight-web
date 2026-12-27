@@ -1408,7 +1408,11 @@
         "startTarget": "Shares: {{app}}",
         "noApps": "This host has no apps to share yet.",
         "unavailable": "Session sharing is not available on this server.",
-        "openFailed": "Could not open this invitation."
+        "openFailed": "Could not open this invitation.",
+        "addLink": "Add another Share link",
+        "deleteLink": "Delete this link",
+        "seatsTaken": "{{taken}} of {{total}} guest seats in use",
+        "seatsFull": "All {{total}} guest seats are in use: stop or delete a link to free one."
     },
     "multiSession": {
         "otherDeviceWatching": "1 other device is watching this PC",

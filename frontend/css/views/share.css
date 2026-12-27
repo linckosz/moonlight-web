@@ -1458,3 +1458,86 @@ body.player-mode {
     font-size: 13px;
     color: var(--c-warning);
 }
+
+/* ── Links that exist, and the one to add ────────────────────────────────
+   Stop and Delete side by side: Stop keeps the row and its settings, Delete
+   takes both away. The bin is an icon, as wide as it is tall. */
+.share-brow-action {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 6px;
+}
+
+.share-brow-action .share-start-target {
+    flex-basis: 100%;
+}
+
+.share-brow-action .share-toggle-btn {
+    flex: 1;
+    width: auto;
+}
+
+.share-delete-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    padding: 7px 9px;
+    font-size: 12px;
+}
+
+.share-delete-btn:hover:not(:disabled) {
+    color: var(--error);
+    border-color: currentColor;
+}
+
+/* Under the last row: add one more link, and how many seats are held. */
+.share-board-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.share-add-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    padding: 10px 14px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent);
+    background: transparent;
+    border: 1px dashed var(--border-2);
+    clip-path: var(--notch-sm);
+    cursor: pointer;
+    transition:
+        background-color 0.15s,
+        border-color 0.15s;
+}
+
+.share-add-btn:hover:not(:disabled) {
+    background-color: var(--accent-soft);
+    border-color: var(--accent);
+}
+
+.share-add-btn:disabled {
+    color: var(--text-3);
+    border-color: var(--border-1);
+    cursor: default;
+}
+
+.share-seats {
+    align-self: flex-end;
+    font-size: var(--fs-xs);
+    color: var(--text-2);
+}
+
+.share-seats[data-full] {
+    color: var(--accent);
+}
