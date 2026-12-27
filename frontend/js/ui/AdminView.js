@@ -1410,45 +1410,6 @@ export class AdminView {
                 <!-- Stream join PIN (multi_session_enabled), as the server shows it -->
                 ${this._renderJoinPin()}
 
-                <!-- Certificate Authentication (localhost only) -->
-                ${
-                    this._isLocalhost()
-                        ? `
-                    <div class="settings-section">
-                        <h3 class="settings-section-title">${t('admin.certAuth')}</h3>
-                        <div class="settings-field u-pt-0">
-                            <label class="settings-checkbox-label">
-                                <input type="checkbox" id="chk-cert-auth"
-                                       ${this._certAuthEnabled ? 'checked' : ''} />
-                                <span class="settings-checkbox-text">${t('admin.enableCertAuth')}</span>
-                            </label>
-                            <p class="setting-desc">
-                                ${t('admin.certAuthDesc')}
-                            </p>
-                            <div id="cert-download-area" style="${this._certAuthEnabled ? '' : 'display:none;'}">
-                                <button class="btn btn-secondary u-mt-2" id="btn-download-cert">
-                                    ${t('admin.downloadCert')}
-                                </button>
-                                <p class="settings-hint">
-                                    ${t('admin.downloadCertHint')}
-                                </p>
-                                <div class="u-mt-2">
-                                    <button class="btn btn-danger btn-small" id="btn-regenerate-cert">
-                                        ${t('admin.regenerateCert')}
-                                    </button>
-                                    <span class="settings-hint u-ml-2">
-                                        ${t('admin.regenerateCertHint')}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                `
-                        : ''
-                }
-
-                ${this._renderRemoteAdmin()}
-
                 <!-- Internet -->
                 <div class="settings-section" id="admin-section-internet">
                     <h3 class="settings-section-title">${t('admin.internet')}${
@@ -1688,6 +1649,45 @@ export class AdminView {
                         </p>
                     </div>
                 </div>
+                `
+                        : ''
+                }
+
+                ${this._renderRemoteAdmin()}
+
+                <!-- Certificate Authentication (localhost only) -->
+                ${
+                    this._isLocalhost()
+                        ? `
+                    <div class="settings-section">
+                        <h3 class="settings-section-title">${t('admin.certAuth')}</h3>
+                        <div class="settings-field u-pt-0">
+                            <label class="settings-checkbox-label">
+                                <input type="checkbox" id="chk-cert-auth"
+                                       ${this._certAuthEnabled ? 'checked' : ''} />
+                                <span class="settings-checkbox-text">${t('admin.enableCertAuth')}</span>
+                            </label>
+                            <p class="setting-desc">
+                                ${t('admin.certAuthDesc')}
+                            </p>
+                            <div id="cert-download-area" style="${this._certAuthEnabled ? '' : 'display:none;'}">
+                                <button class="btn btn-secondary u-mt-2" id="btn-download-cert">
+                                    ${t('admin.downloadCert')}
+                                </button>
+                                <p class="settings-hint">
+                                    ${t('admin.downloadCertHint')}
+                                </p>
+                                <div class="u-mt-2">
+                                    <button class="btn btn-danger btn-small" id="btn-regenerate-cert">
+                                        ${t('admin.regenerateCert')}
+                                    </button>
+                                    <span class="settings-hint u-ml-2">
+                                        ${t('admin.regenerateCertHint')}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 `
                         : ''
                 }
