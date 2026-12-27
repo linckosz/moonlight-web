@@ -331,6 +331,11 @@ public:
     //                                   holds none in shape; kept across
     //                                   restarts. Shown only by the admin route
     //                                   and the command line, never logged;
+    //   "multi_session_pin_mode"        "server" | "stream", DEFAULT "server":
+    //                                   one PIN for the server, the code above,
+    //                                   or one of its own for each stream, in
+    //                                   memory only (StreamPins). Anything else
+    //                                   reads as "server". File-only;
     //   "multi_session_level"           "viewer" | "gamer" | "desktop" | "full",
     //                                   DEFAULT "full": under --noadmin only, the
     //                                   most a device that joins gets, read at
@@ -361,6 +366,8 @@ public:
     static QString multiSessionPinOf(const QJsonObject& obj);
     /// multi_session_pin: whether the stream join PIN exists at all.
     bool multiSessionPinShown() const;
+    /// multi_session_pin_mode: whether each stream has a PIN of its own.
+    bool multiSessionPinPerStream() const;
     /// Its switch (multi_session_pin_enabled).
     bool multiSessionPinEnabled() const;
     void setMultiSessionPinEnabled(bool enabled);

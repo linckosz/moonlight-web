@@ -111,6 +111,26 @@ int MultiSessionPin::heldFor(const QString& sessionKey, const QString& addressKe
                 qMax(lockout(sessionBucket(sessionKey)), lockout(addressBucket(addressKey))));
 }
 
+int MultiSessionPin::ladderHeldFor(const QString& sessionKey, const QString& addressKey)
+{
+    purge();
+    return qMax(lockout(sessionBucket(sessionKey)), lockout(addressBucket(addressKey)));
+}
+
+MultiSessionPin::Outcome MultiSessionPin::countOnLadder(const QString& sessionKey,
+                                                        const QString& addressKey)
+{
+    purge();
+    const QString s = sessionBucket(sessionKey);
+    const QString a = addressBucket(addressKey);
+    fail(s);
+    fail(a);
+    Outcome out;
+    out.remainingAttempts = qMin(remaining(s), remaining(a));
+    out.lockoutSeconds = qMax(lockout(s), lockout(a));
+    return out;
+}
+
 bool MultiSessionPin::samePin(const QString& a, const QString& b)
 {
     // In a time that depends only on the longer input.

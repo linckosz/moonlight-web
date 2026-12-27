@@ -100,6 +100,17 @@ public:
     Outcome check(const QString& expected, const QString& typed, const QString& sessionKey,
                   const QString& addressKey);
 
+    /// The ladder alone, without the bucket for everybody: what the tries at
+    /// the PIN of one stream are held to (StreamPins), counted with the ones
+    /// above. Seconds until the caller's two buckets are open.
+    int ladderHeldFor(const QString& sessionKey, const QString& addressKey);
+    /// A wrong try there: counted in the caller's two buckets, and no other.
+    Outcome countOnLadder(const QString& sessionKey, const QString& addressKey);
+
+    /// Whether two PINs are the same, in a time that says nothing of where
+    /// they differ. An empty one is nobody's equal.
+    static bool samePin(const QString& a, const QString& b);
+
     /// Opens the bucket for everybody again, and only it: the owner drew a new
     /// PIN, so the wrong tries at the old one say nothing any more. A
     /// session's or an address's own bucket keeps its count.
@@ -122,7 +133,6 @@ private:
     void fail(const QString& bucket);
     int globalLockout() const;
     void purge();
-    static bool samePin(const QString& a, const QString& b);
 
     QHash<QString, Bucket> m_Buckets;
     /// When each wrong try within the global window was made, oldest first.

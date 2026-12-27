@@ -722,6 +722,17 @@ void AppSettings::seedDocumentedDefaults()
         obj["multi_session_pin_enabled"] = true;
         changed = true;
     }
+    {
+        const QString mode = obj.value("multi_session_pin_mode").toString();
+        if (mode != QLatin1String("server") && mode != QLatin1String("stream")) {
+            if (obj.contains("multi_session_pin_mode"))
+                Logger::warning(QFileInfo(m_FilePath).fileName() +
+                                ": multi_session_pin_mode is not server or stream, set to "
+                                "server");
+            obj["multi_session_pin_mode"] = QStringLiteral("server");
+            changed = true;
+        }
+    }
     if (obj.value("multi_session_pin").toBool(false)) {
         const QJsonValue code = obj.value("multi_session_pin_code");
         if (!(code.isString() && isMultiSessionPin(code.toString()))) {
@@ -1446,6 +1457,11 @@ QString AppSettings::multiSessionPinOf(const QJsonObject& obj)
 bool AppSettings::multiSessionPinShown() const
 {
     return readAll().value("multi_session_pin").toBool(false);
+}
+
+bool AppSettings::multiSessionPinPerStream() const
+{
+    return readAll().value("multi_session_pin_mode").toString() == QLatin1String("stream");
 }
 
 bool AppSettings::multiSessionPinEnabled() const

@@ -928,6 +928,26 @@ void run_app_settings_tests()
         CHECK(AppSettings::isMultiSessionPin(s.multiSessionPinCode()));
         CHECK(s.multiSessionPin() == s.multiSessionPinCode());
 
+        // One PIN for the server unless the file says "stream", that word
+        // exactly; the next start puts anything else back to "server".
+        obj = s.readAll();
+        CHECK(obj.value("multi_session_pin_mode") == QJsonValue(QStringLiteral("server")));
+        CHECK(!s.multiSessionPinPerStream());
+        obj["multi_session_pin_mode"] = QStringLiteral("stream");
+        s.writeAll(obj);
+        CHECK(s.multiSessionPinPerStream());
+        s.seedDocumentedDefaults();
+        CHECK(s.multiSessionPinPerStream());
+        for (const QJsonValue bad : {QJsonValue(QStringLiteral("Stream")), QJsonValue(true),
+                                     QJsonValue(QString()), QJsonValue()}) {
+            obj["multi_session_pin_mode"] = bad;
+            s.writeAll(obj);
+            CHECK(!s.multiSessionPinPerStream());
+            s.seedDocumentedDefaults();
+            CHECK(s.readAll().value("multi_session_pin_mode") ==
+                  QJsonValue(QStringLiteral("server")));
+        }
+
         // Four ASCII digits exactly, zeros kept.
         CHECK(AppSettings::isMultiSessionPin(QStringLiteral("0000")));
         CHECK(AppSettings::isMultiSessionPin(QStringLiteral("0427")));

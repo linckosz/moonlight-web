@@ -378,6 +378,7 @@ add_executable(mw-server
     src/server/ShareManager.cpp
     src/server/GuestProfile.cpp
     src/server/MultiSessionPin.cpp
+    src/server/StreamPins.cpp
     src/server/StartPin.cpp
     src/server/MultiSessionGate.cpp
     src/server/OwnerProof.cpp
@@ -894,6 +895,7 @@ if(MW_BUILD_TESTS)
         tests/test_api_csrf.cpp
         tests/test_share_manager.cpp
         tests/test_multi_session_pin.cpp
+        tests/test_stream_pins.cpp
         tests/test_start_pin.cpp
         tests/test_join_routes.cpp
         tests/test_join_pin_routes.cpp
@@ -953,6 +955,8 @@ if(MW_BUILD_TESTS)
         # Several devices on one stream (issue #68): the buckets every try at
         # multi_session_pin is held to. Pure Qt Core, like the share links.
         src/server/MultiSessionPin.cpp
+        # And the PIN of each stream, when each has its own.
+        src/server/StreamPins.cpp
         # The same PIN when a stream starts, and the pass that spares a
         # fallback or a restart of that stream from typing it again.
         src/server/StartPin.cpp
