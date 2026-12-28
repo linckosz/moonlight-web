@@ -174,6 +174,38 @@ OwnerProof::Result OwnerProof::checkBooth(const QString& session, const QByteArr
                : Result::Refused;
 }
 
+bool OwnerProof::wellFormed(const StreamAct& act)
+{
+    if (act.hostUuid.isEmpty() || act.stream.isEmpty()) return false;
+    const auto is = [&act](const char* action) { return act.action == QLatin1String(action); };
+    if (is(kReadPin) || is(kNewPin)) return act.value.isEmpty() && act.seat.isEmpty();
+    if (is(kAllowPin) || is(kTakePinBack) || is(kRemove))
+        return act.value.isEmpty() && !act.seat.isEmpty();
+    return is(kLevel) && !act.value.isEmpty();
+}
+
+QByteArray OwnerProof::streamMessage(const QString& hostId, const QByteArray& nonce,
+                                     const StreamAct& act)
+{
+    return PairingCrypto::buildSignedMessage(
+        {QByteArray(kStreamLabel), hostId.toUtf8(), nonce, act.action.toUtf8(), act.value.toUtf8(),
+         act.hostUuid.toUtf8(), act.stream.toUtf8(), act.seat.toUtf8()});
+}
+
+OwnerProof::Result OwnerProof::checkStream(const QString& session, const QByteArray& spki,
+                                           const QString& hostId, const StreamAct& act,
+                                           const QJsonObject& proof, qint64 nowMs)
+{
+    QByteArray nonce;
+    QByteArray sig;
+    const Result taken = take(session, proof, nowMs, nonce, sig);
+    if (spki.isEmpty()) return Result::NoKey;
+    if (taken != Result::Ok) return taken;
+    if (!wellFormed(act)) return Result::Refused;
+    return PairingCrypto::verify(spki, streamMessage(hostId, nonce, act), sig) ? Result::Ok
+                                                                               : Result::Refused;
+}
+
 void OwnerProof::prune(qint64 nowMs)
 {
     for (int i = m_Pending.size() - 1; i >= 0; --i)

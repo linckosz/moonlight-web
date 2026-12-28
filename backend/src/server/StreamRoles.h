@@ -82,13 +82,19 @@ struct StreamRights
  * opens links; nothing else. The role gives no input: a device that receives
  * it keeps the level it joined at.
  *
- * A holder that leaves (left: a Stop, a session that ended) hands the role on
- * at once. One whose link dropped, whose stream crashed or whose page closed
- * (lost) keeps it for StreamPins::kGraceMs, and comes back to it unchanged.
- * Then the role goes to the delegate that came in first, or else to the device
- * that came in first, among those whose stream is up. A TV on plain HTTP and a
- * seat of this PC never receive it, and a guest of a link is not known here.
- * With nobody to receive it the role is vacant, until such a device is up.
+ * A holder that leaves (stopped: a Stop; left: a session that ended) hands the
+ * role on at once. One whose link dropped, whose stream crashed or whose page
+ * closed (lost) keeps it for StreamPins::kGraceMs, and comes back to it
+ * unchanged. Then the role goes to the delegate that came in first, or else to
+ * the device that came in first, among those whose stream is up. A TV on plain
+ * HTTP and a seat of this PC never receive it, and a guest of a link is not
+ * known here. With nobody to receive it the role is vacant, until such a device
+ * is up.
+ *
+ * A holder that stopped or was lost keeps the role, and its place, for as long
+ * as it is the only one known here (keepsPlace): only guests of links are left
+ * on the stream then. Any device that comes in, a TV on plain HTTP and this PC
+ * too, ends that, and so does the end of its session.
  *
  * Each time the role moves, the PIN is drawn again, the device that held it is
  * off the stream, and the passage is told (onPassage), all in one pass.
@@ -121,6 +127,9 @@ public:
         Coming, ///< let in, its stream not up yet
         Up,     ///< its stream runs
         Lost,   ///< its stream went without it leaving
+        /// It pressed Stop, and holds the role all the same: only guests of
+        /// links are left (keepsPlace). No other device is ever in that state.
+        Stopped,
     };
 
     enum class Answer
@@ -177,7 +186,8 @@ public:
     /// A device was let in (from StreamPins::enter), its stream not up yet:
     /// its number, the one it has when it is on the stream already. 0, and
     /// nothing kept, when the stream is over, nobody can tell who it is, or it
-    /// is there as another kind of device.
+    /// is there as another kind of device. One that comes back to its place
+    /// (mayComeBack) has the grace to be up again.
     Seat entered(Stream stream, const Entry& who);
     /// The number of @p who's place on @p stream, 0 without one: held, it is
     /// handed back with no PIN.
@@ -187,8 +197,14 @@ public:
     bool up(Stream stream, Seat seat);
     /// Its link dropped, its stream crashed or its page closed.
     void lost(Stream stream, Seat seat);
-    /// It left, its session ended, or its seat did.
+    /// It pressed Stop, or gave its seat up. The holder may keep its place.
+    void stopped(Stream stream, Seat seat);
+    /// It is off the stream for good: its session ended, or its seat with no
+    /// way back to it.
     void left(Stream stream, Seat seat);
+    /// Whether @p who pressed Stop and has its place still: it comes in again
+    /// (entered) with no PIN.
+    bool mayComeBack(Stream stream, const StreamOwner& who);
 
     /// The holders whose grace is over hand the role on, and the streams that
     /// ended are forgotten.
@@ -206,6 +222,8 @@ public:
     // What a caller asks. Each checks its right first (rights).
 
     StreamRights rights(Stream stream, const StreamCaller& caller);
+    /// Whether @p caller is one of the stream's devices, whatever it may do.
+    bool isOn(Stream stream, const StreamCaller& caller);
     std::optional<QString> readPin(Stream stream, const StreamCaller& caller);
     bool newPin(Stream stream, const StreamCaller& caller);
     /// Lets a device whose stream is up see the PIN, or takes that back: the
@@ -223,8 +241,11 @@ public:
 
     /// The level @p who joins @p stream at: within @p ceiling, the level
     /// chosen for the next ones, the lowest level of those that held the role,
-    /// and the last one given to @p who on this stream.
+    /// and the last one given to @p who on this stream. One that has its place
+    /// there keeps its own.
     QString entryLevel(Stream stream, const StreamOwner& who, const QString& ceiling);
+    /// The highest level chooseLevel takes, for whoever holds the role.
+    QString highestLevel(Stream stream, const QString& ceiling);
     /// The level of the next devices. The one who started the stream chooses
     /// any within @p ceiling; whoever holds the role after it only goes down.
     Answer chooseLevel(Stream stream, const StreamCaller& caller, const QString& level,
@@ -233,6 +254,8 @@ public:
     /// given. It keeps it when it leaves and joins again.
     Answer setLevel(Stream stream, const StreamCaller& caller, Seat seat, const QString& level,
                     const QString& limit);
+    /// The highest level setLevel takes for @p seat, for whoever holds the role.
+    QString highestLevelOf(Stream stream, Seat seat, const QString& limit);
 
 private:
     struct Member
@@ -266,11 +289,14 @@ private:
     static Member* member(Role& role, Seat seat);
     static Member* member(Role& role, const StreamOwner& who);
     static Seat heir(const Role& role);
+    static bool keepsPlace(const Role& role);
     static bool mayReceive(Kind kind) { return kind == Kind::Session; }
     static bool knownAs(const Entry& who);
     Seat add(Role& role, const Entry& who, State state);
     static StreamStanding standing(const Role& role, const StreamCaller& caller);
     static QString nextLevel(const Role& role, const QString& ceiling);
+    static QString limitOf(const Role& role, const QString& ceiling);
+    static QString limitOf(const Role& role, const Member& m, const QString& limit);
 
     StreamPins& m_Pins;
     QHash<Stream, Role> m_Roles;

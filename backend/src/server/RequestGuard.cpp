@@ -734,20 +734,23 @@ bool lockedByNoAdmin(const QString& method, const QString& path, bool shareAllow
         if (seg.size() == 3) return true; // scan, manual, DELETE /api/hosts/:id
         // What a booth still does with a host it was given: wake it, play on it,
         // join someone's stream on it (it answers only with
-        // multi_session_enabled on), and sign those for the browser its
-        // session was paired with (LaunchGate). An allow-list, so a route added
-        // later is locked until it says otherwise.
+        // multi_session_enabled on), see and draw again that stream's own PIN
+        // (only with multi_session_pin_mode "stream"), and sign those for the
+        // browser its session was paired with (LaunchGate). An allow-list, so a
+        // route added later is locked until it says otherwise.
         static const QStringList play = {
             QStringLiteral("wol"),          QStringLiteral("start"),
             QStringLiteral("quit"),         QStringLiteral("stop-session"),
             QStringLiteral("launch-proof"), QStringLiteral("quit-ticket"),
-            QStringLiteral("join")};
-        // The level the owner of a booth's stream gives the devices that join
-        // it (JoinRoutes): these two shapes exactly, nothing else under it.
+            QStringLiteral("join"),         QStringLiteral("stream-pin")};
+        // What the owner of a booth's stream does with the devices that join
+        // it (JoinRoutes): these shapes exactly, nothing else under it. The
+        // last two answer there only where each stream has a PIN of its own.
         if (seg.size() >= 4 && seg[3] == QLatin1String("joined")) {
+            static const QStringList one = {QStringLiteral("level"), QStringLiteral("pin-right"),
+                                            QStringLiteral("send-away")};
             const bool forAll = seg.size() == 5 && seg[4] == QLatin1String("level");
-            const bool forOne =
-                seg.size() == 6 && isSeatNumber(seg[4]) && seg[5] == QLatin1String("level");
+            const bool forOne = seg.size() == 6 && isSeatNumber(seg[4]) && one.contains(seg[5]);
             return !forAll && !forOne;
         }
         return seg.size() != 4 || !play.contains(seg[3]);

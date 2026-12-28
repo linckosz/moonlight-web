@@ -65,6 +65,22 @@ HttpResponse rateLimited(int seconds)
                   429);
 }
 
+/// What a proof checked to is answered: nullopt when it holds, the refusal
+/// otherwise. @p what was asked, for the log of one that does not hold.
+std::optional<HttpResponse> proofAnswer(OwnerProof::Result result, const JoinRoutesDeps& deps,
+                                        const HttpRequest& req, const QString& what)
+{
+    switch (result) {
+    case OwnerProof::Result::Ok: return std::nullopt;
+    case OwnerProof::Result::NoKey: return refusal(QStringLiteral("pairing_key_required"), 403);
+    case OwnerProof::Result::Missing: return refusal(QStringLiteral("owner_proof_required"), 403);
+    case OwnerProof::Result::Refused: break;
+    }
+    if (deps.reportAuthFailure) deps.reportAuthFailure(req.clientAddress);
+    Logger::warning(QStringLiteral("[Join] %1 refused: its key proof does not hold").arg(what));
+    return refusal(QStringLiteral("owner_proof_refused"), 403);
+}
+
 /// The proof of @p action on @p hostUuid: nullopt when it holds, the refusal
 /// to answer with otherwise. The challenge is spent either way.
 std::optional<HttpResponse> proofRefusal(OwnerProof& proofs, const JoinRoutesDeps& deps,
@@ -77,22 +93,10 @@ std::optional<HttpResponse> proofRefusal(OwnerProof& proofs, const JoinRoutesDep
     const OwnerProof::Result r = proofs.checkBooth(
         token, key, deps.hostKeyId ? deps.hostKeyId() : QString(), action, hostUuid,
         body.value(QStringLiteral("owner_proof")).toObject(), deps.nowMs ? deps.nowMs() : 0, seat);
-    switch (r) {
-    case OwnerProof::Result::Ok: return std::nullopt;
-    case OwnerProof::Result::NoKey: return refusal(QStringLiteral("pairing_key_required"), 403);
-    case OwnerProof::Result::Missing: return refusal(QStringLiteral("owner_proof_required"), 403);
-    case OwnerProof::Result::Refused:
-        if (deps.reportAuthFailure) deps.reportAuthFailure(req.clientAddress);
-        Logger::warning(action == kJoinAction
-                            ? QStringLiteral("[Join] A join refused: its key proof does not hold")
-                        : action == kLevelAction
-                            ? QStringLiteral("[Join] A level change refused: its key proof does "
-                                             "not hold")
-                            : QStringLiteral("[Join] A send-away refused: its key proof does "
-                                             "not hold"));
-        return refusal(QStringLiteral("owner_proof_refused"), 403);
-    }
-    return refusal(QStringLiteral("owner_proof_refused"), 403);
+    return proofAnswer(r, deps, req,
+                       action == kJoinAction    ? QStringLiteral("A join")
+                       : action == kLevelAction ? QStringLiteral("A level change")
+                                                : QStringLiteral("A send-away"));
 }
 
 /// Who the levels of a booth's stream belong to: the one who started it.
@@ -227,6 +231,17 @@ HttpResponse seatAnswer(int slot, const QString& link, const QString& cookie, bo
 /// digest, so no session's holder is ever this one.
 const QString kThisPcHolder = QStringLiteral("this-pc");
 
+/// Whether @p req comes as the session of @p token: from anywhere but this PC,
+/// and from this PC when its browser signs with a key it has. It comes as this
+/// PC otherwise, and nothing is then taken from its cookie.
+bool asItsSession(const HttpRequest& req, const JoinRoutesDeps& deps, const QString& token,
+                  const QJsonObject& body)
+{
+    if (!askedOnThisPc(req)) return true;
+    return !token.isEmpty() && deps.pairingKey && !deps.pairingKey(token).isEmpty() &&
+           body.contains(QStringLiteral("owner_proof"));
+}
+
 /// The join where each stream has a PIN of its own (StreamDesk). In this order,
 /// and nothing further once one says no: the stream, the session, the caller's
 /// tries, its proof, a TV that was removed, the seat it holds already, then the
@@ -267,9 +282,7 @@ HttpResponse joinByItsOwnPin(const HttpRequest& req, ShareManager& share, MultiS
 
     // This PC joins as itself when its browser proves no key; with a proof, as
     // the session that made it, which has to hold as anywhere else.
-    const bool bySession =
-        !thisPc || (!token.isEmpty() && deps.pairingKey && !deps.pairingKey(token).isEmpty() &&
-                    body.contains(QStringLiteral("owner_proof")));
+    const bool bySession = asItsSession(req, deps, token, body);
     if (bySession && !lanHttp)
         if (auto refused = proofRefusal(proofs, deps, req, token, hostUuid, body)) return *refused;
 
@@ -366,6 +379,300 @@ HttpResponse joinByItsOwnPin(const HttpRequest& req, ShareManager& share, MultiS
                           : !bySession ? QStringLiteral(", this PC")
                                        : QString()));
     return seatAnswer(slot, link, cookie, lanHttp);
+}
+
+// Running a stream that has a PIN of its own. What a caller may do is worked
+// out by StreamRoles on each request, from the session its proof holds for.
+
+/// What such a route was asked, by whom, and about which device.
+struct RoleCall
+{
+    QString hostUuid;
+    StreamDesk::Number stream = 0;
+    StreamCaller caller;
+    /// The device the path names, 0 and -1 on a route about none.
+    StreamRoles::Seat seat = 0;
+    int slot = -1;
+};
+
+/// The checks these routes make first: a TV on plain HTTP, quitting (a write
+/// only), the key, the host.
+std::optional<HttpResponse> roleDoor(const HttpRequest& req, bool write, RoleCall& out)
+{
+    if (req.lanHttp) return refusal(QStringLiteral("plain_http"), 403);
+    if (write && mw::quitting()) return mw::quittingRefusal();
+    if (!req.multiSession) return refusal(QStringLiteral("not_found"), 404);
+    out.hostUuid = req.pathParams.value(QStringLiteral("id"));
+    if (out.hostUuid.isEmpty()) return refusal(QStringLiteral("host_required"), 400);
+    out.caller.thisPc = askedOnThisPc(req);
+    out.caller.booth = req.adminLocked;
+    return std::nullopt;
+}
+
+/// The checks of one that changes something, or reads the PIN, after roleDoor:
+/// a session or this PC, the stream the page names, the proof of @p action with
+/// its @p value on that very stream, and with @p onDevice the device: the one
+/// the path has the slot of is the one that was signed for, by its number.
+std::optional<HttpResponse> roleRefusal(const HttpRequest& req, OwnerProof& proofs,
+                                        const JoinRoutesDeps& deps, const QJsonObject& body,
+                                        const char* action, const QString& value, bool onDevice,
+                                        RoleCall& out)
+{
+    StreamDesk& desk = *deps.desk;
+    const QString token = deps.sessionToken ? deps.sessionToken(req) : QString();
+    if (token.isEmpty() && !out.caller.thisPc)
+        return refusal(QStringLiteral("session_required"), 403);
+
+    OwnerProof::StreamAct act;
+    act.action = QString::fromLatin1(action);
+    act.value = value;
+    act.hostUuid = out.hostUuid;
+    act.stream = body.value(QStringLiteral("stream")).toString();
+    if (onDevice) {
+        act.seat = body.value(QStringLiteral("seat")).toString();
+        if (StreamDesk::numbered(act.seat) == 0) return refusal(QStringLiteral("not_found"), 404);
+    }
+    out.stream = desk.named(act.stream, out.hostUuid);
+    if (out.stream == 0) return refusal(QStringLiteral("no_stream"), 409);
+
+    if (asItsSession(req, deps, token, body)) {
+        const OwnerProof::Result r = proofs.checkStream(
+            token, deps.pairingKey ? deps.pairingKey(token) : QByteArray(),
+            deps.hostKeyId ? deps.hostKeyId() : QString(), act,
+            body.value(QStringLiteral("owner_proof")).toObject(), deps.nowMs ? deps.nowMs() : 0);
+        if (auto refused =
+                proofAnswer(r, deps, req, QStringLiteral("A stream's '%1'").arg(act.action)))
+            return refused;
+        out.caller.session = token;
+    }
+    if (!onDevice) return std::nullopt;
+
+    const QString slotText = req.pathParams.value(QStringLiteral("slot"));
+    out.slot = RequestGuard::isSeatNumber(slotText) ? slotText.toInt() : -1;
+    const StreamRoles::Seat seat = StreamDesk::numbered(act.seat);
+    for (const StreamDesk::Seated& s : desk.seats(out.stream))
+        if (s.slot == out.slot && s.device.seat == seat) out.seat = seat;
+    if (out.seat == 0) return refusal(QStringLiteral("not_found"), 404);
+    return std::nullopt;
+}
+
+/// What the roles said, as an answer: nullopt when it is done.
+std::optional<HttpResponse> roleSaid(StreamRoles::Answer said)
+{
+    switch (said) {
+    case StreamRoles::Answer::Done: return std::nullopt;
+    case StreamRoles::Answer::NotAllowed: return refusal(QStringLiteral("not_owner"), 403);
+    case StreamRoles::Answer::NoSeat: return refusal(QStringLiteral("not_found"), 404);
+    case StreamRoles::Answer::Ineligible: return refusal(QStringLiteral("not_eligible"), 409);
+    case StreamRoles::Answer::AboveLimit: return refusal(QStringLiteral("above_join_level"), 400);
+    }
+    return refusal(QStringLiteral("not_owner"), 403);
+}
+
+/// The highest level the holder may give the device of seat @p slot, but for
+/// what the roles say: the ceiling, and outside a booth the level it joined at.
+QString seatCeiling(ShareManager& share, const JoinRoutesDeps& deps, const RoleCall& call, int slot)
+{
+    const QString ceiling = ceilingOf(deps);
+    return call.caller.booth ? ceiling : JoinedLevels::both(ceiling, share.entryLevel(slot));
+}
+
+/// What @p call's caller is told of the stream: what it may do there; with the
+/// PIN in its sight, the stream's number and the PIN's generation, never the
+/// PIN; and, for whoever runs it, the devices that joined.
+HttpResponse roleAnswer(ShareManager& share, const JoinRoutesDeps& deps, const RoleCall& call)
+{
+    StreamDesk& desk = *deps.desk;
+    StreamRoles& roles = desk.roles();
+    // First: a PIN asked again after it was not is drawn again.
+    const bool asked = !deps.pinAsked || deps.pinAsked();
+    const StreamRights may = roles.rights(call.stream, call.caller);
+    QJsonObject out{
+        {QStringLiteral("booth"), call.caller.booth},
+        {QStringLiteral("per_stream"), true},
+        {QStringLiteral("rights"), QJsonObject{{QStringLiteral("read_pin"), may.readPin},
+                                               {QStringLiteral("new_pin"), may.newPin},
+                                               {QStringLiteral("delegate"), may.delegate},
+                                               {QStringLiteral("remove"), may.remove},
+                                               {QStringLiteral("lower"), may.lower},
+                                               {QStringLiteral("give_link"), may.giveLink}}}};
+    if (!may.readPin) return answer(out);
+    out[QStringLiteral("stream")] = StreamDesk::written(call.stream);
+    out[QStringLiteral("generation")] = static_cast<qint64>(desk.generation(call.stream));
+    out[QStringLiteral("pin_asked")] = asked;
+    if (!may.remove) return answer(out);
+
+    const QString ceiling = ceilingOf(deps);
+    out[QStringLiteral("ceiling")] = roles.highestLevel(call.stream, ceiling);
+    out[QStringLiteral("default_level")] = roles.entryLevel(call.stream, StreamOwner{}, ceiling);
+    const QList<ShareManager::SlotStatus> rows = share.status();
+    QJsonArray seats;
+    for (const StreamDesk::Seated& s : desk.seats(call.stream)) {
+        if (s.device.holder) continue;
+        for (const ShareManager::SlotStatus& row : rows) {
+            if (row.slot != s.slot) continue;
+            const QString highest = roles.highestLevelOf(call.stream, s.device.seat,
+                                                         seatCeiling(share, deps, call, s.slot));
+            seats.append(QJsonObject{
+                {QStringLiteral("slot"), s.slot},
+                {QStringLiteral("seat"), StreamDesk::written(s.device.seat)},
+                {QStringLiteral("label"), row.name},
+                {QStringLiteral("level"), row.permissions.accessLevel()},
+                {QStringLiteral("entry_level"), share.entryLevel(s.slot)},
+                {QStringLiteral("highest_level"), highest},
+                {QStringLiteral("streaming"), row.streaming},
+                {QStringLiteral("plain_http"), s.device.kind == StreamRoles::Kind::PlainHttp},
+                {QStringLiteral("this_pc"), s.device.kind == StreamRoles::Kind::ThisPc},
+                {QStringLiteral("sees_pin"), s.device.delegate}});
+        }
+    }
+    out[QStringLiteral("seats")] = seats;
+    return answer(out);
+}
+
+/// GET /api/hosts/:id/joined. A read with nothing secret in it: no proof, and
+/// so a session is taken from a request of this PC only when it is a live one.
+HttpResponse roleOf(const HttpRequest& req, ShareManager& share, const JoinRoutesDeps& deps)
+{
+    RoleCall call;
+    if (auto refused = roleDoor(req, false, call)) return *refused;
+    const QString token = deps.sessionToken ? deps.sessionToken(req) : QString();
+    if (token.isEmpty() && !call.caller.thisPc)
+        return refusal(QStringLiteral("session_required"), 403);
+    if (!req.isThisMachine || (deps.pairingKey && !deps.pairingKey(token).isEmpty()))
+        call.caller.session = token;
+    StreamDesk& desk = *deps.desk;
+    call.stream = desk.streamFor(call.caller, call.hostUuid,
+                                 req.queryParams.value(QStringLiteral("app_id")).toInt());
+    if (call.stream == 0) return refusal(QStringLiteral("no_stream"), 409);
+    // Not one of its devices: told nothing of it.
+    if (!desk.roles().isOn(call.stream, call.caller))
+        return refusal(QStringLiteral("not_owner"), 403);
+    return roleAnswer(share, deps, call);
+}
+
+/// Who asked, for the log: its seat, or whoever runs the stream without one.
+QString askedBy(StreamDesk& desk, const RoleCall& call)
+{
+    const int slot = desk.slotOf(call.stream, StreamOwner::of(false, call.caller.session));
+    return slot >= 0 ? QStringLiteral("slot %1").arg(slot) : QStringLiteral("its owner");
+}
+
+/// POST /api/hosts/:id/stream-pin.
+HttpResponse streamPinOf(const HttpRequest& req, OwnerProof& proofs, const JoinRoutesDeps& deps)
+{
+    RoleCall call;
+    if (auto refused = roleDoor(req, true, call)) return *refused;
+    const QJsonObject body = QJsonDocument::fromJson(req.body).object();
+    const QString action = body.value(QStringLiteral("action")).toString();
+    const bool drawn = action == QLatin1String("new");
+    if (!drawn && action != QLatin1String("read"))
+        return refusal(QStringLiteral("bad_action"), 400);
+    if (auto refused =
+            roleRefusal(req, proofs, deps, body, drawn ? OwnerProof::kNewPin : OwnerProof::kReadPin,
+                        QString(), false, call))
+        return *refused;
+    StreamDesk& desk = *deps.desk;
+    if (deps.pinAsked) deps.pinAsked();
+    if (drawn && !desk.roles().newPin(call.stream, call.caller))
+        return refusal(QStringLiteral("not_owner"), 403);
+    const std::optional<QString> pin = desk.roles().readPin(call.stream, call.caller);
+    if (!pin) return refusal(QStringLiteral("not_owner"), 403);
+    Logger::info(QStringLiteral("[Join] The PIN of a stream on host %1 %2 by %3")
+                     .arg(call.hostUuid,
+                          drawn ? QStringLiteral("drawn again") : QStringLiteral("read"),
+                          askedBy(desk, call)));
+    return answer(QJsonObject{
+        {QStringLiteral("pin"), *pin},
+        {QStringLiteral("generation"), static_cast<qint64>(desk.generation(call.stream))}});
+}
+
+/// POST /api/hosts/:id/joined/:slot/pin-right.
+HttpResponse pinRightOf(const HttpRequest& req, ShareManager& share, OwnerProof& proofs,
+                        const JoinRoutesDeps& deps)
+{
+    RoleCall call;
+    if (auto refused = roleDoor(req, true, call)) return *refused;
+    const QJsonObject body = QJsonDocument::fromJson(req.body).object();
+    const QJsonValue allowed = body.value(QStringLiteral("allowed"));
+    if (!allowed.isBool()) return refusal(QStringLiteral("bad_request"), 400);
+    const bool on = allowed.toBool();
+    if (auto refused = roleRefusal(req, proofs, deps, body,
+                                   on ? OwnerProof::kAllowPin : OwnerProof::kTakePinBack, QString(),
+                                   true, call))
+        return *refused;
+    if (auto refused =
+            roleSaid(deps.desk->roles().allowPin(call.stream, call.caller, call.seat, on)))
+        return *refused;
+    Logger::info(
+        QStringLiteral("[Join] Slot %1 on host %2 %3 the stream's PIN")
+            .arg(call.slot)
+            .arg(call.hostUuid, on ? QStringLiteral("may see") : QStringLiteral("does not see")));
+    return roleAnswer(share, deps, call);
+}
+
+/// POST /api/hosts/:id/joined/:slot/send-away: its stream, its seat and the
+/// links nobody has opened go in the pass its right does (StreamDesk::remove).
+HttpResponse removeDevice(const HttpRequest& req, ShareManager& share, OwnerProof& proofs,
+                          const JoinRoutesDeps& deps)
+{
+    RoleCall call;
+    if (auto refused = roleDoor(req, true, call)) return *refused;
+    const QJsonObject body = QJsonDocument::fromJson(req.body).object();
+    if (auto refused =
+            roleRefusal(req, proofs, deps, body, OwnerProof::kRemove, QString(), true, call))
+        return *refused;
+    if (auto refused = roleSaid(deps.desk->remove(call.stream, call.caller, call.seat)))
+        return *refused;
+    Logger::info(
+        QStringLiteral("[Join] Slot %1 on host %2 sent away").arg(call.slot).arg(call.hostUuid));
+    return roleAnswer(share, deps, call);
+}
+
+/// POST /api/hosts/:id/joined/level, for the devices to come, in a booth only:
+/// elsewhere they have every input the stream's holder gives.
+HttpResponse nextLevelOf(const HttpRequest& req, ShareManager& share, OwnerProof& proofs,
+                         const JoinRoutesDeps& deps)
+{
+    RoleCall call;
+    if (auto refused = roleDoor(req, true, call)) return *refused;
+    if (!req.adminLocked) return refusal(QStringLiteral("not_found"), 404);
+    const QJsonObject body = QJsonDocument::fromJson(req.body).object();
+    QString level;
+    if (auto refused = levelRefusal(body, deps, level)) return *refused;
+    if (auto refused = roleRefusal(req, proofs, deps, body, OwnerProof::kLevel, level, false, call))
+        return *refused;
+    const StreamRoles::Answer said =
+        deps.desk->roles().chooseLevel(call.stream, call.caller, level, ceilingOf(deps));
+    if (said == StreamRoles::Answer::AboveLimit)
+        return refusal(QStringLiteral("above_ceiling"), 400);
+    if (auto refused = roleSaid(said)) return *refused;
+    Logger::info(QStringLiteral("[Join] Devices joining the stream on host %1 get %2")
+                     .arg(call.hostUuid, level));
+    return roleAnswer(share, deps, call);
+}
+
+/// POST /api/hosts/:id/joined/:slot/level: the roles first, which keep it for
+/// when the device comes back, then the seat, whose worker hears it at once.
+HttpResponse seatLevelOf(const HttpRequest& req, ShareManager& share, OwnerProof& proofs,
+                         const JoinRoutesDeps& deps)
+{
+    RoleCall call;
+    if (auto refused = roleDoor(req, true, call)) return *refused;
+    const QJsonObject body = QJsonDocument::fromJson(req.body).object();
+    QString level;
+    if (auto refused = levelRefusal(body, deps, level)) return *refused;
+    if (auto refused = roleRefusal(req, proofs, deps, body, OwnerProof::kLevel, level, true, call))
+        return *refused;
+    if (auto refused = roleSaid(deps.desk->roles().setLevel(
+            call.stream, call.caller, call.seat, level, seatCeiling(share, deps, call, call.slot))))
+        return *refused;
+    if (!share.setPermissions(call.slot, multiSessionPermissionsFor(level)))
+        return refusal(QStringLiteral("not_found"), 404);
+    Logger::info(QStringLiteral("[Join] Slot %1 on host %2 gets %3")
+                     .arg(call.slot)
+                     .arg(call.hostUuid, level));
+    return roleAnswer(share, deps, call);
 }
 
 } // namespace
@@ -539,6 +846,7 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
     // started it. A read: no proof, nothing secret in it.
     router.get(QStringLiteral("/api/hosts/:id/joined"),
                [&share, &levels, deps](const HttpRequest& req) {
+                   if (deps.desk) return roleOf(req, share, deps);
                    StreamOwnerCall call;
                    if (auto refused = streamOwnerRefusal(req, deps, false, call)) return *refused;
                    return levelsAnswer(share, levels, deps, call);
@@ -548,6 +856,7 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
     // has held.
     router.post(QStringLiteral("/api/hosts/:id/joined/level"),
                 [&share, &proofs, &levels, deps](const HttpRequest& req) {
+                    if (deps.desk) return nextLevelOf(req, share, proofs, deps);
                     StreamOwnerCall call;
                     if (auto refused = streamOwnerRefusal(req, deps, true, call, Where::BoothOnly))
                         return *refused;
@@ -571,6 +880,7 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
     router.post(QStringLiteral("/api/hosts/:id/joined/:slot/level"), [&share, &proofs, &levels,
                                                                       deps](
                                                                          const HttpRequest& req) {
+        if (deps.desk) return seatLevelOf(req, share, proofs, deps);
         StreamOwnerCall call;
         if (auto refused = streamOwnerRefusal(req, deps, true, call)) return *refused;
         const QJsonObject body = QJsonDocument::fromJson(req.body).object();
@@ -599,6 +909,7 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
     router.post(
         QStringLiteral("/api/hosts/:id/joined/:slot/send-away"),
         [&share, &proofs, &levels, deps](const HttpRequest& req) {
+            if (deps.desk) return removeDevice(req, share, proofs, deps);
             StreamOwnerCall call;
             if (auto refused = streamOwnerRefusal(req, deps, true, call, Where::OutsideOnly))
                 return *refused;
@@ -625,4 +936,16 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
                 QStringLiteral("[Join] Slot %1 on host %2 sent away").arg(slot).arg(call.hostUuid));
             return levelsAnswer(share, levels, deps, call);
         });
+
+    // The PIN of a stream, and who sees it: where each stream has its own.
+    router.post(QStringLiteral("/api/hosts/:id/stream-pin"),
+                [&proofs, deps](const HttpRequest& req) {
+                    if (!deps.desk) return refusal(QStringLiteral("not_found"), 404);
+                    return streamPinOf(req, proofs, deps);
+                });
+    router.post(QStringLiteral("/api/hosts/:id/joined/:slot/pin-right"),
+                [&share, &proofs, deps](const HttpRequest& req) {
+                    if (!deps.desk) return refusal(QStringLiteral("not_found"), 404);
+                    return pinRightOf(req, share, proofs, deps);
+                });
 }

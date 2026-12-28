@@ -136,6 +136,48 @@ public:
                       const QString& action, const QString& hostUuid, const QJsonObject& proof,
                       qint64 nowMs, const QString& seat = QString());
 
+    // Running a stream that has a PIN of its own (issue #68).
+    //
+    // The same proof again for whoever runs such a stream (StreamRoles), under
+    // a label of its own. It is bound to the stream and to the device it is
+    // about by their numbers, which no other stream nor device ever has: one
+    // made for a seat never holds for the next device in that seat.
+
+    static constexpr char kStreamLabel[] = "MW-BIND-v1|stream";
+
+    static constexpr char kReadPin[] = "stream_pin_read";
+    static constexpr char kNewPin[] = "stream_pin_new";
+    static constexpr char kAllowPin[] = "stream_pin_allow";
+    static constexpr char kTakePinBack[] = "stream_pin_take_back";
+    static constexpr char kRemove[] = "stream_remove";
+    static constexpr char kLevel[] = "stream_level";
+
+    /// One thing done to a stream, as it is signed: every field, an empty one
+    /// too, in this order.
+    struct StreamAct
+    {
+        QString action; ///< one of the six above
+        QString value;  ///< the level, for kLevel; empty otherwise
+        QString hostUuid;
+        QString stream; ///< its number (StreamDesk::written)
+        /// The device's number: always for kAllowPin, kTakePinBack and
+        /// kRemove, never for kReadPin and kNewPin; for kLevel, empty for the
+        /// devices to come.
+        QString seat;
+    };
+
+    /// Whether @p act has the fields its action goes with, and no other.
+    static bool wellFormed(const StreamAct& act);
+
+    /// The bytes the browser signs for @p act.
+    static QByteArray streamMessage(const QString& hostId, const QByteArray& nonce,
+                                    const StreamAct& act);
+
+    /// Check @p proof for @p act. As checkBooth, a session with no pairing key
+    /// is answered NoKey, and the challenge is spent whatever the outcome.
+    Result checkStream(const QString& session, const QByteArray& spki, const QString& hostId,
+                       const StreamAct& act, const QJsonObject& proof, qint64 nowMs);
+
     /// The bytes signed for this store: its label, @p hostId, @p nonce, then
     /// @p fields in order.
     QByteArray messageFor(const QString& hostId, const QByteArray& nonce,

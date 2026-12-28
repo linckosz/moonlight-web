@@ -275,6 +275,147 @@ void testNeverReceivesIt()
     CHECK(t.holder() == browser);
 }
 
+void testAHolderAlone()
+{
+    // A guest of a link is not known here: the stream lives, and the holder is
+    // the only device on it.
+    SECTION("stream roles: a holder that leaves only guests of links keeps its place");
+    for (const bool dropped : {false, true}) {
+        Bench b;
+        if (dropped)
+            b.roles.lost(b.stream, b.a);
+        else
+            b.roles.stopped(b.stream, b.a);
+        b.pastGrace();
+        b.pastGrace();
+        b.roles.sweep();
+        CHECK(b.holder() == b.a);
+        CHECK(b.told.isEmpty());
+        CHECK_EQ(b.generation(), quint64(1));
+        CHECK(b.roles.readPin(b.stream, asks("a")).has_value());
+        CHECK_EQ(b.roles.mayComeBack(b.stream, session("a")), !dropped);
+        CHECK(!b.roles.mayComeBack(b.stream, session("b")));
+        CHECK(b.roles.started(b.stream, {session("a"), Kind::Session, kFull, {}}) == b.a);
+        CHECK(b.roles.device(b.stream, b.a)->state == State::Up);
+        CHECK(!b.roles.mayComeBack(b.stream, session("a")));
+        CHECK_EQ(b.generation(), quint64(1));
+    }
+
+    SECTION("stream roles: one device, TV or seat of this PC, and its place is not kept");
+    for (const Kind kind : {Kind::Session, Kind::PlainHttp, Kind::ThisPc}) {
+        for (const State state : {State::Coming, State::Up, State::Lost}) {
+            for (const bool dropped : {false, true}) {
+                Bench b;
+                const Seat other = b.comes("b", kind);
+                if (state != State::Coming) CHECK(b.roles.up(b.stream, other));
+                if (state == State::Lost) b.roles.lost(b.stream, other);
+                if (dropped) {
+                    b.roles.lost(b.stream, b.a);
+                    b.pastGrace();
+                } else {
+                    b.roles.stopped(b.stream, b.a);
+                }
+                const bool receives = kind == Kind::Session && state == State::Up;
+                CHECK(b.holder() == (receives ? other : Seat(0)));
+                CHECK_EQ(b.told.size(), 1);
+                CHECK_EQ(b.generation(), quint64(2));
+                CHECK(!b.on("a"));
+                CHECK(!b.roles.mayComeBack(b.stream, session("a")));
+            }
+        }
+    }
+
+    SECTION("stream roles: a device that comes in ends the place that was kept");
+    for (const Kind kind : {Kind::Session, Kind::PlainHttp, Kind::ThisPc}) {
+        for (const bool dropped : {false, true}) {
+            Bench b;
+            if (dropped)
+                b.roles.lost(b.stream, b.a);
+            else
+                b.roles.stopped(b.stream, b.a);
+            b.pastGrace();
+            const Seat other = b.comes("b", kind);
+            CHECK(other != 0);
+            CHECK_EQ(b.holder(), Seat(0));
+            CHECK(!b.on("a"));
+            CHECK(!b.roles.readPin(b.stream, asks("a")));
+            CHECK_EQ(b.roles.started(b.stream, {session("a"), Kind::Session, kFull, {}}), Seat(0));
+            CHECK(b.roles.up(b.stream, other));
+            CHECK(b.holder() == (kind == Kind::Session ? other : Seat(0)));
+            CHECK_EQ(b.generation(), quint64(kind == Kind::Session ? 3 : 2));
+        }
+    }
+
+    SECTION("stream roles: a holder that is back before a device comes in has the role");
+    {
+        Bench b;
+        b.roles.stopped(b.stream, b.a);
+        CHECK(b.roles.up(b.stream, b.a));
+        b.plays("b");
+        CHECK(b.holder() == b.a);
+        CHECK(b.told.isEmpty());
+        // Within its grace as well, the device being there already.
+        b.roles.lost(b.stream, b.a);
+        b.wait(StreamPins::kGraceMs);
+        CHECK(b.roles.up(b.stream, b.a));
+        CHECK(b.holder() == b.a);
+    }
+
+    SECTION("stream roles: the end of its session ends the place that was kept");
+    for (const bool dropped : {false, true}) {
+        Bench b;
+        if (dropped)
+            b.roles.lost(b.stream, b.a);
+        else
+            b.roles.stopped(b.stream, b.a);
+        b.roles.left(b.stream, b.a);
+        CHECK_EQ(b.holder(), Seat(0));
+        CHECK_EQ(b.told.size(), 1);
+        CHECK_EQ(b.generation(), quint64(2));
+        CHECK(!b.on("a"));
+    }
+
+    SECTION("stream roles: one that joined and runs the stream keeps its place the same way");
+    {
+        Bench b;
+        const Seat other = b.plays("b", Kind::Session, kGamer);
+        b.roles.stopped(b.stream, b.a);
+        CHECK(b.holder() == other);
+        CHECK(b.roles.chooseLevel(b.stream, asks("b"), kViewer, kFull) == Answer::Done);
+        const quint64 generation = b.generation();
+        b.roles.stopped(b.stream, other);
+        b.pastGrace();
+        CHECK(b.holder() == other);
+        CHECK(b.roles.device(b.stream, other)->state == State::Stopped);
+        CHECK(b.roles.mayComeBack(b.stream, session("b")));
+        CHECK(!b.roles.mayComeBack(b.stream, session("a")));
+        // At its own level, not the one of the next devices.
+        const QString level = b.roles.entryLevel(b.stream, session("b"), kFull);
+        CHECK_EQ(level, kGamer);
+        CHECK_EQ(b.roles.entryLevel(b.stream, session("b"), kDesktop), kViewer);
+        CHECK_EQ(b.roles.entryLevel(b.stream, session("c"), kFull), kViewer);
+        CHECK_EQ(b.comes("b", Kind::PlainHttp), Seat(0));
+        CHECK(b.comes("b", Kind::Session, level) == other);
+        CHECK(!b.roles.mayComeBack(b.stream, session("b")));
+        CHECK_EQ(b.generation(), generation);
+        // Let in again and never up: the role does not wait for it.
+        const Seat third = b.plays("c", Kind::Session, kViewer);
+        CHECK(b.holder() == other);
+        b.pastGrace();
+        CHECK(b.holder() == third);
+    }
+
+    // Stop is its last word only: a device that is not the holder just leaves.
+    {
+        Bench b;
+        const Seat other = b.plays("b");
+        b.roles.stopped(b.stream, other);
+        CHECK(!b.on("b"));
+        CHECK(b.told.isEmpty());
+        CHECK(!b.roles.mayComeBack(b.stream, session("b")));
+    }
+}
+
 void testDropAndBack()
 {
     SECTION("stream roles: a holder that dropped comes back within the grace");
@@ -449,6 +590,10 @@ void testLevels()
     CHECK_EQ(next("d"), kFull);
     const Seat back = b.plays("c", Kind::Session, next("c"));
     const Seat third = b.plays("d");
+    // What it may be asked for, as the page is told.
+    CHECK_EQ(b.roles.highestLevel(b.stream, kGamer), kGamer);
+    CHECK_EQ(b.roles.highestLevelOf(b.stream, back, kFull), kFull);
+    CHECK_EQ(b.roles.highestLevelOf(b.stream, Seat(1), kFull), kViewer);
 
     // The role moves: its new holder keeps its level, and gives no more.
     b.roles.left(b.stream, b.a);
@@ -457,6 +602,9 @@ void testLevels()
     CHECK_EQ(next("e"), kGamer);
     CHECK_EQ(next("e", kDesktop), kViewer);
     CHECK_EQ(next("c"), kViewer);
+    CHECK_EQ(b.roles.highestLevel(b.stream, kFull), kGamer);
+    CHECK_EQ(b.roles.highestLevelOf(b.stream, back, kFull), kViewer);
+    CHECK_EQ(b.roles.highestLevelOf(b.stream, third, kGamer), kGamer);
     CHECK(b.roles.chooseLevel(b.stream, asks("b"), kFull, kFull) == Answer::AboveLimit);
     CHECK(b.roles.chooseLevel(b.stream, asks("b"), kViewer, kFull) == Answer::Done);
     CHECK(b.roles.chooseLevel(b.stream, asks("b"), kGamer, kFull) == Answer::AboveLimit);
@@ -532,6 +680,20 @@ void testRights()
                                r.enterFree, r.stopAll})
             may += one ? 'y' : '.';
         CHECK_MSG(may == row.may, row.who);
+    }
+
+    // On the stream, whatever it may do there.
+    {
+        Bench b;
+        b.comes("b");
+        CHECK(b.roles.isOn(b.stream, asks("a")));
+        CHECK(b.roles.isOn(b.stream, asks("b")));
+        CHECK(!b.roles.isOn(b.stream, asks("c")));
+        CHECK(!b.roles.isOn(b.stream, thisPc()));
+        CHECK(!b.roles.isOn(b.stream, StreamCaller{}));
+        CHECK(!b.roles.isOn(0, asks("a")));
+        b.comes("pc", Kind::ThisPc);
+        CHECK(b.roles.isOn(b.stream, thisPc()));
     }
 
     // Who a caller is: its session, or this PC, and nothing by default.
@@ -612,6 +774,7 @@ void run_stream_roles_tests()
     testComingIn();
     testWhoReceivesIt();
     testNeverReceivesIt();
+    testAHolderAlone();
     testDropAndBack();
     testDelegates();
     testRemoving();

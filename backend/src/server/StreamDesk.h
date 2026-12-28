@@ -49,6 +49,10 @@ class ShareManager;
  * Its seat ends, and so do the links nobody has opened yet, all in the pass
  * the role moves in.
  *
+ * One that pressed Stop with only guests of links left keeps its place
+ * (StreamRoles::keepsPlace): the stream is its own still for the gate when it
+ * started it, and it joins with no PIN when it had joined.
+ *
  * A link leads to one stream, by its number, and ends with it: its guest never
  * comes in on another stream of that screen, nor starts one.
  *
@@ -134,7 +138,9 @@ public:
     /// The seat @p who holds on @p stream, -1 without one.
     int slotOf(Number stream, const StreamOwner& who);
     /// @p who comes in (StreamPins::enter). @p open opens its seat and gives
-    /// its slot, -1 when none is left; it never runs the event loop.
+    /// its slot, -1 when none is left; it never runs the event loop. One that
+    /// kept its place (StreamRoles::mayComeBack) types nothing, whatever @p ask
+    /// says.
     StreamPins::Outcome enter(Number stream, const Entry& who, const StreamPins::Ask& ask,
                               const std::function<int()>& open);
     /// The stream guest seat @p slot is on: the one its device joined, or the
@@ -144,6 +150,29 @@ public:
     /// one that start was asked for (@p opening, ShareManager::opening), its
     /// stream is over, or @p place is not where that stream is.
     std::optional<Number> seatStream(int slot, const QString& opening, const Place& place);
+
+    // What a page is told of a stream, and names it by.
+
+    /// The number of a stream or of a device, as a page has it: a string, for
+    /// it is wider than a JSON number.
+    static QString written(quint64 number);
+    /// The same, read back: 0 for anything written() does not write.
+    static quint64 numbered(const QString& text);
+    /// The stream a page names, 0 unless it runs on @p hostUuid.
+    Number named(const QString& text, const QString& hostUuid);
+    /// The stream of @p hostUuid @p caller is told of: the one @p appId shows
+    /// when one is named (>0), else the one it does the most on. 0 without one.
+    Number streamFor(const StreamCaller& caller, const QString& hostUuid, int appId);
+    /// A device that holds a seat.
+    struct Seated
+    {
+        int slot = -1;
+        StreamRoles::Device device;
+    };
+    /// Those of @p stream, in the order they came in.
+    QList<Seated> seats(Number stream);
+    /// StreamPins::generation of @p stream.
+    quint64 generation(Number stream) const { return m_Pins.generation(stream); }
 
     // The devices that go.
 
@@ -210,8 +239,8 @@ private:
     {
         Number stream = 0;
         StreamRoles::Seat seat = 0;
-        /// Its seat's slot and that seat's opening; -1 for the one who started
-        /// the stream, which holds none.
+        /// Its seat's slot and that seat's opening; -1 for one that holds none:
+        /// the one who started the stream, or a holder that keeps its place.
         int slot = -1;
         QString opening;
         StreamOwner who;
@@ -235,7 +264,7 @@ private:
     bool watched(Number stream) const;
     std::optional<Member> holding(int slot) const;
     void drop(const Member& m);
-    void gone(const Member& m);
+    void gone(const Member& m, bool mayComeBack);
     void passed(const StreamRoles::Passage& passage);
     void disown(Number stream);
     void end(Number stream);

@@ -20,6 +20,7 @@
 #include "server/MultiSessionGate.h"
 #include "server/ShareManager.h"
 
+#include <algorithm>
 #include <utility>
 
 bool askedOnThisPc(const HttpRequest& req)
@@ -124,6 +125,10 @@ void StreamDesk::look()
         over(n);
 
     const QList<Member> members = m_Members;
+    // A holder that is back first: another device up at the same look would
+    // find it gone.
+    for (const Member& m : members)
+        if (up.contains(m.seat) && m_Roles.holder(m.stream) == m.seat) m_Roles.up(m.stream, m.seat);
     for (const Member& m : members) {
         const auto device = m_Roles.device(m.stream, m.seat);
         if (!device) continue;
@@ -222,9 +227,12 @@ StreamPins::Outcome StreamDesk::enter(Number stream, const Entry& who, const Str
     // The role first: moving, it draws the PIN again, and the one compared
     // below is the PIN of whoever runs the stream at this moment.
     refresh();
-    return m_Pins.enter(stream, ask, [&]() {
+    const bool back = m_Roles.mayComeBack(stream, who.who);
+    StreamPins::Ask how = ask;
+    if (back) how.asked = false;
+    const StreamPins::Outcome outcome = m_Pins.enter(stream, how, [&]() {
         // On the stream already, with no seat: nothing to open for it.
-        if (m_Roles.seatOf(stream, who.who) != 0) return false;
+        if (!back && m_Roles.seatOf(stream, who.who) != 0) return false;
         const int slot = open();
         if (slot < 0) return false;
         const StreamRoles::Seat seat = m_Roles.entered(stream, who);
@@ -232,9 +240,14 @@ StreamPins::Outcome StreamDesk::enter(Number stream, const Entry& who, const Str
             m_Deps.endSeat(slot);
             return false;
         }
-        m_Members.append({stream, seat, slot, m_Share.opening(slot), who.who});
+        const Member in{stream, seat, slot, m_Share.opening(slot), who.who};
+        drop(in); // the place it kept, without a seat
+        m_Members.append(in);
         return true;
     });
+    // A holder that only guests of links had been left by hands its role on.
+    if (outcome.result == StreamPins::Result::Entered) refresh();
+    return outcome;
 }
 
 std::optional<StreamDesk::Number> StreamDesk::seatStream(int slot, const QString& opening,
@@ -263,6 +276,62 @@ std::optional<StreamDesk::Member> StreamDesk::holding(int slot) const
     return std::nullopt;
 }
 
+// What a page is told of a stream, and names it by.
+
+QString StreamDesk::written(quint64 number)
+{
+    return QString::number(number);
+}
+
+quint64 StreamDesk::numbered(const QString& text)
+{
+    bool ok = false;
+    const quint64 number = text.toULongLong(&ok);
+    // One way to write each: no sign, no space, no zero before it.
+    return ok && written(number) == text ? number : 0;
+}
+
+StreamDesk::Number StreamDesk::named(const QString& text, const QString& hostUuid)
+{
+    refresh();
+    const Number n = numbered(text);
+    const auto it = m_Streams.constFind(n);
+    return n != 0 && it != m_Streams.cend() && it->place.hostUuid == hostUuid ? n : 0;
+}
+
+StreamDesk::Number StreamDesk::streamFor(const StreamCaller& caller, const QString& hostUuid,
+                                         int appId)
+{
+    refresh();
+    if (appId > 0) return at({hostUuid, m_Deps.screenOf(hostUuid, appId), appId});
+    Number best = 0;
+    int most = -1;
+    const QList<Number> streams = m_Streams.keys();
+    for (Number n : streams) {
+        if (m_Streams.value(n).place.hostUuid != hostUuid) continue;
+        const StreamRights may = m_Roles.rights(n, caller);
+        const int much = may.remove ? 3 : may.readPin ? 2 : m_Roles.isOn(n, caller) ? 1 : 0;
+        if (much < most || (much == most && n > best)) continue;
+        most = much;
+        best = n;
+    }
+    return best;
+}
+
+QList<StreamDesk::Seated> StreamDesk::seats(Number stream)
+{
+    refresh();
+    const QList<StreamRoles::Device> devices = m_Roles.devices(stream);
+    const QList<Member> members = m_Members;
+    QList<Seated> out;
+    for (const StreamRoles::Device& d : devices)
+        for (const Member& m : members)
+            if (m.stream == stream && m.seat == d.seat && m.slot >= 0 &&
+                m_Share.opening(m.slot) == m.opening)
+                out.append({m.slot, d});
+    return out;
+}
+
 // The devices that go.
 
 void StreamDesk::drop(const Member& m)
@@ -270,14 +339,27 @@ void StreamDesk::drop(const Member& m)
     m_Members.removeIf([&m](const Member& o) { return o.stream == m.stream && o.seat == m.seat; });
 }
 
-void StreamDesk::gone(const Member& m)
+void StreamDesk::gone(const Member& m, bool mayComeBack)
 {
     drop(m);
     if (!m_Streams.contains(m.stream)) return;
     const quint64 before = m_Roles.passages(m.stream);
-    m_Roles.left(m.stream, m.seat);
-    if (m_Roles.devices(m.stream).isEmpty() && !watched(m.stream)) {
+    if (mayComeBack)
+        m_Roles.stopped(m.stream, m.seat);
+    else
+        m_Roles.left(m.stream, m.seat);
+    const QList<StreamRoles::Device> devices = m_Roles.devices(m.stream);
+    const bool nobody =
+        std::all_of(devices.cbegin(), devices.cend(), [](const StreamRoles::Device& d) {
+            return d.state == StreamRoles::State::Stopped;
+        });
+    if (nobody && !watched(m.stream)) {
         end(m.stream);
+        return;
+    }
+    if (m_Roles.device(m.stream, m.seat)) {
+        // Only guests of links are left: its place is kept, without a seat.
+        m_Members.append({m.stream, m.seat, -1, QString(), m.who});
         return;
     }
     // A TV that started its stream holds no role to hand on: the stream is
@@ -293,7 +375,7 @@ void StreamDesk::seatChanged(int slot)
     }
     const std::optional<Member> m = holding(slot);
     if (!m || m_Share.opening(slot) == m->opening) return;
-    gone(*m);
+    gone(*m, true);
 }
 
 bool StreamDesk::waitsFor(int slot)
@@ -315,7 +397,7 @@ void StreamDesk::leave(const StreamOwner& who, const QString& hostUuid)
         bool there = false;
         for (const Live& l : live)
             there = there || (l.stream == m.stream && !l.guest && l.owner.sameAs(who));
-        if (!there) gone(m);
+        if (!there) gone(m, true);
     }
 }
 
@@ -326,7 +408,7 @@ void StreamDesk::sessionsEnded(const std::function<bool(const StreamOwner&)>& en
         if (!ended(m.who)) continue;
         drop(m);
         if (m.slot >= 0 && m_Share.opening(m.slot) == m.opening) m_Deps.endSeat(m.slot);
-        gone(m);
+        gone(m, false);
     }
 }
 

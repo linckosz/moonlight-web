@@ -1557,6 +1557,33 @@ void testWhoSendsADeviceAway()
     CHECK(o.s.share->isBooth(elsewhere));
 }
 
+void testNoPinOfItsOwn()
+{
+    SECTION("people: with one PIN for the server, a stream has none to see or to let see");
+    for (const bool booth : {false, true}) {
+        Outside o;
+        o.s.booth = booth;
+        const int slot = o.samJoins();
+        CHECK(slot >= 0);
+        const QString host = QStringLiteral("/api/hosts/") + kHost;
+        const QString right = host + QStringLiteral("/joined/") + QString::number(slot) +
+                              QStringLiteral("/pin-right");
+        for (const QString& path : {QString(host + QStringLiteral("/stream-pin")), right}) {
+            const QJsonObject body{
+                {QStringLiteral("action"), QStringLiteral("read")},
+                {QStringLiteral("allowed"), true},
+                {QStringLiteral("stream"), QStringLiteral("7")},
+                {QStringLiteral("seat"), QStringLiteral("9")},
+                {QStringLiteral("owner_proof"), o.s.proof(o.owner, o.ownerToken)}};
+            const HttpResponse r = o.s.post(path, body, o.ownerToken);
+            CHECK_EQ(r.statusCode, 404);
+            CHECK(errorOf(r) == QStringLiteral("not_found"));
+        }
+        // The list says nothing of one either.
+        CHECK(!bodyOf(o.s.seats(o.ownerToken)).contains(QStringLiteral("per_stream")));
+    }
+}
+
 void testADeviceSentAway()
 {
     SECTION("people: a device sent away ends at once and does not come back on that stream");
@@ -1700,6 +1727,7 @@ void run_join_routes_tests()
     testOneSeatsLevelOutsideABooth();
     testTheEntryIsSetOnce();
     testWhoSendsADeviceAway();
+    testNoPinOfItsOwn();
     testADeviceSentAway();
     testATvSentAway();
 }

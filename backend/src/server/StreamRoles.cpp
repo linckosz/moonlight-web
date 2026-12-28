@@ -99,6 +99,13 @@ StreamRoles::Seat StreamRoles::heir(const Role& role)
     return first;
 }
 
+bool StreamRoles::keepsPlace(const Role& role)
+{
+    // Every device, TV on plain HTTP and seat of this PC is a member, up or
+    // not. With the holder alone, whoever else is there is a guest of a link.
+    return role.members.size() == 1 && role.members.first().seat == role.holder;
+}
+
 void StreamRoles::settle(Stream stream)
 {
     Role* r = live(stream);
@@ -106,8 +113,9 @@ void StreamRoles::settle(Stream stream)
     const Seat from = r->holder;
     if (const Member* m = member(*r, from)) {
         const bool over =
-            m->state == State::Lost && m_Pins.nowMs() - m->lostMs > StreamPins::kGraceMs;
-        if (!over) return;
+            m->state == State::Stopped ||
+            (m->state == State::Lost && m_Pins.nowMs() - m->lostMs > StreamPins::kGraceMs);
+        if (!over || keepsPlace(*r)) return;
         r->members.removeIf([from](const Member& gone) { return gone.seat == from; });
     }
     const Seat to = heir(*r);
@@ -157,8 +165,23 @@ StreamRoles::Seat StreamRoles::entered(Stream stream, const Entry& who)
 {
     Role* r = current(stream);
     if (!r || !knownAs(who)) return 0;
-    if (const Member* m = member(*r, who.who)) return m->entry.kind == who.kind ? m->seat : 0;
+    if (Member* m = member(*r, who.who)) {
+        if (m->entry.kind != who.kind) return 0;
+        if (m->state == State::Stopped) {
+            m->entry = who;
+            m->state = State::Lost;
+            m->lostMs = m_Pins.nowMs();
+        }
+        return m->seat;
+    }
     return add(*r, who, State::Coming);
+}
+
+bool StreamRoles::mayComeBack(Stream stream, const StreamOwner& who)
+{
+    Role* r = current(stream);
+    const Member* m = r ? member(*r, who) : nullptr;
+    return m && m->seat == r->holder && m->state == State::Stopped;
 }
 
 StreamRoles::Seat StreamRoles::seatOf(Stream stream, const StreamOwner& who)
@@ -182,9 +205,23 @@ void StreamRoles::lost(Stream stream, Seat seat)
 {
     Role* r = current(stream);
     Member* m = r ? member(*r, seat) : nullptr;
-    if (!m || m->state == State::Lost) return; // counted from the first time
+    if (!m || m->state == State::Stopped) return;
+    if (m->state == State::Lost) return; // counted from the first time
     m->state = State::Lost;
     m->lostMs = m_Pins.nowMs();
+}
+
+void StreamRoles::stopped(Stream stream, Seat seat)
+{
+    Role* r = current(stream);
+    Member* m = r ? member(*r, seat) : nullptr;
+    if (!m) return;
+    if (seat != r->holder) {
+        left(stream, seat);
+        return;
+    }
+    m->state = State::Stopped;
+    settle(stream);
 }
 
 void StreamRoles::left(Stream stream, Seat seat)
@@ -257,6 +294,13 @@ StreamRights StreamRoles::rights(Stream stream, const StreamCaller& caller)
     return StreamRights::of(caller, r ? standing(*r, caller) : StreamStanding{});
 }
 
+bool StreamRoles::isOn(Stream stream, const StreamCaller& caller)
+{
+    const Role* r = current(stream);
+    return r && std::any_of(r->members.cbegin(), r->members.cend(),
+                            [&caller](const Member& m) { return caller.is(m.entry.who); });
+}
+
 std::optional<QString> StreamRoles::readPin(Stream stream, const StreamCaller& caller)
 {
     if (!rights(stream, caller).readPin) return std::nullopt;
@@ -314,10 +358,35 @@ QString StreamRoles::nextLevel(const Role& role, const QString& ceiling)
     return role.chosen.isEmpty() ? level : JoinedLevels::both(level, role.chosen);
 }
 
-QString StreamRoles::entryLevel(Stream stream, const StreamOwner& who, const QString& ceiling)
+QString StreamRoles::limitOf(const Role& role, const QString& ceiling)
+{
+    return role.holder == role.starter ? ceiling : nextLevel(role, ceiling);
+}
+
+QString StreamRoles::limitOf(const Role& role, const Member& m, const QString& limit)
+{
+    // Whoever holds the role after the one who started the stream only lowers.
+    return role.holder == role.starter ? limit : JoinedLevels::both(limit, m.entry.level);
+}
+
+QString StreamRoles::highestLevelOf(Stream stream, Seat seat, const QString& limit)
+{
+    Role* r = current(stream);
+    const Member* m = r ? member(*r, seat) : nullptr;
+    return m ? limitOf(*r, *m, limit) : QStringLiteral("viewer");
+}
+
+QString StreamRoles::highestLevel(Stream stream, const QString& ceiling)
 {
     const Role* r = current(stream);
+    return r ? limitOf(*r, ceiling) : QStringLiteral("viewer");
+}
+
+QString StreamRoles::entryLevel(Stream stream, const StreamOwner& who, const QString& ceiling)
+{
+    Role* r = current(stream);
     if (!r) return QStringLiteral("viewer");
+    if (const Member* m = member(*r, who)) return JoinedLevels::both(ceiling, m->entry.level);
     QString level = nextLevel(*r, ceiling);
     for (const Entry& given : r->levels)
         if (given.who.sameAs(who)) level = JoinedLevels::both(level, given.level);
@@ -330,8 +399,7 @@ StreamRoles::Answer StreamRoles::chooseLevel(Stream stream, const StreamCaller& 
     if (!rights(stream, caller).lower) return Answer::NotAllowed;
     Role* r = live(stream);
     if (!r) return Answer::NotAllowed;
-    const QString limit = r->holder == r->starter ? ceiling : nextLevel(*r, ceiling);
-    if (!JoinedLevels::within(level, limit)) return Answer::AboveLimit;
+    if (!JoinedLevels::within(level, limitOf(*r, ceiling))) return Answer::AboveLimit;
     r->chosen = level;
     return Answer::Done;
 }
@@ -344,9 +412,7 @@ StreamRoles::Answer StreamRoles::setLevel(Stream stream, const StreamCaller& cal
     Member* m = r ? member(*r, seat) : nullptr;
     if (!m) return Answer::NoSeat;
     if (seat == r->holder) return Answer::Ineligible;
-    if (!JoinedLevels::within(level, limit)) return Answer::AboveLimit;
-    if (r->holder != r->starter && !JoinedLevels::within(level, m->entry.level))
-        return Answer::AboveLimit;
+    if (!JoinedLevels::within(level, limitOf(*r, *m, limit))) return Answer::AboveLimit;
     m->entry.level = level;
     const StreamOwner who = m->entry.who;
     r->levels.removeIf([&who](const Entry& given) { return given.who.sameAs(who); });

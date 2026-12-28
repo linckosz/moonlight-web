@@ -968,6 +968,19 @@ void run_request_guard_tests()
         CHECK(!lockedByNoAdmin("POST", "/api/hosts/uuid-1/joined/8/level", share));
         CHECK(!lockedByNoAdmin("POST", "/api/hosts/uuid-1/joined/2/level", share));
         CHECK(!lockedByNoAdmin("GET", "/api/hosts/uuid-1/joined", share));
+        // And what whoever runs a stream with a PIN of its own does with it.
+        CHECK(!lockedByNoAdmin("POST", "/api/hosts/uuid-1/stream-pin", share));
+        CHECK(!lockedByNoAdmin("POST", "/api/hosts/uuid-1/joined/8/pin-right", share));
+        CHECK(!lockedByNoAdmin("POST", "/api/hosts/uuid-1/joined/8/send-away", share));
+        for (const char* path :
+             {"/api/hosts/stream-pin", "/api/hosts/uuid-1/stream-pin/read",
+              "/api/hosts/uuid-1/stream-pin/8", "/api/hosts/uuid-1/stream-pins",
+              "/api/hosts/uuid-1/joined/pin-right", "/api/hosts/uuid-1/joined/send-away",
+              "/api/hosts/uuid-1/joined/01/pin-right", "/api/hosts/uuid-1/joined/01/send-away",
+              "/api/hosts/uuid-1/joined/x/send-away", "/api/hosts/uuid-1/joined/8/pin-right/x",
+              "/api/hosts/uuid-1/joined/8/send-away/x", "/api/hosts/uuid-1/joined/8/stream-pin",
+              "/api/hosts/uuid-1/pin-right", "/api/hosts/uuid-1/send-away"})
+            CHECK(lockedByNoAdmin("POST", QString::fromUtf8(path), share));
         for (const char* path :
              {"/api/hosts/uuid-1/joined", "/api/hosts/uuid-1/joined/x",
               "/api/hosts/uuid-1/joined/1/x", "/api/hosts/uuid-1/joined/1/level/x",

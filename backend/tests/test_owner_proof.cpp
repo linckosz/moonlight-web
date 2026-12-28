@@ -369,4 +369,115 @@ void run_owner_proof_tests()
         CHECK(proofs.check(s, QByteArray(), kHostId, QStringLiteral("activate"), 2, QJsonObject(),
                            t0) == R::Missing);
     }
+
+    SECTION("stream proof: the signed bytes, as the page builds them");
+    {
+        using Act = OwnerProof::StreamAct;
+        const QByteArray nonce("\x01\x02\x03", 3);
+        const Act level{QStringLiteral("stream_level"), QStringLiteral("viewer"),
+                        QStringLiteral("U"), QStringLiteral("7"), QStringLiteral("9")};
+        CHECK_EQ(QString::fromLatin1(
+                     OwnerProof::streamMessage(QStringLiteral("H"), nonce, level).toHex()),
+                 QStringLiteral("000000114d572d42494e442d76317c73747265616d"
+                                "0000000148"
+                                "00000003010203"
+                                "0000000c73747265616d5f6c6576656c"
+                                "00000006766965776572"
+                                "0000000155"
+                                "0000000137"
+                                "0000000139"));
+        // Every field is there, an empty one too.
+        const Act read{QStringLiteral("stream_pin_read"), QString(), QStringLiteral("U"),
+                       QStringLiteral("7"), QString()};
+        CHECK_EQ(QString::fromLatin1(
+                     OwnerProof::streamMessage(QStringLiteral("H"), nonce, read).toHex()),
+                 QStringLiteral("000000114d572d42494e442d76317c73747265616d"
+                                "0000000148"
+                                "00000003010203"
+                                "0000000f73747265616d5f70696e5f72656164"
+                                "00000000"
+                                "0000000155"
+                                "0000000137"
+                                "00000000"));
+    }
+
+    SECTION("stream proof: one thing done to one stream, once, and no other proof");
+    {
+        using Act = OwnerProof::StreamAct;
+        OwnerProof proofs;
+        const Browser b = newBrowser();
+        const QString s = QStringLiteral("S");
+        const QString host = QStringLiteral("host-uuid-A");
+        const auto made = [&](const Act& act, const QByteArray& nonce) {
+            const QByteArray sig =
+                PairingCrypto::sign(b.pem, OwnerProof::streamMessage(kHostId, nonce, act));
+            return QJsonObject{{QStringLiteral("nonce"), QString::fromLatin1(nonce.toBase64())},
+                               {QStringLiteral("sig"), QString::fromLatin1(sig.toBase64())}};
+        };
+        const auto check = [&](const Act& act, const QJsonObject& p) {
+            return proofs.checkStream(s, b.spki, kHostId, act, p, t0);
+        };
+        const QString seven = QStringLiteral("7");
+        const QString nine = QStringLiteral("9");
+        const QString viewer = QStringLiteral("viewer");
+        struct Row
+        {
+            Act act;
+            bool well;
+        };
+        const QString none;
+        const auto a = [](const char* action) { return QString::fromLatin1(action); };
+        const QList<Row> rows{
+            {{a(OwnerProof::kReadPin), none, host, seven, none}, true},
+            {{a(OwnerProof::kNewPin), none, host, seven, none}, true},
+            {{a(OwnerProof::kAllowPin), none, host, seven, nine}, true},
+            {{a(OwnerProof::kTakePinBack), none, host, seven, nine}, true},
+            {{a(OwnerProof::kRemove), none, host, seven, nine}, true},
+            {{a(OwnerProof::kLevel), viewer, host, seven, nine}, true},
+            {{a(OwnerProof::kLevel), viewer, host, seven, none}, true},
+            // A field too many, or one too few.
+            {{a(OwnerProof::kReadPin), none, host, seven, nine}, false},
+            {{a(OwnerProof::kReadPin), viewer, host, seven, none}, false},
+            {{a(OwnerProof::kReadPin), none, host, none, none}, false},
+            {{a(OwnerProof::kReadPin), none, none, seven, none}, false},
+            {{a(OwnerProof::kAllowPin), none, host, seven, none}, false},
+            {{a(OwnerProof::kRemove), none, host, seven, none}, false},
+            {{a(OwnerProof::kRemove), viewer, host, seven, nine}, false},
+            {{a(OwnerProof::kLevel), none, host, seven, nine}, false},
+            {{QStringLiteral("booth_join"), none, host, seven, none}, false},
+            {{QStringLiteral("stream_pin_shown"), none, host, seven, none}, false},
+            {{none, none, host, seven, none}, false},
+        };
+        for (const Row& row : rows) {
+            CHECK(OwnerProof::wellFormed(row.act) == row.well);
+            const QJsonObject p = made(row.act, proofs.issue(s, t0));
+            CHECK(check(row.act, p) == (row.well ? R::Ok : R::Refused));
+            CHECK(check(row.act, p) == R::Refused); // spent
+        }
+        CHECK_EQ(proofs.pendingCount(), 0);
+
+        // A join's proof, a board's and one of these never stand for each other.
+        const Act read = rows.first().act;
+        QByteArray nonce = proofs.issue(s, t0);
+        const auto signedAs = [&](const QByteArray& message) {
+            return QJsonObject{
+                {QStringLiteral("nonce"), QString::fromLatin1(nonce.toBase64())},
+                {QStringLiteral("sig"),
+                 QString::fromLatin1(PairingCrypto::sign(b.pem, message).toBase64())}};
+        };
+        CHECK(check(read, signedAs(OwnerProof::boothMessage(kHostId, nonce, read.action, host,
+                                                            seven))) == R::Refused);
+        nonce = proofs.issue(s, t0);
+        CHECK(check(read, signedAs(OwnerProof::message(kHostId, nonce, read.action, 7))) ==
+              R::Refused);
+        CHECK(!OwnerProof::isBoothAction(read.action));
+        CHECK(proofs.checkBooth(s, b.spki, kHostId, QStringLiteral("booth_join"), host,
+                                made(read, proofs.issue(s, t0)), t0) == R::Refused);
+
+        // None, and no key to check one with, which spends it all the same.
+        CHECK(check(read, QJsonObject()) == R::Missing);
+        CHECK(proofs.checkStream(s, QByteArray(), kHostId, read, made(read, proofs.issue(s, t0)),
+                                 t0) == R::NoKey);
+        CHECK_EQ(proofs.pendingCount(), 0);
+    }
 }

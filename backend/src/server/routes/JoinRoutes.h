@@ -142,5 +142,26 @@ std::optional<HttpResponse> joinedLevelRefusal(ShareManager& share, const QStrin
 /// A level is never above multi_session_level, and outside booth mode never
 /// above the seat's entry_level. The proof is made for the action
 /// "joined_level" on that host, or "joined_send_away" on that host and seat.
+///
+/// Where each stream has a PIN of its own (JoinRoutesDeps::desk), these routes
+/// are for whoever holds that stream's role (StreamRoles), in a booth and
+/// outside one, but for the level of the next ones, a booth's only:
+///   GET  /api/hosts/:id/joined?app_id=      -> {booth, per_stream, rights}, to
+///                                           any device on the stream; with the
+///                                           PIN in its sight {stream,
+///                                           generation, pin_asked} too, never
+///                                           the PIN; for the holder {ceiling,
+///                                           default_level, seats} as well
+///   POST /api/hosts/:id/stream-pin          {action: "read" | "new", stream,
+///                                           owner_proof} -> {pin, generation}:
+///                                           the holder and its delegates
+///   POST /api/hosts/:id/joined/:slot/pin-right  {allowed, stream, seat, owner_proof}
+///   POST /api/hosts/:id/joined/:slot/send-away  {stream, seat, owner_proof}
+///   POST /api/hosts/:id/joined/:slot/level  {level, stream, seat, owner_proof}
+///   POST /api/hosts/:id/joined/level        {level, stream, owner_proof}
+/// "stream" and "seat" are the numbers the list gave, as strings: the proof
+/// signs them (OwnerProof::StreamAct), and a seat somebody else has since
+/// answers 404. This PC sends no proof for the stream it started itself.
+/// Without a PIN for each stream, stream-pin and pin-right answer 404.
 void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin& pins,
                         OwnerProof& proofs, JoinedLevels& levels, JoinRoutesDeps deps);
