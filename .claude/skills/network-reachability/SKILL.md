@@ -80,7 +80,8 @@ line half, plus update checks and the self-updater. All of it follows one consen
   It looks redundant and is not (`docs/wiki/03-Backend.md`, section 3.4).
 - `GET /api/internet/upnp-probe` blocks the main thread for about two seconds by design: an
   explicit operator action, never polled.
-- `GeoIpService` sends a visitor's address to a third party; the flag is read at each lookup.
+- `GeoIpService` is off by default (`session_location_enabled`). When on, it sends a
+  visitor's address to a third party; the flag is read at each lookup.
 - `AddressRace` hangs up on the winner on purpose: it was a question, not a connection.
 - `docs/design/ice-tcp-passive.md` is written in French; the code it describes is in English.
 

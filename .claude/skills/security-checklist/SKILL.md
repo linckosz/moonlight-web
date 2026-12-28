@@ -105,5 +105,5 @@ instructions.
 
 `path:line`, the weakness, then the attack in one sentence — who, from where, with what, to
 gain what — and `confirmed` or `plausible`. Do not write an exploit. A vulnerability in code
-already released is reported privately to the maintainer, not in a public issue or pull
-request.
+already released is reported privately, the way `SECURITY.md` says, not in a public issue
+or pull request.

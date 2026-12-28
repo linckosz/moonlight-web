@@ -545,7 +545,7 @@ Install on a small Linux VM with `sudo ./install.sh`, open ports 53 (UDP/TCP), 8
 
 ## Contributing with the harness
 
-You don't need to know the whole code base to contribute. This repository comes with a **harness** for [Claude Code](https://claude.com/claude-code): ready-made instructions that teach an AI agent how MoonlightWeb works, what it must not break, and how to prepare a clean pull request. You describe what you want; it plans with you, writes the code, runs the tests and drafts the pull request. You stay in charge: nothing is sent without your yes.
+You don't need to know the whole code base to contribute. This repository comes with a **harness** for [Claude Code](https://claude.com/claude-code): ready-made instructions that teach an AI agent how MoonlightWeb works, what it must not break, and how to prepare a clean pull request. You describe what you want; it plans with you, writes the code, runs the tests and drafts the pull request. You stay in charge: nothing is published without your yes.
 
 1. **Fork** this repository, clone **your fork**, and start `claude` at its root.
 2. Pick **Opus** with `/model` (medium effort or higher).
@@ -558,6 +558,8 @@ You don't need to know the whole code base to contribute. This repository comes 
 **Example: a problem to track down.**
 
 > I can't connect from my phone's hotspot. Here are my logs. You may look at the MoonlightWeb installed on this PC to help me find the cause. Tell me which tests to run, one step at a time.
+
+What you paste, and the files the agent reads, are sent to the AI service. Remove passwords, PINs and addresses from a log before you paste it.
 
 When it needs a choice from you, it asks a short question with options A, B, C and tells you which one it recommends. When the code is finished, it offers to open the pull request and shows you the text first.
 

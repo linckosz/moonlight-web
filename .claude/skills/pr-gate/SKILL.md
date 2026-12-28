@@ -71,7 +71,9 @@ touches only. The exact commands are in `CLAUDE-LAN-DEV-SETUP.md` section 10.
 - Coverage: 70% on the pure-logic units that are in scope. A change that drops it below the
   gate needs a test, not a lower gate.
 
-$1- On a Windows checkout with `core.autocrlf=true`, tests that read `frontend/index.html`
+## Known traps
+
+- On a Windows checkout with `core.autocrlf=true`, tests that read `frontend/index.html`
   from disk (`officialInterface.test.js`, `bootInterfaceCheck.test.js`) can fail on line
   endings alone. Report them as failing with that note; do not change the tests or the file
   to make them pass. CI runs on LF.

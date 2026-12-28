@@ -70,7 +70,7 @@ internal servers. Mistakes here are security bugs first: read `security-checklis
   that unlocked the admin password. Use `isHostMachine` for what needs the local desktop and
   `isThisMachine` for what must be asked from this machine. Fields are in `common/Types.h`.
 - Under `--noadmin`, `isLocal` is false for everyone (`adminLocked`).
-- A 401 feeds `ConnectionGuard`; private and loopback addresses are exempt from bans.
+- A 401 feeds `ConnectionGuard`.
 - The flood threshold looks high on purpose: a `Connection: close` client opens one socket
   per response.
 - `cert_pem` and `cert_key` are each an environment variable name or a file path. Qt's TLS

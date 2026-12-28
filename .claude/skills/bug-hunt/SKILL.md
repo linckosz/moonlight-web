@@ -34,7 +34,8 @@ Two situations use it: a defect in the code, and a user whose own installation d
 
 Get, in as few questions as possible: what happens and what was expected; since when, and
 what changed (version, network, device, browser, host software); whether it always happens;
-host system and client device; the logs around the moment. Write them at the top of
+host system and client device; the logs around the moment. Write them, with the shape of the
+relevant log lines only (no address, name, PIN or token), at the top of
 `.claude/work/bug-<short-name>.md` (layout in `feature`, with a "Hypotheses" table in place
 of "Slices").
 
@@ -79,7 +80,9 @@ Report in the `decision-report` format:
   network or device;
 - for a configuration issue: the change to make, for the user to apply;
 - for a defect: a decision between `quick-fix` and `feature`, with your recommendation, and
-  the test that reproduces it.
+  the test that reproduces it;
+- for a security weakness in released code: no public issue and no pull request. Tell the
+  user to report it privately, the way `SECURITY.md` says.
 
 Never present a workaround as the fix, and never say "fixed" before the user has confirmed
 it on their side.

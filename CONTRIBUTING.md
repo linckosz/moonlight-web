@@ -107,6 +107,7 @@ bash scripts/run-tests.sh
 - **Branch** from `main`, keep changes focused on one domain (backend **or** frontend **or** config).
 - **Commit messages** follow **[Conventional Commits](https://www.conventionalcommits.org/)** — e.g. `feat(stream): …`, `fix(webrtc): …`, `build:`, `ci:`, `docs:` (see the git history for the style).
 - Make sure `bash scripts/run-tests.sh` and `npm run check` pass.
+- **Your commits publish your name and e-mail address.** To keep your address private, set GitHub's `noreply` address (GitHub → Settings → Emails) with `git config user.email` before your first commit.
 - **README**: edit [`README.next.md`](README.next.md), not `README.md`. `README.md` describes the latest release; the draft replaces it when the next one is tagged (`bash scripts/promote-readme.sh`, checked by CI on the tag). The [wiki](docs/wiki/) follows `main` directly.
 - Open the PR against **`main`** and fill in the [template](.github/pull_request_template.md): what, why, how it was tested, a screenshot for UI changes, AI assistance.
 - **Do not touch the agent harness** (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.github/`) in a feature or a fix. A check fails on such a pull request, and only the maintainer can merge over it. A harness change is its own pull request ([wiki §12.13](docs/wiki/12-Agentic-Coding.md#1213-changing-the-harness)).
@@ -121,7 +122,7 @@ Using an AI tool to contribute is welcome. Three rules:
 2. **You answer for the code.** Read and understand every line you propose, and be able to explain it. The author of a pull request is a person, never a tool.
 3. **Tested by you.** Say what you ran and what you saw. “The agent says the tests pass” is not a test report.
 
-A pull request whose author cannot explain it is closed, however it was written.
+If you cannot explain a change yet, ask first: a pull request its author cannot explain will not be merged.
 
 ---
 

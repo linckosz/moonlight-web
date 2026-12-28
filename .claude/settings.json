@@ -16,6 +16,7 @@
       "Read(./.env.*)",
       "Read(./**/.env)",
       "Read(./deploy/powerdns/certs/**)",
+      "Read(./**/.env.*)",
       "Edit(./.env)",
       "Edit(./.env.*)",
       "Edit(./deploy/powerdns/certs/**)",
@@ -27,6 +28,13 @@
       "Bash(git commit --no-verify*)",
       "Bash(git push * --no-verify*)",
       "Bash(git reset --hard*)",
+      "Bash(git commit -n*)",
+      "Bash(git diff --out*)",
+      "Bash(git diff * --out*)",
+      "Bash(git log --out*)",
+      "Bash(git log * --out*)",
+      "Bash(git show --out*)",
+      "Bash(git show * --out*)",
       "PowerShell(git push --force*)",
       "PowerShell(git push * --force*)",
       "PowerShell(git push -f*)",
@@ -34,7 +42,14 @@
       "PowerShell(git commit * --no-verify*)",
       "PowerShell(git commit --no-verify*)",
       "PowerShell(git push * --no-verify*)",
-      "PowerShell(git reset --hard*)"
+      "PowerShell(git reset --hard*)",
+      "PowerShell(git commit -n*)",
+      "PowerShell(git diff --out*)",
+      "PowerShell(git diff * --out*)",
+      "PowerShell(git log --out*)",
+      "PowerShell(git log * --out*)",
+      "PowerShell(git show --out*)",
+      "PowerShell(git show * --out*)"
     ],
     "ask": [
       "Bash(git push*)",
@@ -48,6 +63,13 @@
       "Bash(gh issue close*)",
       "Bash(gh release *)",
       "Bash(gh api *)",
+      "Bash(gh pr edit*)",
+      "Bash(gh pr ready*)",
+      "Bash(gh workflow *)",
+      "Bash(gh run rerun*)",
+      "Bash(gh run cancel*)",
+      "Bash(gh secret *)",
+      "Bash(gh repo *)",
       "PowerShell(git push*)",
       "PowerShell(gh pr create*)",
       "PowerShell(gh pr merge*)",
@@ -58,7 +80,14 @@
       "PowerShell(gh issue comment*)",
       "PowerShell(gh issue close*)",
       "PowerShell(gh release *)",
-      "PowerShell(gh api *)"
+      "PowerShell(gh api *)",
+      "PowerShell(gh pr edit*)",
+      "PowerShell(gh pr ready*)",
+      "PowerShell(gh workflow *)",
+      "PowerShell(gh run rerun*)",
+      "PowerShell(gh run cancel*)",
+      "PowerShell(gh secret *)",
+      "PowerShell(gh repo *)"
     ],
     "allow": [
       "Bash(bash scripts/run-tests.sh*)",
@@ -67,10 +96,14 @@
       "Bash(npm --prefix frontend run check*)",
       "Bash(npm --prefix frontend run i18n*)",
       "Bash(npm --prefix frontend test*)",
-      "Bash(git status*)",
-      "Bash(git diff*)",
-      "Bash(git log*)",
-      "Bash(git show*)"
+      "Bash(git status)",
+      "Bash(git status *)",
+      "Bash(git diff)",
+      "Bash(git diff *)",
+      "Bash(git log)",
+      "Bash(git log *)",
+      "Bash(git show)",
+      "Bash(git show *)"
     ]
   }
 }

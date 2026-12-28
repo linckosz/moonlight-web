@@ -49,12 +49,18 @@ Search text **and binaries** (images, archives, compiled files, fixtures):
   of a private installation;
 - device names and identifiers in logs;
 - screenshots: window titles, taskbars, browser tabs, notification pop-ups, address bars;
-- links that only the author can open (private documents, chat or session links).
+- links that only the author can open (private documents, chat or session links);
+- the commits themselves: the author name and e-mail address of each one become public.
 
 ```bash
 git diff <base>...HEAD --name-only --diff-filter=AM          # then, for each binary file:
 strings -a <file> | grep -iE 'users[\\/]|/home/|@[a-z0-9-]+\.'
+git log --format='%an <%ae>' <base>..HEAD | sort -u           # what each commit publishes
 ```
+
+Show the user the author line. If it is a personal address they did not mean to publish,
+stop: they choose between keeping it and GitHub's `noreply` address, and they redo the
+commits themselves.
 
 Replace with invented values (`192.0.2.10`, `example.com`, `<user>`), never with a slightly
 edited real one.
@@ -65,7 +71,8 @@ edited real one.
   author. It claims only what was tested, and says how.
 - It says that an AI tool helped, when one did. The pull request template has a line for it.
 - No quoted log longer than needed, and none before step 3 was applied to it.
-- Nothing about a security weakness in released code: that goes privately to the maintainer.
+- Nothing about a security weakness in released code: that is reported privately, the way
+  `SECURITY.md` says, never in a public issue, pull request or comment.
 
 ## 5. The user says yes
 
