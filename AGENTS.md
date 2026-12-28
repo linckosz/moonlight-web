@@ -70,7 +70,8 @@ C++ is formatted with `clang-format` 19.1.7 on `backend/src`.
 - Branch from `main`. One domain per pull request (backend or frontend or config).
 - Commit messages follow Conventional Commits (`feat(stream): …`, `fix(webrtc): …`).
 - When an AI tool helped write a commit, add an `Assisted-by: <tool and model>` trailer, and
-  say so in the pull request. The human author answers for the code.
+  say so in the pull request. Add no `Co-Authored-By:` line and no session link for the tool.
+  The human author answers for the code.
 - Show the user the commit message and the pull request text before anything leaves the
   machine. Never push, open a pull request, comment or merge without an explicit yes.
 - Never use `--no-verify`, never force-push, never rewrite published history.

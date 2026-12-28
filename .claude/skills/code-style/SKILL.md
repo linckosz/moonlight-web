@@ -81,4 +81,5 @@ change here needs a security review before it is proposed.
 Conventional Commits, in English: `feat(stream): …`, `fix(webrtc): …`, `docs: …`, `test: …`.
 The subject says what changes for the user or the reader, as a sentence. The body gives the
 reason when it is not obvious. Look at `git log` for the tone. Add an
-`Assisted-by: <tool and model>` trailer when an AI tool helped.
+`Assisted-by: <tool and model>` trailer when an AI tool helped, and no `Co-Authored-By:` line
+for the tool.
