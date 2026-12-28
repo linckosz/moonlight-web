@@ -1,0 +1,117 @@
+# Fails a pull request from anyone but the repository owner when it touches the
+# files AI coding agents obey, or adds invisible text.
+#
+# Why: AGENTS.md, CLAUDE.md, .claude/ and .github/ are instructions. A pull
+# request that edits them can plant a prompt for the next agent that opens the
+# repository, including the maintainer's own session. Invisible and
+# bidirectional Unicode characters can hide such text from a human reviewer.
+#
+# What a failure means: "a human must read this part of the diff", nothing
+# more. The maintainer reviews the change and merges over the failed check, or
+# asks for it to be split out. There is no label or comment that turns the
+# check green: a later push could ride on it.
+#
+# SECURITY - read before editing this file.
+#
+# This is the only workflow in the repository that uses `pull_request_target`.
+# That trigger runs the workflow file of the BASE branch, so a pull request
+# cannot edit this check out of its own run. It is safe here only because of
+# three properties, and each of them must stay true:
+#
+#   1. Nothing from the pull request is ever checked out, built, sourced or
+#      executed. There is no `actions/checkout` step and there must never be
+#      one. The job reads file NAMES and the DIFF TEXT through the GitHub API
+#      and treats both as data.
+#   2. The token is read-only (`pull-requests: read`), and the job uses no
+#      secret and no environment.
+#   3. No pull request text reaches a shell line or the log unquoted: values
+#      come in through `env:`, file names are printed JSON-quoted and stripped
+#      to printable ASCII, so a crafted name cannot issue a workflow command.
+#
+# The check runs in forks too, where the fork's owner is exempt in the same way.
+
+name: harness-guard
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  pull-requests: read
+
+concurrency:
+  group: harness-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    name: harness-guard
+    if: github.event.pull_request.user.login != github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Inspect the pull request through the API (no checkout)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          fail=0
+
+          # --- 1. File names ---------------------------------------------------
+          expected=$(gh api "repos/$REPO/pulls/$PR" --jq '.changed_files')
+          gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+            --jq '.[] | [.filename, (.previous_filename // "")] | @json' > files.ndjson
+          listed=$(wc -l < files.ndjson)
+          echo "Changed files: $expected (listed: $listed)"
+          if [ "$listed" -ne "$expected" ]; then
+            echo "::error::The file list is incomplete ($listed of $expected). A pull request this large cannot be checked automatically."
+            fail=1
+          fi
+
+          # Agent-facing paths, at the root or in any folder, matched without case
+          # because Windows and macOS checkouts ignore it.
+          guarded='(^|/)(agents\.md|claude\.md|claude\.local\.md|gemini\.md|\.mcp\.json|\.cursorrules|\.windsurfrules)$|(^|/)(\.claude|\.github|\.cursor|\.codex|\.gemini)/|^claude-lan-dev-setup\.md$'
+          jq -r '.[] | select(. != "")' files.ndjson \
+            | LC_ALL=C grep -Ei -- "$guarded" > touched.txt || true
+          if [ -s touched.txt ]; then
+            echo "This pull request touches agent-facing files:"
+            jq -R 'gsub("[^ -~]"; "?")' touched.txt | sed 's/^/  - /'
+            echo "::error::This pull request changes files that AI coding agents obey (AGENTS.md, CLAUDE.md, .claude/, .github/ ...). The maintainer must review them. See docs/wiki/12-Agentic-Coding.md, section 12.12."
+            fail=1
+          fi
+
+          # --- 2. Invisible and bidirectional characters in added lines --------
+          if gh api "repos/$REPO/pulls/$PR" -H 'Accept: application/vnd.github.v3.diff' > pr.diff; then
+            set +e
+            perl -CSD -ne '
+              if (/^\+\+\+ b\/(.*)/) { $f = $1; next }
+              $c{$f // "?"}++ if /^\+/ && /[\x{200B}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{E0000}-\x{E007F}]/;
+              END {
+                for (sort keys %c) {
+                  (my $q = $_) =~ s/[^\x20-\x7E]/?/g;
+                  $q =~ s/["\\]/?/g;
+                  print "  - \"$q\": $c{$_} added line(s)\n";
+                }
+                exit(%c ? 3 : 0);
+              }' pr.diff 2> perl.err
+            rc=$?
+            set -e
+            if [ "$rc" -eq 3 ]; then
+              echo "::error::Added lines contain invisible or bidirectional Unicode characters (listed above). They can hide text from a reviewer. Remove them, or explain why they are needed."
+              fail=1
+            elif [ "$rc" -ne 0 ]; then
+              echo "::error::The diff could not be scanned for invisible characters (scanner exit $rc)."
+              fail=1
+            fi
+          else
+            echo "::error::The diff could not be fetched (too large?). It cannot be scanned for invisible characters automatically."
+            fail=1
+          fi
+
+          if [ "$fail" -eq 0 ]; then
+            echo "No agent-facing file touched, no invisible character added."
+          fi
+          exit "$fail"
