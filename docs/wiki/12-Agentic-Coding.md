@@ -338,6 +338,10 @@ Conventions: everything in English, plain ASCII, repository-relative paths, noth
 one skill per subject, with a `description` that says when to load it; a rule file states
 invariants only, and points to a skill for depth.
 
+A new agent, rule or skill also needs its own line in `.gitignore`: everything under
+`.claude/` is ignored except the harness files named there, so that personal skills, local
+settings and working notes are never committed by accident.
+
 ## 12.14 Other AI tools
 
 - **Any tool that reads `AGENTS.md`** gets the house rules: invariants, gates, style, security.

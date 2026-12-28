@@ -73,8 +73,8 @@ Show the user, in full: the list of commits, the title and the body or the comme
 names of attached files. Then ask. One yes covers that content only; if anything changes
 afterwards, show it again.
 
-Never push with `--force` or `--no-verify`. On your own branch, after a rebase,
-`--force-with-lease` and only with the user's yes.
+Never push with `--force`, `--force-with-lease` or `--no-verify`: the harness settings deny
+all three. A branch that needs a forced push after a rebase is pushed by the user, by hand.
 
 ## Result
 

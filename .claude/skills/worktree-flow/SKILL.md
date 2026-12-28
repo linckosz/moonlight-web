@@ -56,7 +56,7 @@ Do not use one for a small fix: it costs a full build.
 | `git stash` | the stash is shared by every worktree; another piece of work can pop it | commit to a work branch |
 | `git reset --hard`, `git checkout -- .`, `git clean -fd` | destroys work that may not be yours | ask the user, name the files |
 | `--no-verify` | skips the checks that protect everyone | fix what the hook reports |
-| `git push --force` | rewrites what others may have fetched | `--force-with-lease`, on your own branch only, with the user's yes |
+| `git push --force`, `--force-with-lease` | rewrites what others may have fetched; denied by the harness settings | a new commit; if your own branch really needs it, the user pushes by hand |
 | Rewriting commits already pushed to a shared branch | same | a new commit |
 | Committing a submodule pointer change by accident | breaks every other checkout | `git diff --submodule=short` must show no `Subproject` line unless that is the subject |
 | Deleting a branch or a worktree you did not create | it may hold someone's only copy | ask |
