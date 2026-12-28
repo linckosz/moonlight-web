@@ -1,15 +1,22 @@
 # Fails a pull request from anyone but the repository owner when it touches the
-# files AI coding agents obey, or adds invisible text.
+# files AI coding agents and developer tools obey, or carries content a
+# reviewer cannot see in the diff.
 #
 # Why: AGENTS.md, CLAUDE.md, .claude/ and .github/ are instructions. A pull
 # request that edits them can plant a prompt for the next agent that opens the
 # repository, including the maintainer's own session. Invisible and
-# bidirectional Unicode characters can hide such text from a human reviewer.
+# bidirectional Unicode characters can hide such text from a human reviewer,
+# and so can a symbolic link, a submodule or a binary file, whose content the
+# diff does not show.
 #
-# What a failure means: "a human must read this part of the diff", nothing
-# more. The maintainer reviews the change and merges over the failed check, or
-# asks for it to be split out. There is no label or comment that turns the
-# check green: a later push could ride on it.
+# What a failure means: "a human must read this part of the pull request",
+# nothing more. The maintainer reviews the change and merges over the failed
+# check, or asks for it to be split out. There is no label or comment that
+# turns the check green: a later push could ride on it.
+#
+# What a green check does NOT cover: the title and description of the pull
+# request, commit messages, comments, and instructions written in plain sight
+# in an ordinary file. An agent that reads those must still treat them as data.
 #
 # SECURITY - read before editing this file.
 #
@@ -25,8 +32,12 @@
 #   2. The token is read-only (`pull-requests: read`), and the job uses no
 #      secret and no environment.
 #   3. No pull request text reaches a shell line or the log unquoted: values
-#      come in through `env:`, file names are stripped to printable ASCII and
-#      printed behind a list dash, so a crafted name cannot issue a workflow command.
+#      come in through `env:`, and a file name is printed only after every
+#      character outside printable ASCII, and every `#`, `:`, `"` and `\`, has
+#      been replaced by `?`, so a crafted name cannot issue a workflow command.
+#
+# Every step fails closed: a list that cannot be read in full, a diff that
+# cannot be fetched and a tool that errors all fail the check.
 #
 # The check runs in forks too, where the fork's owner is exempt in the same way.
 
@@ -34,7 +45,7 @@ name: harness-guard
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   pull-requests: read
@@ -60,60 +71,122 @@ jobs:
           cd "$RUNNER_TEMP"
           fail=0
 
+          # Prints the lines of a file as a list, safe for the log.
+          show() { sed 's/[^ -~]/?/g; s/[#:"\\]/?/g; s/^/  - /' "$1"; }
+
+          # select_names <pattern> <out>: the names of plain.txt that match.
+          # grep ends with 1 when nothing matches; anything above is an error.
+          select_names() {
+            local rc=0
+            LC_ALL=C grep -Ei -- "$1" plain.txt > "$2" || rc=$?
+            if [ "$rc" != 0 ] && [ "$rc" != 1 ]; then
+              echo "::error::The file names could not be checked (grep exit $rc)."
+              fail=1
+            fi
+          }
+
           # --- 1. File names ---------------------------------------------------
           expected=$(gh api "repos/$REPO/pulls/$PR" --jq '.changed_files')
-          # One line per name: "F <name>" for a file, "P <name>" for the former
-          # name of a renamed one. Names are stripped to printable ASCII here, so
-          # nothing below can print a workflow command or a control character.
+          # One JSON string per line: "F" for a file, "P" for the former name of
+          # a renamed one.
           gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
-            --jq '.[] | ("F " + .filename), (select(.previous_filename != null) | "P " + .previous_filename) | gsub("[^ -~]"; "?")' > names.txt
-          listed=$(grep -c '^F ' names.txt || true)
+            --jq '.[] | ("F " + (.filename | @json)), (select(.previous_filename != null) | "P " + (.previous_filename | @json))' > names.json.txt
+          # A name is "odd" (U) when it holds anything but printable ASCII, or a
+          # quote or backslash. Odd names are replaced by a safe form from here on.
+          perl -CSD -ne '
+            s/\r?\n\z//;
+            my ($k, $j) = /^([FP]) "(.*)"\z/ or do { print STDERR "unreadable name line\n"; exit 2 };
+            my $odd = $j =~ /[^\x20-\x7E]|\\/;
+            (my $q = $j) =~ s/[^\x20-\x7E]|\\/?/g;
+            print "$k $q\n";
+            print "U $q\n" if $odd;
+          ' names.json.txt > checked.txt
+          sed -n 's/^[FP] //p' checked.txt > plain.txt
+          sed -n 's/^U //p' checked.txt > odd.txt
+          listed=$(grep -c '^F ' checked.txt || true)
           echo "Changed files: $expected (listed: $listed)"
-          if [ "$listed" -ne "$expected" ]; then
+          if [ -z "$expected" ] || [ "$listed" != "$expected" ]; then
             echo "::error::The file list is incomplete ($listed of $expected). A pull request this large cannot be checked automatically."
             fail=1
           fi
 
-          # Agent-facing paths, at the root or in any folder, matched without case
-          # because Windows and macOS checkouts ignore it.
-          guarded='(^|/)(agents\.md|claude\.md|claude\.local\.md|gemini\.md|\.mcp\.json|\.cursorrules|\.windsurfrules)$|(^|/)(\.claude|\.github|\.cursor|\.codex|\.gemini)/|^claude-lan-dev-setup\.md$'
-          sed 's/^[FP] //' names.txt | LC_ALL=C grep -Ei -- "$guarded" | sort -u > touched.txt || true
+          # Agent-facing and tool-facing names, as a file or a folder, at the root
+          # or deeper, matched without case because Windows and macOS checkouts
+          # ignore it. A symbolic link or submodule of that name has no trailing
+          # slash, hence (/|$).
+          guarded='(^|/)(agents\.md|agents\.override\.md|claude\.md|claude\.local\.md|gemini\.md|\.mcp\.json|opencode\.json|\.cursorrules|\.windsurfrules|\.roomodes|\.clinerules|\.envrc|\.gitmodules|\.gitattributes|\.aider[^/]*|\.claude|\.claude-plugin|\.github|\.cursor|\.codex|\.gemini|\.agents|\.windsurf|\.roo|\.kiro|\.junie|\.continue|\.amazonq|\.augment|\.opencode|\.vscode|\.devcontainer|\.idea|\.zed|\.husky)(/|$)|^claude-lan-dev-setup\.md$'
+          select_names "$guarded" touched.raw
+          sort -u touched.raw > touched.txt
           if [ -s touched.txt ]; then
             echo "This pull request touches agent-facing files:"
-            sed 's/^/  - /' touched.txt
-            echo "::error::This pull request changes files that AI coding agents obey (AGENTS.md, CLAUDE.md, .claude/, .github/ ...). The maintainer must review them. See docs/wiki/12-Agentic-Coding.md, section 12.12."
+            show touched.txt
+            echo "::error::This pull request changes files that AI coding agents or developer tools obey (AGENTS.md, CLAUDE.md, .claude/, .github/ ...). The maintainer must review them. See docs/wiki/12-Agentic-Coding.md, section 12.12."
             fail=1
           fi
 
-          # --- 2. Invisible and bidirectional characters in added lines --------
+          # Names a file system can confuse with a guarded one: letters outside
+          # ASCII, and Windows short names such as CLAUDE~1.
+          select_names '~[0-9]' short.txt
+          sort -u odd.txt short.txt > strange.txt
+          if [ -s strange.txt ]; then
+            echo "File names with unusual characters:"
+            show strange.txt
+            echo "::error::A file name holds characters outside plain ASCII, a quote, a backslash, or a Windows short-name form (~1). The maintainer must review it."
+            fail=1
+          fi
+
+          # --- 2. The diff: hidden content -------------------------------------
           if gh api "repos/$REPO/pulls/$PR" -H 'Accept: application/vnd.github.v3.diff' > pr.diff; then
-            set +e
+            # L: symbolic link or submodule. B: binary file that is not an image
+            # or a font. I: added line with an invisible, bidirectional or
+            # control character. Header lines cannot be imitated by content,
+            # which always starts with "+", "-" or a space.
+            rc=0
             perl -CSD -ne '
-              $f = $1 if /^\+\+\+ b\/(.*)/;
-              $c{$f // "?"}++ if /^\+/ && /[\x{200B}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{E0000}-\x{E007F}]/;
+              if (/^diff --git .* b\/(.*)$/) { $f = $1; next }
+              $n = $f // "?";
+              if (/^(?:new file mode|new mode|index [0-9a-f]+\.\.[0-9a-f]+) (?:120000|160000)$/) { $l{$n} = 1; next }
+              if (/^GIT binary patch$/ || (/^Binary files .* differ$/ && !/ and \/dev\/null differ$/)) {
+                $b{$n} = 1 unless $n =~ /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|icns|woff2?|ttf|otf)$/i;
+                next;
+              }
+              $i{$n}++ if /^\+/ && /(?![\x{200D}\x{FE0F}\x{FEFF}])\p{Default_Ignorable_Code_Point}|[\x{2028}\x{2029}\x{FFF9}-\x{FFFB}]|[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]|(?<!^\+)\x{FEFF}|[\x20-\x7E]\x{200D}|\x{200D}\x{200D}|\r(?!\n?\z)/;
               END {
-                for (sort keys %c) {
-                  (my $q = $_) =~ s/[^\x20-\x7E]/?/g;
-                  $q =~ s/["\\]/?/g;
-                  print "  - \"$q\": $c{$_} added line(s)\n";
-                }
-                exit(%c ? 3 : 0);
-              }' pr.diff 2> perl.err
-            rc=$?
-            set -e
-            if [ "$rc" -eq 3 ]; then
-              echo "::error::Added lines contain invisible or bidirectional Unicode characters (listed above). They can hide text from a reviewer. Remove them, or explain why they are needed."
+                print "L $_\n" for sort keys %l;
+                print "B $_\n" for sort keys %b;
+                print "I $_ ($i{$_} added line(s))\n" for sort keys %i;
+              }' pr.diff > findings.txt || rc=$?
+            if [ "$rc" != 0 ]; then
+              echo "::error::The diff could not be scanned (scanner exit $rc)."
               fail=1
-            elif [ "$rc" -ne 0 ]; then
-              echo "::error::The diff could not be scanned for invisible characters (scanner exit $rc)."
+            fi
+            sed -n 's/^L //p' findings.txt > links.txt
+            sed -n 's/^B //p' findings.txt > binaries.txt
+            sed -n 's/^I //p' findings.txt > invisible.txt
+            if [ -s links.txt ]; then
+              echo "Symbolic links or submodules:"
+              show links.txt
+              echo "::error::This pull request adds or changes a symbolic link or a submodule (listed above). Its content is not in the diff. The maintainer must review it."
+              fail=1
+            fi
+            if [ -s binaries.txt ]; then
+              echo "Binary files that are neither an image nor a font:"
+              show binaries.txt
+              echo "::error::This pull request adds or changes a binary file (listed above). Its content is not in the diff. The maintainer must review it."
+              fail=1
+            fi
+            if [ -s invisible.txt ]; then
+              echo "Files with invisible characters in added lines:"
+              show invisible.txt
+              echo "::error::Added lines contain invisible, bidirectional or control characters (listed above). They can hide text from a reviewer. Remove them, or explain why they are needed."
               fail=1
             fi
           else
-            echo "::error::The diff could not be fetched (too large?). It cannot be scanned for invisible characters automatically."
+            echo "::error::The diff could not be fetched (too large?). It cannot be scanned automatically."
             fail=1
           fi
 
-          if [ "$fail" -eq 0 ]; then
-            echo "No agent-facing file touched, no invisible character added."
+          if [ "$fail" = 0 ]; then
+            echo "No agent-facing file touched, no hidden content found."
           fi
           exit "$fail"

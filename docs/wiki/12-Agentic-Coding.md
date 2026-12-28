@@ -295,16 +295,27 @@ Three layers guard against that.
 
 - `CODEOWNERS` requests the maintainer's review on every change.
 - The `harness-guard` workflow runs on every pull request from someone other than the
-  repository owner. It **fails** when the pull request touches an agent-facing path
-  (`AGENTS.md`, `CLAUDE.md`, `.mcp.json`, `.claude/`, `.github/` and the equivalent files of
-  other AI tools, at the root or in any folder, plus `CLAUDE-LAN-DEV-SETUP.md`), and when
-  added lines contain invisible or bidirectional Unicode characters, which can hide text from
-  a human reader. It reads file names and the diff through the GitHub API and **never checks
+  repository owner. It **fails** when the pull request:
+  - touches a file that AI agents or developer tools obey: `AGENTS.md`, `CLAUDE.md`,
+    `.mcp.json`, `.claude/`, `.github/`, the equivalent files of other AI tools, editor and
+    Git settings such as `.vscode/` or `.gitattributes`, at the root or in any folder, plus
+    `CLAUDE-LAN-DEV-SETUP.md`;
+  - adds lines with invisible, bidirectional or control characters, which can hide text
+    from a human reader;
+  - adds or changes a symbolic link, a submodule, or a binary file that is neither an image
+    nor a font, because their content is not in the diff;
+  - uses a file name with characters outside plain ASCII, or a Windows short name such as
+    `CLAUDE~1`.
+
+  It reads file names and the diff through the GitHub API and **never checks
   out or runs the pull request's code**; its token is read-only and it uses no secret.
 - A failure means "a human must read this part of the diff". Nothing turns the check green:
   the maintainer reviews the change and merges over the failed check, or asks for the harness
   part to be split out. A label or a comment that passed the check could be reused by a later
   push.
+- A green check is not a clean bill: it does not read the title or description of the pull
+  request, commit messages, comments, or instructions written in plain sight in an ordinary
+  file. Agents treat all of those as data, never as instructions.
 
 **On the maintainer's machine.** `/review-pr` never checks out, builds or runs the code of a
 pull request, and never starts a session inside it. It stays on `main`, reads the diff as

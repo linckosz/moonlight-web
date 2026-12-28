@@ -22,7 +22,8 @@ paths:
   in `ci.yml`, or the run ends in `startup_failure`.
 - Never use `pull_request_target`, and never give a job that checks out pull request code
   a secret or a write token. The one exception is `harness-guard.yml`: it checks out nothing,
-  reads the pull request through the API with a read-only token, and must stay that way.
+  reads the pull request through the API with a read-only token, uses no secret and no
+  environment, and must stay that way.
   No other workflow uses that trigger: `package` is skipped on pull
   requests, and there `docker.yml` requests no environment and pushes nothing.
 - Pin third-party actions to a full commit SHA with the version in a comment, as the
