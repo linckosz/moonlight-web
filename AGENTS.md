@@ -16,7 +16,7 @@ JavaScript client (`frontend/`, ES6 modules, no build step, no framework).
 | Streaming pipeline, transports | `backend/src/streaming/`, `frontend/js/stream/`, `frontend/js/net/` | 05 |
 | GameStream host protocol | `backend/src/backend/` | 03 |
 | Reachability, port mapping, rendezvous | `backend/src/network/` | 10 |
-| Native input, controllers | `backend/src/input/`, `frontend/js/hid/` | 03, 04 |
+| Input, controllers | `backend/src/streaming/` (wire), `backend/native-host/src/input/`, `frontend/js/stream/`, `frontend/js/hid/` | 03, 04 |
 | UI, settings, translations | `frontend/js/ui/`, `frontend/js/i18n/`, `frontend/locales/` | 04, 07 |
 | Installers, Docker, CI | `backend/packaging/`, `docker/`, `.github/` | 09, 11 |
 
@@ -35,12 +35,14 @@ seems to require it, stop and ask.
 - A new stream session starts only after the previous one emitted `destroyed()`.
 - The browser owns transport fallback; the server never switches transport on its own.
 - No nested `QEventLoop` in HTTP dispatch.
-- No reorder buffer in the frontend. No audio gain in JavaScript.
-- A latency figure is the sum of measured legs, never an estimate.
+- No reorder buffer in the frontend.
+- JavaScript never boosts or processes audio: volume only goes down, between 0 and 1.
+- A latency figure is measured, never estimated. The headline order (frozen, measured, sum of
+  legs) is set in `frontend/js/stream/LatencyHeadline.js`.
 - WebSocket URLs are built from `window.location.host`.
 - Never bind mDNS port 5353 at boot.
-- `RendezvousId::normalise()` (C++) and `normaliseID()` in `mw-rendezvous/store.go` are one
-  contract in two languages: change both or neither.
+- `RendezvousId::normalise()` (C++) and `normaliseID()` in
+  `deploy/powerdns/mw-rendezvous/store.go` are one contract in two languages: change both or neither.
 - The "notable workarounds" table in wiki chapter 05 lists code that looks like a bug and is a
   fix. Check it before "cleaning up" streaming code.
 

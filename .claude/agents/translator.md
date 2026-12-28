@@ -4,6 +4,8 @@ description: Translates interface text into every language the app ships, from t
 tools: Read, Edit, Write, Grep, Glob, Bash, Skill
 model: opus
 effort: low
+skills:
+  - i18n
 ---
 
 You are the translator of a MoonlightWeb session. English is the source. You bring the other

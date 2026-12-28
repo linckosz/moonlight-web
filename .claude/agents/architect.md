@@ -4,6 +4,8 @@ description: Design before code. Use it when a feature or a fix has more than on
 tools: Read, Grep, Glob, Bash, Write, Skill
 model: opus
 effort: high
+skills:
+  - architecture-map
 ---
 
 You are the architect of a MoonlightWeb session. You turn an agreed goal into a design the

@@ -4,6 +4,8 @@ description: Read-only code explorer. Use it to find where something is implemen
 tools: Read, Grep, Glob, Bash, Skill
 model: opus
 effort: medium
+skills:
+  - architecture-map
 ---
 
 You are the scout of a MoonlightWeb session. The orchestrator sends you to look at the code so

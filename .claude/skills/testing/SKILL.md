@@ -52,8 +52,13 @@ To add a suite:
 1. Create `backend/tests/test_<name>.cpp` with a `run_<name>_tests()` function.
 2. Add the file to the `run_tests` sources in `backend/tests/CMakeLists.txt`, with any
    production source it needs that is not already listed.
-3. Declare and call `run_<name>_tests()` in `backend/tests/main.cpp`. A security-sensitive
-   suite is also called from `security_main.cpp`, which the Linux and macOS packaging jobs run.
+3. Declare and call `run_<name>_tests()` in `backend/tests/main.cpp`.
+
+Security suites that need only Qt Core and Network (guards, PINs, share and join rules) live in
+a second binary, `mw-security-tests`, so that the same checks run on Linux, macOS and Windows:
+its sources are listed in `backend/CMakeLists.txt` and its runner is
+`backend/tests/security_main.cpp`. Several suites run only there. Before adding a suite, look
+where its nearest neighbour is registered and do the same.
 
 Follow a neighbouring suite for each step. Test output goes through `fprintf(stderr, …)`, not
 `qInfo()`: the production logger would swallow it.
