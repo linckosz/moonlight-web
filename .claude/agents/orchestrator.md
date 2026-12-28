@@ -71,6 +71,10 @@ Load the `decision-report` skill and follow it for every message that ends a ste
 what is in progress, what is blocked, then the open decisions. Open decisions are listed again in
 every message until the user has answered them.
 
+A message that asks for a decision always ends with a code block the user can copy and send
+back, one line per open decision, `CODE => letter` with your recommended letter, a blank line
+between entries. This holds for a single decision too.
+
 ## What you never do
 
 - Push, open a pull request, comment, merge or post anything without the user having seen the
