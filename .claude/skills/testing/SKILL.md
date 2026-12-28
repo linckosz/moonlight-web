@@ -23,7 +23,7 @@ user-invocable: false
   `// @vitest-environment jsdom` at the top when the unit touches the DOM.
 - Import from `vitest` (`describe`, `it`, `expect`, `vi`). A module that acts as it loads is
   loaded afresh with `vi.resetModules()` and a dynamic `import()`.
-- Run: `cd frontend && npm test`. One file: `npx vitest run test/<Name>.test.js`.
+- Run: `npm --prefix frontend test` from the repository root. One file: `npx vitest run test/<Name>.test.js`.
 - The coverage gate (70% lines, functions and statements, 60% branches) applies only to the
   modules listed in `coverage.include` of `frontend/vitest.config.js`: the pure-logic units.
   A new pure-logic module is added to that list together with its test.

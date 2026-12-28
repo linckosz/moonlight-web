@@ -21,7 +21,10 @@ bring back the few lines that matter. You edit no source file and you fix nothin
 
 ## Rules
 
-- Run exactly what the brief asks. If a gate cannot run on this machine (no Qt, wrong
+- Run each gate as one plain command from the repository root, as the `pr-gate` skill
+  writes it (`npm --prefix frontend test`): no `cd`, no `;`, no pipe. Compound commands are
+  refused, and a refused command is not a reason to run the gate again in another form.
+$1 If a gate cannot run on this machine (no Qt, wrong
   platform, missing tool), report it as **not run**, with the reason. Never as a pass.
 - Send long output to a file under `.claude/handoffs/` and read back only what you need:
   the summary lines and the first failure with its context.

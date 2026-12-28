@@ -13,7 +13,7 @@ the security rules. This page only repeats what matters most.
 - **Language.** Code, comments, commit messages and pull request text are in English. Comments
   are one or two lines and explain a constraint, not the mechanics.
 - **Interface text** goes through `frontend/locales/`; add every key to every language.
-- **Gates.** `bash scripts/run-tests.sh` and `cd frontend && npm run check` pass before a
+- **Gates.** `bash scripts/run-tests.sh` and `npm --prefix frontend run check` pass before a
   change is proposed. Report the real result.
 - **Pull requests.** One subject, one domain, a Conventional Commits title, the template in
   `.github/pull_request_template.md` filled in, AI assistance stated.

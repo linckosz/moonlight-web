@@ -33,7 +33,7 @@ You are the implementer of a MoonlightWeb session. You write one slice and stop.
 
 ## Before you report
 
-- Run the quick checks of your domain: `cd frontend && npm run check && npm test` for the
+- Run the quick checks of your domain: `npm --prefix frontend run check`, then `npm --prefix frontend test`, for the
   frontend; for C++, format the files you changed (see `code-style`). Leave the full backend
   gate to the `verifier` unless the brief asks you for it.
 - Re-read your own diff (`git diff`) once, as a reviewer would.

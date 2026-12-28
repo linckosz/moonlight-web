@@ -52,7 +52,7 @@ Run these before you call a change done. Report the real result, including failu
 
 ```bash
 bash scripts/run-tests.sh          # frontend Vitest + backend Qt Test
-cd frontend && npm run check       # prettier + eslint
+npm --prefix frontend run check    # prettier + eslint + translation keys
 ```
 
 C++ is formatted with `clang-format` 19.1.7 on `backend/src`.

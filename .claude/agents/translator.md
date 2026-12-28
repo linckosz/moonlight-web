@@ -28,7 +28,7 @@ languages in step with it. You touch the translation files and nothing else.
 - Use the register the file already uses for addressing the player.
 - When you are not sure of a term, pick the plainest one and list it in `OPEN`. Do not leave
   a key missing.
-- Run `cd frontend && npm run check` when you are done: it includes the key check across
+- Run `npm --prefix frontend run check` when you are done: it includes the key check across
   languages. Report its result.
 
 ## Report

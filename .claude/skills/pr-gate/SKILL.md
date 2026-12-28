@@ -34,14 +34,21 @@ bash scripts/run-tests.sh
 gate:
 
 ```bash
-cd frontend && npm ci && npm run check
+npm --prefix frontend ci           # once per checkout
+npm --prefix frontend run check
 ```
 
 **Frontend tests** — Vitest:
 
 ```bash
-cd frontend && npm test
+npm --prefix frontend test
 ```
+
+Run each gate as one plain command from the repository root, exactly as written: no `cd`,
+no `;`, no pipe, no `echo` of the exit status. The harness allows these forms without a
+prompt and refuses compound ones. The exit status is in the tool result. Run a gate once;
+when the output is cut, re-run only the failing file
+(`npm --prefix frontend test -- test/<Name>.test.js`).
 
 **Backend tests** — Qt Test, Windows only; rebuilds `backend/tests/build` from scratch each
 time (a few minutes), then the coverage gate when OpenCppCoverage is installed. `QTDIR` must
@@ -64,8 +71,12 @@ touches only. The exact commands are in `CLAUDE-LAN-DEV-SETUP.md` section 10.
 - Coverage: 70% on the pure-logic units that are in scope. A change that drops it below the
   gate needs a test, not a lower gate.
 
-## Known traps
-
+$1- On a Windows checkout with `core.autocrlf=true`, tests that read `frontend/index.html`
+  from disk (`officialInterface.test.js`, `bootInterfaceCheck.test.js`) can fail on line
+  endings alone. Report them as failing with that note; do not change the tests or the file
+  to make them pass. CI runs on LF.
+- A red translation-key check that only names keys the change did not add is not caused by
+  the change. Report the keys; do not add placeholder translations.
 - `npm run check` fails on files you did not touch: tool versions differ from the lockfile.
   Use `npm ci`, not `npm install`.
 - clang-format on Windows may re-wrap an untouched line that contains a non-ASCII character
