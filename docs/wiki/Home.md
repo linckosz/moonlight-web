@@ -7,7 +7,7 @@ This wiki is the canonical technical documentation for contributors and for AI c
 ## How to read this wiki
 
 - **New contributor?** Read [Overview](01-Overview.md) → [Architecture](02-Architecture.md) → the chapter that matches the area you want to change, then [Build, CI & Testing](11-Build-CI-Testing.md) before opening a PR. Forking to add a feature? Let Claude Code set up a **LAN-only** dev environment for you with [`CLAUDE-LAN-DEV-SETUP.md`](../../CLAUDE-LAN-DEV-SETUP.md) — no VM, no domain, no Internet access ([§11.1bis](11-Build-CI-Testing.md#111bis-lan-only-development-environment-for-a-fork)).
-- **AI agent?** Start with [Architecture](02-Architecture.md) (component map + data flow), then [Settings Reference](07-Settings-Reference.md) and [REST API](08-REST-API.md) (the machine-readable contracts). The [Agentic Coding](12-Agentic-Coding.md) chapter describes the recommended agent configuration for this repo.
+- **AI agent?** Start with [Architecture](02-Architecture.md) (component map + data flow), then [Settings Reference](07-Settings-Reference.md) and [REST API](08-REST-API.md) (the machine-readable contracts). The [Agentic Coding](12-Agentic-Coding.md) chapter describes the harness this repo ships for AI coding agents; the house rules are in `AGENTS.md` at the root.
 - **Running the server side?** Go straight to [Infrastructure Stack](10-Infrastructure-Stack.md) — the introduction server, the entry page, STUN and DNS, on one VM.
 
 ## Table of contents
@@ -25,7 +25,7 @@ This wiki is the canonical technical documentation for contributors and for AI c
 | 9 | [Installers & Packaging](09-Installers-and-Packaging.md) | Windows (Inno Setup, SignPath, not in effect yet), macOS (.pkg, Homebrew cask), Linux (.deb/.rpm/AppImage, signed APT/DNF repositories, AUR), Docker images on GHCR, services, auto-update |
 | 10 | [Infrastructure Stack](10-Infrastructure-Stack.md) | The one public VM: introduction server, bootstrap entry page, STUN, authoritative DNS, update relay & censuses — Docker stack, installer, manual steps |
 | 11 | [Build, CI & Testing](11-Build-CI-Testing.md) | CMake build, GitHub Actions pipelines, test suites and coverage gates |
-| 12 | [Agentic Coding](12-Agentic-Coding.md) | Recommended AI-agent setup (Claude Code, GitHub Copilot): master agent, skills, sub-agents |
+| 12 | [Agentic Coding](12-Agentic-Coding.md) | The harness for AI-assisted work: orchestrator, sub-agents, skills, working paths, pull request structure, AI policy, guardrail |
 | 13 | [Roadmap & Constraints](13-Roadmap-and-Constraints.md) | Known remaining work, current constraints, improvement leads |
 | 14 | [Conclusion](14-Conclusion.md) | Design philosophy summary and pointers |
 | 15 | [Client Presentation Benchmarks](15-Client-Presentation-Benchmarks.md) | The measurements behind the client defaults: Canvas2D vs WebGL2 vs WebGPU vs `<video>`, Enhancer algorithms, HDR routing, 4:4:4 |

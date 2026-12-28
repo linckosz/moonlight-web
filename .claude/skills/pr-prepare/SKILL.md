@@ -42,8 +42,8 @@ they say yes to the push and to the pull request separately.
 - **Small enough to review**: a change the maintainer can read in one sitting. Split a large
   one into pull requests that each leave `main` working.
 - **No drive-by changes**: no reformatting of untouched code, no renames, no dependency bump.
-- **No change to the agent harness** (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.github/`). A
-  check blocks such a pull request until the maintainer has looked at it. Propose a harness
+- **No change to the agent harness** (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.github/`). The
+  `harness-guard` check fails on such a pull request, and only the maintainer merges over it. Propose a harness
   change on its own, and explain it.
 
 ## Title

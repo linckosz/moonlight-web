@@ -71,10 +71,11 @@ backend/certs/
 # Build cache
 backend/.cache/
 
-# Docs: keep only wiki, design docs, screenshots, upstream patches and the
+# Docs: keep only wiki, design docs, decision log, screenshots, upstream patches and the
 # standing plan for the other pipelines tracked
 docs/*
 !docs/wiki
+!docs/decisions
 !docs/design
 !docs/screenshots
 !docs/upstream

@@ -538,19 +538,32 @@ cmd //c backend/build_msvc.bat
 
 👉 **Full developer setup** — tools, Qt components, **Qt Creator** kit, frontend tests and the PR workflow — is in **[CONTRIBUTING.md](CONTRIBUTING.md)**.
 
-### LAN‑only dev environment for a fork (with Claude Code)
-
-**[`CLAUDE-LAN-DEV-SETUP.md`](CLAUDE-LAN-DEV-SETUP.md)** is a setup plan for **Claude Code (Opus)** that builds a full dev environment on one PC, **Windows 11 Home included**, with no VM, Docker, domain or Internet access. The instance runs with `MW_LAN_ONLY=1` and is reached by IP on your LAN.
-
-1. Fork the repository, clone **your fork**, and start **Claude Code** at its root with **Opus**.
-2. Ask: *“Read CLAUDE-LAN-DEV-SETUP.md and set up my LAN-only dev environment.”*
-3. Claude installs the toolchain (asking first), builds, starts a `--dev` instance and runs the test gates once.
-4. The file ends with **short prompts** for the daily loop — *“Rebuild and relaunch.”*, *“Run the full PR gate.”*, *“Sync with upstream.”*, *“Open the PR.”*
-
-Linux and macOS work too; the file lists what differs.
-
 **DNS stack (rendezvous server).** [`deploy/powerdns/`](deploy/powerdns/) is a turnkey Docker stack (dnsdist + PowerDNS + Caddy) a fork can run for its own users. It also serves the sub‑domains of v0.2.x installs: they are not cut off **before January 2027**. After that, each one keeps working until its current certificate expires.\
 Install on a small Linux VM with `sudo ./install.sh`, open ports 53 (UDP/TCP), 80 and 443, register your nameservers, then set `MW_DOMAIN` in the app's `.env`. See [`deploy/powerdns/README.md`](deploy/powerdns/README.md).
+
+---
+
+## Contributing with the harness
+
+You don't need to know the whole code base to contribute. This repository comes with a **harness** for [Claude Code](https://claude.com/claude-code): ready-made instructions that teach an AI agent how MoonlightWeb works, what it must not break, and how to prepare a clean pull request. You describe what you want; it plans with you, writes the code, runs the tests and drafts the pull request. You stay in charge: nothing is sent without your yes.
+
+1. **Fork** this repository, clone **your fork**, and start `claude` at its root.
+2. Pick **Opus** with `/model` (medium effort or higher).
+3. **Say what you want**, in your own language.
+
+**Example: a new feature.** Write it like a short story about a user:
+
+> As a player on a phone, I want to resize and move each button of the on-screen controller, so that the layout fits my hands. The layout should be saved per device. Plan it with me first, then build it.
+
+**Example: a problem to track down.**
+
+> I can't connect from my phone's hotspot. Here are my logs. You may look at the MoonlightWeb installed on this PC to help me find the cause. Tell me which tests to run, one step at a time.
+
+When it needs a choice from you, it asks a short question with options A, B, C and tells you which one it recommends. When the code is finished, it offers to open the pull request and shows you the text first.
+
+- **No build environment yet?** Ask: *“Read CLAUDE-LAN-DEV-SETUP.md and set up my LAN-only dev environment.”* It works on one PC, **Windows 11 Home included**, with no VM, Docker or domain.
+- **AI help is welcome, and you answer for the result.** Say in your pull request which tool helped, and only propose code you have read and understood ([policy](CONTRIBUTING.md#ai-assistance)).
+- **Everything else** — how the harness is built, what a pull request must contain, how the project guards the harness itself — is in **[wiki chapter 12](docs/wiki/12-Agentic-Coding.md)**.
 
 ---
 

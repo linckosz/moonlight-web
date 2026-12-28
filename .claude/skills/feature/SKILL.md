@@ -113,7 +113,8 @@ Steps 3 and 4 may run in parallel. Never start the next slice on a red gate.
 4. Go through "Done when": each criterion is checked by a gate, checked by hand by the user,
    or listed as not verified. Ask the user to try what only a person can try, one step at a
    time (`dev-instance` skill).
-5. Record what a future contributor must know in `docs/decisions/` when that folder exists.
+5. Record what a future contributor must know in `docs/decisions/`
+   (layout in its `README.md`).
 6. If the user wants to propose the work: `pr-prepare` skill. Nothing is pushed and no pull
    request is opened before they have read the exact text and said yes.
 
