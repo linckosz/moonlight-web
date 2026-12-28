@@ -186,6 +186,37 @@ struct ShareRoutesDeps
     /// that came into force or changed since the last look revokes the
     /// invitations no device has come in by, before this one is redeemed.
     std::function<void()> beforeGuestPin;
+
+    /// What linkRight answers.
+    struct LinkRight
+    {
+        /// The answer to give when the caller may not.
+        std::optional<HttpResponse> refused;
+        /// A new link: the host and the app it leads to, whose stream its
+        /// guest is on, and that stream's number (tieLink).
+        QString hostUuid;
+        int appId = -1;
+        StreamOwner owner;
+        quint64 stream = 0;
+    };
+    /// Set where each stream has a PIN of its own (multi_session_pin_mode
+    /// "stream"): links are for whoever runs the stream, and no PIN is asked.
+    /// Whether the caller of @p req, its proof checked by the route, may open a
+    /// link on @p hostUuid onto the stream @p appId shows; with @p slot (not
+    /// -1), hand out or widen the link of that row; with no host, set a row for
+    /// any stream it runs.
+    std::function<LinkRight(const HttpRequest& req, const QString& hostUuid, int appId, int slot)>
+        linkRight;
+    /// Set with it: the link just opened on row @p slot leads to @p stream, and
+    /// to no other.
+    std::function<void(int slot, quint64 stream)> tieLink;
+    /// Set with it: whether the caller of @p req may end the link of row
+    /// @p slot, its session taken into account only once @p proven. nullopt
+    /// when nobody runs the stream it leads to: the row then ends as any.
+    std::function<std::optional<bool>(const HttpRequest& req, int slot, bool proven)> mayEndLink;
+    /// Set likewise: the page of joined seat @p slot closed, its stream ended
+    /// (StreamDesk). True when the seat waits for it, false when it goes.
+    std::function<bool(int slot)> seatWaits;
 };
 
 /// Register the share API. A no-op when ShareManager::kSessionSharingEnabled is

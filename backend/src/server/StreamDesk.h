@@ -1,0 +1,263 @@
+/*
+ * MoonlightWeb — browser-based Sunshine/GameStream client.
+ * Copyright (C) 2026 Bruno Martin <brunoocto@gmail.com>
+ *
+ * This program is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the Free
+ * Software Foundation, either version 3 of the License, or (at your option)
+ * any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along with
+ * this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+#pragma once
+
+#include "common/Types.h"
+#include "server/StreamOwner.h"
+#include "server/StreamPins.h"
+#include "server/StreamRoles.h"
+
+#include <QHash>
+#include <QList>
+#include <QSet>
+#include <QString>
+
+#include <functional>
+#include <optional>
+
+class MultiSessionPin;
+class ShareManager;
+
+/**
+ * The streams that have a PIN of their own (issue #68), tied to what runs in
+ * the server: its slots, where the streams are, and its seats, which the
+ * devices that joined hold.
+ *
+ * StreamPins has the PINs and StreamRoles who runs each stream; both know
+ * streams and devices by numbers only. This gives a stream its number once the
+ * one who starts it is up, keeps that number on every slot and every seat of
+ * the stream, and tells the roles which devices are up, which lost their link
+ * and which left. It looks at the slots themselves (refresh) rather than being
+ * told of each end, so no way out is forgotten.
+ *
+ * When the role of a stream moves, the stream is nobody's for the
+ * multi-session gate: a start there is told to join, the former holder's too.
+ * Its seat ends, and so do the links nobody has opened yet, all in the pass
+ * the role moves in.
+ *
+ * A link leads to one stream, by its number, and ends with it: its guest never
+ * comes in on another stream of that screen, nor starts one.
+ *
+ * In memory only, never logged. Not thread-safe: the server's main thread owns
+ * it. Covered by tests/test_stream_desk.cpp.
+ */
+class StreamDesk
+{
+public:
+    using Number = StreamPins::Number;
+    using Entry = StreamRoles::Entry;
+
+    /// Where a stream is.
+    struct Place
+    {
+        QString hostUuid;
+        /// The screen it captures (SessionPool::Slot::screenKey), empty where
+        /// the host runs one app at a time.
+        QString screen;
+        int appId = 0;
+    };
+
+    /// A slot with a stream running in it.
+    struct Live
+    {
+        int slot = -1;
+        /// A guest's seat: a device that joined, or a guest of a link.
+        bool guest = false;
+        /// The number it keeps (SessionPool::Slot::streamNumber).
+        Number stream = 0;
+        /// Who started it, for a slot that is not a guest's.
+        StreamOwner owner;
+    };
+
+    struct Deps
+    {
+        std::function<QList<Live>()> live;
+        /// The screen @p appId captures on @p hostUuid, as Place has it.
+        std::function<QString(const QString& hostUuid, int appId)> screenOf;
+        /// Ends joined seat @p slot at once: its stream first, then the seat,
+        /// then a TV's kept cookie for it. Never runs the event loop.
+        std::function<void(int slot)> endSeat;
+        /// @p stream is nobody's for the multi-session gate from here on: what
+        /// the slots and the notes say of its owner goes.
+        std::function<void(Number stream, const Place& place)> disowned;
+    };
+
+    StreamDesk(MultiSessionPin& ladder, ShareManager& share, Deps deps);
+
+    /// Looks at the slots: who is up, who lost its link, which streams ended.
+    /// Asked before anything is decided, and each time a slot changes.
+    void refresh();
+
+    // The one who starts a stream.
+
+    /// Who starts a stream with @p req, as its slot keeps it (@p who), asking
+    /// from @p addressKey: nullopt when nobody can tell, and that stream has no
+    /// number, so nobody joins it.
+    static std::optional<Entry> starterOf(const HttpRequest& req, const StreamOwner& who,
+                                          const QString& addressKey);
+
+    struct Start
+    {
+        bool allowed = false;
+        /// The stream it goes on with, 0 for a new one.
+        Number stream = 0;
+    };
+    /// A start the gate let through takes its slot, in the same pass. It goes
+    /// on with its own stream, or takes the place of one nobody is on; refused
+    /// when that stream is somebody else's by then.
+    Start starting(const Place& place, const std::optional<Entry>& who);
+    /// That start is up: the number of its stream, drawn with its PIN when it
+    /// is a new one. 0 without a known starter.
+    Number started(const Place& place, const std::optional<Entry>& who);
+
+    // The devices that join.
+
+    /// Whether @p stream runs, or waits for a device that lost its link.
+    bool runs(Number stream) const { return m_Streams.contains(stream); }
+    /// Whose stream it is for the multi-session gate: the one who started it,
+    /// until its role moves or it leaves. Unknown from there on.
+    StreamOwner owner(Number stream);
+    /// The seat @p who holds on @p stream, -1 without one.
+    int slotOf(Number stream, const StreamOwner& who);
+    /// @p who comes in (StreamPins::enter). @p open opens its seat and gives
+    /// its slot, -1 when none is left; it never runs the event loop.
+    StreamPins::Outcome enter(Number stream, const Entry& who, const StreamPins::Ask& ask,
+                              const std::function<int()>& open);
+    /// The stream guest seat @p slot is on: the one its device joined, or the
+    /// one its link leads to. 0 without one: its guest starts nothing.
+    Number streamOf(int slot);
+    /// The same as its start takes the slot: nullopt when the seat is not the
+    /// one that start was asked for (@p opening, ShareManager::opening), its
+    /// stream is over, or @p place is not where that stream is.
+    std::optional<Number> seatStream(int slot, const QString& opening, const Place& place);
+
+    // The devices that go.
+
+    /// Seat @p slot changed (ShareManager::slotChanged): its device left when
+    /// the seat it held is over.
+    void seatChanged(int slot);
+    /// Whether seat @p slot waits for its device, whose page closed: it holds the
+    /// seat until the server frees one nobody streams on.
+    bool waitsFor(int slot);
+    /// @p who pressed Stop on @p hostUuid, its streams there ended already.
+    void leave(const StreamOwner& who, const QString& hostUuid);
+    /// The sessions @p gone picks ended: their seats do, and their roles move.
+    void sessionsEnded(const std::function<bool(const StreamOwner&)>& gone);
+    /// Every stream of @p hostUuid is being ended, its seats by the caller.
+    void hostEnded(const QString& hostUuid);
+    /// @p caller removes a device (StreamRoles::remove): its stream and its
+    /// seat end in the same pass, and the links nobody has opened with them.
+    StreamRoles::Answer remove(Number stream, const StreamCaller& caller, StreamRoles::Seat seat);
+
+    // Links.
+
+    struct Link
+    {
+        enum class Answer
+        {
+            Yes,
+            NoStream, ///< no stream there to open one onto
+            NotYours, ///< a stream, but not the caller's to share
+        };
+        Answer answer = Answer::NoStream;
+        /// Yes: the stream the link leads to, where it is, and whose it is.
+        Number stream = 0;
+        Place place;
+        StreamOwner owner;
+    };
+    /// Whether @p caller may open a link on @p hostUuid, onto the stream
+    /// @p appId shows, else onto one of its own there. On any host with no
+    /// @p hostUuid.
+    Link newLink(const StreamCaller& caller, const QString& hostUuid, int appId);
+    /// The link just opened on seat @p slot leads to @p stream.
+    void tieLink(int slot, Number stream);
+    /// newLink for the link of seat @p slot: its stream, no other.
+    Link linkOf(const StreamCaller& caller, int slot);
+    /// Whether @p caller may end the link of seat @p slot, which takes its
+    /// guest off the stream: whoever runs that stream, and this PC. nullopt
+    /// when nobody runs it, or it leads to none: not for the role to say.
+    std::optional<bool> mayEndLink(const StreamCaller& caller, int slot);
+    /// Ends every link that leads to no stream, on the hosts @p shared says
+    /// have one to share: those an earlier run left.
+    void dropStrayLinks(const std::function<bool(const QString& hostUuid)>& shared);
+
+    /// Whether a device types the PIN to join. Asked again after it was not,
+    /// every stream's PIN is drawn again.
+    void setPinAsked(bool asked);
+
+    StreamRoles& roles() { return m_Roles; }
+
+    /// For tests: a steady clock (ms), and the draw.
+    void setClockForTesting(std::function<qint64()> nowMs);
+    void setDrawForTesting(std::function<QString()> draw);
+
+private:
+    struct Member
+    {
+        Number stream = 0;
+        StreamRoles::Seat seat = 0;
+        /// Its seat's slot and that seat's opening; -1 for the one who started
+        /// the stream, which holds none.
+        int slot = -1;
+        QString opening;
+        StreamOwner who;
+    };
+    struct Known
+    {
+        Place place;
+        StreamOwner starter;
+    };
+    /// Where a link leads, for as long as its opening is the row's.
+    struct Tie
+    {
+        Number stream = 0;
+        QString opening;
+    };
+
+    void look();
+    static bool same(const Place& a, const Place& b);
+    static QString keyOf(const Place& place);
+    Number at(const Place& place) const;
+    bool watched(Number stream) const;
+    std::optional<Member> holding(int slot) const;
+    void drop(const Member& m);
+    void gone(const Member& m);
+    void passed(const StreamRoles::Passage& passage);
+    void disown(Number stream);
+    void end(Number stream);
+    void over(Number stream);
+    Number linkStream(int slot);
+    void dropLinks(Number stream, bool openedToo);
+    Link linkOnto(const StreamCaller& caller, const QList<Number>& streams);
+
+    ShareManager& m_Share;
+    Deps m_Deps;
+    StreamPins m_Pins;
+    StreamRoles m_Roles;
+    QHash<Number, Known> m_Streams;
+    QList<Member> m_Members;
+    QHash<int, Tie> m_Links; ///< by the link's slot
+    QSet<Number> m_Running;  ///< seen running at the last look
+    bool m_Looking = false;
+    bool m_LookAgain = false;
+    bool m_PinAsked = true;
+};
+
+/// Whether @p req was asked on this PC, by a browser of its own: from this
+/// machine, and neither over the local channel, nor through the tunnel, nor on
+/// plain HTTP. What entering and stopping without a PIN go by.
+bool askedOnThisPc(const HttpRequest& req);

@@ -653,6 +653,14 @@ int ShareManager::deactivateUnjoined(EndReason reason)
     return count;
 }
 
+bool ShareManager::isUnopenedLink(int slot)
+{
+    pruneExpired();
+    const Slot* s = slotFor(slot);
+    return s && s->activation.live() && !s->activation.booth &&
+           s->activation.cookieHashes.isEmpty();
+}
+
 QString ShareManager::opening(int slot)
 {
     pruneExpired();

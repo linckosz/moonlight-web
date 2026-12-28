@@ -79,6 +79,9 @@ public:
         // The screen this stream captures, as its start found it (captureKey
         // in main.cpp): empty where the host runs one app at a time.
         QString screenKey;
+        // The number of the stream it is on where each stream has a PIN of its
+        // own (StreamDesk): 0 otherwise, and until that stream is up.
+        quint64 streamNumber = 0;
         // The GPU this stream encodes on, as its worker reported it
         // (EncodeGpuAsk::reported): what the display card says while it runs
         // (device.encodeGpuNow). In memory alone; empty when free.

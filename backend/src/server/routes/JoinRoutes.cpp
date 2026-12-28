@@ -26,11 +26,13 @@
 #include "server/RequestGuard.h"
 #include "server/RestRouter.h"
 #include "server/StartPin.h"
+#include "server/StreamDesk.h"
 
 #include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSysInfo>
 
 #include <optional>
 
@@ -203,6 +205,169 @@ std::optional<HttpResponse> levelRefusal(const QJsonObject& body, const JoinRout
     return std::nullopt;
 }
 
+/// What a device that joined is answered: its seat, and that seat's cookie.
+/// A TV on plain HTTP gets none, the server keeps it (JoinRoutesDeps::keepLanSeat).
+HttpResponse seatAnswer(int slot, const QString& link, const QString& cookie, bool lanHttp)
+{
+    QJsonObject obj;
+    obj[QStringLiteral("status")] = QStringLiteral("ok");
+    obj[QStringLiteral("slot")] = slot;
+    obj[QStringLiteral("url")] = QStringLiteral("/p/") + link;
+    HttpResponse resp = answer(obj);
+    if (lanHttp) return resp;
+    // As a guest's link sets it (ShareRoutes), for as long as this browser
+    // runs: the seat itself ends with the stream.
+    resp.headers[QStringLiteral("Set-Cookie")] =
+        QStringLiteral("%1=%2; HttpOnly; Secure; Path=/; SameSite=Strict")
+            .arg(QLatin1String(ShareManager::kPlayerCookie), cookie);
+    return resp;
+}
+
+/// Who holds the seat of this PC, joined with no session: one at a time. Not a
+/// digest, so no session's holder is ever this one.
+const QString kThisPcHolder = QStringLiteral("this-pc");
+
+/// The join where each stream has a PIN of its own (StreamDesk). In this order,
+/// and nothing further once one says no: the stream, the session, the caller's
+/// tries, its proof, a TV that was removed, the seat it holds already, then the
+/// PIN. The stream is worked out once: the PIN compared, the seat given and the
+/// number kept with it are of the same one.
+HttpResponse joinByItsOwnPin(const HttpRequest& req, ShareManager& share, MultiSessionPin& pins,
+                             OwnerProof& proofs, const JoinRoutesDeps& deps,
+                             const QString& hostUuid, const QJsonObject& body)
+{
+    StreamDesk& desk = *deps.desk;
+    // Who runs what, before the stream is looked for.
+    desk.refresh();
+    const int appId = body.value(QStringLiteral("app_id")).toInt(-1);
+    const JoinRoutesDeps::Stream stream =
+        deps.ownerStream ? deps.ownerStream(hostUuid, appId) : JoinRoutesDeps::Stream{};
+    if (!stream.supported) return refusal(QStringLiteral("multi_session_unsupported"), 409);
+    // Up, but not yet for long enough to have a number, or started by nobody
+    // known: nothing to join.
+    if (!stream.live || !desk.runs(stream.number)) return refusal(QStringLiteral("no_stream"), 409);
+
+    const bool lanHttp = req.lanHttp;
+    if (lanHttp && (!deps.lanHttpToken || !deps.keepLanSeat))
+        return refusal(QStringLiteral("not_found"), 404);
+    const QString token = lanHttp             ? deps.lanHttpToken(req)
+                          : deps.sessionToken ? deps.sessionToken(req)
+                                              : QString();
+    const bool thisPc = askedOnThisPc(req);
+    if (token.isEmpty() && !thisPc) return refusal(QStringLiteral("session_required"), 403);
+    const StreamOwner caller = StreamOwner::of(req.isThisMachine, token);
+    if (desk.owner(stream.number).sameAs(caller)) return refusal(QStringLiteral("own_stream"), 409);
+
+    const QString address = deps.addressKey ? deps.addressKey(req) : req.clientAddress;
+    const QString bucket = StartPin::bucketKey(caller);
+    const bool asked = !lanHttp && !thisPc && (!deps.pinAsked || deps.pinAsked());
+    if (asked)
+        if (const int held = pins.ladderHeldFor(bucket, address); held > 0)
+            return rateLimited(held);
+
+    // This PC joins as itself when its browser proves no key; with a proof, as
+    // the session that made it, which has to hold as anywhere else.
+    const bool bySession =
+        !thisPc || (!token.isEmpty() && deps.pairingKey && !deps.pairingKey(token).isEmpty() &&
+                    body.contains(QStringLiteral("owner_proof")));
+    if (bySession && !lanHttp)
+        if (auto refused = proofRefusal(proofs, deps, req, token, hostUuid, body)) return *refused;
+
+    StreamDesk::Entry who;
+    who.who = bySession ? StreamOwner::of(false, token) : StreamOwner::of(true, QString());
+    who.kind = lanHttp     ? StreamRoles::Kind::PlainHttp
+               : bySession ? StreamRoles::Kind::Session
+                           : StreamRoles::Kind::ThisPc;
+    who.address = address;
+    const QString holder = bySession ? multiSessionHolderOf(token) : kThisPcHolder;
+
+    // It types no PIN, so it is kept out by name, before its seat is looked for.
+    if (lanHttp && desk.roles().sentAway(stream.number, who.who, address)) {
+        Logger::info(QStringLiteral("[Join] A join refused: sent away"));
+        return refusal(QStringLiteral("sent_away"), 403);
+    }
+
+    QString link;
+    QString cookie;
+    int slot = desk.slotOf(stream.number, who.who);
+    if (slot >= 0) {
+        // The seat it holds on this stream: the same one again, and the PIN stays.
+        if (!share.reissueBound(slot, link, cookie))
+            return refusal(QStringLiteral("room_full"), 503);
+        if (lanHttp && !deps.keepLanSeat(token, slot, cookie)) {
+            share.deactivate(slot, ShareManager::EndReason::GuestLeft);
+            return refusal(QStringLiteral("room_full"), 503);
+        }
+        Logger::info(QStringLiteral("[Join] Slot %1 handed back to its holder on host %2")
+                         .arg(slot)
+                         .arg(hostUuid));
+        return seatAnswer(slot, link, cookie, lanHttp);
+    }
+
+    // In a booth never above the ceiling; the level goes with the stream.
+    who.level = desk.roles().entryLevel(stream.number, who.who,
+                                        req.adminLocked ? ceilingOf(deps) : QStringLiteral("full"));
+    const auto open = [&]() -> int {
+        // One seat a host for each device: the one it had on another stream
+        // there goes.
+        if (const int other = share.boothSeatOf(hostUuid, holder); other >= 0) {
+            if (deps.endSeat)
+                deps.endSeat(other);
+            else
+                share.deactivate(other, ShareManager::EndReason::GuestLeft);
+        }
+        const int seat = share.freeSlot();
+        if (seat < 0) return -1;
+        QString label = !bySession         ? QSysInfo::machineHostName()
+                        : deps.machineName ? deps.machineName(token)
+                                           : QString();
+        if (label.trimmed().isEmpty()) label = QStringLiteral("Guest %1").arg(seat - 1);
+        if (!share.activateBound(seat, hostUuid, stream.appId,
+                                 multiSessionPermissionsFor(who.level), label,
+                                 req.headers.value(QStringLiteral("user-agent")), link, cookie))
+            return -1;
+        share.markHolder(seat, holder);
+        share.markEntry(seat, who.level, address);
+        if (lanHttp) share.markPlainHttp(seat);
+        share.setSeatOwner(seat, desk.owner(stream.number));
+        if (lanHttp && !deps.keepLanSeat(token, seat, cookie)) {
+            share.deactivate(seat, ShareManager::EndReason::GuestLeft);
+            return -1;
+        }
+        return seat;
+    };
+    StreamPins::Ask ask;
+    ask.typed = body.value(QStringLiteral("pin")).toString();
+    ask.sessionKey = bucket;
+    ask.addressKey = address;
+    ask.asked = asked;
+    const StreamPins::Outcome outcome = desk.enter(stream.number, who, ask, open);
+    switch (outcome.result) {
+    case StreamPins::Result::Entered: break;
+    case StreamPins::Result::RateLimited: return rateLimited(outcome.lockoutSeconds);
+    case StreamPins::Result::Changed: return refusal(QStringLiteral("pin_changed"), 401);
+    case StreamPins::Result::NoStream: return refusal(QStringLiteral("no_stream"), 409);
+    case StreamPins::Result::NoSeat: return refusal(QStringLiteral("room_full"), 503);
+    case StreamPins::Result::Wrong:
+        if (outcome.redrawn)
+            Logger::info(QStringLiteral("[Join] Too many wrong tries: the stream's PIN is drawn "
+                                        "again"));
+        return answer(QJsonObject{{QStringLiteral("error"), QStringLiteral("pin_invalid")},
+                                  {QStringLiteral("remaining"), outcome.remainingAttempts},
+                                  {QStringLiteral("lockout_seconds"), outcome.lockoutSeconds}},
+                      401);
+    }
+    slot = desk.slotOf(stream.number, who.who);
+    if (slot < 0) return refusal(QStringLiteral("room_full"), 503);
+    Logger::info(QStringLiteral("[Join] Slot %1 joined the stream on host %2 (%3%4)")
+                     .arg(slot)
+                     .arg(hostUuid, who.level,
+                          lanHttp      ? QStringLiteral(", plain HTTP")
+                          : !bySession ? QStringLiteral(", this PC")
+                                       : QString()));
+    return seatAnswer(slot, link, cookie, lanHttp);
+}
+
 } // namespace
 
 ShareManager::Permissions multiSessionPermissionsFor(const QString& level)
@@ -260,6 +425,7 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
         const QString hostUuid = req.pathParams.value(QStringLiteral("id"));
         if (hostUuid.isEmpty()) return refusal(QStringLiteral("host_required"), 400);
         const QJsonObject body = QJsonDocument::fromJson(req.body).object();
+        if (deps.desk) return joinByItsOwnPin(req, share, pins, proofs, deps, hostUuid, body);
         const int appId = body.value(QStringLiteral("app_id")).toInt(-1);
         const JoinRoutesDeps::Stream stream =
             deps.ownerStream ? deps.ownerStream(hostUuid, appId) : JoinRoutesDeps::Stream{};
@@ -360,26 +526,13 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
         // Whose stream the seat is on, for the multi-session gate.
         share.setSeatOwner(slot, stream.owner);
 
-        QJsonObject obj;
-        obj[QStringLiteral("status")] = QStringLiteral("ok");
-        obj[QStringLiteral("slot")] = slot;
-        obj[QStringLiteral("url")] = QStringLiteral("/p/") + link;
-        if (lanHttp) {
-            // The seat's cookie stays with the server, for this TV's own
-            // requests; kept nowhere, the seat goes at once.
-            if (!deps.keepLanSeat(token, slot, cookie)) {
-                share.deactivate(slot, ShareManager::EndReason::GuestLeft);
-                return refusal(QStringLiteral("room_full"), 503);
-            }
-            return answer(obj);
+        // The seat's cookie stays with the server, for this TV's own requests;
+        // kept nowhere, the seat goes at once.
+        if (lanHttp && !deps.keepLanSeat(token, slot, cookie)) {
+            share.deactivate(slot, ShareManager::EndReason::GuestLeft);
+            return refusal(QStringLiteral("room_full"), 503);
         }
-        HttpResponse resp = answer(obj);
-        // As a guest's link sets it (ShareRoutes), for as long as this browser
-        // runs: the seat itself ends with the stream.
-        resp.headers[QStringLiteral("Set-Cookie")] =
-            QStringLiteral("%1=%2; HttpOnly; Secure; Path=/; SameSite=Strict")
-                .arg(QLatin1String(ShareManager::kPlayerCookie), cookie);
-        return resp;
+        return seatAnswer(slot, link, cookie, lanHttp);
     });
 
     // The level of the devices that join a booth's stream, for the one who

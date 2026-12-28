@@ -31,6 +31,7 @@ class JoinedLevels;
 class MultiSessionPin;
 class OwnerProof;
 class RestRouter;
+class StreamDesk;
 
 /// What the join route takes from the server around it, as functions: the
 /// tests stand in for the server.
@@ -59,6 +60,8 @@ struct JoinRoutesDeps
         bool supported = true; ///< false on a host that gives each device its own session
         int appId = -1;
         StreamOwner owner; ///< who started it
+        /// Its number where each stream has a PIN of its own (StreamDesk).
+        quint64 number = 0;
     };
     /// The owner stream of @p hostUuid, on @p appId when one is named (>0).
     std::function<Stream(const QString& hostUuid, int appId)> ownerStream;
@@ -84,6 +87,12 @@ struct JoinRoutesDeps
     /// Ends joined seat @p slot at once: its stream first, then the seat,
     /// then a TV's kept cookie for it. Without it, the seat alone is ended.
     std::function<void(int slot)> endSeat;
+    /// Set where each stream has a PIN of its own (multi_session_pin_mode
+    /// "stream"): the join then goes by it, and @p pin, @p isEphemeral and the
+    /// levels are not asked.
+    StreamDesk* desk = nullptr;
+    /// With @p desk, whether a device types the PIN to join. Unset: it does.
+    std::function<bool()> pinAsked;
 };
 
 /// The permissions a level names ("viewer", "gamer", "desktop", "full");
@@ -111,6 +120,12 @@ std::optional<HttpResponse> joinedLevelRefusal(ShareManager& share, const QStrin
 /// A TV on plain HTTP (HttpRequest::lanHttp) joins by its session alone, with
 /// neither a proof nor the PIN: the answer names its seat and sets no cookie,
 /// the server keeps the seat's for it (JoinRoutesDeps::keepLanSeat).
+///
+/// Where each stream has a PIN of its own (JoinRoutesDeps::desk), that PIN is
+/// asked, and drawn again once the device is in. A device that holds a seat on
+/// that very stream is handed it back without typing anything, and this PC
+/// joins without the PIN, with a seat of its own when its browser proves no
+/// key. 401 {error:"pin_changed"} for the PIN before the current one.
 ///
 /// A session sent away from that stream, or a request from the address it
 /// joined from, is answered 403 {error:"sent_away"} while the stream lasts.

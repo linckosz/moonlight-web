@@ -351,6 +351,8 @@ public:
     /// their link and PIN die at once. A row a device came in by, and a seat a
     /// device joined, stay. Returns how many went.
     int deactivateUnjoined(EndReason reason);
+    /// Whether @p slot is a live link no device has come in by yet.
+    bool isUnopenedLink(int slot);
 
     /// The opening a live slot carries right now (SlotStatus::opening), empty
     /// when Off. Handed out with the link and PIN, so the board knows which

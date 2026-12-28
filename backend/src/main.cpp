@@ -122,6 +122,7 @@
 #include "server/MultiSessionGate.h"
 #include "server/MultiSessionPin.h"
 #include "server/StartPin.h"
+#include "server/StreamDesk.h"
 #include "server/routes/JoinPinRoutes.h"
 #include "server/OwnerFeed.h"
 #include "server/OwnerProof.h"
@@ -3352,6 +3353,17 @@ int main(int argc, char* argv[])
     // The tries at the stream join PIN, whoever makes them (MultiSessionPin):
     // the PIN itself is the settings file's.
     MultiSessionPin joinPins;
+    // Whether each stream has a PIN of its own (multi_session_pin_mode
+    // "stream"), read as multi_session_enabled is: once, here. streamDesk is
+    // made for it further down, with the seats, and stays null otherwise.
+    const bool perStreamPin = multiSession && appSettings.multiSessionPinShown() &&
+                              appSettings.multiSessionPinPerStream();
+    std::unique_ptr<StreamDesk> streamDesk;
+    // The one PIN of the server, that a start, a join and the sharing board
+    // ask: none where each stream has its own.
+    const auto serverPin = [&appSettings, perStreamPin]() {
+        return perStreamPin ? QString() : appSettings.multiSessionPin();
+    };
     const auto isOwnerSlot = [](int i) { return i < kOwnerSlots || i >= kTotalSlots; };
     // The same PIN when a stream starts, on the same tries (StartPin): a new
     // stream asks for it, the same stream again shortly after goes on a pass.
@@ -3807,6 +3819,11 @@ int main(int argc, char* argv[])
     // (OwnerFeed::Relaunch). This door skips the worker's ended handler.
     std::function<void(int slot, const SessionPool::Slot& sl, const QString& streamId)>
         onSlotDetached;
+    // A stream took a slot or left one (StreamDesk::refresh), once the slot
+    // says so.
+    const auto slotsChanged = [&streamDesk]() {
+        if (streamDesk) streamDesk->refresh();
+    };
 
     // Detach a worker slot from session-level bookkeeping and tear the child
     // down. Suppresses the slot's normal ended-cleanup (no Sunshine /cancel:
@@ -3814,9 +3831,9 @@ int main(int argc, char* argv[])
     // for the /resume that follows). The host object self-deletes on exit.
     // @p endDetail: what a session-ended notice says beyond itself
     // (TakeoverNotice: a stream nobody used); empty everywhere else.
-    auto detachWorkerSlot = [&g_Pool, &authManager, &g_StreamEnds, &historyEnd,
-                             &onSlotDetached](int i, bool takenOver, bool sessionEnded = false,
-                                              const QJsonObject& endDetail = QJsonObject()) {
+    auto detachWorkerSlot = [&g_Pool, &authManager, &g_StreamEnds, &historyEnd, &onSlotDetached,
+                             slotsChanged](int i, bool takenOver, bool sessionEnded = false,
+                                           const QJsonObject& endDetail = QJsonObject()) {
         SessionPool::Slot& sl = g_Pool.at(i);
         StreamWorkerHost* old = g_Pool.workerAs<StreamWorkerHost>(i);
         // Before the slot is cleared just below.
@@ -3839,6 +3856,7 @@ int main(int argc, char* argv[])
         sl.owner = StreamOwner{};
         sl.streamOwner = StreamOwner{};
         sl.screenKey.clear();
+        sl.streamNumber = 0;
         sl.encodeGpu.clear();
         sl.fromThisLan = sl.onHostNetwork = sl.lanHttp = false;
         sl.appId = 0;
@@ -3869,6 +3887,7 @@ int main(int argc, char* argv[])
             old->notifyTakenOver();
         else
             old->requestQuit();
+        slotsChanged();
         return old;
     };
 
@@ -3885,7 +3904,10 @@ int main(int argc, char* argv[])
     // has come in by yet: an invitation lives under the PIN it was opened
     // under. Empty at start, so a PIN in force when this run starts does so.
     auto sharePinSeen = std::make_shared<QString>();
-    const auto revokeUnjoinedOnNewPin = [&appSettings, &shareManager, &startPins, sharePinSeen]() {
+    const auto revokeUnjoinedOnNewPin = [&appSettings, &shareManager, &startPins, sharePinSeen,
+                                         perStreamPin]() {
+        // An invitation goes with its stream there (StreamDesk).
+        if (perStreamPin) return;
         // A read that failed says nothing about the PIN: no change seen.
         const std::optional<QString> read = appSettings.multiSessionPinIfRead();
         if (!read) return;
@@ -4207,10 +4229,12 @@ int main(int argc, char* argv[])
     // Called when the app the players resumed into ends on that host. Guests
     // invited to another host are not on that app, and stay.
     auto endPlayerSessions = [&g_Pool, &detachWorkerSlot, &shareManager, &sharedFeed, &joinedLevels,
-                              &ownerTickets](const QString& hostUuid,
-                                             ShareManager::EndReason reason,
-                                             const QJsonObject& endDetail = QJsonObject()) {
+                              &ownerTickets,
+                              &streamDesk](const QString& hostUuid, ShareManager::EndReason reason,
+                                           const QJsonObject& endDetail = QJsonObject()) {
         if (hostUuid.isEmpty()) return;
+        // First: its streams are over, and none of their roles moves on.
+        if (streamDesk) streamDesk->hostEnded(hostUuid);
         for (int i = kOwnerSlots; i < kTotalSlots; ++i)
             if (g_Pool.at(i).worker &&
                 (g_Pool.at(i).hostUuid == hostUuid || shareManager.hostForSlot(i) == hostUuid))
@@ -5127,6 +5151,98 @@ int main(int argc, char* argv[])
         }
         heldStreams.keepOnly(watched);
     };
+    // Whether each device has its own session on a host: no stream there is
+    // shared, so none has a PIN of its own, nor a number.
+    const auto eachItsOwnSession = [&computerManager](const QString& hostUuid) {
+        const std::unique_ptr<IStreamBackend> backend = computerManager.backendForHost(hostUuid);
+        return backend && backend->capabilities().multiUser;
+    };
+    // A PIN for each stream (multi_session_pin_mode "stream", issue #68).
+    // Ends a joined device's seat at once: set below, with the seats' routes.
+    std::function<void(int slot)> endJoinedSeat;
+    if (perStreamPin) {
+        StreamDesk::Deps deskDeps;
+        deskDeps.live = [&g_Pool, isOwnerSlot]() {
+            QList<StreamDesk::Live> live;
+            for (int i = 0; i < g_Pool.size(); ++i) {
+                if (!g_Pool.live(i)) continue;
+                const SessionPool::Slot& sl = g_Pool.at(i);
+                live.append({i, !isOwnerSlot(i), sl.streamNumber, sl.owner});
+            }
+            return live;
+        };
+        deskDeps.screenOf = [backendTypeOf](const QString& hostUuid, int appId) {
+            return captureKeyFor(backendTypeOf(hostUuid), appId);
+        };
+        deskDeps.endSeat = [&endJoinedSeat](int slot) {
+            if (endJoinedSeat) endJoinedSeat(slot);
+        };
+        // Its owner in the three places the gate reads one from: the note of a
+        // stream left to its guests, their slots, and (StreamDesk) their seats.
+        deskDeps.disowned = [&g_Pool, &heldStreams, isOwnerSlot](StreamDesk::Number stream,
+                                                                 const StreamDesk::Place& place) {
+            heldStreams.forget(place.hostUuid, place.screen);
+            for (int i = 0; i < g_Pool.size(); ++i) {
+                SessionPool::Slot& sl = g_Pool.at(i);
+                if (isOwnerSlot(i) || sl.streamNumber != stream) continue;
+                sl.streamOwner = StreamOwner{};
+                heldStreams.forget(sl.hostUuid, sl.screenKey);
+            }
+        };
+        streamDesk = std::make_unique<StreamDesk>(joinPins, shareManager, deskDeps);
+        Logger::info(QStringLiteral("[Auth] Each stream has a PIN of its own "
+                                    "(multi_session_pin_mode)"));
+        StreamDesk* desk = streamDesk.get();
+        // The links of an earlier run lead to no stream of this one.
+        desk->dropStrayLinks(
+            [eachItsOwnSession](const QString& hostUuid) { return !eachItsOwnSession(hostUuid); });
+        QObject::connect(&shareManager, &ShareManager::slotChanged, qApp,
+                         [desk](int slot) { desk->seatChanged(slot); });
+        // A session that ends, however it ends, leaves its streams.
+        QObject::connect(&authManager, &AuthManager::sessionEnded, qApp,
+                         [desk](const QString& id, AuthManager::SessionEnd) {
+                             desk->sessionsEnded([&id](const StreamOwner& o) {
+                                 return o.kind == StreamOwner::Kind::Session &&
+                                        AuthManager::isTokenOf(o.token, id);
+                             });
+                         });
+        QObject::connect(&authManager, &AuthManager::streamingSessionRevoked, qApp,
+                         [desk](const QString& id) {
+                             if (!id.isEmpty()) return;
+                             desk->sessionsEnded([](const StreamOwner& o) {
+                                 return o.kind == StreamOwner::Kind::Session;
+                             });
+                         });
+        // A holder whose link dropped hands its role on by the clock, whether
+        // or not anything else happens.
+        auto* deskTimer = new QTimer(&app);
+        deskTimer->setInterval(5000);
+        QObject::connect(deskTimer, &QTimer::timeout, &app, [desk]() { desk->refresh(); });
+        deskTimer->start();
+    }
+    // Whether a device types the PIN to join, told to the streams: asked again
+    // after it was not, each one's is drawn again. A settings file that cannot
+    // be read asks it.
+    const auto streamPinAsked = [&appSettings, &streamDesk]() {
+        const bool asked =
+            !appSettings.multiSessionPinIfRead().value_or(QStringLiteral("-")).isEmpty();
+        if (streamDesk) streamDesk->setPinAsked(asked);
+        return asked;
+    };
+    // This PC ends every stream of a host where everyone on it shares its app,
+    // in a booth too: with stop-session, and with nothing else that
+    // SeatClaims::adminEscape opens.
+    const auto thisPcStops = [perStreamPin, &quitsPerDevice](const HttpRequest& req,
+                                                             const QString& hostUuid) {
+        return perStreamPin && askedOnThisPc(req) && !quitsPerDevice(hostUuid);
+    };
+    // The one a start with @p req comes from, for the stream it is on.
+    const auto starterOf = [](const HttpRequest& req, const StreamOwner& who) {
+        return StreamDesk::starterOf(
+            req, who,
+            AuthManager::rateLimitKey(AuthManager::attemptAddress(req.clientAddress, req.headers)));
+    };
+
     // The streams of @p hostUuid a request reaches: every owner stream up
     // there; every guest's seat there, whose stream stays its owner's once the
     // owner has left it to the guests, for every request but a Quit
@@ -5140,10 +5256,10 @@ int main(int argc, char* argv[])
         [&g_Pool, &gatePendingStarts, &startsInFlight, &shareManager, &gateLog, &g_ActiveRelay,
          &g_ActiveMediaTrackRelay, &g_ActiveStreamRelay, &g_ActiveHostUuid, &g_ActiveSessionToken,
          &g_ActiveClientUniqueId, isOwnerSlot, streamOwnerName, backendTypeOf, guestStreamOwner,
-         pruneHeldStreams](const HttpRequest& req, const QString& hostUuid,
-                           MultiSessionGate::Action action,
-                           const std::function<bool(const MultiSessionGate::Candidate&)>& reaches,
-                           bool log = true) {
+         pruneHeldStreams, slotsChanged, thisPcStops, perStreamPin](
+            const HttpRequest& req, const QString& hostUuid, MultiSessionGate::Action action,
+            const std::function<bool(const MultiSessionGate::Candidate&)>& reaches,
+            bool log = true) {
             using MultiSessionGate::Reach;
             GateCall call;
             call.requester =
@@ -5154,9 +5270,14 @@ int main(int argc, char* argv[])
             in.action = action;
             // The administrator's way out ends a stream, never starts one
             // (MultiSessionGate): the same rule as a device's own seat.
-            in.administrator = SeatClaims::adminEscape(req);
+            in.administrator =
+                SeatClaims::adminEscape(req) ||
+                (action == MultiSessionGate::Action::StopSession && thisPcStops(req, hostUuid));
             QList<MultiSessionGate::Candidate> candidates;
             if (in.keyOn) {
+                // Whose streams these are at this moment: a role whose holder
+                // has been gone too long moves first.
+                slotsChanged();
                 pruneHeldStreams();
                 for (int i = 0; i < g_Pool.size(); ++i) {
                     const SessionPool::Slot& sl = g_Pool.at(i);
@@ -5206,7 +5327,8 @@ int main(int argc, char* argv[])
             call.inReach = in.inReach;
             // Its session holds the seat: a TV's on plain HTTP, too.
             call.joinOffered =
-                MultiSessionGate::joinOffered(HttpServer::streamTokenFromRequest(req));
+                MultiSessionGate::joinOffered(HttpServer::streamTokenFromRequest(req)) ||
+                (perStreamPin && askedOnThisPc(req));
             if (call.decision.firstOther >= 0)
                 call.ownerName = streamOwnerName(in.inReach.at(call.decision.firstOther).owner);
             int unwritten = 0;
@@ -5245,9 +5367,10 @@ int main(int argc, char* argv[])
                             &gatePendingSeq, &startsInFlight, &startsInFlightSeq, &heldStreams,
                             &seatRefusal, &sharedFeed, &ownerSwitch, &ownerSwitchHost,
                             &ownerSwitchApp, &ownerRiders, &ownerTickets, &ownerDirectRunning,
-                            directKey, ownerLegLeft, ownerDirectGone, &startPins,
-                            liveStartKeys](const HttpRequest& req, ResponseCallback respond,
-                                           StartPin::Checked pinChecked = StartPin::Checked::No) {
+                            directKey, ownerLegLeft, ownerDirectGone, &startPins, liveStartKeys,
+                            &streamDesk, serverPin, slotsChanged,
+                            starterOf](const HttpRequest& req, ResponseCallback respond,
+                                       StartPin::Checked pinChecked = StartPin::Checked::No) {
         QString uuid = req.pathParams.value("id");
         if (uuid.isEmpty()) {
             respond(HttpResponse::error(400, "Missing host ID"));
@@ -5527,7 +5650,7 @@ int main(int argc, char* argv[])
                 pinAsk.key = pinKey;
                 pinAsk.lanHttp = req.lanHttp;
                 pinAsk.waived = startPins.waives(req, call.requester);
-                pinAsk.expected = appSettings.multiSessionPin();
+                pinAsk.expected = serverPin();
                 pinAsk.body = body;
                 pinAsk.addressKey = AuthManager::rateLimitKey(
                     AuthManager::attemptAddress(req.clientAddress, req.headers));
@@ -5851,6 +5974,11 @@ int main(int argc, char* argv[])
         // And who that is, for the slot to keep: this machine, that session, or
         // Unknown — never "this machine" read off an empty token.
         const StreamOwner streamOwner = StreamOwner::of(req.isThisMachine, sessionToken);
+        // The same for its stream's role, nullopt when nobody can tell.
+        const std::optional<StreamDesk::Entry> starter = starterOf(req, streamOwner);
+        // Where each device has its own session upstream, no stream is shared:
+        // none has a PIN, nor a role.
+        StreamDesk* const desk = backendIsMultiUser ? nullptr : streamDesk.get();
 
         // ── Per-request streaming settings ─────────────────────────────────────
         // The browser sends its per-browser preferences (from localStorage)
@@ -7042,8 +7170,8 @@ int main(int argc, char* argv[])
                  &g_LiveSunshineUids, &g_StreamEnds, &authManager, &sessionMetrics, sessionFacts,
                  sessionStartedAt, reqSlot, standby, hostUuidCopy, uid, sessionToken, streamId,
                  hostAppCommand, hostAppOnVirtual, hostAppCloseCommand, hostAppStillOpen,
-                 signInStream, historyLine, &historyBegin, ownerFed, &sharedFeed,
-                 &ownerRiders](int code, QJsonObject bodyObj) {
+                 signInStream, historyLine, &historyBegin, ownerFed, &sharedFeed, &ownerRiders,
+                 desk, starter, slotsChanged](int code, QJsonObject bodyObj) {
                     const bool ok =
                         code == 200 && bodyObj["status"].toString() == QLatin1String("streaming");
                     // Count a session once it actually carries a picture, and
@@ -7074,6 +7202,14 @@ int main(int argc, char* argv[])
                         bodyObj["stream_id"] = streamId;
                         g_StreamEnds.begin(streamId, hostUuidCopy, reqSlot, uid, sessionToken,
                                            QDateTime::currentMSecsSinceEpoch(), signInStream);
+                        // Up: its stream has a number and a PIN from here on.
+                        if (desk && g_Pool.at(reqSlot).worker == worker) {
+                            SessionPool::Slot& own = g_Pool.at(reqSlot);
+                            if (!desk->runs(own.streamNumber))
+                                own.streamNumber = desk->started(
+                                    {hostUuidCopy, own.screenKey, own.appId}, starter);
+                            desk->refresh();
+                        }
                         authManager.setSessionStreaming(sessionToken, true);
                         if (hostUuidCopy == NativeHostBackend::hostUuid())
                             historyBegin(streamId, historyLine, sessionToken, QString());
@@ -7159,8 +7295,10 @@ int main(int argc, char* argv[])
                             sl.owner = StreamOwner{};
                             sl.streamOwner = StreamOwner{};
                             sl.screenKey.clear();
+                            sl.streamNumber = 0;
                             sl.encodeGpu.clear();
                             sl.fromThisLan = sl.onHostNetwork = sl.lanHttp = false;
+                            slotsChanged();
                         }
                         respond(HttpResponse::json(r, 200));
                         return;
@@ -7176,7 +7314,7 @@ int main(int argc, char* argv[])
                  sessionStartedAt, reqSlot, host, hostUuidCopy, uid, sessionToken, streamId,
                  coopSessionId, backendResumable, quitAppOnEnd, &quitsPerDevice, &quitDeviceApp,
                  &releaseSeatIfIdle, &historyEnd, &sharedFeed, &ownerRiders, appId, streamOwner,
-                 ownerLegLeft]() {
+                 ownerLegLeft, slotsChanged]() {
                     qInfo() << "[main] Stream worker ended (slot" << reqSlot
                             << ", uid=" << uid.left(4) << ")";
                     // On the shared feed: its place there goes back with it,
@@ -7374,11 +7512,13 @@ int main(int argc, char* argv[])
                         sl.owner = StreamOwner{};
                         sl.streamOwner = StreamOwner{};
                         sl.screenKey.clear();
+                        sl.streamNumber = 0;
                         sl.encodeGpu.clear();
                         sl.fromThisLan = sl.onHostNetwork = sl.lanHttp = false;
                         sl.coopSessionId.clear();
                         sl.appId = 0;
                         sl.videoHeight = sl.videoWidth = 0;
+                        slotsChanged();
                     }
                     // The last stream on "MoonlightWeb Virtual Display" turns
                     // it off again — after a grace, so a reload comes back to
@@ -7404,10 +7544,36 @@ int main(int argc, char* argv[])
                                 ownerRidesAfterCut, ownerFeedH264, ownerFeedPlainHttp, ownerFed,
                                 &sharedFeed, &ownerRiders, streamId, reqFromThisLan,
                                 reqOnHostNetwork, reqLanHttp, provider, &ownerDirectRunning,
-                                directKey, ownerDirectGone,
+                                directKey, ownerDirectGone, desk, starter, slotsChanged,
                                 ownerBackend = host->backendType](QJsonObject cfg) {
                 // Quitting: no new worker (common/QuitSignals.h).
                 if (mw::quitting()) return;
+                // The gate let this start through a while ago: whose stream is
+                // there by then decides, in the pass this one takes its slot.
+                StreamDesk::Start onStream{true, 0};
+                if (desk)
+                    onStream = desk->starting(
+                        {hostUuidCopy, captureKeyFor(ownerBackend, appId), appId}, starter);
+                if (!onStream.allowed) {
+                    if (signInReservationId != 0 && g_SignInReservation.id == signInReservationId)
+                        g_SignInReservation = {};
+                    g_SlotLaunchingSinceMs.remove(reqSlot);
+                    worker->deleteLater();
+                    qInfo() << "[Session] A start refused: the stream there is somebody else's";
+                    if (standby)
+                        respond(HttpResponse::json(
+                            QJsonObject{{"status", QStringLiteral("dual_unavailable")},
+                                        {"reason", QStringLiteral("not this device's stream")}},
+                            200));
+                    else
+                        respond(HttpResponse::json(
+                            QJsonObject{{"error", QStringLiteral("stream_in_use")},
+                                        {"owner", QString()},
+                                        {"app_id", appId},
+                                        {"join_offered", starter.has_value()}},
+                            409));
+                    return;
+                }
                 // On our virtual display: the display it took the primary role
                 // from, which turning it on (below) has just recorded in this
                 // settings file — a SYSTEM worker does not read it.
@@ -7505,6 +7671,7 @@ int main(int argc, char* argv[])
                 sl.videoHeight = cfg["height"].toInt(0);
                 sl.videoWidth = cfg["width"].toInt(0);
                 sl.screenKey = captureKeyFor(ownerBackend, appId);
+                sl.streamNumber = onStream.stream;
                 sl.fromThisLan = reqFromThisLan;
                 sl.onHostNetwork = reqOnHostNetwork;
                 sl.lanHttp = reqLanHttp;
@@ -7522,6 +7689,7 @@ int main(int argc, char* argv[])
                 // An owner's stream on that screen again: the note of a stream
                 // left to its guests there goes (MultiSessionGate::HeldStreams).
                 heldStreams.forget(hostUuidCopy, sl.screenKey);
+                slotsChanged();
                 // Outlives the slot — see the declaration.
                 g_LastOwnerHostUuid = hostUuidCopy;
                 g_LastOwnerAppId = appId;
@@ -7987,7 +8155,7 @@ int main(int argc, char* argv[])
         "/api/hosts/:id/start",
         refusedWhileQuitting(
             launchGate.guardStart([&computerManager, startHost, &startPins, liveStartKeys,
-                                   &appSettings](const HttpRequest& req, ResponseCallback respond) {
+                                   serverPin](const HttpRequest& req, ResponseCallback respond) {
                 NvComputer* host = computerManager.getHost(req.pathParams.value("id"));
                 const QJsonObject body = QJsonDocument::fromJson(req.body).object();
                 const bool native = host && host->backendType == NativeHostBackend::typeName();
@@ -8070,7 +8238,7 @@ int main(int argc, char* argv[])
                         req.pathParams.value("id"), appId};
                     pinAsk.lanHttp = req.lanHttp;
                     pinAsk.waived = startPins.waives(req, pinAsk.key.owner);
-                    pinAsk.expected = appSettings.multiSessionPin();
+                    pinAsk.expected = serverPin();
                     pinAsk.body = body;
                     pinAsk.addressKey = AuthManager::rateLimitKey(
                         AuthManager::attemptAddress(req.clientAddress, req.headers));
@@ -8102,7 +8270,7 @@ int main(int argc, char* argv[])
                               &detachWorkerSlot, &appOutlivesStream, &anyOtherSlotLive,
                               &endPlayerSessions, &quitsPerDevice, &quitDeviceApp,
                               &releaseSeatIfIdle, &reapCoopSession, &streamGate, &gateRefusal,
-                              &seatRefusal, &ownerTickets, &g_StreamEnds](
+                              &seatRefusal, &ownerTickets, &g_StreamEnds, &streamDesk](
                                  const HttpRequest& req, const ResponseCallback& respond) {
             QString uuid = req.pathParams.value("id");
             qInfo() << "[quit] ENTER — uuid=" << uuid << "relay=" << g_ActiveRelay.data()
@@ -8382,6 +8550,12 @@ int main(int argc, char* argv[])
                 detachWorkerSlot(i, false);
                 workerStopped = true;
             }
+            // A Stop is its device leaving its streams there. The page retiring
+            // a leg is not, nor a page that closed (its ticket, or a body that
+            // names no device): that one may be reloading.
+            if (streamDesk && !pageRetires && !qbody.contains("quit_ticket") &&
+                qbody.contains("client_uniqueid"))
+                streamDesk->leave(StreamOwner::of(req.isThisMachine, quitSessionToken), host->uuid);
             // The Stop's own end of the co-op sessions those slots held (Wolf),
             // with the lobby each leaves running for nobody. The GameStream
             // /cancel below cannot do it: the session was launched under the
@@ -8662,7 +8836,7 @@ int main(int argc, char* argv[])
         GateCall call;
         std::optional<HttpResponse> refusal;
     };
-    const auto stopSessionCheck = [&streamGate, &gateRefusal, &shareManager, &g_Pool](
+    const auto stopSessionCheck = [&streamGate, &gateRefusal, &shareManager, &g_Pool, thisPcStops](
                                       const HttpRequest& req, const QString& hostUuid, bool log) {
         StopSessionCheck out;
         out.call = streamGate(req, hostUuid, MultiSessionGate::Action::StopSession, nullptr, log);
@@ -8673,8 +8847,9 @@ int main(int argc, char* argv[])
             if (!shareManager.isBooth(i) || shareManager.hostForSlot(i) != hostUuid) continue;
             joined.append({!g_Pool.at(i).worker.isNull(), shareManager.joinedAt(i)});
         }
-        if (MultiSessionEnd::stopSessionRefused(true, SeatClaims::adminEscape(req), joined,
-                                                QDateTime::currentSecsSinceEpoch())) {
+        if (MultiSessionEnd::stopSessionRefused(
+                true, SeatClaims::adminEscape(req) || thisPcStops(req, hostUuid), joined,
+                QDateTime::currentSecsSinceEpoch())) {
             if (log) qInfo() << "[stop-session] Refused: a device that joined streams this host";
             out.refusal = HttpResponse::json(
                 QJsonObject{{QStringLiteral("error"), QStringLiteral("not_your_stream")}}, 403);
@@ -8691,8 +8866,8 @@ int main(int argc, char* argv[])
     // HTTP, nor to a device whose stream there is the sign-in screen. No
     // client_uniqueid is read: the asking device is its session. Decides
     // nothing, writes no gate line.
-    hostStreamsSeen = [&quitsPerDevice, &stopSessionCheck, &g_Pool,
-                       isOwnerSlot](const HttpRequest& req, const QString& hostUuid) {
+    hostStreamsSeen = [&quitsPerDevice, &stopSessionCheck, &g_Pool, isOwnerSlot,
+                       thisPcStops](const HttpRequest& req, const QString& hostUuid) {
         QJsonObject out;
         if (!req.multiSession || hostUuid.isEmpty() || quitsPerDevice(hostUuid)) return out;
         const StopSessionCheck check = stopSessionCheck(req, hostUuid, false);
@@ -8708,8 +8883,9 @@ int main(int argc, char* argv[])
         }
         if (!MultiSessionGate::othersStreamingShown(req.multiSession, req.lanHttp,
                                                     own && signInOnly) ||
-            !MultiSessionGate::concernedBy(check.call.requester, SeatClaims::adminEscape(req),
-                                           check.call.inReach))
+            !MultiSessionGate::concernedBy(
+                check.call.requester, SeatClaims::adminEscape(req) || thisPcStops(req, hostUuid),
+                check.call.inReach))
             return out;
         out[QStringLiteral("others_streaming")] =
             MultiSessionGate::othersStreaming(check.call.requester, check.call.inReach);
@@ -9351,7 +9527,8 @@ int main(int argc, char* argv[])
                                    &g_PlayerRetiring, &g_StreamEnds, &sharedFeed, &historyBegin,
                                    &historyEnd, &startsInFlight, &startsInFlightSeq,
                                    &guestStreamOwner, &streamingOwnerSlot, &heldStreams,
-                                   &ownerBeside](int slot, int height, QString aspect,
+                                   &ownerBeside, &streamDesk, eachItsOwnSession, isOwnerSlot,
+                                   slotsChanged](int slot, int height, QString aspect,
                                                  ShareManager::Permissions perms,
                                                  QString serverHost, int transportIndex,
                                                  const HttpRequest& req, ResponseCallback respond) {
@@ -9376,14 +9553,35 @@ int main(int argc, char* argv[])
                 respond(std::move(r));
             };
         }
+        // The seat this start is for: its worker takes the slot for no other.
+        const QString seatOpening = shareManager.opening(slot);
         int appId = shareManager.appForSlot(slot);
         bool ownerOnBoundHost = false;
-        for (int i = 0; i < kOwnerSlots; ++i)
-            if (g_Pool.at(i).worker && g_Pool.at(i).hostUuid == hostUuid) {
-                appId = g_Pool.at(i).appId; // the app currently up on that host
+        // Where each stream has a PIN of its own, the seat is on one of them:
+        // that one's app, never another's on the same host, and nothing once
+        // it is over.
+        StreamDesk* const desk = eachItsOwnSession(hostUuid) ? nullptr : streamDesk.get();
+        const quint64 seatStream = desk ? desk->streamOf(slot) : 0;
+        if (desk && seatStream == 0) {
+            qInfo() << "[Session] Player slot" << slot << ": its stream is over, not started";
+            respond(HttpResponse::json(QJsonObject{{"error", "session_ended"}}, 409));
+            return;
+        }
+        if (seatStream != 0) {
+            for (int i = 0; i < g_Pool.size() && !ownerOnBoundHost; ++i) {
+                const SessionPool::Slot& sl = g_Pool.at(i);
+                if (!isOwnerSlot(i) || !sl.worker || sl.streamNumber != seatStream) continue;
+                appId = sl.appId;
                 ownerOnBoundHost = true;
-                break;
             }
+        } else {
+            for (int i = 0; i < kOwnerSlots; ++i)
+                if (g_Pool.at(i).worker && g_Pool.at(i).hostUuid == hostUuid) {
+                    appId = g_Pool.at(i).appId; // the app currently up on that host
+                    ownerOnBoundHost = true;
+                    break;
+                }
+        }
         // Owner pressed Leave but kept the Sunshine session alive for guests:
         // the owner's leg is gone, the session on the bound host is not.
         if (!ownerOnBoundHost && g_LastOwnerHostUuid == hostUuid && !g_LiveSunshineUids.isEmpty()) {
@@ -9968,7 +10166,7 @@ int main(int argc, char* argv[])
             worker, &StreamWorkerHost::ended, qApp,
             [worker, &g_Pool, &shareManager, &reapCoopSession, &sessionMetrics, &g_StreamEnds,
              &cancelGuestHostSessionSoon, &sharedFeed, sessionFacts, sessionStartedAt, slot, host,
-             uid, coopSessionId, streamId, &historyEnd]() {
+             uid, coopSessionId, streamId, &historyEnd, slotsChanged]() {
                 qInfo() << "[main] Player worker ended (slot" << slot << ")";
                 // As the owner's: a crash under a flowing stream brings the
                 // guest's page back, and what the stream held waits longer.
@@ -10011,6 +10209,7 @@ int main(int argc, char* argv[])
                     sl.owner = StreamOwner{};
                     sl.streamOwner = StreamOwner{};
                     sl.screenKey.clear();
+                    sl.streamNumber = 0;
                     sl.encodeGpu.clear();
                     sl.fromThisLan = sl.onHostNetwork = sl.lanHttp = false;
                     sl.coopSessionId.clear();
@@ -10019,6 +10218,7 @@ int main(int argc, char* argv[])
                     // Off the shared feed — this slot's, not a newer join's
                     // on it: the last guest leaving stops the feed soon.
                     sharedFeed.release(slot);
+                    slotsChanged();
                 }
                 // Off after the grace unless a stream still shows it — the
                 // grace's own question. Not skipped for a stream on another
@@ -10042,9 +10242,25 @@ int main(int argc, char* argv[])
                                    NativeHostBackend::usesVirtualDisplay(appId);
         auto startWorker = [worker, respond, slot, appId, &g_Pool, hostUuidCopy, uid, onFeed,
                             feedTicket, &sharedFeed, virtualStream, &guestStreamOwner, &heldStreams,
+                            desk, slotsChanged, seatOpening,
                             guestBackend = host->backendType](QJsonObject withHole) {
             // Quitting: no new worker (common/QuitSignals.h).
             if (mw::quitting()) return;
+            // Its seat may have ended while this start was on its way, and the
+            // stream it was on with it: then it starts nothing.
+            quint64 onStream = 0;
+            if (desk) {
+                const std::optional<StreamDesk::Number> stream = desk->seatStream(
+                    slot, seatOpening, {hostUuidCopy, captureKeyFor(guestBackend, appId), appId});
+                if (!stream) {
+                    qInfo() << "[Session] Player slot" << slot << ": its seat ended, not started";
+                    if (*onFeed) sharedFeed.release(slot);
+                    worker->deleteLater();
+                    respond(HttpResponse::json(QJsonObject{{"error", "session_ended"}}, 409));
+                    return;
+                }
+                onStream = *stream;
+            }
             // On our virtual display: the display it took the primary role
             // from, as the owner path.
             if (virtualStream) withHole["previousPrimary"] = NativeHostBackend::previousPrimary();
@@ -10086,8 +10302,13 @@ int main(int argc, char* argv[])
             // that owner's once the owner has left it to the guests, and so does
             // the screen's, for a guest whose seat starts after.
             sl.screenKey = captureKeyFor(guestBackend, appId);
-            sl.streamOwner = guestStreamOwner(hostUuidCopy, sl.screenKey, appId, slot);
+            sl.streamNumber = onStream;
+            // A stream with a number says itself whose it is.
+            sl.streamOwner = onStream != 0
+                                 ? desk->owner(onStream)
+                                 : guestStreamOwner(hostUuidCopy, sl.screenKey, appId, slot);
             heldStreams.note(hostUuidCopy, sl.screenKey, sl.streamOwner);
+            slotsChanged();
         };
 
         // The slot's router hole, claimed before the child exists so it can be
@@ -10199,8 +10420,8 @@ int main(int argc, char* argv[])
     // when one is (two people may stream two apps of a native host side by
     // side). With no owner's stream up there, a stream its owner left to its
     // guests, which stays its owner's (the gate tells a start to join it).
-    const auto joinStreamOf = [&g_Pool, &computerManager, isOwnerSlot](const QString& hostUuid,
-                                                                       int appId) {
+    const auto joinStreamOf = [&g_Pool, &computerManager, &streamDesk,
+                               isOwnerSlot](const QString& hostUuid, int appId) {
         JoinRoutesDeps::Stream s;
         QString backend;
         if (NvComputer* host = computerManager.getHost(hostUuid)) {
@@ -10230,6 +10451,10 @@ int main(int argc, char* argv[])
             s.live = true;
             s.appId = streams.at(pick).stream.appId;
             s.owner = streams.at(pick).stream.owner;
+            if (streamDesk) {
+                s.number = g_Pool.at(streams.at(pick).stream.slot).streamNumber;
+                s.owner = streamDesk->owner(s.number);
+            }
         }
         return s;
     };
@@ -10237,27 +10462,88 @@ int main(int argc, char* argv[])
     shareDeps.proofs = ownerProofs;
     // Sharing asks the stream PIN, typed each time, on the tries of a start
     // and a join (StartPin::askTyped): no pass opens the board.
-    shareDeps.streamPinRefusal = [&appSettings, &startPins, revokeUnjoinedOnNewPin](
+    shareDeps.streamPinRefusal = [serverPin, &startPins, revokeUnjoinedOnNewPin](
                                      const HttpRequest& req, const QJsonObject& body) {
         revokeUnjoinedOnNewPin();
         const StreamOwner caller =
             StreamOwner::of(req.isThisMachine, HttpServer::sessionTokenFromRequest(req));
         return startPins.askTyped(
-            caller, appSettings.multiSessionPin(), body,
+            caller, serverPin(), body,
             AuthManager::rateLimitKey(AuthManager::attemptAddress(req.clientAddress, req.headers)));
     };
-    shareDeps.streamPinInForce = [&appSettings]() {
-        return !appSettings.multiSessionPin().isEmpty();
-    };
-    shareDeps.streamPinTypedForLive = [&appSettings, &startPins, liveStartKeys,
+    shareDeps.streamPinInForce = [serverPin]() { return !serverPin().isEmpty(); };
+    shareDeps.streamPinTypedForLive = [serverPin, &startPins, liveStartKeys,
                                        revokeUnjoinedOnNewPin](const HttpRequest& req,
                                                                const QString& hostUuid) {
         revokeUnjoinedOnNewPin();
         return startPins.typedForLive(
             StreamOwner::of(req.isThisMachine, HttpServer::sessionTokenFromRequest(req)), hostUuid,
-            appSettings.multiSessionPin(), liveStartKeys());
+            serverPin(), liveStartKeys());
     };
     shareDeps.beforeGuestPin = revokeUnjoinedOnNewPin;
+    if (streamDesk) {
+        StreamDesk* desk = streamDesk.get();
+        // Who asks about a link. Its session only once @p proven, and with a
+        // pairing key: the route checked its proof, or the tunnel did as the
+        // line opened. Without one it is this PC, or nobody.
+        const auto linkCaller = [&authManager](const HttpRequest& req, bool proven) {
+            const QString token = HttpServer::sessionTokenFromRequest(req);
+            StreamCaller caller;
+            if (proven && !authManager.sessionPairingKey(token).isEmpty()) caller.session = token;
+            caller.thisPc = askedOnThisPc(req);
+            caller.plainHttp = req.lanHttp;
+            caller.booth = req.adminLocked;
+            return caller;
+        };
+        shareDeps.linkRight = [desk, linkCaller, &g_Pool, &shareManager, isOwnerSlot,
+                               eachItsOwnSession](const HttpRequest& req, const QString& hostUuid,
+                                                  int appId, int slot) {
+            const StreamCaller caller = linkCaller(req, true);
+            StreamDesk::Link link;
+            if (eachItsOwnSession(hostUuid)) {
+                // Its own stream there, and the links it opened onto it.
+                for (int i = 0; i < g_Pool.size(); ++i) {
+                    const SessionPool::Slot& sl = g_Pool.at(i);
+                    if (!isOwnerSlot(i) || !g_Pool.live(i) || sl.hostUuid != hostUuid) continue;
+                    if (link.answer != StreamDesk::Link::Answer::Yes)
+                        link.answer = StreamDesk::Link::Answer::NotYours;
+                    if (caller.plainHttp || !caller.is(sl.owner) ||
+                        (slot >= 0 && !caller.is(shareManager.seatOwner(slot))))
+                        continue;
+                    link = {StreamDesk::Link::Answer::Yes,
+                            0,
+                            {hostUuid, sl.screenKey, sl.appId},
+                            sl.owner};
+                }
+            } else {
+                link = slot >= 0 && !hostUuid.isEmpty() ? desk->linkOf(caller, slot)
+                                                        : desk->newLink(caller, hostUuid, appId);
+            }
+            ShareRoutesDeps::LinkRight out;
+            const auto refuse = [](const char* error, int status) {
+                HttpResponse r = HttpResponse::json(
+                    QJsonObject{{QStringLiteral("error"), QLatin1String(error)}}, status);
+                r.headers[QStringLiteral("Cache-Control")] = QStringLiteral("no-store");
+                return r;
+            };
+            switch (link.answer) {
+            case StreamDesk::Link::Answer::NoStream: out.refused = refuse("no_stream", 409); break;
+            case StreamDesk::Link::Answer::NotYours: out.refused = refuse("not_owner", 403); break;
+            case StreamDesk::Link::Answer::Yes:
+                out.hostUuid = link.place.hostUuid;
+                out.appId = link.place.appId;
+                out.owner = link.owner;
+                out.stream = link.stream;
+                break;
+            }
+            return out;
+        };
+        shareDeps.tieLink = [desk](int slot, quint64 stream) { desk->tieLink(slot, stream); };
+        shareDeps.mayEndLink = [desk, linkCaller](const HttpRequest& req, int slot, bool proven) {
+            return desk->mayEndLink(linkCaller(req, proven), slot);
+        };
+        shareDeps.seatWaits = [desk](int slot) { return desk->waitsFor(slot); };
+    }
 
     registerShareRoutes(server, shareManager, shareDeps);
 
@@ -10308,7 +10594,9 @@ int main(int argc, char* argv[])
         server.reportAuthFailure(address);
     };
     joinDeps.ownerStream = joinStreamOf;
-    joinDeps.pin = [&appSettings]() { return appSettings.multiSessionPin(); };
+    joinDeps.pin = serverPin;
+    joinDeps.desk = streamDesk.get();
+    joinDeps.pinAsked = streamPinAsked;
     joinDeps.ceiling = [&appSettings]() { return appSettings.multiSessionLevel(); };
     joinDeps.nowMs = []() { return QDateTime::currentMSecsSinceEpoch(); };
     // Its stream first, then the seat, then a TV's kept cookie for it: the
@@ -10318,6 +10606,7 @@ int main(int argc, char* argv[])
         shareManager.deactivate(slot, ShareManager::EndReason::OwnerToggle);
         lanSeats.releaseSlot(slot);
     };
+    endJoinedSeat = joinDeps.endSeat;
     registerJoinRoutes(*server.router(), shareManager, joinPins, *ownerProofs, joinedLevels,
                        joinDeps);
 
@@ -10375,7 +10664,13 @@ int main(int argc, char* argv[])
     };
     joinPinDeps.enabled = [&appSettings]() { return appSettings.multiSessionPinEnabled(); };
     joinPinDeps.setEnabled = [&appSettings, &startPins, liveStartKeys, &shareManager,
-                              revokeUnjoinedOnNewPin](bool on) {
+                              revokeUnjoinedOnNewPin, streamPinAsked, perStreamPin](bool on) {
+        if (perStreamPin) {
+            // Each stream's PIN, asked from here on or not (StreamDesk).
+            appSettings.setMultiSessionPinEnabled(on);
+            streamPinAsked();
+            return;
+        }
         // Turned on again: a pass of a stream that no longer runs goes, and so
         // does an invitation no device has come in by.
         if (on && !appSettings.multiSessionPinEnabled()) {

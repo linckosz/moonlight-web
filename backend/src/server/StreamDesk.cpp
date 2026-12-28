@@ -1,0 +1,493 @@
+/*
+ * MoonlightWeb — browser-based Sunshine/GameStream client.
+ * Copyright (C) 2026 Bruno Martin <brunoocto@gmail.com>
+ *
+ * This program is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the Free
+ * Software Foundation, either version 3 of the License, or (at your option)
+ * any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along with
+ * this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#include "server/StreamDesk.h"
+
+#include "server/MultiSessionGate.h"
+#include "server/ShareManager.h"
+
+#include <utility>
+
+bool askedOnThisPc(const HttpRequest& req)
+{
+    return req.isThisMachine && !req.localChannel && !req.viaTunnel && !req.lanHttp;
+}
+
+StreamDesk::StreamDesk(MultiSessionPin& ladder, ShareManager& share, Deps deps)
+    : m_Share(share)
+    , m_Deps(std::move(deps))
+    , m_Pins(ladder)
+    , m_Roles(m_Pins)
+{
+    m_Roles.onPassage([this](const StreamRoles::Passage& passage) { passed(passage); });
+}
+
+void StreamDesk::setClockForTesting(std::function<qint64()> nowMs)
+{
+    m_Pins.setClockForTesting(std::move(nowMs));
+}
+
+void StreamDesk::setDrawForTesting(std::function<QString()> draw)
+{
+    m_Pins.setDrawForTesting(std::move(draw));
+}
+
+// Where a stream is.
+
+QString StreamDesk::keyOf(const Place& place)
+{
+    return MultiSessionGate::HeldStreams::keyOf(place.hostUuid, place.screen);
+}
+
+bool StreamDesk::same(const Place& a, const Place& b)
+{
+    if (a.hostUuid != b.hostUuid) return false;
+    // No screen: the host runs one app at a time, and has one stream.
+    if (a.screen.isEmpty() && b.screen.isEmpty()) return true;
+    return MultiSessionGate::sameScreen(a.appId, a.screen, b.appId, b.screen);
+}
+
+StreamDesk::Number StreamDesk::at(const Place& place) const
+{
+    if (const auto exact = m_Pins.find(keyOf(place)); exact && m_Streams.contains(*exact))
+        return *exact;
+    for (auto it = m_Streams.cbegin(); it != m_Streams.cend(); ++it)
+        if (same(it->place, place)) return it.key();
+    return 0;
+}
+
+bool StreamDesk::watched(Number stream) const
+{
+    const QList<Live> live = m_Deps.live();
+    for (const Live& l : live)
+        if (l.stream == stream) return true;
+    return false;
+}
+
+// What runs.
+
+void StreamDesk::refresh()
+{
+    // Ending a seat changes a slot, which asks this again: once more then,
+    // rather than from within.
+    if (m_Looking) {
+        m_LookAgain = true;
+        return;
+    }
+    m_Looking = true;
+    do {
+        m_LookAgain = false;
+        look();
+    } while (m_LookAgain);
+    m_Looking = false;
+}
+
+void StreamDesk::look()
+{
+    QSet<Number> running;
+    QSet<StreamRoles::Seat> up;
+    const QList<Live> live = m_Deps.live();
+    for (const Live& l : live) {
+        if (!m_Streams.contains(l.stream)) continue;
+        running.insert(l.stream);
+        for (const Member& m : std::as_const(m_Members)) {
+            if (m.stream != l.stream) continue;
+            if (l.guest ? m.slot == l.slot : m.slot < 0 && m.who.sameAs(l.owner)) up.insert(m.seat);
+        }
+    }
+
+    // One that ran until this look is seen alive once more: its grace starts
+    // where its last device went.
+    QSet<QString> alive;
+    QSet<Number> seen = running;
+    seen.unite(m_Running);
+    for (Number n : std::as_const(seen))
+        if (const auto it = m_Streams.constFind(n); it != m_Streams.cend())
+            alive.insert(keyOf(it->place));
+    m_Running = running;
+    const QList<Number> ended = m_Pins.sweep(alive);
+    for (Number n : ended)
+        over(n);
+
+    const QList<Member> members = m_Members;
+    for (const Member& m : members) {
+        const auto device = m_Roles.device(m.stream, m.seat);
+        if (!device) continue;
+        const bool isUp = up.contains(m.seat);
+        if (isUp && device->state != StreamRoles::State::Up)
+            m_Roles.up(m.stream, m.seat);
+        else if (!isUp && device->state == StreamRoles::State::Up)
+            m_Roles.lost(m.stream, m.seat);
+    }
+    m_Roles.sweep();
+}
+
+// The one who starts a stream.
+
+std::optional<StreamDesk::Entry>
+StreamDesk::starterOf(const HttpRequest& req, const StreamOwner& who, const QString& addressKey)
+{
+    Entry e;
+    e.who = who;
+    e.level = QStringLiteral("full");
+    e.address = addressKey;
+    switch (who.kind) {
+    case StreamOwner::Kind::Session:
+        e.kind = req.lanHttp ? StreamRoles::Kind::PlainHttp : StreamRoles::Kind::Session;
+        return e;
+    case StreamOwner::Kind::ThisMachine:
+        if (!askedOnThisPc(req)) return std::nullopt;
+        e.kind = StreamRoles::Kind::ThisPc;
+        return e;
+    case StreamOwner::Kind::Unknown: break;
+    }
+    return std::nullopt;
+}
+
+StreamOwner StreamDesk::owner(Number stream)
+{
+    const auto it = m_Streams.constFind(stream);
+    if (it == m_Streams.cend()) return {};
+    const StreamOwner starter = it->starter;
+    if (m_Roles.passages(stream) != 0 || m_Roles.seatOf(stream, starter) == 0) return {};
+    return starter;
+}
+
+StreamDesk::Start StreamDesk::starting(const Place& place, const std::optional<Entry>& who)
+{
+    refresh();
+    const Number n = at(place);
+    if (n == 0) return {true, 0};
+    if (who && owner(n).sameAs(who->who)) return {true, n};
+    const QList<Live> live = m_Deps.live();
+    for (const Live& l : live) {
+        if (l.stream != n) continue;
+        // Its own other leg is not somebody else.
+        if (!l.guest && who && l.owner.sameAs(who->who)) continue;
+        return {false, 0};
+    }
+    // Nobody is on it: this start takes its place, with a stream of its own.
+    end(n);
+    return {true, 0};
+}
+
+StreamDesk::Number StreamDesk::started(const Place& place, const std::optional<Entry>& who)
+{
+    refresh();
+    if (const Number n = at(place)) return who && owner(n).sameAs(who->who) ? n : 0;
+    if (!who) return 0;
+    const Number n = m_Pins.born(keyOf(place));
+    const StreamRoles::Seat seat = m_Roles.started(n, *who);
+    if (seat == 0) {
+        m_Pins.end(keyOf(place));
+        return 0;
+    }
+    m_Streams.insert(n, {place, who->who});
+    m_Members.append({n, seat, -1, QString(), who->who});
+    m_Running.insert(n);
+    return n;
+}
+
+// The devices that join.
+
+int StreamDesk::slotOf(Number stream, const StreamOwner& who)
+{
+    refresh();
+    // A copy, here and below: looking a seat up may end one, and change these.
+    const QList<Member> members = m_Members;
+    for (const Member& m : members)
+        if (m.stream == stream && m.slot >= 0 && m.who.sameAs(who) &&
+            m_Share.opening(m.slot) == m.opening)
+            return m.slot;
+    return -1;
+}
+
+StreamPins::Outcome StreamDesk::enter(Number stream, const Entry& who, const StreamPins::Ask& ask,
+                                      const std::function<int()>& open)
+{
+    // The role first: moving, it draws the PIN again, and the one compared
+    // below is the PIN of whoever runs the stream at this moment.
+    refresh();
+    return m_Pins.enter(stream, ask, [&]() {
+        // On the stream already, with no seat: nothing to open for it.
+        if (m_Roles.seatOf(stream, who.who) != 0) return false;
+        const int slot = open();
+        if (slot < 0) return false;
+        const StreamRoles::Seat seat = m_Roles.entered(stream, who);
+        if (seat == 0) {
+            m_Deps.endSeat(slot);
+            return false;
+        }
+        m_Members.append({stream, seat, slot, m_Share.opening(slot), who.who});
+        return true;
+    });
+}
+
+std::optional<StreamDesk::Number> StreamDesk::seatStream(int slot, const QString& opening,
+                                                         const Place& place)
+{
+    refresh();
+    if (opening.isEmpty() || m_Share.opening(slot) != opening) return std::nullopt;
+    const Number n = streamOf(slot);
+    const auto it = m_Streams.constFind(n);
+    if (it == m_Streams.cend() || !same(it->place, place)) return std::nullopt;
+    return n;
+}
+
+StreamDesk::Number StreamDesk::streamOf(int slot)
+{
+    refresh();
+    if (!m_Share.isBooth(slot)) return linkStream(slot);
+    const std::optional<Member> m = holding(slot);
+    return m && m_Share.opening(slot) == m->opening ? m->stream : 0;
+}
+
+std::optional<StreamDesk::Member> StreamDesk::holding(int slot) const
+{
+    for (const Member& m : m_Members)
+        if (m.slot == slot && slot >= 0) return m;
+    return std::nullopt;
+}
+
+// The devices that go.
+
+void StreamDesk::drop(const Member& m)
+{
+    m_Members.removeIf([&m](const Member& o) { return o.stream == m.stream && o.seat == m.seat; });
+}
+
+void StreamDesk::gone(const Member& m)
+{
+    drop(m);
+    if (!m_Streams.contains(m.stream)) return;
+    const quint64 before = m_Roles.passages(m.stream);
+    m_Roles.left(m.stream, m.seat);
+    if (m_Roles.devices(m.stream).isEmpty() && !watched(m.stream)) {
+        end(m.stream);
+        return;
+    }
+    // A TV that started its stream holds no role to hand on: the stream is
+    // nobody's all the same once it left.
+    if (m.slot < 0 && m_Roles.passages(m.stream) == before) disown(m.stream);
+}
+
+void StreamDesk::seatChanged(int slot)
+{
+    if (const auto it = m_Links.constFind(slot); it != m_Links.cend()) {
+        const QString tied = it->opening;
+        if (m_Share.opening(slot) != tied) m_Links.remove(slot);
+    }
+    const std::optional<Member> m = holding(slot);
+    if (!m || m_Share.opening(slot) == m->opening) return;
+    gone(*m);
+}
+
+bool StreamDesk::waitsFor(int slot)
+{
+    refresh();
+    const std::optional<Member> m = holding(slot);
+    return m && m_Share.opening(slot) == m->opening && m_Roles.device(m->stream, m->seat);
+}
+
+void StreamDesk::leave(const StreamOwner& who, const QString& hostUuid)
+{
+    refresh();
+    const QList<Live> live = m_Deps.live();
+    const QList<Member> members = m_Members;
+    for (const Member& m : members) {
+        if (m.slot >= 0 || !m.who.sameAs(who)) continue;
+        const auto it = m_Streams.constFind(m.stream);
+        if (it == m_Streams.cend() || it->place.hostUuid != hostUuid) continue;
+        bool there = false;
+        for (const Live& l : live)
+            there = there || (l.stream == m.stream && !l.guest && l.owner.sameAs(who));
+        if (!there) gone(m);
+    }
+}
+
+void StreamDesk::sessionsEnded(const std::function<bool(const StreamOwner&)>& ended)
+{
+    const QList<Member> members = m_Members;
+    for (const Member& m : members) {
+        if (!ended(m.who)) continue;
+        drop(m);
+        if (m.slot >= 0 && m_Share.opening(m.slot) == m.opening) m_Deps.endSeat(m.slot);
+        gone(m);
+    }
+}
+
+void StreamDesk::hostEnded(const QString& hostUuid)
+{
+    const QList<Number> streams = m_Streams.keys();
+    for (Number n : streams) {
+        const Place place = m_Streams.value(n).place;
+        if (place.hostUuid != hostUuid) continue;
+        m_Pins.end(keyOf(place));
+        m_Streams.remove(n);
+        m_Running.remove(n);
+        m_Members.removeIf([n](const Member& m) { return m.stream == n; });
+        m_Links.removeIf([n](const auto& link) { return link.value().stream == n; });
+    }
+}
+
+StreamRoles::Answer StreamDesk::remove(Number stream, const StreamCaller& caller,
+                                       StreamRoles::Seat seat)
+{
+    refresh();
+    // Off the stream first: what comes next finds the device gone already.
+    const StreamRoles::Answer answer = m_Roles.remove(stream, caller, seat);
+    if (answer != StreamRoles::Answer::Done) return answer;
+    for (const Member& m : QList<Member>(m_Members)) {
+        if (m.stream != stream || m.seat != seat) continue;
+        drop(m);
+        if (m.slot >= 0) m_Deps.endSeat(m.slot);
+    }
+    dropLinks(stream, false);
+    return answer;
+}
+
+void StreamDesk::passed(const StreamRoles::Passage& passage)
+{
+    if (!m_Streams.contains(passage.stream)) return;
+    // First, so that no start from here on goes by who had the stream.
+    disown(passage.stream);
+    dropLinks(passage.stream, false);
+    for (const Member& m : QList<Member>(m_Members)) {
+        if (m.stream != passage.stream || m.seat != passage.from || passage.from == 0) continue;
+        drop(m);
+        if (m.slot >= 0) m_Deps.endSeat(m.slot);
+    }
+}
+
+void StreamDesk::disown(Number stream)
+{
+    const auto it = m_Streams.constFind(stream);
+    if (it == m_Streams.cend()) return;
+    const Place place = it->place;
+    m_Deps.disowned(stream, place);
+    for (int slot = ShareManager::kFirstSlot; slot <= ShareManager::kLastSlot; ++slot) {
+        const std::optional<Member> m = holding(slot);
+        if ((m ? m->stream : linkStream(slot)) == stream) m_Share.setSeatOwner(slot, StreamOwner{});
+    }
+}
+
+void StreamDesk::end(Number stream)
+{
+    const auto it = m_Streams.constFind(stream);
+    if (it == m_Streams.cend()) return;
+    m_Pins.end(keyOf(it->place));
+    over(stream);
+}
+
+void StreamDesk::over(Number stream)
+{
+    // Its links first, opened or not: each is found by the stream it leads to.
+    dropLinks(stream, true);
+    m_Streams.remove(stream);
+    m_Running.remove(stream);
+    for (const Member& m : QList<Member>(m_Members)) {
+        if (m.stream != stream) continue;
+        drop(m);
+        if (m.slot >= 0 && m_Share.opening(m.slot) == m.opening) m_Deps.endSeat(m.slot);
+    }
+}
+
+// Links.
+
+StreamDesk::Number StreamDesk::linkStream(int slot)
+{
+    const QString opening = m_Share.opening(slot);
+    const Tie tie = m_Links.value(slot);
+    if (opening.isEmpty() || tie.opening != opening || !m_Streams.contains(tie.stream)) return 0;
+    return tie.stream;
+}
+
+void StreamDesk::tieLink(int slot, Number stream)
+{
+    const QString opening = m_Share.opening(slot);
+    if (opening.isEmpty() || m_Share.isBooth(slot) || !m_Streams.contains(stream)) return;
+    m_Links.insert(slot, {stream, opening});
+}
+
+void StreamDesk::dropLinks(Number stream, bool openedToo)
+{
+    for (int slot = ShareManager::kFirstSlot; slot <= ShareManager::kLastSlot; ++slot) {
+        if (stream == 0 || linkStream(slot) != stream) continue;
+        if (openedToo || m_Share.isUnopenedLink(slot))
+            m_Share.deactivate(slot, openedToo ? ShareManager::EndReason::StreamEnded
+                                               : ShareManager::EndReason::OwnerToggle);
+    }
+}
+
+void StreamDesk::dropStrayLinks(const std::function<bool(const QString& hostUuid)>& shared)
+{
+    for (int slot = ShareManager::kFirstSlot; slot <= ShareManager::kLastSlot; ++slot) {
+        const QString hostUuid = m_Share.hostForSlot(slot);
+        if (hostUuid.isEmpty() || m_Share.isBooth(slot) || linkStream(slot) != 0) continue;
+        if (shared(hostUuid)) m_Share.deactivate(slot, ShareManager::EndReason::StreamEnded);
+    }
+}
+
+std::optional<bool> StreamDesk::mayEndLink(const StreamCaller& caller, int slot)
+{
+    refresh();
+    const Number n = linkStream(slot);
+    if (n == 0 || m_Roles.holder(n) == 0) return std::nullopt;
+    if (caller.thisPc) return true;
+    return m_Roles.rights(n, caller).remove;
+}
+
+StreamDesk::Link StreamDesk::linkOnto(const StreamCaller& caller, const QList<Number>& streams)
+{
+    Link link;
+    for (Number n : streams) {
+        link.answer = Link::Answer::NotYours;
+        if (!m_Roles.rights(n, caller).giveLink) continue;
+        // Asked last: the rights settle the role, and may move it.
+        link.owner = owner(n);
+        link.stream = n;
+        link.place = m_Streams.value(n).place;
+        link.answer = Link::Answer::Yes;
+        break;
+    }
+    return link;
+}
+
+StreamDesk::Link StreamDesk::newLink(const StreamCaller& caller, const QString& hostUuid, int appId)
+{
+    refresh();
+    QList<Number> streams;
+    if (!hostUuid.isEmpty())
+        if (const Number n = at({hostUuid, m_Deps.screenOf(hostUuid, appId), appId}))
+            streams.append(n);
+    for (auto it = m_Streams.cbegin(); it != m_Streams.cend(); ++it)
+        if ((hostUuid.isEmpty() || it->place.hostUuid == hostUuid) && !streams.contains(it.key()))
+            streams.append(it.key());
+    return linkOnto(caller, streams);
+}
+
+StreamDesk::Link StreamDesk::linkOf(const StreamCaller& caller, int slot)
+{
+    const Number n = streamOf(slot);
+    return linkOnto(caller, n != 0 ? QList<Number>{n} : QList<Number>());
+}
+
+void StreamDesk::setPinAsked(bool asked)
+{
+    if (asked && !m_PinAsked) m_Pins.redrawAll();
+    m_PinAsked = asked;
+}
