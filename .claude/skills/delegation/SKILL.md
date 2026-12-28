@@ -58,7 +58,7 @@ Rules:
 - State the goal, not your hypothesis as a fact. A sub-agent handed a conclusion tends to
   return it confirmed. For a review, give the diff and the requirement, never your opinion of
   the code.
-- Point at files instead of pasting them.
+- Point at files instead of pasting them, with paths relative to the repository root.
 - Name the domain skills. Zone rules in `.claude/rules/` load by themselves when the sub-agent
   touches a file of the zone; skills do not.
 - Never set a model or an effort below the sub-agent's definition.

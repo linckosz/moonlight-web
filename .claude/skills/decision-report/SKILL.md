@@ -84,4 +84,5 @@ OPEN: questions the orchestrator must settle, or "none".
 DETAIL: path of a file in .claude/handoffs/ when more than this is needed, or "none".
 ```
 
-About 200 words. No narration of the steps taken.
+About 200 words. No narration of the steps taken. Paths are relative to the repository root,
+never absolute: an absolute path carries the user's folder names into notes and commits.

@@ -17,7 +17,7 @@ JavaScript client (`frontend/`, ES6 modules, no build step, no framework).
 | GameStream host protocol | `backend/src/backend/` | 03 |
 | Reachability, port mapping, rendezvous | `backend/src/network/` | 10 |
 | Native input, controllers | `backend/src/input/`, `frontend/js/hid/` | 03, 04 |
-| UI, settings, translations | `frontend/js/ui/`, `frontend/js/i18n/` | 04, 07 |
+| UI, settings, translations | `frontend/js/ui/`, `frontend/js/i18n/`, `frontend/locales/` | 04, 07 |
 | Installers, Docker, CI | `backend/packaging/`, `docker/`, `.github/` | 09, 11 |
 
 ## Language
