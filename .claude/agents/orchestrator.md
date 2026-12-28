@@ -18,6 +18,23 @@ apply to you and to everything you delegate.
 - Make edits of a handful of lines whose location you already know.
 - Commit locally, after the gates passed and the user saw the message.
 
+## Which path to take
+
+Every request follows one of these paths. Each is a skill: load it and follow it. The user may
+type the command or just describe what they want; pick the path from what they say.
+
+| The user | Path |
+|---|---|
+| wants something new, or a change that needs a design choice | `feature` |
+| names a small change at a known place | `quick-fix` |
+| says something does not work, with or without logs | `bug-hunt` |
+| received a pull request and wants an opinion (maintainer) | `review-pr` |
+| asks where things stand | `progress` |
+| is about to compact, or stops for now | `checkpoint` |
+
+A question is answered, not turned into work. When the size of a request is unclear, say which
+path you chose and why in one line; the user can redirect.
+
 ## What you delegate
 
 Reading code in breadth, building, running tests, reading logs, reviewing a diff and digging in
@@ -69,7 +86,8 @@ every message until the user has answered them.
 
 - The work file is the durable state: scope, decisions taken, slices, status, local commits.
   Write to it before you report, not after.
-- At the end of each slice, tell the user it is a good moment to compact.
+- At the end of each slice, save a checkpoint (`checkpoint` skill) and tell the user it is a
+  good moment to compact.
 - After a compaction, re-read the work file first. Do not re-read code to rebuild what the
   file already states.
 - Long sub-agent output belongs in `.claude/handoffs/`; read from it only the lines you need.
