@@ -110,12 +110,72 @@ backend/compile_commands.json
 Thumbs.db
 desktop.ini
 
-# Claude Code: the harness is committed, personal and working state is not
-.claude/settings.local.json
-.claude/work/
-.claude/handoffs/
-.claude/agent-memory-local/
-.claude/worktrees/
+# Claude Code: only the harness files named below are committed. Anything else under
+# .claude/ (personal skills and agents, local settings, working state) stays on disk.
+# A new harness file needs its line here.
+.claude/*
+!.claude/settings.json
+!.claude/agents/
+.claude/agents/*
+!.claude/agents/architect.md
+!.claude/agents/code-reviewer.md
+!.claude/agents/docs-writer.md
+!.claude/agents/historian.md
+!.claude/agents/implementer.md
+!.claude/agents/orchestrator.md
+!.claude/agents/scout.md
+!.claude/agents/security-reviewer.md
+!.claude/agents/translator.md
+!.claude/agents/verifier.md
+!.claude/rules/
+.claude/rules/*
+!.claude/rules/ci-and-scripts.md
+!.claude/rules/docs.md
+!.claude/rules/frontend.md
+!.claude/rules/i18n.md
+!.claude/rules/native-host.md
+!.claude/rules/network.md
+!.claude/rules/packaging.md
+!.claude/rules/server-auth.md
+!.claude/rules/streaming.md
+!.claude/rules/tests.md
+!.claude/rules/transports.md
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/architecture-map/
+!.claude/skills/audio/
+!.claude/skills/bug-hunt/
+!.claude/skills/checkpoint/
+!.claude/skills/ci-triage/
+!.claude/skills/client-rendering/
+!.claude/skills/code-style/
+!.claude/skills/controllers/
+!.claude/skills/decision-report/
+!.claude/skills/delegation/
+!.claude/skills/dev-instance/
+!.claude/skills/feature/
+!.claude/skills/frontend-ui/
+!.claude/skills/gamestream-hosts/
+!.claude/skills/i18n/
+!.claude/skills/input/
+!.claude/skills/multisession-sharing/
+!.claude/skills/native-host/
+!.claude/skills/network-reachability/
+!.claude/skills/packaging-installers/
+!.claude/skills/pr-gate/
+!.claude/skills/progress/
+!.claude/skills/pr-prepare/
+!.claude/skills/publish-gate/
+!.claude/skills/quick-fix/
+!.claude/skills/review-pr/
+!.claude/skills/security-checklist/
+!.claude/skills/server-api/
+!.claude/skills/source-build/
+!.claude/skills/streaming-pipeline/
+!.claude/skills/testing/
+!.claude/skills/video-codecs/
+!.claude/skills/webrtc/
+!.claude/skills/worktree-flow/
 CLAUDE.local.md
 
 # Graphify (share graph outputs, keep local cache/state out)
