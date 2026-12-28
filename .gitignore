@@ -109,9 +109,13 @@ backend/compile_commands.json
 Thumbs.db
 desktop.ini
 
-# Claude Code / AI agent files (kept on disk, never pushed)
-.claude/
-CLAUDE.md
+# Claude Code: the harness is committed, personal and working state is not
+.claude/settings.local.json
+.claude/work/
+.claude/handoffs/
+.claude/agent-memory-local/
+.claude/worktrees/
+CLAUDE.local.md
 
 # Graphify (share graph outputs, keep local cache/state out)
 graphify-out/*
