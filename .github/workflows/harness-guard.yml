@@ -25,8 +25,8 @@
 #   2. The token is read-only (`pull-requests: read`), and the job uses no
 #      secret and no environment.
 #   3. No pull request text reaches a shell line or the log unquoted: values
-#      come in through `env:`, file names are printed JSON-quoted and stripped
-#      to printable ASCII, so a crafted name cannot issue a workflow command.
+#      come in through `env:`, file names are stripped to printable ASCII and
+#      printed behind a list dash, so a crafted name cannot issue a workflow command.
 #
 # The check runs in forks too, where the fork's owner is exempt in the same way.
 
@@ -62,9 +62,12 @@ jobs:
 
           # --- 1. File names ---------------------------------------------------
           expected=$(gh api "repos/$REPO/pulls/$PR" --jq '.changed_files')
+          # One line per name: "F <name>" for a file, "P <name>" for the former
+          # name of a renamed one. Names are stripped to printable ASCII here, so
+          # nothing below can print a workflow command or a control character.
           gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
-            --jq '.[] | [.filename, (.previous_filename // "")] | @json' > files.ndjson
-          listed=$(wc -l < files.ndjson)
+            --jq '.[] | ("F " + .filename), (select(.previous_filename != null) | "P " + .previous_filename) | gsub("[^ -~]"; "?")' > names.txt
+          listed=$(grep -c '^F ' names.txt || true)
           echo "Changed files: $expected (listed: $listed)"
           if [ "$listed" -ne "$expected" ]; then
             echo "::error::The file list is incomplete ($listed of $expected). A pull request this large cannot be checked automatically."
@@ -74,11 +77,10 @@ jobs:
           # Agent-facing paths, at the root or in any folder, matched without case
           # because Windows and macOS checkouts ignore it.
           guarded='(^|/)(agents\.md|claude\.md|claude\.local\.md|gemini\.md|\.mcp\.json|\.cursorrules|\.windsurfrules)$|(^|/)(\.claude|\.github|\.cursor|\.codex|\.gemini)/|^claude-lan-dev-setup\.md$'
-          jq -r '.[] | select(. != "")' files.ndjson \
-            | LC_ALL=C grep -Ei -- "$guarded" > touched.txt || true
+          sed 's/^[FP] //' names.txt | LC_ALL=C grep -Ei -- "$guarded" | sort -u > touched.txt || true
           if [ -s touched.txt ]; then
             echo "This pull request touches agent-facing files:"
-            jq -R 'gsub("[^ -~]"; "?")' touched.txt | sed 's/^/  - /'
+            sed 's/^/  - /' touched.txt
             echo "::error::This pull request changes files that AI coding agents obey (AGENTS.md, CLAUDE.md, .claude/, .github/ ...). The maintainer must review them. See docs/wiki/12-Agentic-Coding.md, section 12.12."
             fail=1
           fi
