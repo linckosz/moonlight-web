@@ -49,7 +49,27 @@
       "PowerShell(git log --out*)",
       "PowerShell(git log * --out*)",
       "PowerShell(git show --out*)",
-      "PowerShell(git show * --out*)"
+      "PowerShell(git show * --out*)",
+      "Bash(git difftool*)",
+      "Bash(git mergetool*)",
+      "Bash(git -* difftool*)",
+      "Bash(git -* mergetool*)",
+      "Bash(git -* push* --force*)",
+      "Bash(git -* push* -f*)",
+      "Bash(git -* push* --no-verify*)",
+      "Bash(git -* reset --hard*)",
+      "Bash(git -* commit* --no-verify*)",
+      "Bash(git -* commit -n*)",
+      "PowerShell(git difftool*)",
+      "PowerShell(git mergetool*)",
+      "PowerShell(git -* difftool*)",
+      "PowerShell(git -* mergetool*)",
+      "PowerShell(git -* push* --force*)",
+      "PowerShell(git -* push* -f*)",
+      "PowerShell(git -* push* --no-verify*)",
+      "PowerShell(git -* reset --hard*)",
+      "PowerShell(git -* commit* --no-verify*)",
+      "PowerShell(git -* commit -n*)"
     ],
     "ask": [
       "Bash(git push*)",
@@ -87,7 +107,11 @@
       "PowerShell(gh run rerun*)",
       "PowerShell(gh run cancel*)",
       "PowerShell(gh secret *)",
-      "PowerShell(gh repo *)"
+      "PowerShell(gh repo *)",
+      "Bash(git -* push)",
+      "Bash(git -* push *)",
+      "PowerShell(git -* push)",
+      "PowerShell(git -* push *)"
     ],
     "allow": [
       "Bash(bash scripts/run-tests.sh*)",

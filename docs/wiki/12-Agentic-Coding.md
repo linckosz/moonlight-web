@@ -218,13 +218,17 @@ commit.
 
 ## 12.9 Permissions and safety
 
-`.claude/settings.json` sets rules that hold whatever an agent is told:
+`.claude/settings.json` sets rules for the usual forms of the commands that matter:
 
 | Rule | What |
 |---|---|
-| **Denied** | reading or editing `.env` files and `deploy/powerdns/certs/`; force-push; `--no-verify`; `git reset --hard` |
+| **Denied** | reading or editing `.env` files and `deploy/powerdns/certs/`; force-push; `--no-verify`; `git reset --hard`; `git difftool` and `git mergetool` |
 | **Asks you each time** | `git push`; anything that writes to GitHub (`gh pr`, `gh issue`, `gh release`, `gh api`) |
 | **Allowed without asking** | the test gates, and read-only git commands |
+
+These rules are a safety net, not a wall: a list of patterns cannot cover every way to write
+a command. Keep reading what the agent is about to run, above all in a permission mode that
+asks you less often.
 
 On top of that, `AGENTS.md` sets the rules of conduct:
 
