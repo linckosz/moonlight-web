@@ -89,7 +89,7 @@ jobs:
           if gh api "repos/$REPO/pulls/$PR" -H 'Accept: application/vnd.github.v3.diff' > pr.diff; then
             set +e
             perl -CSD -ne '
-              if (/^\+\+\+ b\/(.*)/) { $f = $1; next }
+              $f = $1 if /^\+\+\+ b\/(.*)/;
               $c{$f // "?"}++ if /^\+/ && /[\x{200B}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2060}-\x{2064}\x{2066}-\x{2069}\x{E0000}-\x{E007F}]/;
               END {
                 for (sort keys %c) {
