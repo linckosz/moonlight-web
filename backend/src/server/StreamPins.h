@@ -130,6 +130,9 @@ public:
     /// is called only when the PIN is right or not asked.
     Outcome enter(Number number, const Ask& ask, const std::function<bool()>& seat);
 
+    /// The steady clock its streams go by (ms), for what is kept with them.
+    qint64 nowMs() const { return m_Clock(); }
+
     int size() const { return static_cast<int>(m_Streams.size()); }
 
     /// Six ASCII digits, nothing else.

@@ -55,6 +55,13 @@ public:
         return (!pad || capPad) && (!keys || capKeys);
     }
 
+    /// The level that gives what both @p a and @p b give, and nothing else.
+    static QString both(const QString& a, const QString& b)
+    {
+        if (within(a, b)) return a;
+        return within(b, a) ? b : QStringLiteral("viewer");
+    }
+
     /// The level a device joining @p hostUuid's stream of @p owner gets: the
     /// owner's choice while it is within @p ceiling, the ceiling otherwise.
     QString levelFor(const QString& hostUuid, const StreamOwner& owner, const QString& ceiling)

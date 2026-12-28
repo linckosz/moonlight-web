@@ -22,6 +22,7 @@ void run_api_csrf_tests();
 void run_share_manager_tests();
 void run_multi_session_pin_tests();
 void run_stream_pins_tests();
+void run_stream_roles_tests();
 void run_start_pin_tests();
 void run_join_routes_tests();
 void run_join_pin_routes_tests();
@@ -59,6 +60,7 @@ int main(int argc, char** argv)
     run_share_manager_tests();
     run_multi_session_pin_tests();
     run_stream_pins_tests();
+    run_stream_roles_tests();
     run_start_pin_tests();
     run_join_routes_tests();
     run_join_pin_routes_tests();
