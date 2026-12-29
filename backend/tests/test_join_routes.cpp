@@ -12,6 +12,7 @@
 #include "server/JoinedLevels.h"
 #include "server/MultiSessionPin.h"
 #include "server/OwnerProof.h"
+#include "server/PlayerSeat.h"
 #include "server/RestRouter.h"
 #include "server/SessionGate.h"
 #include "server/LanHttp.h"
@@ -1697,6 +1698,108 @@ void testATvSentAway()
     CHECK(!o.s.lanSeats.seatOf(QStringLiteral("tv-new")).held());
 }
 
+void testWhyAPageLeaves()
+{
+    SECTION("seat: why a page leaves is read as exact booleans");
+    using PlayerSeat::Leaving;
+    using PlayerSeat::leavingOf;
+    CHECK(leavingOf({}) == Leaving::Left);
+    CHECK(leavingOf({{QStringLiteral("page_closed"), true}}) == Leaving::Closed);
+    CHECK(leavingOf({{QStringLiteral("coming_back"), true}}) == Leaving::ComingBack);
+    CHECK(leavingOf({{QStringLiteral("coming_back"), false}}) == Leaving::Left);
+    CHECK(leavingOf({{QStringLiteral("coming_back"), QStringLiteral("true")}}) == Leaving::Left);
+    CHECK(leavingOf({{QStringLiteral("coming_back"), 1}}) == Leaving::Left);
+}
+
+void testAPageThatComesBack()
+{
+    SECTION("seat: a joined device's page that comes back finds its seat, with no stream on it");
+    Server s;
+    const auto stop = [&s](int slot) { s.share->setStreaming(slot, false); };
+    const int slot = ShareManager::kFirstSlot;
+    const auto sit = [&s, slot]() {
+        QString token;
+        QString cookie;
+        CHECK(s.share->activateBound(slot, kHost, 7, ShareManager::Permissions(),
+                                     QStringLiteral("PC"), QStringLiteral("agent"), token, cookie));
+        s.share->setStreaming(slot, true);
+        return cookie;
+    };
+
+    QString cookie = sit();
+    // Its own stream is in the way of a first rung, never of a replacement.
+    CHECK(PlayerSeat::streamInTheWay(*s.share, slot, false));
+    CHECK(!PlayerSeat::streamInTheWay(*s.share, slot, true));
+    PlayerSeat::leave(*s.share, slot, PlayerSeat::Leaving::ComingBack, stop, nullptr);
+    CHECK_EQ(s.share->slotForCookie(cookie), slot);
+    CHECK(s.share->isBooth(slot));
+    CHECK(!PlayerSeat::streamInTheWay(*s.share, slot, false));
+
+    // A Leave gives the seat up, and so does a page that closed where one PIN
+    // serves the server.
+    for (const auto why : {PlayerSeat::Leaving::Left, PlayerSeat::Leaving::Closed}) {
+        PlayerSeat::leave(*s.share, slot, why, stop, nullptr);
+        CHECK_EQ(s.share->slotForCookie(cookie), -1);
+        CHECK(!s.share->isStreaming(slot));
+        cookie = sit();
+    }
+
+    // Where each stream has its own PIN, the stream says whether it waits.
+    int asked = 0;
+    bool waits = true;
+    const auto seatWaits = [&asked, &waits, &s](int one) {
+        // Asked once its stream has ended.
+        CHECK(!s.share->isStreaming(one));
+        ++asked;
+        return waits;
+    };
+    PlayerSeat::leave(*s.share, slot, PlayerSeat::Leaving::ComingBack, stop, seatWaits);
+    CHECK_EQ(s.share->slotForCookie(cookie), slot);
+    PlayerSeat::leave(*s.share, slot, PlayerSeat::Leaving::Closed, stop, seatWaits);
+    CHECK_EQ(s.share->slotForCookie(cookie), slot);
+    CHECK_EQ(asked, 2);
+    waits = false;
+    PlayerSeat::leave(*s.share, slot, PlayerSeat::Leaving::ComingBack, stop, seatWaits);
+    CHECK_EQ(s.share->slotForCookie(cookie), -1);
+    waits = true;
+    cookie = sit();
+    PlayerSeat::leave(*s.share, slot, PlayerSeat::Leaving::Left, stop, seatWaits);
+    CHECK_EQ(s.share->slotForCookie(cookie), -1);
+    CHECK_EQ(asked, 3);
+}
+
+void testAnInvitedGuestThatComesBack()
+{
+    SECTION("seat: an invitation outlives its guest's stream, however the page leaves");
+    Server s;
+    const int slot = ShareManager::kFirstSlot;
+    QString token;
+    QString pin;
+    ShareManager::SlotStatus status;
+    CHECK(s.share->activate(slot, kHost, 7, ShareManager::kTtlSecs, token, pin, status));
+    const ShareManager::PinOutcome in =
+        s.share->redeemPin(token, pin, QStringLiteral("192.0.2.30"));
+    CHECK(in.result == ShareManager::PinResult::Ok);
+    int stopped = 0;
+    const auto stop = [&s, &stopped](int one) {
+        ++stopped;
+        s.share->setStreaming(one, false);
+    };
+    const auto never = [](int) {
+        CHECK(false);
+        return true;
+    };
+    for (const auto why : {PlayerSeat::Leaving::Left, PlayerSeat::Leaving::Closed,
+                           PlayerSeat::Leaving::ComingBack}) {
+        s.share->setStreaming(slot, true);
+        CHECK(PlayerSeat::streamInTheWay(*s.share, slot, false));
+        PlayerSeat::leave(*s.share, slot, why, stop, never);
+        CHECK_EQ(s.share->slotForCookie(in.cookie), slot);
+        CHECK(!PlayerSeat::streamInTheWay(*s.share, slot, false));
+    }
+    CHECK_EQ(stopped, 3);
+}
+
 } // namespace
 
 void run_join_routes_tests()
@@ -1730,4 +1833,7 @@ void run_join_routes_tests()
     testNoPinOfItsOwn();
     testADeviceSentAway();
     testATvSentAway();
+    testWhyAPageLeaves();
+    testAPageThatComesBack();
+    testAnInvitedGuestThatComesBack();
 }

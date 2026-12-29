@@ -26,6 +26,7 @@
 #include "server/HttpServer.h"
 #include "server/NetClassify.h"
 #include "server/OwnerProof.h"
+#include "server/PlayerSeat.h"
 #include "server/RestRouter.h"
 #include "server/routes/JoinRoutes.h"
 #include "server/routes/LogRoutes.h"
@@ -868,7 +869,8 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
             }
             const QString rejoinOf = body.value(QStringLiteral("rejoin_of")).toString();
             const bool rejoin = !rejoinOf.isEmpty();
-            if (share.isStreaming(slot) && transportIndex == 0 && !ladderStep && !rejoin) {
+            const bool replaces = transportIndex > 0 || ladderStep || rejoin;
+            if (PlayerSeat::streamInTheWay(share, slot, replaces)) {
                 // Never steal a running stream: the other device has to leave.
                 QJsonObject obj;
                 obj[QStringLiteral("error")] = QStringLiteral("stream_in_progress");
@@ -966,22 +968,22 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
             return resp;
         });
 
-    // POST /api/share/player/leave — the player pressed Leave.
+    // POST /api/share/player/leave: the player pressed Leave, or their page
+    // closed, or comes back in another codec (PlayerSeat::Leaving).
     router->post(
         QStringLiteral("/api/share/player/leave"), [&share, &deps](const HttpRequest& req) {
             const int slot = share.slotForCookie(HttpServer::cookieFromRequest(req, kPlayerCookie));
             if (slot < 0) return HttpResponse::error(403, "Forbidden");
 
             // Leaving frees the slot for a later join — it does NOT end the share.
-            if (deps.stopPlayerStream) deps.stopPlayerStream(slot, false);
-            // A joined device's seat, though, is its own only while it holds
-            // it: leaving gives it up. A page that only closed (a reload) may
-            // come back to it for a while, where the server keeps it.
-            const QJsonObject body = QJsonDocument::fromJson(req.body).object();
-            const bool waits = body.value(QStringLiteral("page_closed")).toBool(false) &&
-                               deps.seatWaits && deps.seatWaits(slot);
-            if (share.isBooth(slot) && !waits)
-                share.deactivate(slot, ShareManager::EndReason::GuestLeft);
+            // A joined device's seat, though, goes with it, unless its page
+            // may come back to it.
+            PlayerSeat::leave(
+                share, slot, PlayerSeat::leavingOf(QJsonDocument::fromJson(req.body).object()),
+                [&deps](int s) {
+                    if (deps.stopPlayerStream) deps.stopPlayerStream(s, false);
+                },
+                deps.seatWaits);
             QJsonObject obj;
             obj[QStringLiteral("status")] = QStringLiteral("ok");
             return HttpResponse::json(obj);

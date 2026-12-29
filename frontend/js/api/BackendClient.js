@@ -1219,8 +1219,14 @@ export class BackendClient {
         body.ride_out_loss = RIDE_OUT_LOSS && decoderRidesOutGaps();
         return this.post('/api/share/player/join', body, { timeoutMs: 25000 });
     }
-    static async playerLeave() {
-        return this.post('/api/share/player/leave', {}, { timeoutMs: 5000 });
+    /**
+     * This guest's stream ends. A device that joined gives its seat up with
+     * it, unless its page joins again at once (@p comingBack).
+     * @param {{comingBack?: boolean}} [opts]
+     */
+    static async playerLeave(opts = {}) {
+        const body = opts.comingBack === true ? { coming_back: true } : {};
+        return this.post('/api/share/player/leave', body, { timeoutMs: 5000 });
     }
     /** Who watches the host this guest's invitation leads to: {self, owner,
      *  players: [{slot, name}]} (issue #47). */

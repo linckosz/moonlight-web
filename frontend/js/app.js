@@ -1043,10 +1043,14 @@ export const MoonlightApp = {
                 if (streamView._yuv444) Toast.warning(t('launch.chroma444Fallback'));
                 leg.onJoin(args, at, 'h264').catch((err) => {
                     console.error('[MW] Guest codec fallback failed:', err);
+                    // The seat was kept for this join: leaving frees it.
+                    BackendClient.playerLeave().catch(() => {});
                     leg.refresh();
                 });
                 return;
             }
+            // Kept for a join that does not come.
+            if (streamView._seatKept) BackendClient.playerLeave().catch(() => {});
             // Back to the join screen: the invitation outlives the stream.
             // A joined device goes back to its app list instead (leg).
             if (streamView._sessionEndedByOwner) leg.renderEnded(streamView._sessionEndNotice);

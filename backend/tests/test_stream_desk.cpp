@@ -13,6 +13,7 @@
 #include "server/MultiSessionGate.h"
 #include "server/MultiSessionPin.h"
 #include "server/OwnerProof.h"
+#include "server/PlayerSeat.h"
 #include "server/RestRouter.h"
 #include "server/ShareManager.h"
 #include "server/StreamDesk.h"
@@ -641,6 +642,33 @@ void testReloadingTypesNothing()
     CHECK(!s.desk->waitsFor(slot));
     CHECK_EQ(s.seatOf(n, "B"), StreamRoles::Seat(0));
     CHECK_EQ(errorOf(s.join("B", QString())), QStringLiteral("pin_invalid"));
+}
+
+void testBackInAnotherCodec()
+{
+    SECTION("stream desk: a page that comes back in another codec keeps its seat and its PIN");
+    Server s;
+    const Number n = s.start(session("A"));
+    const int slot = s.comeIn(n, "A", "B");
+    CHECK(slot >= 0);
+    const QString before = s.pin(n, "A");
+    const StreamRoles::Seat seat = s.seatOf(n, "B");
+    CHECK(seat != StreamRoles::Seat(0));
+    const auto leave = [&s, slot](PlayerSeat::Leaving why) {
+        PlayerSeat::leave(
+            *s.share, slot, why, [&s](int one) { s.stop(one); },
+            [&s](int one) { return s.desk->waitsFor(one); });
+    };
+    leave(PlayerSeat::Leaving::ComingBack);
+    CHECK(s.share->isBooth(slot));
+    CHECK(s.play(slot));
+    CHECK_EQ(s.seatOf(n, "B"), seat);
+    CHECK_EQ(s.pin(n, "A"), before);
+
+    // A Leave from there: the seat is over.
+    leave(PlayerSeat::Leaving::Left);
+    CHECK(!s.share->isBooth(slot));
+    CHECK_EQ(s.seatOf(n, "B"), StreamRoles::Seat(0));
 }
 
 void testOneScreensPinOnly()
@@ -1983,6 +2011,7 @@ void run_stream_desk_tests()
     testWhatThisPcIs();
     testADeviceComesInByThePin();
     testReloadingTypesNothing();
+    testBackInAnotherCodec();
     testOneScreensPinOnly();
     testRoomFull();
     testTheTries();

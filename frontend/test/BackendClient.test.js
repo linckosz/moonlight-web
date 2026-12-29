@@ -520,6 +520,12 @@ const POST_ROUTES = [
     ],
     ['playerLeave', () => BackendClient.playerLeave(), '/api/share/player/leave', {}],
     [
+        'playerLeave, coming back',
+        () => BackendClient.playerLeave({ comingBack: true }),
+        '/api/share/player/leave',
+        { coming_back: true },
+    ],
+    [
         'openScreenRecordingSettings',
         () => BackendClient.openScreenRecordingSettings(),
         '/api/system/open-screen-recording',

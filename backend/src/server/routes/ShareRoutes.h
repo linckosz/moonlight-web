@@ -214,8 +214,9 @@ struct ShareRoutesDeps
     /// @p slot, its session taken into account only once @p proven. nullopt
     /// when nobody runs the stream it leads to: the row then ends as any.
     std::function<std::optional<bool>(const HttpRequest& req, int slot, bool proven)> mayEndLink;
-    /// Set likewise: the page of joined seat @p slot closed, its stream ended
-    /// (StreamDesk). True when the seat waits for it, false when it goes.
+    /// Set likewise: the page of joined seat @p slot closed or comes back, its
+    /// stream ended (StreamDesk). True when the seat waits for it, false when
+    /// it goes (PlayerSeat::leave).
     std::function<bool(int slot)> seatWaits;
 };
 

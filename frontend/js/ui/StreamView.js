@@ -2319,6 +2319,14 @@ export class StreamView {
         // _requestCodecFallback() following the HEVC HDR → AV1 HDR → HEVC SDR →
         // H.264 SDR chain. Read by MoonlightApp._onStreamingQuit().
         this._codecFallback = null;
+        // A guest that quit without giving its seat back (_giveSeatBack).
+        this._seatKept = false;
+        // The owner watches the shared stream: set by the app, from the
+        // answer to this view's launch.
+        this._fedLeg = false;
+        /** @type {((feed: boolean, cut: boolean) => void)|null} which stream
+         *  to watch, for the app to switch to (MoonlightApp._onFeedMode) */
+        this.onFeedMode = null;
 
         // Platform flag: Chrome Windows — gates the HEVC NV12 RGBA copyTo path
         // (green-tint workaround). Set by _logPlatformInfo() before first frame.
@@ -4100,16 +4108,25 @@ export class StreamView {
     }
 
     /**
-     * A guest on the native host's shared feed: the feed goes H.264 for
-     * everyone (another guest's browser decodes no HEVC) and the one this page
-     * watches ends in a moment. Back in, in H.264, exactly as this page's own
-     * codec fallback comes back — the app relaunches it on the quit.
+     * On the native host's shared feed: the feed goes H.264 for everyone
+     * (another device's browser decodes no HEVC) and the one this page watches
+     * ends in a moment. A guest comes back in, in H.264, exactly as this
+     * page's own codec fallback comes back — the app relaunches it on the
+     * quit. The owner, when it watches that feed, takes the seamless switch
+     * the host's own word starts (onFeedMode): the next leg takes over on its
+     * first picture.
      */
     _followFeedCodec(codec) {
-        if (codec !== 'h264' || !this._playerMode) return;
+        if (codec !== 'h264') return;
         if (this._codecFallbackRequested || this._quitting || this._manualQuitting) return;
         const cur = (this.videoCodec === 'auto' ? 'hevc' : this.videoCodec).toLowerCase();
         if (cur === 'h264') return;
+        if (!this._playerMode) {
+            if (this._fedLeg !== true || !this.onFeedMode) return;
+            console.warn('[StreamView] The shared feed goes H.264 — switching off this one');
+            this.onFeedMode(false, false);
+            return;
+        }
         console.warn('[StreamView] The shared feed goes H.264 — rejoining in it');
         this._codecFallback = { codec: 'h264', hdr: false };
         this._codecFallbackRequested = true;
@@ -15600,13 +15617,7 @@ export class StreamView {
             // guest's transport chain moving on: the next join replaces this
             // worker itself, and leaving first would free the slot while the
             // old worker still holds its ports.
-            if (!retire) {
-                try {
-                    await BackendClient.playerLeave();
-                } catch (err) {
-                    console.warn('[StreamView] Leave failed:', err);
-                }
-            }
+            if (!retire) await this._giveSeatBack();
             this.webrtc.close();
         } else {
             try {
@@ -15640,6 +15651,24 @@ export class StreamView {
                 console.warn('[StreamView] Quit failed:', err);
                 this.webrtc.close();
             }
+        }
+    }
+
+    /**
+     * A guest's Leave, answered before the join that may follow it: the host
+     * has ended this stream by then. One that quits to come back in H.264 says
+     * so, and a device that joined finds its seat, which it gives up by any
+     * other Leave. The app gives it back when that join does not come
+     * (_seatKept).
+     */
+    async _giveSeatBack() {
+        const comingBack =
+            this._codecFallbackRequested === true && this._codecFallback?.codec === 'h264';
+        this._seatKept = comingBack;
+        try {
+            await BackendClient.playerLeave({ comingBack });
+        } catch (err) {
+            console.warn('[StreamView] Leave failed:', err);
         }
     }
 
