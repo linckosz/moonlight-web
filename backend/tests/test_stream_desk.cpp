@@ -1061,6 +1061,82 @@ void testATvThatStarts()
     CHECK_EQ(t.tvJoin("tv").statusCode, 200);
 }
 
+void testATvThatStartedDrops()
+{
+    SECTION("stream desk: a TV that started a stream joins it after its link dropped");
+    for (const qint64 away : {qint64(1000), StreamPins::kGraceMs + 1}) {
+        Server s;
+        const Number n = s.start(session("tv"), 0, kApp, Kind::PlainHttp);
+        Server::Asking keyed;
+        keyed.isThisMachine = true;
+        keyed.token = QStringLiteral("B");
+        CHECK(s.play(bodyOf(s.join(keyed)).value(QStringLiteral("slot")).toInt()));
+        CHECK(s.holds(n, "B"));
+        CHECK(s.desk->roles().chooseLevel(n, Server::caller("B"), QStringLiteral("gamer"),
+                                          QStringLiteral("full")) == StreamRoles::Answer::Done);
+        // Its stream runs: no seat to open for it.
+        CHECK_EQ(errorOf(s.tvJoin("tv")), QStringLiteral("room_full"));
+
+        s.stop(0); // no Stop of its own
+        s.ms += away;
+        CHECK(s.desk->runs(n));
+        CHECK(s.gate(session("tv")) == kJoin);
+        const HttpResponse in = s.tvJoin("tv");
+        CHECK_EQ(in.statusCode, 200);
+        const int slot = bodyOf(in).value(QStringLiteral("slot")).toInt();
+        CHECK(s.share->isPlainHttpSeat(slot));
+        CHECK_EQ(s.share->entryLevel(slot), QStringLiteral("gamer"));
+        CHECK(s.play(slot));
+        // Once on the stream, by that seat, and the owner stays.
+        CHECK_EQ(s.desk->roles().devices(n).size(), 2);
+        CHECK_EQ(s.desk->slotOf(n, session("tv")), slot);
+        CHECK(s.holds(n, "B"));
+        // It dropped again: the same seat is handed back, however late.
+        s.stop(slot);
+        s.ms += StreamPins::kGraceMs + 1;
+        CHECK_EQ(bodyOf(s.tvJoin("tv")).value(QStringLiteral("slot")).toInt(), slot);
+    }
+}
+
+void testATvThatStartedIsStopped()
+{
+    SECTION("stream desk: the owner sees the TV that started the stream, and stops it");
+    Server s;
+    const Number n = s.start(session("tv"), 0, kApp, Kind::PlainHttp);
+    Server::Asking keyed;
+    keyed.isThisMachine = true;
+    keyed.token = QStringLiteral("B");
+    CHECK(s.play(bodyOf(s.join(keyed)).value(QStringLiteral("slot")).toInt()));
+    CHECK(s.holds(n, "B"));
+    const StreamRoles::Seat tv = s.seatOf(n, "tv");
+    const QJsonArray seats = bodyOf(s.list("B")).value(QStringLiteral("seats")).toArray();
+    CHECK_EQ(seats.size(), 1);
+    const QJsonObject row = seats.at(0).toObject();
+    CHECK_EQ(row.value(QStringLiteral("slot")).toInt(), -1);
+    CHECK_EQ(row.value(QStringLiteral("seat")).toString(), StreamDesk::written(tv));
+    CHECK(row.value(QStringLiteral("starter")).toBool());
+    CHECK(row.value(QStringLiteral("plain_http")).toBool());
+    CHECK(row.value(QStringLiteral("streaming")).toBool());
+    CHECK(!row.value(QStringLiteral("owner")).toBool());
+    CHECK(!row.value(QStringLiteral("may_own")).toBool());
+    CHECK(!row.contains(QStringLiteral("highest_level")));
+    CHECK(s.desk->setLevel(n, Server::caller("B"), tv, QStringLiteral("viewer"),
+                           QStringLiteral("full")) == StreamRoles::Answer::Ineligible);
+
+    const QString pin = s.pin(n, "B");
+    CHECK_EQ(s.does("B", OwnerProof::kRemove, n, tv).statusCode, 200);
+    CHECK(s.legs == QList<int>{0});
+    CHECK(!s.pool.value(0).live);
+    CHECK(s.desk->runs(n));
+    CHECK(s.holds(n, "B"));
+    CHECK(s.pin(n, "B") != pin);
+    CHECK_EQ(s.desk->seats(n).size(), 1);
+    // Out for as long as the stream lasts, by its address too.
+    CHECK(s.gate(session("tv")) == kJoin);
+    CHECK_EQ(errorOf(s.tvJoin("tv")), QStringLiteral("sent_away"));
+    CHECK_EQ(errorOf(s.tvJoin("tv2", QStringLiteral("198.51.100.1"))), QStringLiteral("sent_away"));
+}
+
 void testRemoved()
 {
     SECTION("stream desk: a device removed is off at once, and comes back by the new PIN");
@@ -2310,6 +2386,8 @@ void run_stream_desk_tests()
     testNobodyIsLeft();
     testATvJoins();
     testATvThatStarts();
+    testATvThatStartedDrops();
+    testATvThatStartedIsStopped();
     testRemoved();
     testARemovedTv();
     testLevels();

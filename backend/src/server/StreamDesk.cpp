@@ -235,10 +235,16 @@ StreamPins::Outcome StreamDesk::enter(Number stream, const Entry& who, const Str
     StreamPins::Ask how = ask;
     if (back) how.asked = false;
     const StreamPins::Outcome outcome = m_Pins.enter(stream, how, [&]() {
+        const bool afresh = m_Roles.joinsAfresh(stream, who.who);
         // On the stream already, with no seat: nothing to open for it.
-        if (!back && m_Roles.seatOf(stream, who.who) != 0) return false;
+        if (!back && !afresh && m_Roles.seatOf(stream, who.who) != 0) return false;
         const int slot = open();
         if (slot < 0) return false;
+        if (afresh) {
+            const StreamRoles::Seat was = m_Roles.seatOf(stream, who.who);
+            drop({stream, was, -1, QString(), who.who});
+            m_Roles.left(stream, was);
+        }
         const StreamRoles::Seat seat = m_Roles.entered(stream, who);
         if (seat == 0) {
             m_Deps.endSeat(slot);

@@ -165,6 +165,8 @@ public:
         State state = State::Coming;
         QString level;
         bool owner = false;
+        /// It came in by starting the stream. So does a TV on plain HTTP, once
+        /// another device owns the stream too.
         bool starter = false;
     };
 
@@ -212,9 +214,13 @@ public:
     /// Whether @p who pressed Stop and has its place still: it comes in again
     /// (entered) with no PIN.
     bool mayComeBack(Stream stream, const StreamOwner& who);
+    /// Whether @p who is a TV on plain HTTP that started @p stream, which
+    /// another device owns, and dropped: it holds no seat, and joins as a new
+    /// device once it is off (left).
+    bool joinsAfresh(Stream stream, const StreamOwner& who);
 
-    /// The owners whose grace is over are off, and the streams that ended are
-    /// forgotten.
+    /// The owners whose grace is over are off, as is the one who started the
+    /// stream, and the streams that ended are forgotten.
     void sweep();
 
     /// The devices of @p stream, in the order they came in.
@@ -255,7 +261,8 @@ public:
     /// The level @p who joins @p stream at: within @p ceiling, the level
     /// chosen for the next ones, the lowest one of the owners there and of
     /// those that were the first left, and the last one given to @p who on
-    /// this stream. One that has its place there keeps its own.
+    /// this stream. One that has its place there keeps its own, but for one
+    /// that joinsAfresh.
     QString entryLevel(Stream stream, const StreamOwner& who, const QString& ceiling);
     /// The highest level chooseLevel takes from @p caller.
     QString highestLevel(Stream stream, const StreamCaller& caller, const QString& ceiling);
@@ -281,6 +288,7 @@ private:
         bool owner = false;
         bool lowersOnly = false; ///< an owner nobody made so, or one it made
         bool takenBack = false;  ///< an owner took it back from it
+        bool began = false;      ///< it came in by starting the stream: no seat
     };
 
     struct Role
@@ -312,6 +320,7 @@ private:
     static Seat heir(const Role& role);
     static bool keepsPlace(const Role& role);
     static bool mayOwn(const Role& role, const Member& m);
+    static bool joinsAfresh(const Role& role, const Member& m);
     static bool knownAs(const Entry& who);
     Seat add(Role& role, const Entry& who, State state);
     /// The owner @p caller acts as, nullptr when it is none: the starter

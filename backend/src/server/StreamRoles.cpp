@@ -130,8 +130,10 @@ const StreamRoles::Member* StreamRoles::overdue(const Role& role) const
     qint64 since = 0;
     for (const Member& m : role.members) {
         // Another device that dropped keeps its place, by the seat it holds.
-        // The one who started the stream holds none.
-        const bool timed = m.owner || (m.seat == role.starter && m.entry.kind != Kind::PlainHttp);
+        // The one who started the stream holds none. A TV on plain HTTP has
+        // the stream to itself until another device owns it.
+        const bool timed =
+            m.owner || (m.began && !(m.seat == role.starter && m.entry.kind == Kind::PlainHttp));
         if (!timed || (m.state != State::Stopped && m.state != State::Lost)) continue;
         const qint64 at = m.lostMs + (m.state == State::Lost ? StreamPins::kGraceMs : -1);
         if (m_Pins.nowMs() <= at || (first && since <= at)) continue;
@@ -207,6 +209,7 @@ StreamRoles::Seat StreamRoles::started(Stream stream, const Entry& who)
     r.starter = add(r, who, State::Up);
     r.lowest = who.level;
     r.members.first().owner = who.kind != Kind::PlainHttp;
+    r.members.first().began = true;
     const Seat seat = r.starter;
     m_Roles.insert(stream, r);
     return seat;
@@ -233,6 +236,18 @@ bool StreamRoles::mayComeBack(Stream stream, const StreamOwner& who)
     Role* r = current(stream);
     const Member* m = r ? member(*r, who) : nullptr;
     return m && m->owner && m->state == State::Stopped;
+}
+
+bool StreamRoles::joinsAfresh(const Role& role, const Member& m)
+{
+    return m.began && !m.owner && m.seat != role.starter && m.state == State::Lost;
+}
+
+bool StreamRoles::joinsAfresh(Stream stream, const StreamOwner& who)
+{
+    Role* r = current(stream);
+    const Member* m = r ? member(*r, who) : nullptr;
+    return m && joinsAfresh(*r, *m);
 }
 
 StreamRoles::Seat StreamRoles::seatOf(Stream stream, const StreamOwner& who)
@@ -302,7 +317,7 @@ QList<StreamRoles::Device> StreamRoles::devices(Stream stream)
     const Role* r = current(stream);
     if (!r) return out;
     for (const Member& m : r->members)
-        out.append({m.seat, m.entry.kind, m.state, m.entry.level, m.owner, m.seat == r->starter});
+        out.append({m.seat, m.entry.kind, m.state, m.entry.level, m.owner, m.began});
     return out;
 }
 
@@ -476,7 +491,8 @@ QString StreamRoles::entryLevel(Stream stream, const StreamOwner& who, const QSt
 {
     Role* r = current(stream);
     if (!r) return QStringLiteral("viewer");
-    if (const Member* m = member(*r, who)) return JoinedLevels::both(ceiling, m->entry.level);
+    if (const Member* m = member(*r, who); m && !joinsAfresh(*r, *m))
+        return JoinedLevels::both(ceiling, m->entry.level);
     QString level = nextLevel(*r, ceiling);
     for (const Entry& given : r->levels)
         if (given.who.sameAs(who)) level = JoinedLevels::both(level, given.level);
@@ -504,8 +520,9 @@ StreamRoles::Answer StreamRoles::setLevel(Stream stream, const StreamCaller& cal
     if (!by) return Answer::NotAllowed;
     Member* m = member(*r, seat);
     if (!m) return Answer::NoSeat;
-    // Nobody gives itself a level, and the starter's own streams have none.
-    if (seat == r->starter || caller.is(m->entry.who)) return Answer::Ineligible;
+    // Nobody gives itself a level, and the streams of the one who started it
+    // have none.
+    if (m->began || caller.is(m->entry.who)) return Answer::Ineligible;
     if (!JoinedLevels::within(level, limitOf(*by, *m, limit))) return Answer::AboveLimit;
     m->entry.level = level;
     const StreamOwner who = m->entry.who;

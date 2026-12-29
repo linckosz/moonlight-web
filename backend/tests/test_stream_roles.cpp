@@ -280,6 +280,49 @@ void testNeverReceivesIt()
     CHECK_EQ(t.roles.starter(t.stream), Seat(0));
 }
 
+void testATvThatStartedDrops()
+{
+    SECTION("stream roles: a TV that started a stream another device owns has the grace");
+    Bench t(false);
+    const Seat screen = t.roles.started(t.stream, {session("tv"), Kind::PlainHttp, kFull, {}});
+    // With no owner the stream is its own, however long it is away.
+    t.plays("pc", Kind::ThisPc);
+    t.roles.lost(t.stream, screen);
+    t.pastGrace();
+    CHECK(t.on("tv"));
+    CHECK(!t.roles.joinsAfresh(t.stream, session("tv")));
+    CHECK(t.roles.up(t.stream, screen));
+
+    const Seat browser = t.plays("b");
+    CHECK(t.holder() == browser);
+    const quint64 generation = t.generation();
+    CHECK(!t.roles.joinsAfresh(t.stream, session("tv"))); // its stream runs
+    // Its streams have no level, and it shows as the one who started them.
+    CHECK(t.roles.device(t.stream, screen)->starter);
+    CHECK(t.roles.setLevel(t.stream, asks("b"), screen, kViewer, kFull) == Answer::Ineligible);
+    CHECK(t.roles.chooseLevel(t.stream, asks("b"), kGamer, kFull) == Answer::Done);
+    CHECK_EQ(t.roles.entryLevel(t.stream, session("tv"), kFull), kFull);
+    t.roles.lost(t.stream, screen);
+    CHECK(t.roles.joinsAfresh(t.stream, session("tv")));
+    // It comes in at the level of any next device.
+    CHECK_EQ(t.roles.entryLevel(t.stream, session("tv"), kFull), kGamer);
+    CHECK(!t.roles.joinsAfresh(t.stream, session("b")));
+    t.wait(StreamPins::kGraceMs / 2);
+    CHECK(t.roles.up(t.stream, screen)); // back in time
+    t.roles.lost(t.stream, screen);
+    t.told.clear();
+    t.pastGrace();
+    CHECK(!t.on("tv"));
+    CHECK_EQ(t.roles.entryLevel(t.stream, session("tv"), kFull), kGamer);
+    CHECK(!t.roles.up(t.stream, screen));
+    CHECK_EQ(t.told.size(), 1);
+    CHECK(t.told.at(0).off == QList<Seat>{screen});
+    CHECK(t.told.at(0).owners.isEmpty() && t.told.at(0).to == 0);
+    // It never knew the PIN, which stays, and so does the owner.
+    CHECK_EQ(t.generation(), generation);
+    CHECK(t.holder() == browser);
+}
+
 void testAHolderAlone()
 {
     // A guest of a link is not known here: the stream lives, and the holder is
@@ -970,6 +1013,7 @@ void run_stream_roles_tests()
     testComingIn();
     testWhoReceivesIt();
     testNeverReceivesIt();
+    testATvThatStartedDrops();
     testAHolderAlone();
     testDropAndBack();
     testSeveralOwners();
