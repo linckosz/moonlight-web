@@ -149,6 +149,22 @@ void StreamRoles::takeOff(Role& role, Seat seat)
     if (role.starter == seat) role.starter = 0;
 }
 
+bool StreamRoles::present(const Member& m) const
+{
+    return m.state == State::Up ||
+           (m.state == State::Lost && m_Pins.nowMs() <= m.lostMs + StreamPins::kGraceMs);
+}
+
+void StreamRoles::lapse(Role& role) const
+{
+    for (Member& m : role.members) {
+        if (m.awaitedBy == 0) continue;
+        const Member* by = member(role, m.awaitedBy);
+        if (by && by->owner && present(m) && mayOwn(role, m)) continue;
+        m.awaitedBy = 0;
+    }
+}
+
 void StreamRoles::settle(Stream stream)
 {
     Role* r = live(stream);
@@ -160,6 +176,7 @@ void StreamRoles::settle(Stream stream)
         p.off.append(seat);
         takeOff(*r, seat);
     }
+    lapse(*r);
     if (p.off.isEmpty() && (hasOwner(*r) || heir(*r) == 0)) return;
     passed(stream, p);
 }
@@ -263,6 +280,12 @@ bool StreamRoles::up(Stream stream, Seat seat)
     Member* m = r ? member(*r, seat) : nullptr;
     if (!m) return false;
     m->state = State::Up;
+    if (m->awaitedBy != 0) {
+        m->owner = true;
+        m->lowersOnly = m->awaitedLowers;
+        m->takenBack = false;
+        m->awaitedBy = 0;
+    }
     settle(stream); // a stream with no owner has one to be
     return true;
 }
@@ -317,7 +340,8 @@ QList<StreamRoles::Device> StreamRoles::devices(Stream stream)
     const Role* r = current(stream);
     if (!r) return out;
     for (const Member& m : r->members)
-        out.append({m.seat, m.entry.kind, m.state, m.entry.level, m.owner, m.began});
+        out.append({m.seat, m.entry.kind, m.state, m.entry.level, m.owner, m.began,
+                    m.awaitedBy != 0, present(m)});
     return out;
 }
 
@@ -406,11 +430,20 @@ StreamRoles::Answer StreamRoles::nameOwner(Stream stream, const StreamCaller& ca
     const Member* by = r ? acting(*r, caller) : nullptr;
     if (!by) return Answer::NotAllowed;
     const bool lowersOnly = by->lowersOnly;
+    const Seat namer = by->seat;
     Member* m = member(*r, seat);
     if (!m) return Answer::NoSeat;
-    if (m->owner == owner) return Answer::Done;
+    if (m->owner == owner) {
+        m->awaitedBy = 0;
+        return Answer::Done;
+    }
     if (owner) {
-        if (m->state != State::Up || !mayOwn(*r, *m)) return Answer::Ineligible;
+        if (!present(*m) || !mayOwn(*r, *m)) return Answer::Ineligible;
+        if (m->state != State::Up) {
+            m->awaitedBy = namer;
+            m->awaitedLowers = lowersOnly;
+            return Answer::Done;
+        }
         m->owner = true;
         m->lowersOnly = lowersOnly;
         m->takenBack = false;

@@ -518,7 +518,7 @@ void testSeveralOwners()
     SECTION("stream roles: an owner makes others, its equals");
     Bench b;
     const Seat first = b.comes("b");
-    // Its stream has to be up.
+    // Its stream has to be up, or have been.
     CHECK(b.roles.nameOwner(b.stream, asks("a"), first, true) == Answer::Ineligible);
     CHECK(b.roles.up(b.stream, first));
     quint64 generation = b.generation();
@@ -690,6 +690,174 @@ void testSeveralOwners()
         // Neither of them removes itself.
         CHECK(s.roles.remove(s.stream, both, here) == Answer::Ineligible);
         CHECK(s.roles.remove(s.stream, both, other) == Answer::Ineligible);
+    }
+}
+
+void testAnOwnerToBe()
+{
+    SECTION("stream roles: a device named after it dropped owns the stream once back in time");
+    // How long after the drop it is named, and back.
+    for (const auto& [named, back] : {std::pair<qint64, qint64>{0, 59'000},
+                                      {55'000, 59'000},
+                                      {55'000, 60'000},
+                                      {55'000, 60'001},
+                                      {60'000, 61'000}}) {
+        Bench b;
+        const Seat seat = b.plays("b");
+        const quint64 generation = b.generation();
+        b.roles.lost(b.stream, seat);
+        b.ms += named;
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), seat, true) == Answer::Done);
+        // No right yet, and it counts for nobody.
+        CHECK(b.roles.device(b.stream, seat)->awaited);
+        CHECK(!b.roles.device(b.stream, seat)->owner);
+        const StreamRights r = b.roles.rights(b.stream, asks("b"));
+        CHECK(!r.readPin && !r.newPin && !r.nameOwner && !r.remove && !r.lower && !r.giveLink);
+        CHECK(!b.roles.readPin(b.stream, asks("b")));
+        CHECK(b.roles.owners(b.stream) == QList<Seat>{b.a});
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), b.a, false) == Answer::LastOwner);
+        // No sweep in between.
+        b.ms += back - named;
+        CHECK(b.roles.up(b.stream, seat));
+        const bool inTime = back <= StreamPins::kGraceMs;
+        CHECK_EQ(b.owns("b"), inTime);
+        CHECK_EQ(b.roles.readPin(b.stream, asks("b")).has_value(), inTime);
+        CHECK(!b.roles.device(b.stream, seat)->awaited);
+        CHECK_EQ(b.generation(), generation);
+        CHECK(b.told.isEmpty());
+    }
+
+    SECTION("stream roles: a device not in yet, or gone too long, is not named");
+    {
+        Bench b;
+        const Seat coming = b.comes("b");
+        CHECK(!b.roles.device(b.stream, coming)->present);
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), coming, true) == Answer::Ineligible);
+        CHECK(b.roles.up(b.stream, coming));
+        b.roles.lost(b.stream, coming);
+        CHECK(b.roles.device(b.stream, coming)->present);
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), coming, true) == Answer::Done);
+        // Named again, by another owner: the time stays the drop's.
+        const Seat other = b.plays("c");
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), other, true) == Answer::Done);
+        b.wait(StreamPins::kGraceMs - 1000);
+        CHECK(b.roles.nameOwner(b.stream, asks("c"), coming, true) == Answer::Done);
+        b.wait(1001);
+        CHECK(!b.roles.device(b.stream, coming)->present);
+        CHECK(!b.roles.device(b.stream, coming)->awaited);
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), coming, true) == Answer::Ineligible);
+        CHECK(b.roles.up(b.stream, coming));
+        CHECK(!b.owns("b"));
+        for (const Kind kind : {Kind::PlainHttp, Kind::ThisPc}) {
+            const Seat never = b.plays("n", kind);
+            b.roles.lost(b.stream, never);
+            CHECK(b.roles.nameOwner(b.stream, asks("a"), never, true) == Answer::Ineligible);
+            b.roles.left(b.stream, never);
+        }
+    }
+
+    SECTION("stream roles: taken back before it is, the PIN stays");
+    {
+        Bench b;
+        const Seat seat = b.plays("b");
+        b.roles.lost(b.stream, seat);
+        const quint64 generation = b.generation();
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), seat, true) == Answer::Done);
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), seat, false) == Answer::Done);
+        CHECK(!b.roles.device(b.stream, seat)->awaited);
+        CHECK(b.roles.up(b.stream, seat));
+        CHECK(!b.owns("b"));
+        CHECK_EQ(b.generation(), generation);
+    }
+
+    SECTION("stream roles: an owner to be goes with the one who named it");
+    enum class How
+    {
+        TakenBack,
+        Removed,
+        Stopped,
+        Left,
+        Lost,
+        Away
+    };
+    for (const How how :
+         {How::TakenBack, How::Removed, How::Stopped, How::Left, How::Lost, How::Away}) {
+        Bench b;
+        const Seat namer = b.plays("b");
+        const Seat seat = b.plays("c");
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), namer, true) == Answer::Done);
+        if (how == How::Lost || how == How::Away) b.roles.lost(b.stream, namer);
+        b.wait(StreamPins::kGraceMs / 2);
+        b.roles.lost(b.stream, seat);
+        CHECK(b.roles.nameOwner(b.stream, asks("b"), seat, true) == Answer::Done);
+        switch (how) {
+        case How::TakenBack:
+            CHECK(b.roles.nameOwner(b.stream, asks("a"), namer, false) == Answer::Done);
+            // An owner again: what it asked before does not come back.
+            CHECK(b.roles.nameOwner(b.stream, asks("a"), namer, true) == Answer::Done);
+            break;
+        case How::Removed: CHECK(b.roles.remove(b.stream, asks("a"), namer) == Answer::Done); break;
+        case How::Stopped: b.roles.stopped(b.stream, namer); break;
+        case How::Left: b.roles.left(b.stream, namer); break;
+        case How::Lost: b.wait(StreamPins::kGraceMs / 2 + 1); break;
+        case How::Away: break; // in its own grace: an owner still
+        }
+        CHECK(b.roles.up(b.stream, seat));
+        CHECK_EQ(b.owns("c"), how == How::Away);
+    }
+    {
+        // With no owner left, the first one up is, not the one that was named.
+        Bench b;
+        const Seat seat = b.plays("b");
+        const Seat other = b.plays("c");
+        b.roles.lost(b.stream, seat);
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), seat, true) == Answer::Done);
+        b.roles.left(b.stream, b.a);
+        CHECK(b.roles.up(b.stream, seat));
+        CHECK(b.roles.owners(b.stream) == QList<Seat>{other});
+    }
+
+    SECTION("stream roles: an owner to be goes with its place");
+    for (const bool removed : {true, false}) {
+        Bench b;
+        const Seat seat = b.plays("b");
+        b.roles.lost(b.stream, seat);
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), seat, true) == Answer::Done);
+        if (removed)
+            CHECK(b.roles.remove(b.stream, asks("a"), seat) == Answer::Done);
+        else
+            b.roles.stopped(b.stream, seat);
+        b.plays("b");
+        CHECK(!b.owns("b"));
+    }
+    {
+        // The one who started the stream, an owner no more: off with its grace.
+        Bench b;
+        const Seat other = b.plays("b");
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), other, true) == Answer::Done);
+        CHECK(b.roles.nameOwner(b.stream, asks("b"), b.a, false) == Answer::Done);
+        b.roles.lost(b.stream, b.a);
+        b.wait(StreamPins::kGraceMs - 1000);
+        CHECK(b.roles.nameOwner(b.stream, asks("b"), b.a, true) == Answer::Done);
+        b.wait(1001);
+        CHECK(!b.on("a"));
+        b.plays("a");
+        CHECK(!b.owns("a"));
+    }
+
+    SECTION("stream roles: an owner to be gives no more than the one who named it");
+    {
+        Bench b;
+        const Seat heir = b.plays("b");
+        const Seat seat = b.plays("c");
+        const Seat other = b.plays("d", Kind::Session, kViewer);
+        b.roles.left(b.stream, b.a);
+        CHECK(b.holder() == heir);
+        b.roles.lost(b.stream, seat);
+        CHECK(b.roles.nameOwner(b.stream, asks("b"), seat, true) == Answer::Done);
+        CHECK(b.roles.up(b.stream, seat));
+        CHECK(b.owns("c"));
+        CHECK(b.roles.setLevel(b.stream, asks("c"), other, kGamer, kFull) == Answer::AboveLimit);
     }
 }
 
@@ -1017,6 +1185,7 @@ void run_stream_roles_tests()
     testAHolderAlone();
     testDropAndBack();
     testSeveralOwners();
+    testAnOwnerToBe();
     testRemoving();
     testLevels();
     testLevelsOfOwners();

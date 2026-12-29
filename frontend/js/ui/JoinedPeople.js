@@ -153,6 +153,8 @@ export function readStream(data) {
                     thisPc: row.this_pc === true,
                     starter: row.starter === true,
                     owner: row.owner === true,
+                    ownerAwaited: row.owner_awaited === true,
+                    present: row.present === true,
                     mayOwn: row.may_own === true,
                 };
             })
@@ -762,8 +764,10 @@ export class JoinedPeople {
             owns.className = 'ms-people-note ms-people-owns';
             const box = document.createElement('input');
             box.type = 'checkbox';
-            box.checked = seat.owner;
-            box.disabled = this._busy;
+            // Named while its link is down: it is one once back.
+            box.checked = seat.owner || seat.ownerAwaited;
+            // Gone for longer than it may come back in, or not in yet.
+            box.disabled = this._busy || (!box.checked && !seat.present);
             box.setAttribute('aria-label', t('multiSession.peopleOwnerNamed', { name }));
             box.addEventListener('change', () => {
                 const owner = box.checked;

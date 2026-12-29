@@ -168,6 +168,8 @@ public:
         /// It came in by starting the stream. So does a TV on plain HTTP, once
         /// another device owns the stream too.
         bool starter = false;
+        bool awaited = false; ///< an owner once its stream is up (nameOwner)
+        bool present = false; ///< its stream is up, or in the grace of a drop
     };
 
     /// What time or a departure changed on a stream.
@@ -241,9 +243,14 @@ public:
     bool isOn(Stream stream, const StreamCaller& caller);
     std::optional<QString> readPin(Stream stream, const StreamCaller& caller);
     bool newPin(Stream stream, const StreamCaller& caller);
-    /// Makes a device whose stream is up an owner, or takes that back: the PIN
-    /// is then drawn again. Another owner's stream has to be up for that, the
-    /// caller's own included. A seat of this PC is one only as the starter.
+    /// Makes a device an owner, or takes that back: the PIN is then drawn
+    /// again. Another owner's stream has to be up for that, the caller's own
+    /// included. A seat of this PC is one only as the starter.
+    ///
+    /// A device that dropped is an owner once its stream is up again, within
+    /// the grace that began with the drop and while the one who named it is an
+    /// owner. Until then it is none, in any right or count (Device::awaited),
+    /// and taking that back draws no PIN.
     Answer nameOwner(Stream stream, const StreamCaller& caller, Seat seat, bool owner);
     /// Takes another device off the stream and draws the PIN again, in one
     /// pass; the caller then ends its stream. For an owner, as nameOwner takes
@@ -289,6 +296,9 @@ private:
         bool lowersOnly = false; ///< an owner nobody made so, or one it made
         bool takenBack = false;  ///< an owner took it back from it
         bool began = false;      ///< it came in by starting the stream: no seat
+        /// The owner that named it while its link was down, 0 for none.
+        Seat awaitedBy = 0;
+        bool awaitedLowers = false; ///< lowersOnly, once it is an owner
     };
 
     struct Role
@@ -308,6 +318,10 @@ private:
     Role* live(Stream stream);
     /// The one place where time and departures change who the owners are.
     void settle(Stream stream);
+    /// Whether its stream is up, or dropped for no longer than the grace.
+    bool present(const Member& m) const;
+    /// Forgets the owners to be whose grace is over, or whose namer is none.
+    void lapse(Role& role) const;
     /// @p p says who went: the PIN, who the owner is with none left, the word.
     void passed(Stream stream, Passage p);
     static Member* member(Role& role, Seat seat);

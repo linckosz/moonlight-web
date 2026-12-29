@@ -63,6 +63,7 @@ const SAM = {
     entry_level: 'full',
     highest_level: 'gamer',
     streaming: true,
+    present: true,
     may_own: true,
 };
 /** The one who started the stream, as another owner of it is told. */
@@ -72,6 +73,7 @@ const STARTER = {
     label: 'PC-A',
     level: 'full',
     streaming: true,
+    present: true,
     starter: true,
     owner: true,
     may_own: true,
@@ -550,6 +552,30 @@ describe('the window of an owner of the stream', () => {
         expect(win().querySelector('.ms-join-msg').textContent).toBe(
             'multiSession.peopleSendAwayRefused',
         );
+    });
+
+    it('ticks a device named after its link dropped, and takes that back', async () => {
+        const away = { ...SAM, streaming: false, owner: false, owner_awaited: true };
+        await mounted(holder({ seats: [away] }));
+        await open();
+        const box = () =>
+            /** @type {HTMLInputElement} */ (win().querySelector('.ms-people-device input'));
+        expect(box().checked).toBe(true);
+        expect(box().disabled).toBe(false);
+        const owns = vi.spyOn(BackendClient, 'setStreamOwner').mockResolvedValue(holder());
+        box().checked = false;
+        box().dispatchEvent(new Event('change'));
+        await flush();
+        expect(owns).toHaveBeenCalledWith(
+            'host-A',
+            STREAM(),
+            expect.objectContaining({ seat: SAM.seat }),
+            false,
+        );
+        // Not back in time.
+        await then(holder({ seats: [{ ...away, owner_awaited: false, present: false }] }));
+        expect(box().checked).toBe(false);
+        expect(box().disabled).toBe(true);
     });
 
     it('sets the next ones’ level in a booth only', async () => {

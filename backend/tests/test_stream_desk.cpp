@@ -1877,7 +1877,7 @@ void testTheOwnerRoute()
     CHECK_EQ(s.route("POST", QStringLiteral("joined/%1/pin-right").arg(b), vague, body).statusCode,
              404);
 
-    // Not a TV on plain HTTP, nor this PC, nor a device whose stream is not up.
+    // Not a TV on plain HTTP, nor this PC.
     CHECK(s.play(bodyOf(s.tvJoin("tv")).value(QStringLiteral("slot")).toInt()));
     CHECK_EQ(errorOf(s.does("B", OwnerProof::kNameOwner, n, s.seatOf(n, "tv"))),
              QStringLiteral("not_eligible"));
@@ -1890,8 +1890,31 @@ void testTheOwnerRoute()
     const int d = s.comeIn(n, "B", "D");
     const StreamRoles::Seat seatD = s.seatOf(n, "D");
     s.stop(d);
-    CHECK_EQ(errorOf(s.does("B", OwnerProof::kNameOwner, n, seatD)),
-             QStringLiteral("not_eligible"));
+    // One whose stream is away is an owner once it is back, in the same seat.
+    const auto rowOf = [](const HttpResponse& r, StreamRoles::Seat seat) {
+        for (const QJsonValue& v : bodyOf(r).value(QStringLiteral("seats")).toArray())
+            if (v.toObject().value(QStringLiteral("seat")).toString() == StreamDesk::written(seat))
+                return v.toObject();
+        return QJsonObject();
+    };
+    const HttpResponse named = s.does("B", OwnerProof::kNameOwner, n, seatD);
+    CHECK_EQ(named.statusCode, 200);
+    CHECK(rowOf(named, seatD).value(QStringLiteral("owner_awaited")).toBool());
+    CHECK(!rowOf(named, seatD).value(QStringLiteral("owner")).toBool());
+    CHECK(!mayRead(s.list("D")));
+    CHECK_EQ(errorOf(s.does("D", OwnerProof::kReadPin, n)), QStringLiteral("not_owner"));
+    CHECK(s.play(d));
+    CHECK(mayRead(s.list("D")));
+    CHECK(!rowOf(s.list("B"), seatD).value(QStringLiteral("owner_awaited")).toBool());
+    CHECK_EQ(s.does("B", OwnerProof::kUnnameOwner, n, seatD).statusCode, 200);
+    s.stop(d);
+    CHECK_EQ(s.does("B", OwnerProof::kNameOwner, n, seatD).statusCode, 200);
+    // Its place gone, it joins by the PIN as any other.
+    s.share->deactivate(d, ShareManager::EndReason::GuestLeft);
+    CHECK_EQ(s.comeIn(n, "B", "D"), d);
+    CHECK(!mayRead(s.list("D")));
+    CHECK(!rowOf(s.list("B"), s.seatOf(n, "D")).value(QStringLiteral("owner_awaited")).toBool());
+    CHECK(!s.list("D").body.contains("owner_awaited"));
 
     // A device is known by its number: not the one that has its seat since,
     // nor one of another stream.

@@ -523,6 +523,8 @@ HttpResponse roleAnswer(ShareManager& share, const JoinRoutesDeps& deps, const R
                          {QStringLiteral("this_pc"), thisPc},
                          {QStringLiteral("starter"), s.device.starter},
                          {QStringLiteral("owner"), s.device.owner},
+                         {QStringLiteral("owner_awaited"), s.device.awaited},
+                         {QStringLiteral("present"), s.device.present},
                          {QStringLiteral("may_own"), !plainHttp && (!thisPc || s.device.starter)}};
         if (s.slot < 0) {
             // The one who started the stream: its own streams have no level.
@@ -626,9 +628,12 @@ HttpResponse streamOwnerOf(const HttpRequest& req, ShareManager& share, OwnerPro
         return *refused;
     if (auto refused = roleSaid(deps.desk->nameOwner(call.stream, call.caller, call.seat, on)))
         return *refused;
+    const auto device = deps.desk->roles().device(call.stream, call.seat);
     Logger::info(QStringLiteral("[Join] On host %1, %2 %3 the stream")
                      .arg(call.hostUuid, inSeat(call.slot),
-                          on ? QStringLiteral("owns") : QStringLiteral("does not own")));
+                          !on                         ? QStringLiteral("does not own")
+                          : device && device->awaited ? QStringLiteral("once back owns")
+                                                      : QStringLiteral("owns")));
     return roleAnswer(share, deps, call);
 }
 
