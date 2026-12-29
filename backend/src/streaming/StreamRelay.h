@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "FeedCodecNews.h"
 #include "InputPolicy.h"
 
 #include <QJsonObject>
@@ -150,6 +151,7 @@ private:
     QElapsedTimer m_IdrCooldownTimer; // Throttle browser IDR requests (300ms)
     QWebSocketServer* m_WsServer = nullptr;
     QWebSocket* m_WsClient = nullptr;
+    FeedCodecNews m_FeedCodecNews;
     quint16 m_WsPort = 48001;
     QString m_ServerHost = "localhost";
     quint16 m_HttpsPort = 443;

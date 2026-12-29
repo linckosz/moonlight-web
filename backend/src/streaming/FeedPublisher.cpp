@@ -106,6 +106,7 @@ public:
     QJsonObject m_Info;
     /// The pointer's last shape (setCursorShape), for a newcomer.
     QJsonObject m_CursorShape;
+    QJsonObject m_Codec;
     /// Its last position (setCursorPosition), for a newcomer.
     QJsonObject m_CursorPosition;
     std::atomic<bool> m_FlushPending{false};
@@ -290,6 +291,7 @@ private:
                 if (!m_Info.isEmpty()) q.pushControl(controlBytes(m_Info));
                 // And the pointer it draws at its own mouse.
                 if (!m_CursorShape.isEmpty()) q.pushControl(controlBytes(m_CursorShape));
+                if (!m_Codec.isEmpty()) q.pushControl(controlBytes(m_Codec));
                 // And where the host has it, for a page that draws it there.
                 if (!m_CursorPosition.isEmpty()) q.pushPosition(controlBytes(m_CursorPosition));
             }
@@ -729,6 +731,21 @@ void FeedPublisher::setCursorShape(const QJsonObject& shape)
     {
         std::lock_guard<std::mutex> lock(m_Server->m_Mutex);
         m_Server->m_CursorShape = shape;
+        for (auto& [id, q] : m_Server->m_Queues)
+            q.pushControl(bytes);
+    }
+    m_Server->scheduleFlush();
+}
+
+void FeedPublisher::setCodec(const QString& codec)
+{
+    if (!m_Server) return;
+    const QJsonObject news{{QStringLiteral("type"), QStringLiteral("codec")},
+                           {QStringLiteral("codec"), codec}};
+    const std::vector<uint8_t> bytes = controlBytes(news);
+    {
+        std::lock_guard<std::mutex> lock(m_Server->m_Mutex);
+        m_Server->m_Codec = news;
         for (auto& [id, q] : m_Server->m_Queues)
             q.pushControl(bytes);
     }

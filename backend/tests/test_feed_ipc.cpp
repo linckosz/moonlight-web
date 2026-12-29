@@ -8,6 +8,7 @@
  */
 #include "test_framework.h"
 
+#include "streaming/FeedCodecNews.h"
 #include "streaming/FeedCursor.h"
 #include "streaming/FeedInfo.h"
 #include "streaming/FeedPublisher.h"
@@ -634,6 +635,59 @@ void run_feed_ipc_tests()
         }));
         guest.stop();
         pub.stop();
+    }
+
+    SECTION("Feed pipe: the feed's next codec reaches the guests in and each newcomer");
+    {
+        const QString name = feedpipe::newName(QStringLiteral("test"));
+        const QByteArray tokens[2] = {feedpipe::newToken(), feedpipe::newToken()};
+        FeedPublisher pub(name);
+        pub.grant(2, tokens[0]);
+        pub.grant(3, tokens[1]);
+        CHECK(pub.start());
+        pub.setInfo(QJsonObject{{QStringLiteral("type"), QStringLiteral("info")}});
+
+        std::mutex m;
+        QStringList heard[2];
+        FeedSubscriber in(name, tokens[0], 2);
+        FeedSubscriber late(name, tokens[1], 3);
+        FeedSubscriber* guests[2] = {&in, &late};
+        for (int i = 0; i < 2; ++i)
+            QObject::connect(
+                guests[i], &FeedSubscriber::controlReceived, guests[i],
+                [&m, &heard, i](const QJsonObject& msg) {
+                    if (msg.value(QStringLiteral("type")).toString() != QLatin1String("codec"))
+                        return;
+                    std::lock_guard<std::mutex> lock(m);
+                    heard[i] << msg.value(QStringLiteral("codec")).toString();
+                },
+                Qt::DirectConnection);
+        const auto told = [&](int i) {
+            std::lock_guard<std::mutex> lock(m);
+            return heard[i] == QStringList{QStringLiteral("h264")};
+        };
+        CHECK(in.start(3000, nullptr, nullptr));
+        CHECK(waitFor([&]() { return pub.subscribers() == 1; }));
+        pub.setCodec(QStringLiteral("h264"));
+        CHECK(waitFor([&]() { return told(0); }));
+        CHECK(late.start(3000, nullptr, nullptr));
+        CHECK(waitFor([&]() { return told(1); }));
+        CHECK(told(0));
+        in.stop();
+        late.stop();
+        pub.stop();
+    }
+
+    SECTION("Feed codec: a page that connects after the feed changed codec is told");
+    {
+        FeedCodecNews news;
+        CHECK(news.due().isEmpty());
+        // No page on the channel yet: what is sent now reaches nobody.
+        const QByteArray now = news.changed(QStringLiteral("h264"));
+        CHECK_EQ(now, QByteArray(R"({"codec":"h264","type":"feedcodec"})"));
+        CHECK_EQ(news.due(), now);
+        // And so is one that takes its place on the same stream.
+        CHECK_EQ(news.due(), now);
     }
 
     SECTION("Feed pointer position: built by the feed, read back by a guest, within bounds");

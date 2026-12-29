@@ -142,7 +142,7 @@ public:
                       int64_t capturedUs);
 
     /// A control message for every subscriber that is in (cursor,
-    /// displayFormat, codec, bye). Any thread; never dropped.
+    /// displayFormat, bye). Any thread; never dropped.
     void publishControl(const QJsonObject& message);
 
     /// What a subscriber is told the moment it is in — the session's
@@ -154,6 +154,11 @@ public:
     /// page draws at its own mouse. Kept like `info`: sent to every subscriber
     /// in, then to each newcomer after its `info`. Any thread.
     void setCursorShape(const QJsonObject& shape);
+
+    /// The feed goes to @p codec, and ends in a moment: its subscribers come
+    /// back in the new one. Kept like `info`: said to every subscriber in,
+    /// and to each newcomer until the pipe closes. Any thread.
+    void setCodec(const QString& codec);
 
     /// The host pointer's position (feedcursor::buildPosition), for the pages
     /// that draw the pointer where the host has it. Kept for a newcomer like

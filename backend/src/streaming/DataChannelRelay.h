@@ -18,6 +18,7 @@
 #pragma once
 
 #include "RelayBase.h"
+#include "FeedCodecNews.h"
 #include "HostLagTracker.h"
 #include "HostUploadCap.h"
 #include "HostUplink.h"
@@ -235,6 +236,8 @@ private:
     // inputcaps on the input DC, when it is open: whether this player's
     // keyboard and mouse reach the host.
     void sendInputCaps();
+    /// As the page's input channel opens: what the shared feed said before.
+    void sendFeedCodecIfDue();
     void sendMicOff(const QString& why) override;
     void onKeyboardMousePolicyChanged() override { sendInputCaps(); }
 
@@ -447,6 +450,7 @@ private:
     AroadResendBudget m_AroadBudget{0.2, 16 * 1024};
     int64_t m_LinkAroadSent = 0, m_LinkAroadResent = 0;
     std::shared_ptr<rtc::DataChannel> m_InputDc;
+    FeedCodecNews m_FeedCodecNews;
     // The HID passthrough's reports (id 4, unordered, never retransmitted): a
     // lost one is repaired by the next, the page repeats an unchanged report.
     std::shared_ptr<rtc::DataChannel> m_HidDc;

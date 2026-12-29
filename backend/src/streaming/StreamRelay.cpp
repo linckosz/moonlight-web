@@ -113,12 +113,9 @@ StreamRelay::StreamRelay(IMediaEngine* engine, quint16 wsPort, const QSslConfigu
 
     // The guests' shared feed changes codec (native host) — see DataChannelRelay.
     connect(m_Shim, &IMediaEngine::sharedFeedCodecChanged, this, [this](QString codec) {
+        const QByteArray j = m_FeedCodecNews.changed(codec);
         if (!m_WsClient || m_WsClient->state() != QAbstractSocket::ConnectedState) return;
-        QJsonObject m;
-        m["type"] = "feedcodec";
-        m["codec"] = codec;
-        m_WsClient->sendTextMessage(
-            QString::fromUtf8(QJsonDocument(m).toJson(QJsonDocument::Compact)));
+        m_WsClient->sendTextMessage(QString::fromUtf8(j));
     });
 
     // The owner's page is told which stream to watch — see DataChannelRelay.
@@ -649,6 +646,9 @@ void StreamRelay::onNewWsConnection()
     if (m_Mic && m_Mic->revoked())
         m_WsClient->sendTextMessage(QString::fromUtf8(
             RelayBase::micOffMessage(QString::fromStdString(m_Mic->revokedWhy()))));
+    // The shared feed changed codec before a page was on the socket to hear it.
+    if (const QByteArray j = m_FeedCodecNews.due(); !j.isEmpty())
+        m_WsClient->sendTextMessage(QString::fromUtf8(j));
 
     emit clientConnected();
 }

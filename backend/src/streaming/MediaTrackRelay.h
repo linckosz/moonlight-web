@@ -18,6 +18,7 @@
 #pragma once
 
 #include "RelayBase.h"
+#include "FeedCodecNews.h"
 #include <QByteArray>
 #include <QMutex>
 #include <QTimer>
@@ -116,6 +117,8 @@ private:
     // inputcaps on the input DC, when it is open: whether this player's
     // keyboard and mouse reach the host.
     void sendInputCaps();
+    /// As the page's input channel opens: what the shared feed said before.
+    void sendFeedCodecIfDue();
     void sendMicOff(const QString& why) override;
     void onKeyboardMousePolicyChanged() override { sendInputCaps(); }
 
@@ -172,6 +175,7 @@ private:
     // the audio stream, eliminating the periodic micro-dropouts.
     std::shared_ptr<rtc::Track> m_AudioTrack;
     std::shared_ptr<rtc::DataChannel> m_InputDc;
+    FeedCodecNews m_FeedCodecNews;
     // The HID passthrough's reports (id 4) — see DataChannelRelay.
     std::shared_ptr<rtc::DataChannel> m_HidDc;
 

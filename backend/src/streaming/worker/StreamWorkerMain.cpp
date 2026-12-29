@@ -594,9 +594,7 @@ void readFeedCommands(FeedPublisher* publisher, std::function<void()> finish)
                 QMetaObject::invokeMethod(
                     qApp,
                     [publisher, codec, finish]() {
-                        publisher->publishControl(
-                            QJsonObject{{QStringLiteral("type"), QStringLiteral("codec")},
-                                        {QStringLiteral("codec"), codec}});
+                        publisher->setCodec(codec);
                         QTimer::singleShot(1000, qApp, finish);
                     },
                     Qt::QueuedConnection);

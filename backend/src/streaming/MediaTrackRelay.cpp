@@ -162,11 +162,8 @@ MediaTrackRelay::MediaTrackRelay(IMediaEngine* engine, QObject* parent)
 
     // The guests' shared feed changes codec (native host) — see DataChannelRelay.
     connect(m_Shim, &IMediaEngine::sharedFeedCodecChanged, this, [this](QString codec) {
+        const QByteArray j = m_FeedCodecNews.changed(codec);
         if (m_Stopping.load() || !m_InputDc) return;
-        QJsonObject m;
-        m["type"] = "feedcodec";
-        m["codec"] = codec;
-        QByteArray j = QJsonDocument(m).toJson(QJsonDocument::Compact);
         try {
             m_InputDc->send(std::string(j.constData(), j.size()));
         } catch (const std::exception&) {}
@@ -534,6 +531,7 @@ void MediaTrackRelay::createTracksAndChannels()
                 sendHidCaps();
                 sendInputCaps();       // see DataChannelRelay
                 sendMicOffIfRevoked(); // see DataChannelRelay
+                sendFeedCodecIfDue();  // see DataChannelRelay
 
                 // Start periodic stats timer on the relay's own thread: this
                 // callback runs on a libdatachannel thread and QTimer::start()
@@ -1236,6 +1234,15 @@ void MediaTrackRelay::sendInputCaps()
 {
     if (!m_InputDc || !m_InputDc->isOpen() || m_Stopping.load()) return;
     const QByteArray j = inputCapsMessage(m_InputPolicy, m_Shim);
+    try {
+        m_InputDc->send(std::string(j.constData(), j.size()));
+    } catch (const std::exception&) {}
+}
+
+void MediaTrackRelay::sendFeedCodecIfDue()
+{
+    const QByteArray j = m_FeedCodecNews.due();
+    if (j.isEmpty() || !m_InputDc || m_Stopping.load()) return;
     try {
         m_InputDc->send(std::string(j.constData(), j.size()));
     } catch (const std::exception&) {}

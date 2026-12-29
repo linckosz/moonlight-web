@@ -694,11 +694,8 @@ DataChannelRelay::DataChannelRelay(IMediaEngine* engine, QObject* parent)
     // The guests' shared feed changes codec (native host): the browser comes
     // back in it, as from its own codec fallback.
     connect(m_Shim, &IMediaEngine::sharedFeedCodecChanged, this, [this](QString codec) {
+        const QByteArray j = m_FeedCodecNews.changed(codec);
         if (m_Stopping.load() || !m_InputDc) return;
-        QJsonObject m;
-        m["type"] = "feedcodec";
-        m["codec"] = codec;
-        QByteArray j = QJsonDocument(m).toJson(QJsonDocument::Compact);
         try {
             m_InputDc->send(std::string(j.constData(), j.size()));
         } catch (const std::exception&) {}
@@ -1433,6 +1430,8 @@ void DataChannelRelay::createDataChannels()
             sendInputCaps();
             // A microphone taken away before this channel could say so.
             sendMicOffIfRevoked();
+            // The shared feed changed codec before the page could hear it.
+            sendFeedCodecIfDue();
 
             // Start periodic stats timer — marshal to the Qt main thread:
             // this callback runs on a libdatachannel thread and QTimer::start()
@@ -3191,6 +3190,15 @@ void DataChannelRelay::sendInputCaps()
 {
     if (!m_InputDc || !m_InputDc->isOpen() || m_Stopping.load()) return;
     const QByteArray j = inputCapsMessage(m_InputPolicy, m_Shim);
+    try {
+        m_InputDc->send(std::string(j.constData(), j.size()));
+    } catch (const std::exception&) {}
+}
+
+void DataChannelRelay::sendFeedCodecIfDue()
+{
+    const QByteArray j = m_FeedCodecNews.due();
+    if (j.isEmpty() || !m_InputDc || m_Stopping.load()) return;
     try {
         m_InputDc->send(std::string(j.constData(), j.size()));
     } catch (const std::exception&) {}
