@@ -181,7 +181,7 @@ import { Icons } from './icons.js';
 import { ShareMenu } from './ShareMenu.js';
 import { GuestPresence } from './SharePresence.js';
 import { JoinedPeople } from './JoinedPeople.js';
-import { idleEndBody, leftStreamText } from './MultiSessionText.js';
+import { idleEndBody, leftStreamText, sentAwayBody } from './MultiSessionText.js';
 import { noticeDialog } from './ConfirmDialog.js';
 import { openSupportPage, showSupportButton } from '../util/supportNudge.js';
 import { BMC_LOGO } from './bmcLogo.js';
@@ -698,6 +698,10 @@ export class StreamView {
         this._presence = null;
         /** @type {JoinedPeople|null} a stream owner's People button (issue #68) */
         this._joinedPeople = null;
+        // The app on screen, when known, and whether this browser may share its
+        // stream: both for a server where each stream has a PIN of its own.
+        this._appId = Number.isInteger(opts.appId) ? opts.appId : 0;
+        this._mayGiveLink = false;
         this._shareExitOverlay = null;
         this._stallPopinOverlay = null;
         // A TV remote's menu (long press of OK), the press being held for it,
@@ -2192,10 +2196,14 @@ export class StreamView {
             if (this._quitting) return;
             // A player closing their tab only frees their own slot — the
             // owner's game and their invitation both survive it.
+            // A device that joined says its page closed: where each stream has
+            // a PIN of its own, its seat waits a while for a reload.
             if (this._playerMode) {
                 navigator.sendBeacon(
                     '/api/share/player/leave',
-                    new Blob(['{}'], { type: 'application/json' }),
+                    new Blob([this._joined ? '{"page_closed":true}' : '{}'], {
+                        type: 'application/json',
+                    }),
                 );
                 return;
             }
@@ -4856,15 +4864,33 @@ export class StreamView {
      * Where devices may join a stream, the People button of whoever started
      * this one: what the devices that join it may do. Never on a device that
      * joined, never on a TV on plain HTTP; the server answers for the rest
-     * (JoinedPeople.mount). Idempotent.
+     * (JoinedPeople.mount). Where each stream has a PIN of its own, a device
+     * that joined may run the stream or see its PIN: it asks too, and the
+     * Share button goes by the same answer. Idempotent.
      */
     _mountJoinedPeople() {
-        if (this._playerMode || this._plainHttp || this._joinedPeople || !this._rootEl) return;
+        const perStream = BackendClient.multiSessionPinPerStream === true;
+        if (this._playerMode && !(this._joined && perStream)) return;
+        if (this._plainHttp || this._joinedPeople || !this._rootEl) return;
         if (!BackendClient.multiSession || !this.host?.uuid) return;
         const header = /** @type {HTMLElement} */ (this._rootEl.querySelector('.stream-header'));
         if (!header) return;
         const quitBtn = /** @type {HTMLElement} */ (this._rootEl.querySelector('#btn-stream-quit'));
-        const people = new JoinedPeople(header, quitBtn, this.host.uuid);
+        const people = new JoinedPeople(header, quitBtn, this.host.uuid, {
+            appId: this._appId,
+            joined: this._joined === true,
+            onRights: (rights) => {
+                if (this._joinedPeople !== people) return;
+                this._mayGiveLink = rights.giveLink;
+                if (rights.giveLink) {
+                    this._mountShareMenu();
+                } else if (this._shareMenu) {
+                    this._shareMenu.destroy();
+                    this._shareMenu = null;
+                }
+                this._positionGamingOverlay();
+            },
+        });
         this._joinedPeople = people;
         people.mount().then((mounted) => {
             if (!mounted && this._joinedPeople === people) this._joinedPeople = null;
@@ -5128,10 +5154,12 @@ export class StreamView {
      * it the board), or when the backend has session sharing switched off —
      * mount() then answers false and the button never appears. Outside a
      * booth, a device that joined at the full level shares the host it joined,
-     * as its owner does.
+     * as its owner does. Where each stream has a PIN of its own, only whoever
+     * runs the stream does (_mountJoinedPeople hears who).
      */
     _mountShareMenu() {
         if (this._guestUi || this._plainHttp || this._shareMenu || !this._rootEl) return;
+        if (BackendClient.multiSessionPinPerStream && !this._mayGiveLink) return;
         if (
             this._joined &&
             (BackendClient.adminLocked || !(this._gamepadAllowed && this._mouseAllowed))
@@ -14695,7 +14723,10 @@ export class StreamView {
         // The page after it (PlayerJoinView, or a joined device's app list)
         // says why.
         this._sessionEndNotice = notice || null;
-        this._handleForcedExit(t('player.endedTitle'), idle || t('player.endedBody'));
+        this._handleForcedExit(
+            t('player.endedTitle'),
+            idle || sentAwayBody(notice) || t('player.endedBody'),
+        );
     }
 
     /**

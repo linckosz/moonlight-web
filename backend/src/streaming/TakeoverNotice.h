@@ -19,8 +19,9 @@
 
 // What a stream's end notice may say beyond "the stream ended": that it ended
 // because nobody used it for the idle time (session_idle_timeout_minutes,
-// issue #68), and how long that was. Nothing else, ever: no machine, no
-// account, no session, no count of devices. Built by the server, carried by
+// issue #68), and how long that was; or that whoever runs the stream sent this
+// device away. Nothing else, ever: no machine, no account, no session, no
+// count of devices. Built by the server, carried by
 // the worker's command line, read again there through clean() before it
 // reaches the page.
 //
@@ -36,11 +37,14 @@ namespace TakeoverNotice {
 constexpr int kMaxIdleMinutes = 1440;
 
 /// @p raw reduced to what a notice may carry: "reason" "idle", and
-/// "idle_minutes" when it is a whole number from 1 to kMaxIdleMinutes. Empty
-/// when it names no reason it knows: the plain notice then.
+/// "idle_minutes" when it is a whole number from 1 to kMaxIdleMinutes; or
+/// "reason" "sent_away" alone. Empty when it names no reason it knows: the
+/// plain notice then.
 inline QJsonObject clean(const QJsonObject& raw)
 {
-    if (raw.value(QStringLiteral("reason")).toString() != QLatin1String("idle")) return {};
+    const QString reason = raw.value(QStringLiteral("reason")).toString();
+    if (reason == QLatin1String("sent_away")) return {{QStringLiteral("reason"), reason}};
+    if (reason != QLatin1String("idle")) return {};
     QJsonObject out{{QStringLiteral("reason"), QStringLiteral("idle")}};
     const QJsonValue minutes = raw.value(QStringLiteral("idle_minutes"));
     if (minutes.isDouble()) {
@@ -56,6 +60,12 @@ inline QJsonObject idleEnd(int idleMinutes)
 {
     return clean({{QStringLiteral("reason"), QStringLiteral("idle")},
                   {QStringLiteral("idle_minutes"), idleMinutes}});
+}
+
+/// The device was sent away from the stream it had joined.
+inline QJsonObject sentAway()
+{
+    return clean({{QStringLiteral("reason"), QStringLiteral("sent_away")}});
 }
 
 } // namespace TakeoverNotice

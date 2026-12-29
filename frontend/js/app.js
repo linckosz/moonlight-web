@@ -923,6 +923,7 @@ export const MoonlightApp = {
                 playerMode: true,
                 // The owner's bar and settings, a guest's seat.
                 joined: !!leg.joined,
+                appId: leg.joined?.app?.id,
                 shareToken: leg.token,
                 // One controller per invitation: the one picked on the
                 // join screen, when the invitation allows a gamepad.
@@ -3793,9 +3794,10 @@ export const MoonlightApp = {
     /**
      * Several devices on one stream (multi_session_enabled, issue #68): @p
      * info's device streams this host. This one may join their stream, with
-     * the server's PIN when it asks for one; nothing here ends theirs.
+     * the server's PIN when it asks for one, or their stream's own where each
+     * has one; nothing here ends theirs.
      * @param {object} host
-     * @param {{owner?: string, app_id?: number, join_offered?: boolean}} info what the host said of their stream
+     * @param {{owner?: string, app_id?: number, join_offered?: boolean, pin_required?: boolean}} info what the host said of their stream
      */
     async _showJoinPrompt(host, info) {
         if (document.querySelector('.ms-join-overlay')) return;
@@ -3824,7 +3826,14 @@ export const MoonlightApp = {
             ownerName:
                 (info && typeof info.owner === 'string' && info.owner) || t('multiSession.someone'),
             theirApp: theirs ? theirs.name : t('appRunning.unknownApp'),
-            pinRequired: !plainHttpTv && BackendClient.multiSessionPinRequired === true,
+            // Said of this very stream where each has its own PIN: a device
+            // that still has its place there types none.
+            pinRequired:
+                !plainHttpTv &&
+                (info && typeof info.pin_required === 'boolean'
+                    ? info.pin_required
+                    : BackendClient.multiSessionPinRequired === true),
+            streamPin: BackendClient.multiSessionPinPerStream === true,
             // The server's word: no session on this PC, no Join it would take.
             joinOffered: !(info && info.join_offered === false),
             onJoin: async (pin) => {
@@ -4372,6 +4381,7 @@ export const MoonlightApp = {
         this.streamView = this._createStreamView(result, host, streamingSettings, {
             sessionSlot: slot,
             slotUniqueId: BackendClient.clientUniqueIdForSlot(slot),
+            appId: this._lastStreamApp?.id,
         });
 
         // The keyboard/gesture help slide shows once per user-initiated launch.
@@ -6388,6 +6398,7 @@ export const MoonlightApp = {
             standby: true,
             sessionSlot: standbySlot,
             slotUniqueId: standbyUid,
+            appId: app.id,
         });
         sv._suppressShortcutsSlide = true;
         // Which stream this leg shows, as the host answered (a boolean).

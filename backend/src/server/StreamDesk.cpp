@@ -221,6 +221,11 @@ int StreamDesk::slotOf(Number stream, const StreamOwner& who)
     return -1;
 }
 
+bool StreamDesk::hasPlace(Number stream, const StreamOwner& who)
+{
+    return slotOf(stream, who) >= 0 || (runs(stream) && m_Roles.mayComeBack(stream, who));
+}
+
 StreamPins::Outcome StreamDesk::enter(Number stream, const Entry& who, const StreamPins::Ask& ask,
                                       const std::function<int()>& open)
 {
@@ -436,7 +441,7 @@ StreamRoles::Answer StreamDesk::remove(Number stream, const StreamCaller& caller
     for (const Member& m : QList<Member>(m_Members)) {
         if (m.stream != stream || m.seat != seat) continue;
         drop(m);
-        if (m.slot >= 0) m_Deps.endSeat(m.slot);
+        if (m.slot >= 0) (m_Deps.endSentAway ? m_Deps.endSentAway : m_Deps.endSeat)(m.slot);
     }
     dropLinks(stream, false);
     return answer;

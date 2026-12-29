@@ -1317,7 +1317,12 @@ export class HostListView {
                                 // Gated on the declared lobby capability, not
                                 // the product name — a co-op host manages its
                                 // own players in its own streamed UI.
-                                !booth && host.isAvailable && host.supportsLobbies !== true
+                                // Where each stream has a PIN of its own, only
+                                // whoever runs one shares it: from the stream.
+                                !booth &&
+                                host.isAvailable &&
+                                host.supportsLobbies !== true &&
+                                !BackendClient.multiSessionPinPerStream
                                     ? `<button class="host-menu-item btn-share" data-uuid="${host.uuid}">${t('sharing.share')}</button>`
                                     : ''
                             }

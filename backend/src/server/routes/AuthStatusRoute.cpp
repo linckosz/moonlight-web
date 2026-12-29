@@ -102,7 +102,11 @@ void registerAuthStatusRoute(RestRouter& router, AuthManager& authManager, AuthS
         // caller who may stream here, never the PIN itself.
         if (obj["authenticated"].toBool()) {
             obj["multi_session"] = req.multiSession;
-            if (req.multiSession) {
+            if (req.multiSession && deps.streamPinAskedOf) {
+                // Each stream has a PIN of its own, asked by its join alone.
+                obj["multi_session_pin_per_stream"] = true;
+                obj["multi_session_pin_required"] = deps.streamPinAskedOf(req);
+            } else if (req.multiSession) {
                 // Asked of everyone but this server's administrator, by the
                 // test the join and the start make (StartPin::waivedFor).
                 QString token = authedToken;

@@ -21,6 +21,14 @@ void run_takeover_notice_tests()
     CHECK_EQ(n.value("idle_minutes").toInt(), 30);
     CHECK_EQ(n.size(), 2);
 
+    SECTION("End notice: the device was sent away");
+    n = TakeoverNotice::sentAway();
+    CHECK(n == QJsonObject({{"reason", "sent_away"}}));
+    CHECK(TakeoverNotice::clean({{"cmd", "sessionEnded"},
+                                 {"reason", "sent_away"},
+                                 {"idle_minutes", 15},
+                                 {"by", "LAPTOP-SAM"}}) == n);
+
     SECTION("End notice — only what a notice may carry");
 
     // Whatever else rode along on the command is dropped: the command name, a

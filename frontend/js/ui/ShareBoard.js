@@ -1348,7 +1348,9 @@ export class ShareBoard {
                     ? t('sharing.seatsFull', { total: this._seatCapacity() })
                     : code === 'slot_taken' || code === 'joined_seat'
                       ? t('sharing.slotTaken')
-                      : code || t('sharing.openFailed');
+                      : code === 'not_owner' || code === 'no_stream'
+                        ? t('sharing.onlyRunner')
+                        : code || t('sharing.openFailed');
         } finally {
             this._busySlots.delete(slot);
             await this.refresh();

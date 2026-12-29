@@ -17,13 +17,18 @@
 
 #pragma once
 
+#include <functional>
+
 class HttpServer;
 class AuthManager;
 class GeoIpService;
 class AppSettings;
+struct HttpRequest;
 
 /// Register auth / admin-PIN / certificate-token / pairing-key routes on the
 /// server's router. @p settings is needed for the MW-BIND-v1 host identity key
-/// handed to a browser when it pairs.
+/// handed to a browser when it pairs. @p streamPinAskedOf: see
+/// AuthStatusDeps, empty where the server has one PIN for every stream.
 void registerAuthRoutes(HttpServer& server, AuthManager& authManager, GeoIpService& geoIpService,
-                        AppSettings& settings);
+                        AppSettings& settings,
+                        std::function<bool(const HttpRequest&)> streamPinAskedOf = {});

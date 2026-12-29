@@ -41,6 +41,10 @@ struct AuthStatusDeps
     /// Whether the stream join PIN is on: starting or joining a stream asks
     /// for it. Never the PIN itself.
     std::function<bool()> multiSessionPinSet;
+    /// Set where each stream has a PIN of its own (multi_session_pin_mode
+    /// "stream"): whether the browser of that request types it to join. A
+    /// start asks for none there. @p multiSessionPinSet is then not asked.
+    std::function<bool(const HttpRequest&)> streamPinAskedOf;
 };
 
 /// Register GET /api/auth/status: what this browser may do here, asked by the

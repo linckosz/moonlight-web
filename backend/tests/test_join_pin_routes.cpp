@@ -28,17 +28,22 @@ struct Server
     QString code = QStringLiteral("0427");
     bool storeFails = false;
     int drawn = 0;
+    int codeReads = 0; ///< the times the stored code was asked for
     int resets = 0;
 
-    Server()
+    explicit Server(bool perStream = false)
     {
         JoinPinRoutesDeps deps;
+        deps.perStream = perStream;
         deps.shown = [this]() { return shown; };
         deps.enabled = [this]() { return on; };
         deps.setEnabled = [this](bool v) {
             if (!storeFails) on = v;
         };
-        deps.code = [this]() { return storeFails ? QString() : code; };
+        deps.code = [this]() {
+            ++codeReads;
+            return storeFails ? QString() : code;
+        };
         deps.regenerate = [this]() {
             if (storeFails) return QString();
             ++drawn;
@@ -336,10 +341,53 @@ void testWhoTypesNoPinMayReadIt()
     CHECK(waived > 0);
 }
 
+void testAPinForEachStream()
+{
+    SECTION("join PIN routes: each stream has its own, and the switch alone is here");
+    Server s(true);
+    const auto switchOnly = [](const HttpResponse& r, bool on) {
+        CHECK_EQ(r.statusCode, 200);
+        CHECK(noStore(r));
+        CHECK(bodyOf(r) ==
+              QJsonObject({{QStringLiteral("enabled"), on}, {QStringLiteral("per_stream"), true}}));
+    };
+    switchOnly(s.get(Caller::Admin), true);
+    switchOnly(s.get(Caller::AdminCommand), true);
+    switchOnly(s.get(Caller::BoothCommand), true);
+    switchOnly(s.set(Caller::Admin, R"({"enabled":false})"), false);
+    CHECK(!s.on);
+    switchOnly(s.set(Caller::AdminCommand, R"({"enabled":true})"), true);
+    CHECK(s.on);
+
+    for (const bool on : {true, false}) {
+        s.on = on;
+        for (const Caller who : {Caller::Admin, Caller::AdminCommand}) {
+            const HttpResponse r = s.regenerate(who);
+            CHECK_EQ(r.statusCode, 409);
+            CHECK(errorOf(r) == QStringLiteral("per_stream"));
+            CHECK(noStore(r));
+        }
+    }
+    CHECK_EQ(s.codeReads, 0);
+    CHECK_EQ(s.drawn, 0);
+    CHECK_EQ(s.resets, 0);
+
+    // Who may ask is what it is with one PIN.
+    CHECK_EQ(s.get(Caller::Stranger).statusCode, 403);
+    CHECK_EQ(s.get(Caller::BoothBrowser).statusCode, 403);
+    CHECK(errorOf(s.regenerate(Caller::Stranger)) == QStringLiteral("forbidden"));
+    CHECK(errorOf(s.regenerate(Caller::BoothCommand)) == QStringLiteral("admin_locked"));
+    CHECK(errorOf(s.set(Caller::BoothCommand, R"({"enabled":true})")) ==
+          QStringLiteral("admin_locked"));
+    s.shown = false;
+    CHECK_EQ(s.regenerate(Caller::Admin).statusCode, 404);
+}
+
 } // namespace
 
 void run_join_pin_routes_tests()
 {
+    testAPinForEachStream();
     testWhoTypesNoPinMayReadIt();
     testTheAdministrator();
     testWhoMayNot();

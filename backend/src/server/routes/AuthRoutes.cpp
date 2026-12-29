@@ -34,6 +34,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <utility>
+
 namespace {
 
 /// The MW-BIND-v1 identity a browser needs to verify this host's SDP offers.
@@ -70,7 +72,8 @@ void bindKeyFromLoginBody(AuthManager& authManager, const QString& token, const 
 } // namespace
 
 void registerAuthRoutes(HttpServer& server, AuthManager& authManager, GeoIpService& geoIpService,
-                        AppSettings& settings)
+                        AppSettings& settings,
+                        std::function<bool(const HttpRequest&)> streamPinAskedOf)
 {
     // ── Auth routes ─────────────────────────────────────────────────────────
     // POST /api/auth/validate — validate PIN or certificate, create session, set cookie
@@ -470,7 +473,8 @@ void registerAuthRoutes(HttpServer& server, AuthManager& authManager, GeoIpServi
                  });
          },
          [&settings]() { return settings.displayName(); },
-         [&settings]() { return !settings.multiSessionPin().isEmpty(); }});
+         [&settings]() { return !settings.multiSessionPin().isEmpty(); },
+         std::move(streamPinAskedOf)});
 
     // POST /api/auth/logout — end *this* browser's session.
     //

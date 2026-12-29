@@ -53,6 +53,8 @@ export function joinErrorText(err) {
         }
         case 'pin_required':
             return { text: t('multiSession.pinRequired'), lockoutSeconds: 0 };
+        case 'pin_changed':
+            return { text: t('multiSession.pinChanged'), lockoutSeconds: 0 };
         case 'rate_limited':
             return {
                 text: t('multiSession.tooManyTries', { s: lockout || 30 }),
@@ -122,6 +124,16 @@ export function idleEndBody(notice) {
 }
 
 /**
+ * What a device sent away from the stream it had joined is told, or '' when
+ * @p notice says no such thing ({reason: 'sent_away'}).
+ * @param {any} notice
+ * @returns {string}
+ */
+export function sentAwayBody(notice) {
+    return notice && notice.reason === 'sent_away' ? t('multiSession.sentAway') : '';
+}
+
+/**
  * The toast a device that joined a stream reads back on the app list once that
  * stream ended for everyone.
  * @param {any} notice the end notice, if any
@@ -129,6 +141,8 @@ export function idleEndBody(notice) {
  * @returns {string}
  */
 export function joinedEndToast(notice, host) {
+    const away = sentAwayBody(notice);
+    if (away) return away;
     const minutes = idleMinutes(notice);
     if (minutes === 1) return t('multiSession.idleToastOne', { host });
     if (minutes > 1) return t('multiSession.idleToast', { host, minutes });

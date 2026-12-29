@@ -97,6 +97,7 @@ import {
     signPairApproval,
     signPairRefusal,
     signShareOwnerProof,
+    signStreamProof,
     signBoothProof,
     startProofFields,
     stopProofFields,
@@ -923,7 +924,7 @@ export class BackendClient {
      * single-use challenge (OwnerProof on the backend). The host asks for it
      * only where its line has not already proved the key: it answers
      * {required:false} through the tunnel, and nothing is signed.
-     * @param {'activate'|'credentials'|'permissions'} action
+     * @param {'activate'|'credentials'|'permissions'|'ttl'|'deactivate'} action
      * @param {number} slot
      * @param {object} [body]
      */
@@ -943,7 +944,7 @@ export class BackendClient {
      * @param {string|null} [pin] the stream PIN, when the server asks it to share
      */
     static async shareTtl(slot, ttlSecs, pin) {
-        return this.post(`/api/share/slots/${slot}/ttl`, withPin({ ttl_secs: ttlSecs }, pin));
+        return this._sharePostOfRunner('ttl', slot, withPin({ ttl_secs: ttlSecs }, pin));
     }
     /** Label a player row. An empty name restores the default "Player N". */
     static async shareRename(slot, name) {
@@ -951,14 +952,26 @@ export class BackendClient {
     }
     /** Revoke a share: link, PIN and any live stream on that slot. */
     static async shareDeactivate(slot) {
-        return this.post(`/api/share/slots/${slot}/deactivate`);
+        return this._sharePostOfRunner('deactivate', slot);
     }
     /**
      * Delete a share: what STOP does, and the row forgets its name, rights and
      * lifetime, so the next link made on it starts from the defaults.
      */
     static async shareDelete(slot) {
-        return this.post(`/api/share/slots/${slot}/deactivate`, { forget: true });
+        return this._sharePostOfRunner('deactivate', slot, { forget: true });
+    }
+    /**
+     * A board request that is for whoever runs the stream, where each stream
+     * has a PIN of its own: signed there, sent as it is elsewhere.
+     * @param {'ttl'|'deactivate'} action
+     * @param {number} slot
+     * @param {object} [body]
+     */
+    static async _sharePostOfRunner(action, slot, body) {
+        if (this.multiSessionPinPerStream) return this._sharePostProven(action, slot, body);
+        const path = `/api/share/slots/${slot}/${action}`;
+        return body ? this.post(path, body) : this.post(path);
     }
 
     // Several devices on one stream (multi_session_enabled, issue #68): a join
@@ -1013,10 +1026,102 @@ export class BackendClient {
     /**
      * The levels on this browser's stream of @p hostUuid.
      * → {booth, default_level, ceiling, seats: [{slot, label, level, entry_level, streaming, plain_http}]}
+     * Where each stream has a PIN of its own, any device on the stream is
+     * answered: {booth, per_stream, rights}, with {stream, generation,
+     * pin_asked} for one that may see the PIN, and {ceiling, default_level,
+     * seats} for the one that runs it. Never the PIN.
      * @param {string} hostUuid
+     * @param {number} [appId] the app this browser streams there, when known
      */
-    static async joinedLevels(hostUuid) {
-        return this.get(`/api/hosts/${encodeURIComponent(hostUuid)}/joined`);
+    static async joinedLevels(hostUuid, appId = 0) {
+        const path = `/api/hosts/${encodeURIComponent(hostUuid)}/joined`;
+        return this.get(appId > 0 ? `${path}?app_id=${appId}` : path);
+    }
+
+    // Running a stream that has a PIN of its own. The stream and the device are
+    // named by the numbers joinedLevels gave, as strings, and both are signed.
+
+    /**
+     * @param {string} path after /api/hosts/:id/
+     * @param {{action: string, value?: string, hostUuid: string, stream: string, seat?: string}} act
+     * @param {Record<string, unknown>} body
+     */
+    static async _streamPost(path, act, body) {
+        /** @type {Record<string, unknown>} */
+        const sent = { ...body, stream: act.stream };
+        if (act.seat) sent.seat = act.seat;
+        const challenge = await this.post('/api/share/owner-proof', {});
+        // None on the host's own PC with no session: it runs what it started.
+        const sig = challenge?.nonce
+            ? await signStreamProof(challenge.host_id, challenge.nonce, act)
+            : null;
+        if (sig) sent.owner_proof = { nonce: challenge.nonce, sig };
+        return this.post(`/api/hosts/${encodeURIComponent(act.hostUuid)}/${path}`, sent);
+    }
+
+    /**
+     * The PIN of a stream, read or drawn again. -> {pin, generation}. Nothing
+     * here keeps it.
+     * @param {string} hostUuid
+     * @param {string} stream
+     * @param {'read'|'new'} action
+     */
+    static async streamPin(hostUuid, stream, action) {
+        const act = {
+            action: action === 'new' ? 'stream_pin_new' : 'stream_pin_read',
+            hostUuid,
+            stream,
+        };
+        return this._streamPost('stream-pin', act, { action });
+    }
+
+    /**
+     * Let the device of @p seat see the stream's PIN, or take that back.
+     * -> what joinedLevels says.
+     * @param {string} hostUuid
+     * @param {string} stream
+     * @param {{slot: number, seat: string}} seat
+     * @param {boolean} allowed
+     */
+    static async setPinRight(hostUuid, stream, seat, allowed) {
+        const act = {
+            action: allowed ? 'stream_pin_allow' : 'stream_pin_take_back',
+            hostUuid,
+            stream,
+            seat: seat.seat,
+        };
+        return this._streamPost(`joined/${seat.slot}/pin-right`, act, { allowed });
+    }
+
+    /**
+     * Send the device of @p seat away from the stream. -> what joinedLevels says.
+     * @param {string} hostUuid
+     * @param {string} stream
+     * @param {{slot: number, seat: string}} seat
+     */
+    static async removeFromStream(hostUuid, stream, seat) {
+        const act = { action: 'stream_remove', hostUuid, stream, seat: seat.seat };
+        return this._streamPost(`joined/${seat.slot}/send-away`, act, {});
+    }
+
+    /**
+     * Set the level of the device of @p seat, or with null, of the devices
+     * that join next. -> what joinedLevels says.
+     * @param {string} hostUuid
+     * @param {string} stream
+     * @param {string} level viewer, gamer, desktop or full
+     * @param {{slot: number, seat: string}|null} seat
+     */
+    static async setStreamLevel(hostUuid, stream, level, seat) {
+        const act = {
+            action: 'stream_level',
+            value: level,
+            hostUuid,
+            stream,
+            seat: seat ? seat.seat : '',
+        };
+        const path = seat ? `joined/${seat.slot}/level` : 'joined/level';
+        return this._streamPost(path, act, { level });
     }
 
     /**
@@ -1389,6 +1494,10 @@ export class BackendClient {
         this.multiSession = status.multi_session === true;
         this.multiSessionPinRequired =
             this.multiSession && status.multi_session_pin_required === true;
+        // multi_session_pin_mode "stream": each stream has a PIN of its own,
+        // six digits, asked to join it and never to start one.
+        this.multiSessionPinPerStream =
+            this.multiSession && status.multi_session_pin_per_stream === true;
         return status;
     }
     /** End this browser's own session and clear its cookie. Works from anywhere

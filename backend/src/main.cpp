@@ -864,7 +864,11 @@ static int runStatusCommand(quint16 persistedHttpsPort)
     // The stream join PIN, when it exists (a 404 when it does not: no line).
     const LocalReply joinPin = localRequest(QStringLiteral("/api/admin/join-pin"));
     if (joinPin.ok) {
-        if (joinPin.json.value("enabled").toBool(false))
+        if (joinPin.json.value("per_stream").toBool(false))
+            out << (joinPin.json.value("enabled").toBool(false)
+                        ? "  Join PIN       one for each stream, shown to whoever runs it\n"
+                        : "  Join PIN       off: turn it on with:  moonlightweb --join-pin-on\n");
+        else if (joinPin.json.value("enabled").toBool(false))
             out << "  Join PIN       " << joinPin.json.value("pin").toString()
                 << "   (asked to start or join a stream)\n";
         else
@@ -972,6 +976,9 @@ static int runJoinPinCommand(quint16 persistedHttpsPort, JoinPinVerb verb)
         if (reply.httpStatus == 404 && error == QLatin1String("not_found"))
             out << "The stream join PIN is not available: set multi_session_enabled and\n"
                 << "multi_session_pin to true in server.json, then restart.\n";
+        else if (error == QLatin1String("per_stream"))
+            out << "Each stream has a PIN of its own (multi_session_pin_mode): whoever runs\n"
+                << "a stream reads and renews its PIN on the stream's page.\n";
         else if (error == QLatin1String("admin_locked"))
             out << "Booth mode is on (--noadmin): the stream join PIN can be read, not\n"
                 << "changed. Restart without the flag to change it.\n";
@@ -984,7 +991,11 @@ static int runJoinPinCommand(quint16 persistedHttpsPort, JoinPinVerb verb)
         return 1;
     }
 
-    if (reply.json.value("enabled").toBool(false))
+    if (reply.json.value("per_stream").toBool(false) && reply.json.value("enabled").toBool(false))
+        out << "\n  Stream join PIN   on: each stream has a PIN of its own.\n"
+            << "  Whoever runs a stream reads it on the stream's page and gives it to\n"
+            << "  those who join. Starting a stream asks for none.\n\n";
+    else if (reply.json.value("enabled").toBool(false))
         out << "\n  Stream join PIN   " << reply.json.value("pin").toString() << "\n\n"
             << "  Asked to start or join a stream, on every device.\n\n";
     else
@@ -5001,7 +5012,15 @@ int main(int argc, char* argv[])
         return HttpResponse::json(obj);
     });
 
-    registerAuthRoutes(server, authManager, geoIpService, appSettings);
+    // Where each stream has a PIN of its own, the page is told whether its
+    // browser types one to join; a settings file that cannot be read asks it.
+    std::function<bool(const HttpRequest&)> streamPinAskedOf;
+    if (perStreamPin)
+        streamPinAskedOf = [&appSettings](const HttpRequest& req) {
+            return !req.lanHttp && !askedOnThisPc(req) &&
+                   !appSettings.multiSessionPinIfRead().value_or(QStringLiteral("-")).isEmpty();
+        };
+    registerAuthRoutes(server, authManager, geoIpService, appSettings, streamPinAskedOf);
 
     server.router()->get("/api/server/status", [&server](const HttpRequest&) {
         QJsonObject obj;
@@ -5098,6 +5117,9 @@ int main(int argc, char* argv[])
         /// Whether the caller could join the stream in its way: it has a
         /// session for the join route to hold a seat by.
         bool joinOffered = false;
+        /// Where each stream has a PIN of its own, whether the caller types it
+        /// to join: not on this PC, nor to come back to the place it has.
+        std::optional<bool> pinRequired;
     };
     // The backend a host runs, for captureKeyFor: empty for a host not listed.
     const auto backendTypeOf = [&computerManager](const QString& hostUuid) -> QString {
@@ -5160,6 +5182,8 @@ int main(int argc, char* argv[])
     // A PIN for each stream (multi_session_pin_mode "stream", issue #68).
     // Ends a joined device's seat at once: set below, with the seats' routes.
     std::function<void(int slot)> endJoinedSeat;
+    // The same for a device that is sent away, whose page is told so.
+    std::function<void(int slot)> endSentAwaySeat;
     if (perStreamPin) {
         StreamDesk::Deps deskDeps;
         deskDeps.live = [&g_Pool, isOwnerSlot]() {
@@ -5176,6 +5200,9 @@ int main(int argc, char* argv[])
         };
         deskDeps.endSeat = [&endJoinedSeat](int slot) {
             if (endJoinedSeat) endJoinedSeat(slot);
+        };
+        deskDeps.endSentAway = [&endSentAwaySeat](int slot) {
+            if (endSentAwaySeat) endSentAwaySeat(slot);
         };
         // Its owner in the three places the gate reads one from: the note of a
         // stream left to its guests, their slots, and (StreamDesk) their seats.
@@ -5256,7 +5283,7 @@ int main(int argc, char* argv[])
         [&g_Pool, &gatePendingStarts, &startsInFlight, &shareManager, &gateLog, &g_ActiveRelay,
          &g_ActiveMediaTrackRelay, &g_ActiveStreamRelay, &g_ActiveHostUuid, &g_ActiveSessionToken,
          &g_ActiveClientUniqueId, isOwnerSlot, streamOwnerName, backendTypeOf, guestStreamOwner,
-         pruneHeldStreams, slotsChanged, thisPcStops, perStreamPin](
+         pruneHeldStreams, slotsChanged, thisPcStops, perStreamPin, streamPinAsked, &streamDesk](
             const HttpRequest& req, const QString& hostUuid, MultiSessionGate::Action action,
             const std::function<bool(const MultiSessionGate::Candidate&)>& reaches,
             bool log = true) {
@@ -5331,6 +5358,14 @@ int main(int argc, char* argv[])
                 (perStreamPin && askedOnThisPc(req));
             if (call.decision.firstOther >= 0)
                 call.ownerName = streamOwnerName(in.inReach.at(call.decision.firstOther).owner);
+            if (streamDesk && call.decision.verdict == MultiSessionGate::Verdict::Join) {
+                const int at = call.decision.firstOther >= 0
+                                   ? in.inReach.at(call.decision.firstOther).slot
+                                   : -1;
+                const StreamDesk::Number stream = at >= 0 ? g_Pool.at(at).streamNumber : 0;
+                call.pinRequired = !req.lanHttp && !askedOnThisPc(req) && streamPinAsked() &&
+                                   !(stream != 0 && streamDesk->hasPlace(stream, call.requester));
+            }
             int unwritten = 0;
             if (log && gateLog.admit(hostUuid, action, call.decision.verdict, call.decision.why,
                                      InputActivity::monotonicMs(), &unwritten))
@@ -5349,6 +5384,7 @@ int main(int argc, char* argv[])
             obj[QStringLiteral("app_id")] = call.decision.appId;
             // false: the page offers no Join the join route would turn down.
             obj[QStringLiteral("join_offered")] = call.joinOffered;
+            if (call.pinRequired) obj[QStringLiteral("pin_required")] = *call.pinRequired;
         }
         return HttpResponse::json(obj, call.decision.status());
     };
@@ -9467,9 +9503,11 @@ int main(int argc, char* argv[])
                          });
         timer->start(graceMs);
     };
-    shareDeps.stopPlayerStream = [&g_Pool, &detachWorkerSlot, &shareManager, &g_PlayerRetiring,
+    // @p why: what its page is told beyond the end itself (TakeoverNotice).
+    const auto stopGuestStream = [&g_Pool, &detachWorkerSlot, &shareManager, &g_PlayerRetiring,
                                   &g_PlayerUids, &reapCoopSession, &cancelGuestHostSessionSoon,
-                                  &sharedFeed, &g_StreamEnds](int slot, bool notifyEnded) {
+                                  &sharedFeed, &g_StreamEnds](int slot, bool notifyEnded,
+                                                              const QJsonObject& why) {
         if (slot < kOwnerSlots || slot >= kTotalSlots) return;
         // A stream of this slot still waiting after a cut is over too: the
         // guest left, or the owner ended it.
@@ -9486,13 +9524,16 @@ int main(int argc, char* argv[])
         const QString boundHost = g_Pool.at(slot).hostUuid;
         const QString coopSessionId = g_Pool.at(slot).coopSessionId;
         g_Pool.at(slot).coopSessionId.clear();
-        g_PlayerRetiring.insert(slot, detachWorkerSlot(slot, false, notifyEnded));
+        g_PlayerRetiring.insert(slot, detachWorkerSlot(slot, false, notifyEnded, why));
         reapCoopSession(boundHost, coopSessionId);
         if (cancelsHost) cancelGuestHostSessionSoon(slot, boundHost, g_PlayerUids.value(slot));
         // detachWorkerSlot severs the worker's ended() handlers, so the state
         // has to be settled here: without it a player who left would stay
         // "streaming" forever and never be able to rejoin their own slot.
         shareManager.setStreaming(slot, false);
+    };
+    shareDeps.stopPlayerStream = [stopGuestStream](int slot, bool notifyEnded) {
+        stopGuestStream(slot, notifyEnded, QJsonObject());
     };
     shareDeps.streamState = [&g_StreamEnds](int slot, const QString& streamId,
                                             const QString& cookie) {
@@ -10601,12 +10642,17 @@ int main(int argc, char* argv[])
     joinDeps.nowMs = []() { return QDateTime::currentMSecsSinceEpoch(); };
     // Its stream first, then the seat, then a TV's kept cookie for it: the
     // device cannot come back between the steps.
-    joinDeps.endSeat = [&shareManager, &shareDeps, &lanSeats](int slot) {
-        if (shareDeps.stopPlayerStream) shareDeps.stopPlayerStream(slot, true);
+    const auto endSeatSaying = [&shareManager, stopGuestStream, &lanSeats](int slot,
+                                                                           const QJsonObject& why) {
+        stopGuestStream(slot, true, why);
         shareManager.deactivate(slot, ShareManager::EndReason::OwnerToggle);
         lanSeats.releaseSlot(slot);
     };
+    joinDeps.endSeat = [endSeatSaying](int slot) { endSeatSaying(slot, QJsonObject()); };
     endJoinedSeat = joinDeps.endSeat;
+    endSentAwaySeat = [endSeatSaying](int slot) {
+        endSeatSaying(slot, TakeoverNotice::sentAway());
+    };
     registerJoinRoutes(*server.router(), shareManager, joinPins, *ownerProofs, joinedLevels,
                        joinDeps);
 
@@ -10693,6 +10739,7 @@ int main(int argc, char* argv[])
         shareManager.deactivateUnjoined(ShareManager::EndReason::OwnerToggle);
         revokeUnjoinedOnNewPin();
     };
+    joinPinDeps.perStream = perStreamPin;
     registerJoinPinRoutes(*server.router(), joinPinDeps);
 
     // Diagnostics: the browsers' console (debug mode) and the "Download logs"

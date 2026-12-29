@@ -54,14 +54,16 @@ import { linkReach, linkReachWarns, LINK_REACH_TEXT } from '../util/LinkReach.js
 
 /**
  * The server's stream join PIN answer, {enabled, pin}, as the admin block
- * shows it: the code only while it is asked; null for anything else.
+ * shows it: the code only while it is asked, and none where each stream has a
+ * PIN of its own (per_stream); null for anything else.
  * @param {any} answer
- * @returns {{enabled: boolean, pin: string}|null}
+ * @returns {{enabled: boolean, perStream: boolean, pin: string}|null}
  */
 function joinPinState(answer) {
     if (!answer || typeof answer.enabled !== 'boolean') return null;
-    const pin = answer.enabled && typeof answer.pin === 'string' ? answer.pin : '';
-    return { enabled: answer.enabled, pin };
+    const perStream = answer.per_stream === true;
+    const pin = answer.enabled && !perStream && typeof answer.pin === 'string' ? answer.pin : '';
+    return { enabled: answer.enabled, perStream, pin };
 }
 
 export class AdminView {
@@ -562,14 +564,14 @@ export class AdminView {
                     <div class="settings-section" id="admin-join-pin">
                         <h3 class="settings-section-title">${this.esc(t('admin.joinPinTitle'))}</h3>
                         <div class="settings-field u-pt-0">
-                            <p class="setting-desc">${this.esc(t('admin.joinPinDesc'))}</p>
+                            <p class="setting-desc">${this.esc(jp.perStream ? t('admin.joinPinDescPerStream') : t('admin.joinPinDesc'))}</p>
                             <label class="settings-checkbox-label">
                                 <input type="checkbox" id="chk-join-pin"
                                        ${jp.enabled ? 'checked' : ''} />
                                 <span class="settings-checkbox-text">${this.esc(t('admin.joinPinAsk'))}</span>
                             </label>
                             ${
-                                jp.enabled
+                                jp.enabled && !jp.perStream
                                     ? `
                             <div class="pin-display-area">
                                 <span class="pin-display" id="admin-join-pin-code">${this.esc(jp.pin)}</span>
@@ -582,7 +584,7 @@ export class AdminView {
                             </div>`
                                     : ''
                             }
-                            <p class="settings-hint">${this.esc(t('admin.joinPinHint'))}</p>
+                            <p class="settings-hint">${this.esc(jp.perStream ? t('admin.joinPinHintPerStream') : t('admin.joinPinHint'))}</p>
                         </div>
                     </div>`;
     }

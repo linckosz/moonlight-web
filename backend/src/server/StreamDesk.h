@@ -95,6 +95,9 @@ public:
         /// Ends joined seat @p slot at once: its stream first, then the seat,
         /// then a TV's kept cookie for it. Never runs the event loop.
         std::function<void(int slot)> endSeat;
+        /// The same for a device that is sent away, whose page is told so.
+        /// Unset: @p endSeat.
+        std::function<void(int slot)> endSentAway;
         /// @p stream is nobody's for the multi-session gate from here on: what
         /// the slots and the notes say of its owner goes.
         std::function<void(Number stream, const Place& place)> disowned;
@@ -137,6 +140,9 @@ public:
     StreamOwner owner(Number stream);
     /// The seat @p who holds on @p stream, -1 without one.
     int slotOf(Number stream, const StreamOwner& who);
+    /// Whether @p who joins @p stream with no PIN: the seat it holds there, or
+    /// the place it kept, is handed back to it.
+    bool hasPlace(Number stream, const StreamOwner& who);
     /// @p who comes in (StreamPins::enter). @p open opens its seat and gives
     /// its slot, -1 when none is left; it never runs the event loop. One that
     /// kept its place (StreamRoles::mayComeBack) types nothing, whatever @p ask

@@ -101,7 +101,8 @@ struct Server
     LanSeats lanSeats;
     QHash<QString, Browser> browsers;
     QStringList liveTvs;
-    QList<int> ended; ///< the seats ended at once, in order
+    QList<int> ended;    ///< the seats ended at once, in order
+    QList<int> sentAway; ///< those of them whose device was sent away
 
     explicit Server(bool emptyBoard = true)
     {
@@ -118,6 +119,10 @@ struct Server
         };
         d.screenOf = [this](const QString&, int appId) { return screenOf(appId); };
         d.endSeat = [this](int slot) { endSeat(slot); };
+        d.endSentAway = [this](int slot) {
+            sentAway.append(slot);
+            endSeat(slot);
+        };
         d.disowned = [this](Number stream, const StreamDesk::Place& place) {
             held.forget(place.hostUuid, place.screen);
             for (auto it = pool.begin(); it != pool.end(); ++it)
@@ -1033,7 +1038,11 @@ void testRemoved()
     CHECK(s.pool.value(b).live);
 
     const StreamRoles::Seat seat = s.seatOf(n, "B");
+    CHECK(s.sentAway.isEmpty());
+    CHECK(s.desk->hasPlace(n, session("B")));
     CHECK(s.desk->remove(n, Server::caller("A"), seat) == StreamRoles::Answer::Done);
+    CHECK(s.sentAway == QList<int>{b}); // its page is told
+    CHECK(!s.desk->hasPlace(n, session("B")));
     CHECK(!s.pool.value(b).live);
     CHECK(!s.share->isBooth(b));
     CHECK(s.pin(n, "A") != before);
@@ -1418,6 +1427,11 @@ void testAPlaceKeptByOneThatJoined()
     CHECK(s.desk->runs(s.n));
     CHECK(s.holds(s.n, "B"));
     CHECK(s.gate(session("B")) == kJoin);
+    // Its page asks for no PIN; anyone else's does.
+    CHECK(s.desk->hasPlace(s.n, session("B")));
+    CHECK(!s.desk->hasPlace(s.n, session("A")));
+    CHECK(!s.desk->hasPlace(s.n, session("C")));
+    CHECK(!s.desk->hasPlace(s.n + 1, session("B")));
     // It alone, its key proven.
     CHECK_EQ(errorOf(s.join("A", QString())), QStringLiteral("pin_invalid"));
     CHECK_EQ(errorOf(s.join("C", QString())), QStringLiteral("pin_invalid"));
@@ -1439,7 +1453,9 @@ void testAPlaceKeptByOneThatJoined()
     s.share->deactivate(again, ShareManager::EndReason::GuestLeft);
     CHECK(s.comeIn(s.n, "B", "C") >= 0);
     CHECK(s.holds(s.n, "C"));
+    CHECK(!s.desk->hasPlace(s.n, session("B")));
     CHECK_EQ(errorOf(s.join("B", QString())), QStringLiteral("pin_invalid"));
+    CHECK(s.sentAway.isEmpty()); // no one was: its seat ended with the role
 
     // Its session ends while it is away.
     LeftToAGuest t(false);

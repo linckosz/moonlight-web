@@ -60,11 +60,15 @@ QString from(const HttpRequest& req)
 }
 
 /// {enabled, pin}, the code only while the switch is on; 500 when the code
-/// could not be stored.
+/// could not be stored. {enabled, per_stream} where each stream has its own.
 HttpResponse state(const JoinPinRoutesDeps& deps)
 {
     const bool on = deps.enabled();
     QJsonObject obj{{QStringLiteral("enabled"), on}};
+    if (deps.perStream) {
+        obj[QStringLiteral("per_stream")] = true;
+        return answer(obj);
+    }
     if (on) {
         const QString code = deps.code();
         if (code.isEmpty()) return refusal(QStringLiteral("not_saved"), 500);
@@ -102,6 +106,7 @@ void registerJoinPinRoutes(RestRouter& router, JoinPinRoutesDeps deps)
     router.post(QStringLiteral("/api/admin/join-pin/regenerate"), [deps](const HttpRequest& req) {
         if (auto refused = refusalFor(req, true)) return *refused;
         if (!deps.shown()) return refusal(QStringLiteral("not_found"), 404);
+        if (deps.perStream) return refusal(QStringLiteral("per_stream"), 409);
         if (deps.regenerate().isEmpty()) return refusal(QStringLiteral("not_saved"), 500);
         // The wrong tries were at the old code: everybody may try again. A
         // session's or an address's own count stays.

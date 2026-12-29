@@ -40,6 +40,9 @@ struct JoinPinRoutesDeps
     std::function<QString()> regenerate;
     /// Opens the bucket for everybody again (MultiSessionPin::resetEveryone).
     std::function<void()> resetEveryone;
+    /// Each stream has a PIN of its own (multi_session_pin_mode "stream"):
+    /// the switch alone is here, and @p code is never asked for.
+    bool perStream = false;
 };
 
 /// The stream join PIN on the admin page and the command line (issue #68):
@@ -51,4 +54,9 @@ struct JoinPinRoutesDeps
 /// on the local channel alone (the command line), and every write is
 /// refused: 403 admin_locked. Every answer is no-store. The log says what was
 /// done and from where, never the code.
+///
+/// Where each stream has a PIN of its own (JoinPinRoutesDeps::perStream), the
+/// GET and the switch answer {enabled, per_stream: true}, with no code, and
+/// regenerate answers 409 {error:"per_stream"}: whoever runs a stream reads
+/// and renews its PIN (JoinRoutes).
 void registerJoinPinRoutes(RestRouter& router, JoinPinRoutesDeps deps);

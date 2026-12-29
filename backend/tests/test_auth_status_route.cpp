@@ -15,6 +15,7 @@
 #include <QTemporaryDir>
 
 #include <memory>
+#include <functional>
 #include <utility>
 
 // GET /api/auth/status as the server registers it, driven with requests built
@@ -48,7 +49,7 @@ struct Server
     QStringList located; // addresses a session was looked up for
     bool pinSet = false; // multi_session_pin set
 
-    Server()
+    explicit Server(std::function<bool(const HttpRequest&)> streamPinAskedOf = {})
     {
         settings.m_FilePath = tmp.path() + "/settings.json";
         auth = std::make_unique<AuthManager>(&settings);
@@ -57,7 +58,7 @@ struct Server
             router, *auth,
             {cookieToken,
              [this](const QString&, const QString& address) { located.append(address); },
-             [this]() { return name; }, [this]() { return pinSet; }});
+             [this]() { return name; }, [this]() { return pinSet; }, std::move(streamPinAskedOf)});
     }
 
     HttpResponse send(HttpRequest req)
@@ -303,10 +304,40 @@ void testThePinIsAskedOfAllButTheAdministrator()
     CHECK(!asked(phone, false, false));
 }
 
+void testAPinForEachStream()
+{
+    SECTION("auth status: where each stream has its own PIN, the page is told so");
+    // Each browser by its own answer, the administrator's too.
+    Server s([](const HttpRequest& req) { return !req.isThisMachine; });
+    s.pinSet = true;
+    HttpRequest admin = direct(QStringLiteral("192.168.1.34"));
+    admin.isLocal = true;
+    admin.multiSession = true;
+    QJsonObject answer = s.status(admin);
+    CHECK(answer.value("multi_session_pin_per_stream").toBool(false));
+    CHECK(answer.value("multi_session_pin_required").toBool(false));
+    admin.isThisMachine = true;
+    answer = s.status(admin);
+    CHECK(answer.value("multi_session_pin_per_stream").toBool(false));
+    CHECK(!answer.value("multi_session_pin_required").toBool(true));
+
+    // Not signed in, or one device a stream: nothing of it.
+    HttpRequest stranger = direct(QStringLiteral("192.168.1.174"));
+    stranger.multiSession = true;
+    CHECK(!s.status(stranger).contains("multi_session_pin_per_stream"));
+    admin.multiSession = false;
+    CHECK(!s.status(admin).contains("multi_session_pin_per_stream"));
+    // One PIN for every stream: not said.
+    Server one;
+    admin.multiSession = true;
+    CHECK(!one.status(admin).contains("multi_session_pin_per_stream"));
+}
+
 } // namespace
 
 void run_auth_status_route_tests()
 {
+    testAPinForEachStream();
     testNamedOnThisLan();
     testTheSameAnswerForEveryoneElse();
     testASessionIsReadAsBefore();

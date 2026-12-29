@@ -19,7 +19,8 @@
  * Several devices on one stream (multi_session_enabled, issue #68): another
  * device streams this host, and this one may join their stream. Nobody's
  * stream is ended from here: Join or Cancel. Where the server asks for its
- * stream join PIN, its four digits first.
+ * stream join PIN, its four digits first; where each stream has a PIN of its
+ * own, the six of that stream's.
  *
  * The same window asks the stream join PIN of a stream this device starts
  * itself (purpose 'start'): which app on which host, the four digits, Start;
@@ -34,7 +35,14 @@
 import { t } from '../i18n/i18n.js';
 import { joinErrorText } from './MultiSessionText.js';
 
-const DIGITS = 4;
+const SERVER_PIN_DIGITS = 4;
+const STREAM_PIN_DIGITS = 6;
+
+/** Whether the server refused a join for its PIN: missing, wrong or changed. */
+function pinRefused(err) {
+    const code = err && err.responseBody && err.responseBody.error;
+    return code === 'pin_required' || code === 'pin_invalid' || code === 'pin_changed';
+}
 
 /**
  * @param {object} o
@@ -46,6 +54,7 @@ const DIGITS = 4;
  * @param {string} [o.ownerName]  the machine streaming it
  * @param {string} o.theirApp     what they stream (for 'start': the app to start)
  * @param {boolean} [o.pinRequired] the server asks whoever joins for its PIN
+ * @param {boolean} [o.streamPin] that PIN is the stream's own, six digits
  * @param {boolean} [o.joinOffered] false: this caller cannot join (no session
  *   on this PC), so the window says so and offers no Join, no PIN
  * @param {(pin: string) => Promise<void>} o.onJoin  joins; throws what the server refused
@@ -74,7 +83,8 @@ export function showMultiSessionJoinDialog(o) {
     // "LAPTOP-SAM is playing <b>Elden Ring</b>. …": built from text nodes, the
     // app's name set apart where the sentence has it.
     const offered = starting || o.joinOffered !== false;
-    const askPin = starting || (offered && !!o.pinRequired);
+    let askPin = starting || (offered && !!o.pinRequired);
+    const digitsAsked = o.streamPin ? STREAM_PIN_DIGITS : SERVER_PIN_DIGITS;
     const body = document.createElement('p');
     body.className = 'pairing-instruction';
     const sentence = sharing
@@ -85,7 +95,9 @@ export function showMultiSessionJoinDialog(o) {
                 !offered
                     ? 'multiSession.inUseSignIn'
                     : askPin
-                      ? 'multiSession.inUsePin'
+                      ? o.streamPin
+                          ? 'multiSession.inUseStreamPin'
+                          : 'multiSession.inUsePin'
                       : 'multiSession.inUsePlaying',
                 { owner: o.ownerName, app: o.theirApp },
             );
@@ -106,8 +118,8 @@ export function showMultiSessionJoinDialog(o) {
     input.type = 'text';
     input.inputMode = 'numeric';
     input.setAttribute('autocomplete', 'off');
-    input.maxLength = DIGITS;
-    input.placeholder = '____';
+    input.maxLength = digitsAsked;
+    input.placeholder = '_'.repeat(digitsAsked);
     input.setAttribute('aria-label', t('multiSession.pin'));
     if (askPin) form.append(input);
 
@@ -138,9 +150,9 @@ export function showMultiSessionJoinDialog(o) {
     let busy = false;
     let shutUntil = 0;
     let tick = null;
-    const digits = () => input.value.replace(/\D/g, '').slice(0, DIGITS);
+    const digits = () => input.value.replace(/\D/g, '').slice(0, digitsAsked);
     const ready = () =>
-        offered && !busy && Date.now() >= shutUntil && (!askPin || digits().length === DIGITS);
+        offered && !busy && Date.now() >= shutUntil && (!askPin || digits().length === digitsAsked);
     const paint = () => {
         const shut = Date.now() < shutUntil;
         input.disabled = busy || shut;
@@ -205,6 +217,19 @@ export function showMultiSessionJoinDialog(o) {
             close();
         } catch (err) {
             busy = false;
+            const wantsPin = pinRefused(err);
+            if (!askPin && wantsPin) {
+                // The place this device had is gone: it types the PIN after all.
+                askPin = true;
+                form.append(input);
+                msg.before(form);
+                refused({ text: t('multiSession.pinRequired'), lockoutSeconds: 0 });
+                input.focus();
+                return;
+            }
+            // The stream's PIN is a new one after each device that joins: what
+            // was typed is worth nothing more.
+            if (o.streamPin && wantsPin) input.value = '';
             refused(joinErrorText(err));
         }
     };

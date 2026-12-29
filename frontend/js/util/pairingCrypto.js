@@ -838,6 +838,51 @@ export async function signBoothProof(hostId, nonceBase64, action, hostUuid, seat
     }
 }
 
+/**
+ * The exact bytes a request of whoever runs a stream with a PIN of its own is
+ * signed over (issue #68): the backend's OwnerProof::streamMessage builds the
+ * same, field for field (both pinned to one vector in the TNR). A label of its
+ * own, and every field always there, an empty one too: what is done, its value
+ * (a level), the host, the stream's number and the device's.
+ * @param {string} hostId
+ * @param {Uint8Array} nonce
+ * @param {{action: string, value?: string, hostUuid: string, stream: string, seat?: string}} act
+ */
+export function streamDigestInput(hostId, nonce, act) {
+    return buildSignedMessage([
+        `${PROTOCOL}|stream`,
+        hostId,
+        nonce,
+        act.action,
+        act.value || '',
+        act.hostUuid,
+        act.stream,
+        act.seat || '',
+    ]);
+}
+
+/**
+ * Prove such a request comes from this browser: sign the host's single-use
+ * challenge for that one thing on that one stream with this browser's pairing
+ * key. Returns the base64 signature, or null when there is no key to sign with.
+ *
+ * @param {string} hostId       the host's identity, as the challenge named it
+ * @param {string} nonceBase64  the challenge (POST /api/share/owner-proof)
+ * @param {{action: string, value?: string, hostUuid: string, stream: string, seat?: string}} act
+ */
+export async function signStreamProof(hostId, nonceBase64, act) {
+    const identity = await loadOrCreateIdentity();
+    if (!identity) return null;
+    try {
+        const signed = streamDigestInput(hostId || '', base64ToBytes(nonceBase64), act);
+        const sig = await crypto.subtle.sign(SIGN_PARAMS, identity.privateKey, signed);
+        return bytesToBase64(new Uint8Array(sig));
+    } catch (e) {
+        console.error('[MW-BIND] Could not sign the stream request:', e.message);
+        return null;
+    }
+}
+
 /** The labels a launch's, a Stop's and a quit ticket's signatures are made under. */
 export const LAUNCH_LABEL = `${PROTOCOL}|launch`;
 export const QUIT_TICKET_LABEL = `${PROTOCOL}|quit`;
