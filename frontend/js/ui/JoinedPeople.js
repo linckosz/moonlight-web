@@ -203,10 +203,11 @@ export class JoinedPeople {
      * @param {HTMLElement} headerEl the .stream-header element
      * @param {HTMLElement|null} beforeEl insert the button before this node (Stop)
      * @param {string} hostUuid the host being streamed
-     * @param {{appId?: number, joined?: boolean, onRights?: (rights: Readonly<StreamRights>) => void}} [opts]
+     * @param {{appId?: number, joined?: boolean, onRights?: (rights: Readonly<StreamRights>) => void, onButton?: (there: boolean) => void}} [opts]
      *   the app streamed, when known; whether this device joined the stream;
      *   and where each stream has a PIN of its own, who hears what this browser
-     *   may do there, at the first look and at each change
+     *   may do there, at the first look and at each change; and who hears
+     *   that the button comes or goes
      */
     constructor(headerEl, beforeEl, hostUuid, opts = {}) {
         this.headerEl = headerEl;
@@ -215,12 +216,15 @@ export class JoinedPeople {
         this.appId = opts.appId > 0 ? opts.appId : 0;
         this.joined = opts.joined === true;
         this.onRights = opts.onRights || null;
+        this.onButton = opts.onButton || null;
         /** @type {any} what readLevels or readStream read last, null before */
         this._levels = null;
         /** Whether each stream has a PIN of its own, as the server last said. */
         this._perStream = BackendClient.multiSessionPinPerStream === true;
         /** @type {StreamRights|null} the rights of the last look */
         this._rights = null;
+        /** Whether this browser shares a host of separate sessions (_offStream). */
+        this._ownShare = false;
         /** Whether the server ever told this window of a stream. */
         this._hadStream = false;
         this._destroyed = false;
@@ -292,7 +296,9 @@ export class JoinedPeople {
         // the one that streams there shares its own, and the server checks it.
         const own = status === 409 && !this.joined && !this._hadStream;
         this._levels = null;
-        if (own && this.onRights) this.onRights({ ...NO_RIGHTS, giveLink: true });
+        if (own === this._ownShare) return;
+        this._ownShare = own;
+        if (this.onRights) this.onRights({ ...NO_RIGHTS, giveLink: own });
     }
 
     /**
@@ -309,6 +315,7 @@ export class JoinedPeople {
             return;
         }
         this._rights = now;
+        this._ownShare = false;
         const changed =
             !before || Object.keys(NO_RIGHTS).some((name) => before[name] !== now[name]);
         this._sayRights(before, now);
@@ -349,12 +356,15 @@ export class JoinedPeople {
         this.headerEl.insertBefore(btn, this.beforeEl);
         this.btn = btn;
         this._paintButton();
+        if (this.onButton) this.onButton(true);
     }
 
     _removeButton() {
         this.close();
-        if (this.btn) this.btn.remove();
+        if (!this.btn) return;
+        this.btn.remove();
         this.btn = null;
+        if (this.onButton) this.onButton(false);
     }
 
     destroy() {

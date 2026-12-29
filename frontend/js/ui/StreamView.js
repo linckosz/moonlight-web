@@ -4907,6 +4907,10 @@ export class StreamView {
                 }
                 this._positionGamingOverlay();
             },
+            // One People button at a time: this window names the same devices.
+            onButton: (there) => {
+                if (this._presence) this._presence.standAside(there);
+            },
         });
         this._joinedPeople = people;
         people.mount().then((mounted) => {

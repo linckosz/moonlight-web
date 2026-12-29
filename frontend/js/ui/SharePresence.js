@@ -159,7 +159,9 @@ export function presenceTitle(names) {
 
 /**
  * A guest's view of it: a count in the stream's header (everyone, the guest
- * included), the names on hover or on a tap, and a toast for each change.
+ * included), the names on hover or on a tap, and a toast for each change. The
+ * count stands aside while this device has a People button of its own
+ * (JoinedPeople), which names the same devices; the toasts go on.
  */
 export class GuestPresence {
     /**
@@ -174,6 +176,13 @@ export class GuestPresence {
         this._self = '';
         this._timer = null;
         this.btn = null;
+        this._aside = false;
+    }
+
+    /** Hide the count, or show it: @p aside while another button names them. */
+    standAside(aside) {
+        this._aside = aside === true;
+        if (this.btn) this.btn.hidden = this._aside || !this._people;
     }
 
     mount() {
@@ -233,6 +242,6 @@ export class GuestPresence {
         const title = presenceTitle(names);
         this.btn.title = title;
         this.btn.setAttribute('aria-label', title.replace(/\n/g, ', '));
-        this.btn.hidden = false;
+        this.btn.hidden = this._aside;
     }
 }

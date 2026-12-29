@@ -651,6 +651,20 @@ describe('the window of whoever runs the stream', () => {
         expect(rights.at(-1).giveLink).toBe(false);
     });
 
+    it('takes that Share back at a refusal, and says each once', async () => {
+        await mounted(refusal(409, 'no_stream'));
+        await then(refusal(409, 'no_stream'));
+        expect(rights.map((r) => r.giveLink)).toEqual([true]);
+        await then(refusal(403, 'not_owner'));
+        await then(refusal(403, 'not_owner'));
+        expect(rights.map((r) => r.giveLink)).toEqual([true, false]);
+        // On a stream after that: by its own rights.
+        await then(holder());
+        expect(rights.at(-1).giveLink).toBe(true);
+        await then(refusal(403, 'not_owner'));
+        expect(rights.at(-1).giveLink).toBe(false);
+    });
+
     it('keeps its last look through a hiccup', async () => {
         await mounted(holder());
         await then(new Error('offline'));
@@ -713,6 +727,27 @@ describe('the stream view', () => {
         await mount(view({ _playerMode: true, _guestUi: true }));
         await mount(view({ _plainHttp: true }));
         expect(look).not.toHaveBeenCalled();
+    });
+
+    it('shows one People button at a time on a device that joined', async () => {
+        const look = vi.spyOn(BackendClient, 'joinedLevels').mockResolvedValue(onlyOnIt());
+        const standAside = vi.fn();
+        const v = await mount(
+            view({ _playerMode: true, _joined: true, _presence: { standAside } }),
+        );
+        expect(standAside).not.toHaveBeenCalled();
+        look.mockResolvedValue(holder());
+        await v._joinedPeople.refresh();
+        await v._joinedPeople.refresh();
+        expect(standAside.mock.calls).toEqual([[true]]);
+        look.mockResolvedValue(onlyOnIt());
+        await v._joinedPeople.refresh();
+        expect(standAside.mock.calls).toEqual([[true], [false]]);
+        // The view closes: its count may be gone first.
+        look.mockResolvedValue(holder());
+        await v._joinedPeople.refresh();
+        v._presence = null;
+        expect(() => v._joinedPeople.destroy()).not.toThrow();
     });
 
     it('has the Share button for as long as this browser may share', async () => {

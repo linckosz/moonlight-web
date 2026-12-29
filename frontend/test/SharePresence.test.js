@@ -136,6 +136,34 @@ describe('GuestPresence, a guest’s header', () => {
         expect(header.querySelector('.stream-presence')).toBeNull();
     });
 
+    it('stands aside for another People button, its toasts going on', async () => {
+        const look = (...slots) => ({
+            self: 2,
+            owner: true,
+            players: slots.map((slot) => ({ slot })),
+        });
+        const p = new GuestPresence(header, quit);
+        BackendClient.playerPresence.mockResolvedValueOnce(look(2));
+        p.mount();
+        const btn = header.querySelector('.stream-presence');
+        // Nothing to show before the first look.
+        p.standAside(false);
+        expect(btn.hidden).toBe(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(btn.hidden).toBe(false);
+        p.standAside(true);
+        expect(btn.hidden).toBe(true);
+        BackendClient.playerPresence.mockResolvedValueOnce(look(2, 3));
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(btn.hidden).toBe(true);
+        expect(toasts()).toHaveLength(1);
+        p.standAside(false);
+        expect(btn.hidden).toBe(false);
+        expect(btn.querySelector('.stream-presence-count').textContent).toBe('3');
+        p.destroy();
+        expect(() => p.standAside(true)).not.toThrow();
+    });
+
     it('keeps the last count through a failed look', async () => {
         BackendClient.playerPresence.mockResolvedValueOnce({
             self: 2,
