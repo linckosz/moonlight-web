@@ -442,10 +442,10 @@ AdminTokenReply adminTokenReply(const Decision& decision, const Context& ctx, bo
 /// through, and nothing else. Joining someone's stream on a host
 /// (multi_session_enabled, issue #68) is playing on it, and stays open, and
 /// so does what its owner does with the devices that join it
-/// (/api/hosts/:id/joined/level, and /api/hosts/:id/joined/:slot/ level,
-/// pin-right and send-away) and with that stream's own PIN
-/// (/api/hosts/:id/stream-pin): each of those routes says itself whether it
-/// answers in a booth.
+/// (/api/hosts/:id/joined/level, and /api/hosts/:id/joined/:slot/ level and
+/// send-away) and with that stream's own PIN and owners
+/// (/api/hosts/:id/stream-pin, stream-owner and stream-stop): each of those
+/// routes says itself whether it answers in a booth.
 bool lockedByNoAdmin(const QString& method, const QString& path, bool shareAllowed = false);
 
 /// Whether @p segment names a seat the way a path may: one or two ASCII

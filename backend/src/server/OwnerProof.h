@@ -147,8 +147,8 @@ public:
 
     static constexpr char kReadPin[] = "stream_pin_read";
     static constexpr char kNewPin[] = "stream_pin_new";
-    static constexpr char kAllowPin[] = "stream_pin_allow";
-    static constexpr char kTakePinBack[] = "stream_pin_take_back";
+    static constexpr char kNameOwner[] = "stream_owner_name";
+    static constexpr char kUnnameOwner[] = "stream_owner_withdraw";
     static constexpr char kRemove[] = "stream_remove";
     static constexpr char kLevel[] = "stream_level";
 
@@ -160,7 +160,7 @@ public:
         QString value;  ///< the level, for kLevel; empty otherwise
         QString hostUuid;
         QString stream; ///< its number (StreamDesk::written)
-        /// The device's number: always for kAllowPin, kTakePinBack and
+        /// The device's number: always for kNameOwner, kUnnameOwner and
         /// kRemove, never for kReadPin and kNewPin; for kLevel, empty for the
         /// devices to come.
         QString seat;

@@ -179,7 +179,7 @@ bool OwnerProof::wellFormed(const StreamAct& act)
     if (act.hostUuid.isEmpty() || act.stream.isEmpty()) return false;
     const auto is = [&act](const char* action) { return act.action == QLatin1String(action); };
     if (is(kReadPin) || is(kNewPin)) return act.value.isEmpty() && act.seat.isEmpty();
-    if (is(kAllowPin) || is(kTakePinBack) || is(kRemove))
+    if (is(kNameOwner) || is(kUnnameOwner) || is(kRemove))
         return act.value.isEmpty() && !act.seat.isEmpty();
     return is(kLevel) && !act.value.isEmpty();
 }

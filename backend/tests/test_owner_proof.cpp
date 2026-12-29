@@ -430,8 +430,8 @@ void run_owner_proof_tests()
         const QList<Row> rows{
             {{a(OwnerProof::kReadPin), none, host, seven, none}, true},
             {{a(OwnerProof::kNewPin), none, host, seven, none}, true},
-            {{a(OwnerProof::kAllowPin), none, host, seven, nine}, true},
-            {{a(OwnerProof::kTakePinBack), none, host, seven, nine}, true},
+            {{a(OwnerProof::kNameOwner), none, host, seven, nine}, true},
+            {{a(OwnerProof::kUnnameOwner), none, host, seven, nine}, true},
             {{a(OwnerProof::kRemove), none, host, seven, nine}, true},
             {{a(OwnerProof::kLevel), viewer, host, seven, nine}, true},
             {{a(OwnerProof::kLevel), viewer, host, seven, none}, true},
@@ -440,12 +440,16 @@ void run_owner_proof_tests()
             {{a(OwnerProof::kReadPin), viewer, host, seven, none}, false},
             {{a(OwnerProof::kReadPin), none, host, none, none}, false},
             {{a(OwnerProof::kReadPin), none, none, seven, none}, false},
-            {{a(OwnerProof::kAllowPin), none, host, seven, none}, false},
+            {{a(OwnerProof::kNameOwner), none, host, seven, none}, false},
             {{a(OwnerProof::kRemove), none, host, seven, none}, false},
             {{a(OwnerProof::kRemove), viewer, host, seven, nine}, false},
             {{a(OwnerProof::kLevel), none, host, seven, nine}, false},
             {{QStringLiteral("booth_join"), none, host, seven, none}, false},
+            {{a(OwnerProof::kUnnameOwner), none, host, seven, none}, false},
+            {{a(OwnerProof::kNameOwner), viewer, host, seven, nine}, false},
             {{QStringLiteral("stream_pin_shown"), none, host, seven, none}, false},
+            {{QStringLiteral("stream_pin_allow"), none, host, seven, nine}, false},
+            {{QStringLiteral("stream_pin_take_back"), none, host, seven, nine}, false},
             {{none, none, host, seven, none}, false},
         };
         for (const Row& row : rows) {

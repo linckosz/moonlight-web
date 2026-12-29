@@ -457,6 +457,15 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
         return std::nullopt;
     };
 
+    // The caller stopped being an owner of the stream since it was asked
+    // (linkRight): it is given no address and no PIN.
+    const auto notTheOwner = []() {
+        HttpResponse r = HttpResponse::json(
+            QJsonObject{{QStringLiteral("error"), QStringLiteral("not_owner")}}, 403);
+        r.headers[QStringLiteral("Cache-Control")] = QStringLiteral("no-store");
+        return r;
+    };
+
     // POST /api/share/pin-check — {pin}: the stream PIN, typed before the board
     // opens. It hands out nothing: each request of the board that does asks
     // the PIN again. {ok:true} when none is in force.
@@ -480,8 +489,8 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
     // POST /api/share/slots/:n/activate — open a row: mint its link + PIN. Never
     // over a joined device's seat, which opening the row again would end.
     router->post(QStringLiteral("/api/share/slots/:n/activate"),
-                 [&share, &deps, fillLink, ownerRefusal, joinedRefusal, levelRefusal,
-                  openRefusal](const HttpRequest& req) {
+                 [&share, &deps, fillLink, ownerRefusal, joinedRefusal, levelRefusal, openRefusal,
+                  notTheOwner](const HttpRequest& req) {
                      const int slot = slotParam(req, share);
                      if (slot < 0) return HttpResponse::error(404, "Unknown player slot");
                      if (auto refused = joinedRefusal(slot)) return *refused;
@@ -547,7 +556,10 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
                      if (!share.activate(slot, hostUuid, appId, ttl, token, pin, st))
                          return HttpResponse::error(500, "Could not share this slot");
                      share.setSeatOwner(slot, to.owner);
-                     if (deps.tieLink) deps.tieLink(slot, to.stream);
+                     if (deps.tieLink && !deps.tieLink(req, slot, to.stream)) {
+                         share.deactivate(slot, ShareManager::EndReason::OwnerToggle);
+                         return notTheOwner();
+                     }
 
                      QJsonObject obj = slotJson(st);
                      fillLink(obj, token, hostUuid, req);
@@ -560,8 +572,8 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
     // it hands out a credential, so it goes through the full CSRF/origin gate
     // rather than being reachable by a top-level navigation.
     router->post(QStringLiteral("/api/share/slots/:n/credentials"),
-                 [&share, fillLink, ownerRefusal, joinedRefusal, levelRefusal,
-                  pinRefusal](const HttpRequest& req) {
+                 [&share, &deps, fillLink, ownerRefusal, joinedRefusal, levelRefusal, pinRefusal,
+                  notTheOwner](const HttpRequest& req) {
                      const int slot = slotParam(req, share);
                      if (slot < 0) return HttpResponse::error(404, "Unknown player slot");
                      if (auto refused = joinedRefusal(slot)) return *refused;
@@ -588,6 +600,7 @@ void registerShareRoutes(HttpServer& server, ShareManager& share, const ShareRou
                          obj[QStringLiteral("available")] = false;
                          return HttpResponse::json(obj);
                      }
+                     if (deps.linkGiven && !deps.linkGiven(req, slot)) return notTheOwner();
                      obj[QStringLiteral("available")] = true;
                      fillLink(obj, token, share.hostForSlot(slot), req);
                      obj[QStringLiteral("pin")] = pin;

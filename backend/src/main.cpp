@@ -5204,6 +5204,16 @@ int main(int argc, char* argv[])
         deskDeps.endSentAway = [&endSentAwaySeat](int slot) {
             if (endSentAwaySeat) endSentAwaySeat(slot);
         };
+        // Every stream its starter has on it, its two legs and its app slots:
+        // ended as a guest's is that its owner ends, with no word to the host.
+        // No start of its goes on, on a ticket a leg leaves neither.
+        deskDeps.endStarter = [&g_Pool, &detachWorkerSlot, &ownerTickets,
+                               isOwnerSlot](StreamDesk::Number stream) {
+            for (int i = 0; i < g_Pool.size(); ++i)
+                if (isOwnerSlot(i) && g_Pool.at(i).worker && g_Pool.at(i).streamNumber == stream)
+                    detachWorkerSlot(i, false, true, TakeoverNotice::sentAway());
+            ownerTickets.clear();
+        };
         // Its owner in the three places the gate reads one from: the note of a
         // stream left to its guests, their slots, and (StreamDesk) their seats.
         deskDeps.disowned = [&g_Pool, &heldStreams, isOwnerSlot](StreamDesk::Number stream,
@@ -7350,7 +7360,7 @@ int main(int argc, char* argv[])
                  sessionStartedAt, reqSlot, host, hostUuidCopy, uid, sessionToken, streamId,
                  coopSessionId, backendResumable, quitAppOnEnd, &quitsPerDevice, &quitDeviceApp,
                  &releaseSeatIfIdle, &historyEnd, &sharedFeed, &ownerRiders, appId, streamOwner,
-                 ownerLegLeft, slotsChanged]() {
+                 ownerLegLeft, slotsChanged, &streamDesk]() {
                     qInfo() << "[main] Stream worker ended (slot" << reqSlot
                             << ", uid=" << uid.left(4) << ")";
                     // On the shared feed: its place there goes back with it,
@@ -7440,7 +7450,11 @@ int main(int argc, char* argv[])
                     // Where the app outlives the stream, nothing is cancelled:
                     // the viewer resumes it from its card, or quits it there —
                     // unless they asked for the app to close with the stream.
-                    const bool keepApp = backendResumable && !quitAppOnEnd;
+                    // Nor under another owner of the stream, though it be on its
+                    // way back after a cut (StreamDesk::ownedByAnother).
+                    const bool keepApp =
+                        (backendResumable && !quitAppOnEnd) ||
+                        (streamDesk && streamDesk->ownedByAnother(streamOwner, hostUuidCopy));
                     // Each device on its own seat: the other devices streaming
                     // this host are on other seats, and the app to quit is on
                     // this device's — through the backend, never the machine.
@@ -8445,14 +8459,20 @@ int main(int argc, char* argv[])
                         i < kOwnerSlots ? stopReachesOwnerSlot(i) : stopReachesAppSlot(i);
                     if (!own) others.append({i < kOwnerSlots, sl.clientUniqueId});
                 }
-                end.othersStay = !others.isEmpty();
+                // Another owner of the stream on its way back after a cut has
+                // no stream just now, and the app stays for it.
+                const bool ownerComesBack =
+                    others.isEmpty() && streamDesk &&
+                    streamDesk->ownedByAnother(StreamOwner::of(req.isThisMachine, quitSessionToken),
+                                               host->uuid);
+                end.othersStay = !others.isEmpty() || ownerComesBack;
                 if (MultiSessionEnd::leavesOnly(end)) {
                     qInfo() << "[quit] Others still stream this host — this device leaves, the app "
                                "stays";
                     keepHostSession = true;
                     quitApp = false;
                     onlyLeft = true;
-                    othersOnStream = MultiSessionEnd::othersOnStream(others);
+                    if (!ownerComesBack) othersOnStream = MultiSessionEnd::othersOnStream(others);
                 }
             }
 
@@ -8872,8 +8892,9 @@ int main(int argc, char* argv[])
         GateCall call;
         std::optional<HttpResponse> refusal;
     };
-    const auto stopSessionCheck = [&streamGate, &gateRefusal, &shareManager, &g_Pool, thisPcStops](
-                                      const HttpRequest& req, const QString& hostUuid, bool log) {
+    const auto stopSessionCheck = [&streamGate, &gateRefusal, &shareManager, &g_Pool, &streamDesk,
+                                   thisPcStops](const HttpRequest& req, const QString& hostUuid,
+                                                bool log) {
         StopSessionCheck out;
         out.call = streamGate(req, hostUuid, MultiSessionGate::Action::StopSession, nullptr, log);
         out.refusal = gateRefusal(out.call);
@@ -8883,9 +8904,12 @@ int main(int argc, char* argv[])
             if (!shareManager.isBooth(i) || shareManager.hostForSlot(i) != hostUuid) continue;
             joined.append({!g_Pool.at(i).worker.isNull(), shareManager.joinedAt(i)});
         }
-        if (MultiSessionEnd::stopSessionRefused(
-                true, SeatClaims::adminEscape(req) || thisPcStops(req, hostUuid), joined,
-                QDateTime::currentSecsSinceEpoch())) {
+        // Another owner of a stream there, up or on its way back after a cut.
+        const bool administrator = SeatClaims::adminEscape(req) || thisPcStops(req, hostUuid);
+        if (MultiSessionEnd::stopSessionRefused(true, administrator, joined,
+                                                QDateTime::currentSecsSinceEpoch()) ||
+            (!administrator && streamDesk &&
+             streamDesk->ownedByAnother(out.call.requester, hostUuid))) {
             if (log) qInfo() << "[stop-session] Refused: a device that joined streams this host";
             out.refusal = HttpResponse::json(
                 QJsonObject{{QStringLiteral("error"), QStringLiteral("not_your_stream")}}, 403);
@@ -10579,7 +10603,12 @@ int main(int argc, char* argv[])
             }
             return out;
         };
-        shareDeps.tieLink = [desk](int slot, quint64 stream) { desk->tieLink(slot, stream); };
+        shareDeps.tieLink = [desk, linkCaller](const HttpRequest& req, int slot, quint64 stream) {
+            return desk->tieLink(slot, stream, linkCaller(req, true));
+        };
+        shareDeps.linkGiven = [desk, linkCaller](const HttpRequest& req, int slot) {
+            return desk->linkGiven(slot, linkCaller(req, true));
+        };
         shareDeps.mayEndLink = [desk, linkCaller](const HttpRequest& req, int slot, bool proven) {
             return desk->mayEndLink(linkCaller(req, proven), slot);
         };

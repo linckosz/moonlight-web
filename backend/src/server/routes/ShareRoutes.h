@@ -207,9 +207,13 @@ struct ShareRoutesDeps
     /// any stream it runs.
     std::function<LinkRight(const HttpRequest& req, const QString& hostUuid, int appId, int slot)>
         linkRight;
-    /// Set with it: the link just opened on row @p slot leads to @p stream, and
-    /// to no other.
-    std::function<void(int slot, quint64 stream)> tieLink;
+    /// Set with it: the link the caller of @p req just opened on row @p slot
+    /// leads to @p stream, and to no other. False when it is not to have it.
+    std::function<bool(const HttpRequest& req, int slot, quint64 stream)> tieLink;
+    /// Set with it: the caller of @p req, its proof checked by the route, is
+    /// about to be given the address and the PIN of the link of row @p slot.
+    /// False when it is not to have them.
+    std::function<bool(const HttpRequest& req, int slot)> linkGiven;
     /// Set with it: whether the caller of @p req may end the link of row
     /// @p slot, its session taken into account only once @p proven. nullopt
     /// when nobody runs the stream it leads to: the row then ends as any.

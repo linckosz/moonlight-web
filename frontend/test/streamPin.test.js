@@ -45,7 +45,7 @@ function refusal(status, error) {
 const ALL = {
     read_pin: true,
     new_pin: true,
-    delegate: true,
+    name_owner: true,
     remove: true,
     lower: true,
     give_link: true,
@@ -63,6 +63,18 @@ const SAM = {
     entry_level: 'full',
     highest_level: 'gamer',
     streaming: true,
+    may_own: true,
+};
+/** The one who started the stream, as another owner of it is told. */
+const STARTER = {
+    slot: -1,
+    seat: '9007199254740995',
+    label: 'PC-A',
+    level: 'full',
+    streaming: true,
+    starter: true,
+    owner: true,
+    may_own: true,
 };
 
 const holder = (over = {}) => ({
@@ -75,15 +87,6 @@ const holder = (over = {}) => ({
     ceiling: 'full',
     default_level: 'full',
     seats: [SAM],
-    ...over,
-});
-const delegate = (over = {}) => ({
-    booth: false,
-    per_stream: true,
-    rights: { ...NONE, read_pin: true, new_pin: true },
-    stream: STREAM(),
-    generation: 3,
-    pin_asked: true,
     ...over,
 });
 const onlyOnIt = () => ({ booth: false, per_stream: true, rights: NONE });
@@ -182,24 +185,24 @@ describe('the requests', () => {
             { action: 'new', stream: '7' },
         ],
         [
-            'lets a device see it',
-            () => BackendClient.setPinRight('host A', '7', seat, true),
-            { action: 'stream_pin_allow', hostUuid: 'host A', stream: '7', seat: '12' },
-            '/api/hosts/host%20A/joined/9/pin-right',
-            { allowed: true, stream: '7', seat: '12' },
+            'makes a device an owner',
+            () => BackendClient.setStreamOwner('host A', '7', seat, true),
+            { action: 'stream_owner_name', hostUuid: 'host A', stream: '7', seat: '12' },
+            '/api/hosts/host%20A/stream-owner',
+            { owner: true, stream: '7', seat: '12' },
         ],
         [
             'takes that back',
-            () => BackendClient.setPinRight('host A', '7', seat, false),
-            { action: 'stream_pin_take_back', hostUuid: 'host A', stream: '7', seat: '12' },
-            '/api/hosts/host%20A/joined/9/pin-right',
-            { allowed: false, stream: '7', seat: '12' },
+            () => BackendClient.setStreamOwner('host A', '7', seat, false),
+            { action: 'stream_owner_withdraw', hostUuid: 'host A', stream: '7', seat: '12' },
+            '/api/hosts/host%20A/stream-owner',
+            { owner: false, stream: '7', seat: '12' },
         ],
         [
-            'sends a device away',
+            "stops a device's stream",
             () => BackendClient.removeFromStream('host A', '7', seat),
             { action: 'stream_remove', hostUuid: 'host A', stream: '7', seat: '12' },
-            '/api/hosts/host%20A/joined/9/send-away',
+            '/api/hosts/host%20A/stream-stop',
             { stream: '7', seat: '12' },
         ],
         [
@@ -296,7 +299,8 @@ describe('what the server says of a stream', () => {
         const read = readStream(
             holder({
                 seats: [
-                    { ...SAM, sees_pin: true },
+                    { ...SAM, owner: true },
+                    STARTER,
                     { slot: 10, seat: 12, label: 'a number' },
                     { slot: 11, seat: '0', label: 'none' },
                     { slot: 12, seat: '13', this_pc: true, highest_level: 'root' },
@@ -307,11 +311,13 @@ describe('what the server says of a stream', () => {
         expect(read.stream).toBe(STREAM());
         expect(read.rights.giveLink).toBe(true);
         expect(
-            read.seats.map((s) => [s.slot, s.seat, s.seesPin, s.thisPc, s.highestLevel]),
+            read.seats.map((s) => [s.slot, s.seat, s.owner, s.mayOwn, s.starter, s.thisPc]),
         ).toEqual([
-            [9, SAM.seat, true, false, 'gamer'],
-            [12, '13', false, true, 'viewer'],
+            [9, SAM.seat, true, true, false, false],
+            [-1, STARTER.seat, true, true, true, false],
+            [12, '13', false, false, false, true],
         ]);
+        expect(read.seats.map((s) => s.highestLevel)).toEqual(['gamer', 'viewer', 'viewer']);
     });
 
     it('gives no right that is not a plain yes, nor any without a stream', () => {
@@ -332,7 +338,7 @@ describe('what the server says of a stream', () => {
     });
 });
 
-describe('the window of whoever runs the stream', () => {
+describe('the window of an owner of the stream', () => {
     let people;
     let head;
     let rights;
@@ -486,7 +492,7 @@ describe('the window of whoever runs the stream', () => {
         expect(said()).toContain('admin.pinSelected');
     });
 
-    it('sets who sees the PIN, a level, and sends a device away, each by its number', async () => {
+    it('sets who is an owner, a level, and stops a stream, each by its number', async () => {
         await mounted(
             holder({
                 booth: true,
@@ -502,7 +508,7 @@ describe('the window of whoever runs the stream', () => {
         await open();
         const rows = [...win().querySelectorAll('.ms-people-device')];
         expect(rows).toHaveLength(3);
-        // A TV on plain HTTP and the host's PC are never shown the PIN.
+        // A TV on plain HTTP and the host's PC that joined own no stream.
         expect(rows.map((r) => !!r.querySelector('input[type=checkbox]'))).toEqual([
             true,
             false,
@@ -516,12 +522,15 @@ describe('the window of whoever runs the stream', () => {
         expect(greyed).toEqual(['desktop', 'full']);
 
         const sam = expect.objectContaining({ slot: 9, seat: SAM.seat });
-        const allow = vi.spyOn(BackendClient, 'setPinRight').mockResolvedValue(holder());
+        const owns = vi.spyOn(BackendClient, 'setStreamOwner').mockResolvedValue(holder());
         const box = /** @type {HTMLInputElement} */ (rows[0].querySelector('input'));
         box.checked = true;
         box.dispatchEvent(new Event('change'));
         await flush();
-        expect(allow).toHaveBeenCalledWith('host-A', STREAM(), sam, true);
+        expect(box.getAttribute('aria-label')).toBe(
+            'multiSession.peopleOwnerNamed {"name":"LAPTOP-SAM"}',
+        );
+        expect(owns).toHaveBeenCalledWith('host-A', STREAM(), sam, true);
 
         const level = vi.spyOn(BackendClient, 'setStreamLevel').mockResolvedValue(holder());
         const pick = /** @type {HTMLSelectElement} */ (
@@ -563,21 +572,49 @@ describe('the window of whoever runs the stream', () => {
         await open();
         expect(named('multiSession.streamPinShow')).toBeUndefined();
         expect(win().textContent).toContain('multiSession.streamPinOff');
-        expect(win().querySelector('input[type=checkbox]')).toBeNull();
+        expect(win().querySelector('input[type=checkbox]')).not.toBeNull();
         expect(win().querySelector('.ms-people-away')).not.toBeNull();
-        await then(delegate({ pin_asked: false }));
-        expect(button()).toBeNull();
     });
 
-    it('is the PIN alone for a device that only sees it', async () => {
-        await mounted(delegate(), { joined: true });
-        expect(button().getAttribute('aria-label')).toBe('multiSession.streamPinTitle');
+    it('lists the one who started the stream for another owner, its equal', async () => {
+        const host = { ...STARTER, seat: '31', label: '', this_pc: true, owner: false };
+        await mounted(holder({ seats: [STARTER, SAM] }), { joined: true });
         await open();
-        expect(named('multiSession.streamPinShow')).toBeDefined();
-        expect(named('admin.joinPinRegenerate')).toBeDefined();
-        expect(win().querySelector('.ms-people-list')).toBeNull();
-        expect(win().querySelector('select')).toBeNull();
-        expect(win().querySelector('.ms-people-away')).toBeNull();
+        const row = () => win().querySelector('.ms-people-device');
+        expect(row().querySelector('.ms-people-name').textContent).toBe('PC-A');
+        // Its own streams have no level.
+        expect(row().querySelector('select')).toBeNull();
+        const box = () => /** @type {HTMLInputElement} */ (row().querySelector('input'));
+        expect(box().checked).toBe(true);
+
+        const starter = expect.objectContaining({ slot: -1, seat: STARTER.seat });
+        const stop = vi.spyOn(BackendClient, 'removeFromStream').mockResolvedValue(holder());
+        /** @type {HTMLElement} */ (row().querySelector('.ms-people-away')).click();
+        await flush();
+        expect(stop).toHaveBeenCalledWith('host-A', STREAM(), starter);
+
+        // The host's PC that started it may be an owner again.
+        await then(holder({ seats: [host] }));
+        expect(row().querySelector('.ms-people-name').textContent).toBe('sharing.presenceHost');
+        expect(row().textContent).not.toContain('multiSession.peopleThisPc');
+        expect(box().checked).toBe(false);
+        const owns = vi
+            .spyOn(BackendClient, 'setStreamOwner')
+            .mockRejectedValue(refusal(409, 'last_owner'));
+        box().checked = true;
+        box().dispatchEvent(new Event('change'));
+        await flush();
+        expect(owns).toHaveBeenCalledWith(
+            'host-A',
+            STREAM(),
+            expect.objectContaining({ seat: '31' }),
+            true,
+        );
+        expect(win().querySelector('.ms-join-msg').textContent).toBe(
+            'multiSession.peopleOwnerRefused',
+        );
+        // As the server has it.
+        expect(box().checked).toBe(false);
     });
 
     it('comes and goes with what the server lets this device do, and says so once', async () => {
@@ -585,21 +622,22 @@ describe('the window of whoever runs the stream', () => {
         expect(button()).toBeNull();
         expect(said()).toEqual([]);
 
-        await then(delegate());
+        await then(holder());
         expect(button()).not.toBeNull();
-        await then(delegate());
-        expect(said()).toEqual(['multiSession.youSeePin']);
+        await then(holder());
+        expect(said()).toEqual(['multiSession.youRunStream']);
         await open();
         await then(onlyOnIt());
         expect(button()).toBeNull();
         expect(win()).toBeNull();
-        expect(said().at(-1)).toBe('multiSession.youSeePinNoMore');
+        await then(onlyOnIt());
+        expect(said()).toEqual(['multiSession.youRunStream', 'multiSession.youRunStreamNoMore']);
 
         await then(holder());
         await then(holder());
-        expect(said().filter((s) => s === 'multiSession.youRunStream')).toHaveLength(1);
+        expect(said().filter((s) => s === 'multiSession.youRunStream')).toHaveLength(2);
         expect(button()).not.toBeNull();
-        expect(rights.map((r) => r.giveLink)).toEqual([false, false, false, true]);
+        expect(rights.map((r) => r.giveLink)).toEqual([false, true, false, true]);
 
         // Another view of the same stream (a relaunch): not said again.
         people.destroy();
@@ -612,7 +650,18 @@ describe('the window of whoever runs the stream', () => {
         expect(rights.at(-1).giveLink).toBe(false);
     });
 
-    it('tells a device that has the role from its first look, never the one who started', async () => {
+    it('tells the one who started the stream too, once it is taken back from it', async () => {
+        await mounted(holder());
+        expect(said()).toEqual([]);
+        await then(onlyOnIt());
+        expect(said()).toEqual(['multiSession.youRunStreamNoMore']);
+        expect(button()).toBeNull();
+        expect(rights.at(-1).giveLink).toBe(false);
+        await then(holder());
+        expect(said().at(-1)).toBe('multiSession.youRunStream');
+    });
+
+    it('tells a device that owns the stream from its first look, never the one who started', async () => {
         await mounted(holder(), { joined: true });
         expect(said()).toEqual(['multiSession.youRunStream']);
         people.destroy();
@@ -752,11 +801,8 @@ describe('the stream view', () => {
 
     it('keeps the number of people on that button, whatever the device may do', async () => {
         const presence = { standAside: vi.fn(), count: 3 };
-        const seesPin = holder({
-            seats: [],
-            rights: { ...onlyOnIt().rights, read_pin: true },
-        });
-        const look = vi.spyOn(BackendClient, 'joinedLevels').mockResolvedValue(seesPin);
+        const alone = holder({ seats: [] });
+        const look = vi.spyOn(BackendClient, 'joinedLevels').mockResolvedValue(alone);
         const v = await mount(view({ _playerMode: true, _joined: true, _presence: presence }));
         const number = () =>
             v._joinedPeople.btn.querySelector('.stream-presence-count').textContent;
@@ -766,7 +812,7 @@ describe('the stream view', () => {
         look.mockResolvedValue(holder());
         await v._joinedPeople.refresh();
         expect(number()).toBe('4');
-        look.mockResolvedValue(seesPin);
+        look.mockResolvedValue(alone);
         await v._joinedPeople.refresh();
         expect(number()).toBe('4');
         v._joinedPeople.destroy();
@@ -798,6 +844,18 @@ describe('the stream view', () => {
             'multiSession.sentAway',
         );
         expect(joinedEndToast(notice, 'Gaming PC')).toBe('multiSession.sentAway');
+        // The one who started the stream, stopped by another owner.
+        const own = { _playerMode: false, _handleCalmExit: vi.fn() };
+        StreamView.prototype._handleSessionEnded.call(own, notice);
+        expect(own._handleCalmExit).toHaveBeenLastCalledWith(
+            'stream.stoppedOnHostTitle',
+            'multiSession.stoppedByOwner',
+        );
+        StreamView.prototype._handleSessionEnded.call(own, { type: 'session-ended' });
+        expect(own._handleCalmExit).toHaveBeenLastCalledWith(
+            'stream.stoppedOnHostTitle',
+            'stream.stoppedOnHostBody',
+        );
         expect(sentAwayBody({ reason: 'idle' })).toBe('');
         expect(sentAwayBody(undefined)).toBe('');
     });

@@ -4882,8 +4882,8 @@ export class StreamView {
      * this one: what the devices that join it may do. Never on a device that
      * joined, never on a TV on plain HTTP; the server answers for the rest
      * (JoinedPeople.mount). Where each stream has a PIN of its own, a device
-     * that joined may run the stream or see its PIN: it asks too, and the
-     * Share button goes by the same answer. Idempotent.
+     * that joined may be an owner of the stream: it asks too, and the Share
+     * button goes by the same answer. Idempotent.
      */
     _mountJoinedPeople() {
         const perStream = BackendClient.multiSessionPinPerStream === true;
@@ -14739,7 +14739,12 @@ export class StreamView {
                 return;
             }
             console.info('[StreamView] Exit shown: stream.stoppedOnHostTitle');
-            this._handleCalmExit(t('stream.stoppedOnHostTitle'), t('stream.stoppedOnHostBody'));
+            // Another owner of this stream stopped it here, or the host did.
+            const byOwner = sentAwayBody(notice) ? t('multiSession.stoppedByOwner') : '';
+            this._handleCalmExit(
+                t('stream.stoppedOnHostTitle'),
+                byOwner || t('stream.stoppedOnHostBody'),
+            );
             return;
         }
         console.info('[StreamView] Exit shown: player.endedTitle');

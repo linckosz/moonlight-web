@@ -44,10 +44,13 @@ class ShareManager;
  * and which left. It looks at the slots themselves (refresh) rather than being
  * told of each end, so no way out is forgotten.
  *
- * When the role of a stream moves, the stream is nobody's for the
- * multi-session gate: a start there is told to join, the former holder's too.
- * Its seat ends, and so do the links nobody has opened yet, all in the pass
- * the role moves in.
+ * Once the one who started a stream is off it, the stream is nobody's for the
+ * multi-session gate: a start there is told to join, that one's too. Until
+ * then its own streams go on, an owner or not.
+ *
+ * When a device is an owner no more, the links it was given the address and
+ * the PIN of, and nobody has opened yet, end in the same pass; when it is off
+ * the stream, so does its seat.
  *
  * One that pressed Stop with only guests of links left keeps its place
  * (StreamRoles::keepsPlace): the stream is its own still for the gate when it
@@ -98,6 +101,10 @@ public:
         /// The same for a device that is sent away, whose page is told so.
         /// Unset: @p endSeat.
         std::function<void(int slot)> endSentAway;
+        /// Ends every stream the one who started @p stream has on it, in the
+        /// slots that are not a guest's, and tells its page that another owner
+        /// did. The host's app stays. Never runs the event loop.
+        std::function<void(Number stream)> endStarter;
         /// @p stream is nobody's for the multi-session gate from here on: what
         /// the slots and the notes say of its owner goes.
         std::function<void(Number stream, const Place& place)> disowned;
@@ -136,7 +143,7 @@ public:
     /// Whether @p stream runs, or waits for a device that lost its link.
     bool runs(Number stream) const { return m_Streams.contains(stream); }
     /// Whose stream it is for the multi-session gate: the one who started it,
-    /// until its role moves or it leaves. Unknown from there on.
+    /// until it is off it (StreamRoles::starter). Unknown from there on.
     StreamOwner owner(Number stream);
     /// The seat @p who holds on @p stream, -1 without one.
     int slotOf(Number stream, const StreamOwner& who);
@@ -169,13 +176,16 @@ public:
     /// The stream of @p hostUuid @p caller is told of: the one @p appId shows
     /// when one is named (>0), else the one it does the most on. 0 without one.
     Number streamFor(const StreamCaller& caller, const QString& hostUuid, int appId);
-    /// A device that holds a seat.
+    /// A device on a stream.
     struct Seated
     {
+        /// Its seat, -1 for the one who started the stream, which holds none.
         int slot = -1;
         StreamRoles::Device device;
+        StreamOwner who;
     };
-    /// Those of @p stream, in the order they came in.
+    /// Those of @p stream, in the order they came in: the ones that hold a
+    /// seat, and the one who started it.
     QList<Seated> seats(Number stream);
     /// StreamPins::generation of @p stream.
     quint64 generation(Number stream) const { return m_Pins.generation(stream); }
@@ -194,9 +204,24 @@ public:
     void sessionsEnded(const std::function<bool(const StreamOwner&)>& gone);
     /// Every stream of @p hostUuid is being ended, its seats by the caller.
     void hostEnded(const QString& hostUuid);
-    /// @p caller removes a device (StreamRoles::remove): its stream and its
-    /// seat end in the same pass, and the links nobody has opened with them.
+    /// @p caller removes a device (StreamRoles::remove): its streams and its
+    /// seat end in the same pass, and with them the links nobody has opened,
+    /// or for an owner those it was given.
     StreamRoles::Answer remove(Number stream, const StreamCaller& caller, StreamRoles::Seat seat);
+
+    // What an owner decides of another device.
+
+    /// StreamRoles::nameOwner. One that is an owner no more loses the links it
+    /// was given and nobody has opened.
+    StreamRoles::Answer nameOwner(Number stream, const StreamCaller& caller, StreamRoles::Seat seat,
+                                  bool owner);
+    /// StreamRoles::setLevel, for a device that holds a seat. An owner below
+    /// "full" opens no link, and loses those it was given the same way.
+    StreamRoles::Answer setLevel(Number stream, const StreamCaller& caller, StreamRoles::Seat seat,
+                                 const QString& level, const QString& limit);
+    /// Whether somebody else than @p who is an owner of a stream of
+    /// @p hostUuid, up or on its way back: @p who then closes no app there.
+    bool ownedByAnother(const StreamOwner& who, const QString& hostUuid);
 
     // Links.
 
@@ -218,8 +243,14 @@ public:
     /// @p appId shows, else onto one of its own there. On any host with no
     /// @p hostUuid.
     Link newLink(const StreamCaller& caller, const QString& hostUuid, int appId);
-    /// The link just opened on seat @p slot leads to @p stream.
-    void tieLink(int slot, Number stream);
+    /// The link @p caller just opened on seat @p slot leads to @p stream. Told
+    /// before the answer that gives its address and its PIN. False when
+    /// @p caller is not to be given them (linkGiven).
+    bool tieLink(int slot, Number stream, const StreamCaller& caller);
+    /// @p caller is about to be given the address and the PIN of that link:
+    /// kept, for when it is an owner no more. False when it is none already.
+    /// A link that leads to no stream has nothing to keep.
+    bool linkGiven(int slot, const StreamCaller& caller);
     /// newLink for the link of seat @p slot: its stream, no other.
     Link linkOf(const StreamCaller& caller, int slot);
     /// Whether @p caller may end the link of seat @p slot, which takes its
@@ -261,6 +292,8 @@ private:
     {
         Number stream = 0;
         QString opening;
+        /// The owners that were given its address and its PIN.
+        QSet<StreamRoles::Seat> given;
     };
 
     void look();
@@ -277,6 +310,8 @@ private:
     void over(Number stream);
     Number linkStream(int slot);
     void dropLinks(Number stream, bool openedToo);
+    /// The links nobody has opened that owner @p seat was given.
+    void dropLinksGiven(Number stream, StreamRoles::Seat seat);
     Link linkOnto(const StreamCaller& caller, const QList<Number>& streams);
 
     ShareManager& m_Share;

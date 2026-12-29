@@ -104,6 +104,7 @@ struct Server
     QStringList liveTvs;
     QList<int> ended;    ///< the seats ended at once, in order
     QList<int> sentAway; ///< those of them whose device was sent away
+    QList<int> legs;     ///< the starter's streams another owner stopped
 
     explicit Server(bool emptyBoard = true)
     {
@@ -123,6 +124,13 @@ struct Server
         d.endSentAway = [this](int slot) {
             sentAway.append(slot);
             endSeat(slot);
+        };
+        d.endStarter = [this](Number stream) {
+            for (int slot : pool.keys()) {
+                if (guest(slot) || !pool[slot].live || pool[slot].stream != stream) continue;
+                legs.append(slot);
+                stop(slot);
+            }
         };
         d.disowned = [this](Number stream, const StreamDesk::Place& place) {
             held.forget(place.hostUuid, place.screen);
@@ -360,8 +368,8 @@ struct Server
         QString path = QStringLiteral("stream-pin");
         if (d.slot >= 0) {
             path = QStringLiteral("joined/%1/").arg(d.slot);
-            body[QStringLiteral("seat")] = d.act.seat;
         }
+        if (!d.act.seat.isEmpty()) body[QStringLiteral("seat")] = d.act.seat;
         if (is(OwnerProof::kReadPin) || is(OwnerProof::kNewPin)) {
             if (!body.contains(QStringLiteral("action")))
                 body[QStringLiteral("action")] =
@@ -370,10 +378,10 @@ struct Server
             path = d.slot >= 0 ? path + QStringLiteral("level") : QStringLiteral("joined/level");
             body[QStringLiteral("level")] = d.act.value;
         } else if (is(OwnerProof::kRemove)) {
-            path += QStringLiteral("send-away");
+            path = d.slot >= 0 ? path + QStringLiteral("send-away") : QStringLiteral("stream-stop");
         } else {
-            path += QStringLiteral("pin-right");
-            body[QStringLiteral("allowed")] = is(OwnerProof::kAllowPin);
+            path = QStringLiteral("stream-owner");
+            body[QStringLiteral("owner")] = is(OwnerProof::kNameOwner);
         }
         if (d.proof && !d.token.isEmpty())
             body[QStringLiteral("owner_proof")] = signedBy(d.token, [&d](const QByteArray& nonce) {
@@ -489,7 +497,7 @@ struct Server
                              i.token, i.pin, st))
             return i;
         share->setSeatOwner(slot, link.owner);
-        desk->tieLink(slot, link.stream);
+        CHECK(desk->tieLink(slot, link.stream, caller(token, isBooth)));
         i.slot = slot;
         return i;
     }
@@ -504,11 +512,13 @@ struct Server
     {
         return desk->roles().seatOf(stream, session(token));
     }
+    /// Whether @p token owns the stream, and alone.
     bool holds(Number stream, const char* token)
     {
         const StreamRoles::Seat s = seatOf(stream, token);
-        return s != 0 && desk->roles().holder(stream) == s;
+        return s != 0 && desk->roles().owners(stream) == QList<StreamRoles::Seat>{s};
     }
+    bool ownerless(Number stream) { return desk->roles().owners(stream).isEmpty(); }
     static StreamCaller caller(const char* token, bool booth = false)
     {
         StreamCaller c;
@@ -809,7 +819,7 @@ void testThisPcJoins()
         // It never receives the role, nor reads the PIN.
         s.stop(0);
         s.desk->leave(session("A"), kHost);
-        CHECK_EQ(s.desk->roles().holder(n), StreamRoles::Seat(0));
+        CHECK(s.ownerless(n));
         StreamCaller pc;
         pc.thisPc = true;
         CHECK(!s.desk->roles().readPin(n, pc));
@@ -1014,7 +1024,7 @@ void testATvJoins()
 
     s.stop(0);
     s.desk->leave(session("A"), kHost);
-    CHECK_EQ(s.desk->roles().holder(n), StreamRoles::Seat(0));
+    CHECK(s.ownerless(n));
     CHECK(s.gate(session("A")) == kJoin);
 }
 
@@ -1024,7 +1034,7 @@ void testATvThatStarts()
     Server s;
     const Number n = s.start(session("tv"), 0, kApp, Kind::PlainHttp);
     CHECK(n != 0);
-    CHECK_EQ(s.desk->roles().holder(n), StreamRoles::Seat(0));
+    CHECK(s.ownerless(n));
     CHECK(s.desk->owner(n).sameAs(session("tv")));
     CHECK(s.gate(session("tv")) == kAllow);
     CHECK_EQ(s.tvJoin("tv2").statusCode, 200);
@@ -1134,7 +1144,7 @@ void testASessionThatEnds()
     const Number n = s.start(session("A"));
     const int b = s.comeIn(n, "A", "B");
     const int c = s.comeIn(n, "A", "C");
-    CHECK(s.desk->roles().allowPin(n, Server::caller("A"), s.seatOf(n, "C"), true) ==
+    CHECK(s.desk->nameOwner(n, Server::caller("A"), s.seatOf(n, "C"), true) ==
           StreamRoles::Answer::Done);
     const QString before = s.pin(n, "A");
     s.desk->sessionsEnded([](const StreamOwner& o) { return o.sameAs(session("C")); });
@@ -1171,7 +1181,7 @@ void testAHostThatEnds()
 
 void testLinks()
 {
-    SECTION("stream desk: links are for whoever runs the stream, and end with its role");
+    SECTION("stream desk: links are for the owners of the stream, and end with them");
     Server s;
     CHECK(s.desk->newLink(Server::caller("A"), kHost, kApp).answer == LinkAnswer::NoStream);
     const Number n = s.start(session("A"));
@@ -1297,7 +1307,7 @@ void testALinksGuestKeepsTheStream()
     s.ms += 10 * kGrace;
     s.desk->refresh();
     CHECK(s.desk->runs(n));
-    CHECK_EQ(s.desk->roles().holder(n), StreamRoles::Seat(0));
+    CHECK(s.ownerless(n));
     // The role moved: its stream and its link go on, whose they are does not.
     CHECK(s.pool.value(in.slot).live);
     CHECK(!s.off(in.slot));
@@ -1393,7 +1403,7 @@ void testAPlaceKept()
             const HttpResponse r = tv ? s.tvJoin("tv") : s.join(here);
             CHECK_EQ(r.statusCode, 200);
             CHECK(s.play(bodyOf(r).value(QStringLiteral("slot")).toInt()));
-            CHECK_EQ(s.desk->roles().holder(s.n), StreamRoles::Seat(0));
+            CHECK(s.ownerless(s.n));
             CHECK(s.nobodys());
             CHECK(s.gate(session("A")) == kJoin);
         }
@@ -1421,7 +1431,7 @@ void testAPlaceKept()
     for (const bool dropped : {false, true}) {
         LeftToAGuest s(dropped);
         s.desk->sessionsEnded([](const StreamOwner& o) { return o.sameAs(session("A")); });
-        CHECK_EQ(s.desk->roles().holder(s.n), StreamRoles::Seat(0));
+        CHECK(s.ownerless(s.n));
         CHECK(s.nobodys());
         CHECK(s.gate(session("A")) == kJoin);
         CHECK(s.pool.value(s.in.slot).live);
@@ -1492,7 +1502,7 @@ void testAPlaceKeptByOneThatJoined()
     t.share->deactivate(d, ShareManager::EndReason::GuestLeft);
     CHECK(t.holds(t.n, "D"));
     t.desk->sessionsEnded([](const StreamOwner& o) { return o.sameAs(session("D")); });
-    CHECK_EQ(t.desk->roles().holder(t.n), StreamRoles::Seat(0));
+    CHECK(t.ownerless(t.n));
     CHECK_EQ(errorOf(t.join("D", QString())), QStringLiteral("pin_invalid"));
 }
 
@@ -1518,7 +1528,7 @@ void testThePinRoute()
         const Number n = s.start(session("A"));
         const int b = s.comeIn(n, "A", "B");
         const int c = s.comeIn(n, "A", "C");
-        CHECK_EQ(s.does("A", OwnerProof::kAllowPin, n, s.seatOf(n, "C"), c).statusCode, 200);
+        CHECK_EQ(s.does("A", OwnerProof::kNameOwner, n, s.seatOf(n, "C")).statusCode, 200);
 
         const HttpResponse read = s.does("A", OwnerProof::kReadPin, n);
         CHECK_EQ(read.statusCode, 200);
@@ -1582,7 +1592,7 @@ void testThePinRoute()
         elsewhere.act.hostUuid = kOther;
         CHECK_EQ(errorOf(s.does(elsewhere)), QStringLiteral("no_stream"));
 
-        // The delegate goes: the PIN with it.
+        // That owner goes: the PIN with it.
         s.stop(c);
         s.share->deactivate(c, ShareManager::EndReason::GuestLeft);
         CHECK(s.desk->generation(n) != generation);
@@ -1600,8 +1610,8 @@ void testTheProofOfARole()
     const QList<Server::Doing> all{
         Server::doing("A", OwnerProof::kReadPin, n),
         Server::doing("A", OwnerProof::kNewPin, n),
-        Server::doing("A", OwnerProof::kAllowPin, n, seat, b),
-        Server::doing("A", OwnerProof::kTakePinBack, n, seat, b),
+        Server::doing("A", OwnerProof::kNameOwner, n, seat),
+        Server::doing("A", OwnerProof::kUnnameOwner, n, seat),
         Server::doing("A", OwnerProof::kRemove, n, seat, b),
         Server::doing("A", OwnerProof::kLevel, n, seat, b, "viewer"),
     };
@@ -1670,7 +1680,7 @@ void testWhatEachIsTold()
     Server::Asking here;
     here.isThisMachine = true;
     const int pc = bodyOf(s.join(here)).value(QStringLiteral("slot")).toInt();
-    CHECK_EQ(s.does("A", OwnerProof::kAllowPin, n, s.seatOf(n, "C"), c).statusCode, 200);
+    CHECK_EQ(s.does("A", OwnerProof::kNameOwner, n, s.seatOf(n, "C")).statusCode, 200);
 
     const HttpResponse whole = s.list("A");
     CHECK_EQ(whole.statusCode, 200);
@@ -1682,7 +1692,7 @@ void testWhatEachIsTold()
     CHECK_EQ(o.value(QStringLiteral("stream")).toString(), StreamDesk::written(n));
     CHECK_EQ(o.value(QStringLiteral("ceiling")).toString(), QStringLiteral("desktop"));
     CHECK_EQ(o.value(QStringLiteral("default_level")).toString(), QStringLiteral("desktop"));
-    for (const char* right : {"read_pin", "new_pin", "delegate", "remove", "lower", "give_link"})
+    for (const char* right : {"read_pin", "new_pin", "name_owner", "remove", "lower", "give_link"})
         CHECK(rightsOf(whole).value(QLatin1String(right)).toBool());
     const QJsonArray seats = o.value(QStringLiteral("seats")).toArray();
     CHECK_EQ(seats.size(), 4);
@@ -1692,19 +1702,38 @@ void testWhatEachIsTold()
         CHECK(seat.value(QStringLiteral("seat")).isString());
         CHECK_EQ(seat.value(QStringLiteral("plain_http")).toBool(), slot == tv);
         CHECK_EQ(seat.value(QStringLiteral("this_pc")).toBool(), slot == pc);
-        CHECK_EQ(seat.value(QStringLiteral("sees_pin")).toBool(), slot == c);
+        CHECK_EQ(seat.value(QStringLiteral("owner")).toBool(), slot == c);
+        CHECK_EQ(seat.value(QStringLiteral("may_own")).toBool(), slot == b || slot == c);
+        CHECK(!seat.value(QStringLiteral("starter")).toBool());
         CHECK_EQ(seat.value(QStringLiteral("highest_level")).toString(), QStringLiteral("desktop"));
         if (slot == b)
             CHECK_EQ(seat.value(QStringLiteral("seat")).toString(),
                      StreamDesk::written(s.seatOf(n, "B")));
     }
 
-    // A delegate: the PIN's generation, no device.
+    // Another owner: the same, with the one who started the stream, whose
+    // streams there hold no seat, and without itself.
     const HttpResponse part = s.list("C");
     CHECK(mayRead(part));
-    CHECK(!rightsOf(part).value(QStringLiteral("remove")).toBool());
+    CHECK(rightsOf(part).value(QStringLiteral("remove")).toBool());
+    CHECK(!rightsOf(part).value(QStringLiteral("give_link")).toBool());
     CHECK_EQ(bodyOf(part).value(QStringLiteral("stream")).toString(), StreamDesk::written(n));
-    CHECK(!bodyOf(part).contains(QStringLiteral("seats")));
+    const QJsonArray others = bodyOf(part).value(QStringLiteral("seats")).toArray();
+    CHECK_EQ(others.size(), 4);
+    int starters = 0;
+    for (const QJsonValue& v : others) {
+        const QJsonObject seat = v.toObject();
+        CHECK(seat.value(QStringLiteral("slot")).toInt() != c);
+        if (!seat.value(QStringLiteral("starter")).toBool()) continue;
+        starters++;
+        CHECK_EQ(seat.value(QStringLiteral("slot")).toInt(), -1);
+        CHECK_EQ(seat.value(QStringLiteral("label")).toString(), QStringLiteral("PC-A"));
+        CHECK(seat.value(QStringLiteral("owner")).toBool());
+        CHECK(seat.value(QStringLiteral("may_own")).toBool());
+        CHECK(seat.value(QStringLiteral("streaming")).toBool());
+        CHECK(!seat.contains(QStringLiteral("highest_level")));
+    }
+    CHECK_EQ(starters, 1);
     // Another device: that it may do nothing. One that is not there: nothing.
     const HttpResponse none = s.list("B");
     CHECK_EQ(none.statusCode, 200);
@@ -1714,7 +1743,7 @@ void testWhatEachIsTold()
     CHECK_EQ(errorOf(s.list("D")), QStringLiteral("not_owner"));
     CHECK_EQ(errorOf(s.list("")), QStringLiteral("session_required"));
 
-    // The role moves: the next one learns it by asking, in a booth without links.
+    // The one who started it goes: the other owner goes on, in a booth without links.
     moveToB(s, How::Stop);
     CHECK_EQ(errorOf(s.list("A")), QStringLiteral("not_owner"));
     CHECK(mayRead(s.list("C")));
@@ -1723,66 +1752,323 @@ void testWhatEachIsTold()
     CHECK_EQ(bodyOf(s.list("C")).value(QStringLiteral("seats")).toArray().size(), 3);
 }
 
-void testThePinRightRoute()
+void testTheOwnerRoute()
 {
-    SECTION("stream routes: the holder alone lets a device see the PIN, and takes it back");
+    SECTION("stream routes: an owner makes a device an owner, and takes it back");
     Server s;
     const Number n = s.start(session("A"));
     const int b = s.comeIn(n, "A", "B");
-    const int c = s.comeIn(n, "A", "C");
+    CHECK(s.comeIn(n, "A", "C") >= 0);
+    const StreamRoles::Seat seatA = s.seatOf(n, "A");
     const StreamRoles::Seat seatB = s.seatOf(n, "B");
     const StreamRoles::Seat seatC = s.seatOf(n, "C");
-    CHECK_EQ(errorOf(s.does("B", OwnerProof::kAllowPin, n, seatB, b)), QStringLiteral("not_owner"));
-    CHECK_EQ(s.does("A", OwnerProof::kAllowPin, n, seatC, c).statusCode, 200);
+    CHECK_EQ(errorOf(s.does("B", OwnerProof::kNameOwner, n, seatB)), QStringLiteral("not_owner"));
+    const HttpResponse last = s.does("A", OwnerProof::kUnnameOwner, n, seatA);
+    CHECK_EQ(last.statusCode, 409);
+    CHECK_EQ(errorOf(last), QStringLiteral("last_owner"));
+    CHECK_EQ(s.does("A", OwnerProof::kNameOwner, n, seatC).statusCode, 200);
     CHECK(mayRead(s.list("C")));
-    // A delegate gives it to nobody.
-    CHECK_EQ(errorOf(s.does("C", OwnerProof::kAllowPin, n, seatB, b)), QStringLiteral("not_owner"));
     CHECK(!mayRead(s.list("B")));
-    const quint64 generation = s.desk->generation(n);
-    CHECK_EQ(s.does("A", OwnerProof::kTakePinBack, n, seatC, c).statusCode, 200);
-    CHECK_EQ(s.desk->generation(n), generation + 1);
+    // Its equal, the one who started the stream included.
+    CHECK_EQ(s.does("C", OwnerProof::kNameOwner, n, seatB).statusCode, 200);
+    quint64 generation = s.desk->generation(n);
+    CHECK_EQ(s.does("B", OwnerProof::kUnnameOwner, n, seatC).statusCode, 200);
+    CHECK_EQ(s.desk->generation(n), ++generation);
     CHECK(!mayRead(s.list("C")));
+    const HttpResponse r = s.does("B", OwnerProof::kUnnameOwner, n, seatA);
+    CHECK_EQ(r.statusCode, 200);
+    CHECK_EQ(s.desk->generation(n), ++generation);
+    CHECK(s.holds(n, "B"));
+    CHECK_EQ(s.list("A").statusCode, 200);
+    CHECK(!mayRead(s.list("A")));
+    for (const char* action : {OwnerProof::kReadPin, OwnerProof::kNewPin})
+        CHECK_EQ(errorOf(s.does("A", action, n)), QStringLiteral("not_owner"));
+    CHECK_EQ(errorOf(s.does("A", OwnerProof::kRemove, n, seatB)), QStringLiteral("not_owner"));
 
-    Server::Doing vague = Server::doing("A", OwnerProof::kAllowPin, n, seatC, c);
-    QJsonObject body{{QStringLiteral("stream"), vague.act.stream},
-                     {QStringLiteral("seat"), vague.act.seat},
-                     {QStringLiteral("allowed"), 1}};
-    CHECK_EQ(errorOf(s.route("POST", QStringLiteral("joined/%1/pin-right").arg(c), vague, body)),
+    Server::Doing vague = Server::doing("B", OwnerProof::kNameOwner, n, seatC);
+    const QJsonObject body{{QStringLiteral("stream"), vague.act.stream},
+                           {QStringLiteral("seat"), vague.act.seat},
+                           {QStringLiteral("owner"), 1}};
+    CHECK_EQ(errorOf(s.route("POST", QStringLiteral("stream-owner"), vague, body)),
              QStringLiteral("bad_request"));
+    // Signed for other things a page asks, or under a name no action has.
+    for (const char* name : {"stream_pin_allow", "stream_pin_take_back", "stream_owner"}) {
+        Server::Doing other = vague;
+        other.signedAct = vague.act;
+        other.signedAct->action = QString::fromLatin1(name);
+        CHECK_EQ(errorOf(s.does(other)), QStringLiteral("owner_proof_refused"));
+    }
+    CHECK_EQ(s.route("POST", QStringLiteral("joined/%1/pin-right").arg(b), vague, body).statusCode,
+             404);
 
     // Not a TV on plain HTTP, nor this PC, nor a device whose stream is not up.
-    const int tv = bodyOf(s.tvJoin("tv")).value(QStringLiteral("slot")).toInt();
-    CHECK(s.play(tv));
-    CHECK_EQ(errorOf(s.does("A", OwnerProof::kAllowPin, n, s.seatOf(n, "tv"), tv)),
+    CHECK(s.play(bodyOf(s.tvJoin("tv")).value(QStringLiteral("slot")).toInt()));
+    CHECK_EQ(errorOf(s.does("B", OwnerProof::kNameOwner, n, s.seatOf(n, "tv"))),
              QStringLiteral("not_eligible"));
     Server::Asking here;
     here.isThisMachine = true;
-    const int pc = bodyOf(s.join(here)).value(QStringLiteral("slot")).toInt();
-    CHECK(s.play(pc));
-    CHECK_EQ(errorOf(s.does("A", OwnerProof::kAllowPin, n, s.desk->roles().seatOf(n, thisMachine()),
-                            pc)),
-             QStringLiteral("not_eligible"));
-    s.stop(b);
-    CHECK_EQ(errorOf(s.does("A", OwnerProof::kAllowPin, n, seatB, b)),
+    CHECK(s.play(bodyOf(s.join(here)).value(QStringLiteral("slot")).toInt()));
+    CHECK_EQ(
+        errorOf(s.does("B", OwnerProof::kNameOwner, n, s.desk->roles().seatOf(n, thisMachine()))),
+        QStringLiteral("not_eligible"));
+    const int d = s.comeIn(n, "B", "D");
+    const StreamRoles::Seat seatD = s.seatOf(n, "D");
+    s.stop(d);
+    CHECK_EQ(errorOf(s.does("B", OwnerProof::kNameOwner, n, seatD)),
              QStringLiteral("not_eligible"));
 
-    // A seat is known by who is in it: signed for B, it holds for B alone, and
-    // not for the device that has the seat since, nor by another seat's path.
-    s.share->deactivate(b, ShareManager::EndReason::GuestLeft);
-    CHECK_EQ(s.comeIn(n, "A", "D"), b);
-    CHECK_EQ(errorOf(s.does("A", OwnerProof::kAllowPin, n, seatB, b)), QStringLiteral("not_found"));
-    CHECK_EQ(errorOf(s.does("A", OwnerProof::kAllowPin, n, s.seatOf(n, "D"), c)),
-             QStringLiteral("not_found"));
-    CHECK(!mayRead(s.list("D")));
-    CHECK_EQ(s.does("A", OwnerProof::kAllowPin, n, s.seatOf(n, "D"), b).statusCode, 200);
-    CHECK(mayRead(s.list("D")));
+    // A device is known by its number: not the one that has its seat since,
+    // nor one of another stream.
+    s.share->deactivate(d, ShareManager::EndReason::GuestLeft);
+    CHECK_EQ(s.comeIn(n, "B", "E"), d);
+    CHECK_EQ(errorOf(s.does("B", OwnerProof::kNameOwner, n, seatD)), QStringLiteral("not_found"));
+    CHECK(!mayRead(s.list("E")));
+    const Number two = s.start(session("F"), 10, kAppTwo);
+    CHECK(two != 0);
+    const StreamRoles::Seat seatF = s.seatOf(two, "F");
+    for (const char* action :
+         {OwnerProof::kNameOwner, OwnerProof::kUnnameOwner, OwnerProof::kRemove}) {
+        CHECK_EQ(errorOf(s.does("B", action, n, seatF)), QStringLiteral("not_found"));
+        CHECK_EQ(errorOf(s.does("B", action, two, seatF)), QStringLiteral("not_owner"));
+    }
+    CHECK(s.pool.value(10).live);
+}
+
+/// A stream A started, that B owns with it, or alone.
+struct TwoOwners : Server
+{
+    Number n = 0;
+    int b = -1;
+
+    explicit TwoOwners(bool alone = false)
+    {
+        n = start(session("A"));
+        b = comeIn(n, "A", "B");
+        CHECK(desk->nameOwner(n, caller("A"), seatOf(n, "B"), true) == StreamRoles::Answer::Done);
+        if (alone) {
+            CHECK(desk->nameOwner(n, caller("B"), seatOf(n, "A"), false) ==
+                  StreamRoles::Answer::Done);
+            CHECK(holds(n, "B"));
+        }
+    }
+};
+
+void testTheStarterNoOwner()
+{
+    SECTION("stream desk: the one who started a stream, an owner no more, goes on with its own");
+    {
+        TwoOwners s(true);
+        CHECK(s.pool.value(0).live);
+        CHECK(s.ended.isEmpty() && s.legs.isEmpty());
+        CHECK(s.desk->owner(s.n).sameAs(session("A")));
+        CHECK(s.pool.value(s.b).streamOwner.sameAs(session("A")));
+        // Its next rung and its standby.
+        CHECK(s.gate(session("A")) == kAllow);
+        CHECK_EQ(s.start(session("A")), s.n);
+        CHECK(s.spawn(1, Server::starter(session("A"), Kind::Session)));
+        CHECK_EQ(s.ready(1, Server::starter(session("A"), Kind::Session)), s.n);
+        CHECK(s.holds(s.n, "B"));
+        CHECK_EQ(s.invite("A").slot, -1);
+        // Cut for less than the grace, then for more.
+        s.stop(0);
+        s.stop(1);
+        s.ms += kGrace - 1000;
+        CHECK_EQ(s.start(session("A")), s.n);
+        s.stop(0);
+        s.ms += kGrace + 1000;
+        CHECK(s.gate(session("A")) == kJoin);
+        CHECK(!s.spawn(0, Server::starter(session("A"), Kind::Session)));
+        CHECK(!s.desk->hasPlace(s.n, session("A")));
+        CHECK_EQ(errorOf(s.join("A", QString())), QStringLiteral("pin_invalid"));
+        CHECK(s.pool.value(s.b).streamOwner.kind == StreamOwner::Kind::Unknown);
+        // Back by the PIN, and made an owner: one that joined all the same.
+        CHECK(s.comeIn(s.n, "B", "A") >= 0);
+        CHECK(s.desk->nameOwner(s.n, Server::caller("B"), s.seatOf(s.n, "A"), true) ==
+              StreamRoles::Answer::Done);
+        CHECK(s.desk->owner(s.n).kind == StreamOwner::Kind::Unknown);
+        CHECK(s.gate(session("A")) == kJoin);
+    }
+
+    SECTION("stream desk: with that owner gone, another device before the starter");
+    {
+        TwoOwners s(true);
+        const int c = s.comeIn(s.n, "B", "C");
+        CHECK(c >= 0);
+        s.stop(s.b);
+        s.share->deactivate(s.b, ShareManager::EndReason::GuestLeft);
+        CHECK(s.holds(s.n, "C"));
+        CHECK(s.pool.value(0).live);
+        CHECK(s.gate(session("A")) == kAllow);
+        s.stop(c);
+        s.share->deactivate(c, ShareManager::EndReason::GuestLeft);
+        CHECK(s.holds(s.n, "A"));
+    }
+
+    SECTION("stream desk: nobody closes the app of another owner, cut or not");
+    for (const bool alone : {false, true}) {
+        TwoOwners s(alone);
+        CHECK(s.desk->ownedByAnother(session("A"), kHost));
+        CHECK(!s.desk->ownedByAnother(session("A"), kOther));
+        CHECK(s.desk->ownedByAnother(StreamOwner{}, kHost));
+        CHECK_EQ(s.desk->ownedByAnother(session("B"), kHost), !alone);
+        s.stop(s.b);
+        s.ms += kGrace;
+        CHECK(s.desk->ownedByAnother(session("A"), kHost));
+        s.ms += 1;
+        CHECK(!s.desk->ownedByAnother(session("A"), kHost));
+        CHECK(s.holds(s.n, "A"));
+        CHECK(!s.share->isBooth(s.b));
+    }
+}
+
+void testAnOwnerStopsAnother()
+{
+    for (const bool alone : {false, true}) {
+        SECTION(alone ? "stream routes: an owner stops the starter, an owner no more"
+                      : "stream routes: an owner stops the starter, an owner too");
+        TwoOwners s(alone);
+        const auto a = Server::starter(session("A"), Kind::Session);
+        // Its two legs, and a stream of its own on another screen.
+        CHECK(s.spawn(1, a));
+        CHECK_EQ(s.ready(1, a), s.n);
+        const Number two = s.start(session("A"), 10, kAppTwo);
+        CHECK(two != 0);
+        const StreamRoles::Seat seat = s.seatOf(s.n, "A");
+        const QString before = s.pin(s.n, "B");
+        // A start of its own that the gate has let through already.
+        CHECK(s.gate(session("A")) == kAllow);
+        const HttpResponse r = s.does("B", OwnerProof::kRemove, s.n, seat);
+        CHECK_EQ(r.statusCode, 200);
+        CHECK_EQ(bodyOf(r).value(QStringLiteral("seats")).toArray().size(), 0);
+        CHECK(s.legs == (QList<int>{0, 1}));
+        CHECK(!s.spawn(0, a));
+        CHECK(s.gate(session("A")) == kJoin);
+        CHECK(s.pool.value(10).live);
+        CHECK(s.desk->runs(two));
+        CHECK(s.holds(two, "A"));
+        // Nobody else is touched, and nothing names it for the gate.
+        CHECK(s.pool.value(s.b).live);
+        CHECK(s.pool.value(s.b).streamOwner.kind == StreamOwner::Kind::Unknown);
+        CHECK(s.held.ownerOf(kHost, s.screenOf(kApp)).kind == StreamOwner::Kind::Unknown);
+        CHECK(s.holds(s.n, "B"));
+        CHECK(s.pin(s.n, "B") != before);
+        CHECK_EQ(errorOf(s.join("A", QString())), QStringLiteral("pin_invalid"));
+        CHECK(s.comeIn(s.n, "B", "A") >= 0);
+        CHECK_EQ(errorOf(s.does("B", OwnerProof::kRemove, s.n, seat)), QStringLiteral("not_found"));
+    }
+
+    SECTION("stream routes: the starter stops another owner, and nobody the last one");
+    {
+        TwoOwners s;
+        const StreamRoles::Seat a = s.seatOf(s.n, "A");
+        const StreamRoles::Seat b = s.seatOf(s.n, "B");
+        CHECK_EQ(errorOf(s.does("A", OwnerProof::kRemove, s.n, a)), QStringLiteral("not_eligible"));
+        // B's stream dropped: A's is the only one that runs.
+        s.stop(s.b);
+        CHECK_EQ(errorOf(s.does("B", OwnerProof::kRemove, s.n, a)), QStringLiteral("last_owner"));
+        CHECK_EQ(errorOf(s.does("B", OwnerProof::kUnnameOwner, s.n, a)),
+                 QStringLiteral("last_owner"));
+        CHECK(s.pool.value(0).live);
+        CHECK(s.play(s.b));
+        CHECK_EQ(s.does("A", OwnerProof::kRemove, s.n, b).statusCode, 200);
+        CHECK(s.sentAway == QList<int>{s.b});
+        CHECK(s.legs.isEmpty());
+        CHECK(s.holds(s.n, "A"));
+        CHECK_EQ(errorOf(s.does("B", OwnerProof::kRemove, s.n, a)), QStringLiteral("not_owner"));
+    }
+}
+
+void testTheLinksOfAnOwner()
+{
+    SECTION("stream desk: an owner no more loses the links it was given, and no other");
+    enum class Way
+    {
+        Withdrawn,
+        Stopped,
+        Left,
+        Lowered,
+    };
+    for (const Way way : {Way::Withdrawn, Way::Stopped, Way::Left, Way::Lowered}) {
+        TwoOwners s;
+        const int others = s.invite("A").slot;
+        const int own = s.invite("B").slot;
+        const int seen = s.invite("A").slot;
+        const Server::Invitation in = s.invite("B");
+        CHECK(others >= 0 && own >= 0 && seen >= 0);
+        CHECK(s.desk->linkGiven(seen, Server::caller("B")));
+        // Somebody who owns nothing is not to have it; a row that leads to no
+        // stream has nothing to keep.
+        CHECK(!s.desk->linkGiven(others, Server::caller("C")));
+        CHECK(!s.desk->tieLink(others, s.n, Server::caller("C")));
+        CHECK(s.desk->tieLink(others, s.n, Server::caller("A")));
+        CHECK(s.desk->linkGiven(ShareManager::kLastSlot, Server::caller("B")));
+        CHECK(s.desk->tieLink(ShareManager::kLastSlot, 0, Server::caller("B")));
+        CHECK(s.opened(in));
+        const StreamRoles::Seat seat = s.seatOf(s.n, "B");
+        const StreamCaller a = Server::caller("A");
+        if (way == Way::Withdrawn)
+            CHECK(s.desk->nameOwner(s.n, a, seat, false) == StreamRoles::Answer::Done);
+        if (way == Way::Stopped) CHECK(s.desk->remove(s.n, a, seat) == StreamRoles::Answer::Done);
+        if (way == Way::Left) {
+            s.stop(s.b);
+            s.share->deactivate(s.b, ShareManager::EndReason::GuestLeft);
+        }
+        if (way == Way::Lowered)
+            CHECK(s.desk->setLevel(s.n, a, seat, QStringLiteral("gamer"), QStringLiteral("full")) ==
+                  StreamRoles::Answer::Done);
+        CHECK(!s.off(others));
+        CHECK(s.off(own));
+        CHECK(s.off(seen));
+        CHECK(!s.off(in.slot));
+        CHECK_EQ(s.invite("B").slot, -1);
+        // Run by the owners that are left.
+        CHECK(s.desk->mayEndLink(a, in.slot) == std::optional<bool>(true));
+        CHECK_EQ(s.desk->mayEndLink(Server::caller("B"), in.slot).value_or(false),
+                 way == Way::Lowered);
+    }
+
+    SECTION("stream desk: a link given on this PC is its session's and the PC's own");
+    for (const bool session_ : {false, true}) {
+        Server s;
+        const Number n = s.start(thisMachine(), 0, kApp, Kind::ThisPc);
+        StreamCaller pc;
+        pc.thisPc = true;
+        const HttpResponse in = s.join("B", s.desk->roles().readPin(n, pc).value_or(QString()));
+        CHECK(s.play(bodyOf(in).value(QStringLiteral("slot")).toInt()));
+        CHECK(s.desk->nameOwner(n, pc, s.seatOf(n, "B"), true) == StreamRoles::Answer::Done);
+        CHECK(s.comeIn(n, "B", "C") >= 0);
+        CHECK(s.desk->nameOwner(n, pc, s.seatOf(n, "C"), true) == StreamRoles::Answer::Done);
+        const int link = s.invite("C").slot;
+        const int kept = s.invite("C").slot;
+        StreamCaller both = Server::caller("B");
+        both.thisPc = true;
+        CHECK(s.desk->linkGiven(link, both));
+        const StreamRoles::Seat seat =
+            session_ ? s.seatOf(n, "B") : s.desk->roles().seatOf(n, thisMachine());
+        CHECK(s.desk->nameOwner(n, Server::caller("C"), seat, false) == StreamRoles::Answer::Done);
+        CHECK(s.off(link));
+        CHECK(!s.off(kept));
+    }
+}
+
+void testWhatAnOwnerGives()
+{
+    SECTION("stream desk: with an owner that only watches, nobody comes in above it");
+    TwoOwners s;
+    CHECK(s.desk->setLevel(s.n, Server::caller("A"), s.seatOf(s.n, "B"), QStringLiteral("viewer"),
+                           QStringLiteral("full")) == StreamRoles::Answer::Done);
+    CHECK_EQ(s.share->entryLevel(s.comeIn(s.n, "B", "C")), QStringLiteral("viewer"));
+    CHECK_EQ(s.share->entryLevel(s.comeIn(s.n, "A", "D")), QStringLiteral("viewer"));
+    // The one who started the stream holds no seat, and no level.
+    CHECK(s.desk->setLevel(s.n, Server::caller("B"), s.seatOf(s.n, "A"), QStringLiteral("viewer"),
+                           QStringLiteral("full")) == StreamRoles::Answer::Ineligible);
 }
 
 void testTheSendAwayRoute()
 {
     for (const bool booth : {false, true}) {
-        SECTION(booth ? "stream routes: the holder removes a device, in a booth"
-                      : "stream routes: the holder removes a device");
+        SECTION(booth ? "stream routes: an owner removes a device, in a booth"
+                      : "stream routes: an owner removes a device");
         Server s;
         s.booth = booth;
         const Number n = s.start(session("A"));
@@ -1791,7 +2077,6 @@ void testTheSendAwayRoute()
         const StreamRoles::Seat seat = s.seatOf(n, "B");
         const int link = s.invite("A", booth).slot;
         CHECK(link >= 0);
-        CHECK_EQ(s.does("A", OwnerProof::kAllowPin, n, s.seatOf(n, "C"), c).statusCode, 200);
         CHECK_EQ(errorOf(s.does("C", OwnerProof::kRemove, n, seat, b)),
                  QStringLiteral("not_owner"));
         CHECK_EQ(errorOf(s.does("B", OwnerProof::kRemove, n, s.seatOf(n, "C"), c)),
@@ -1824,7 +2109,7 @@ void testTheSendAwayRoute()
         CHECK_EQ(s.does("A", OwnerProof::kRemove, n, s.seatOf(n, "tv"), tv).statusCode, 200);
         CHECK(!s.lanSeats.seatOf(QStringLiteral("tv")).held());
         CHECK_EQ(errorOf(s.tvJoin("tv")), QStringLiteral("sent_away"));
-        // Whoever holds the role is not removed.
+        // Nobody removes itself.
         moveToB(s, How::Stop);
         CHECK(s.holds(n, "C"));
         CHECK_EQ(errorOf(s.does("C", OwnerProof::kRemove, n, s.seatOf(n, "C"), c)),
@@ -1873,8 +2158,9 @@ void testTheLevelRoutes()
         CHECK_EQ(s.share->permissions(s.comeIn(n, "A", "D")).accessLevel(),
                  QStringLiteral("viewer"));
 
-        // Whoever holds the role next lowers, and raises nothing.
-        CHECK_EQ(s.does("A", OwnerProof::kAllowPin, n, s.seatOf(n, "C"), c).statusCode, 200);
+        // The first one left, B coming last, lowers and raises nothing.
+        for (const char* action : {OwnerProof::kNameOwner, OwnerProof::kUnnameOwner})
+            CHECK_EQ(s.does("A", action, n, s.seatOf(n, "B")).statusCode, 200);
         moveToB(s, How::Stop);
         CHECK(s.holds(n, "C"));
         CHECK_EQ(bodyOf(s.list("C")).value(QStringLiteral("ceiling")).toString(),
@@ -2038,7 +2324,11 @@ void run_stream_desk_tests()
     testThePinRoute();
     testTheProofOfARole();
     testWhatEachIsTold();
-    testThePinRightRoute();
+    testTheOwnerRoute();
+    testTheStarterNoOwner();
+    testAnOwnerStopsAnother();
+    testTheLinksOfAnOwner();
+    testWhatAnOwnerGives();
     testTheSendAwayRoute();
     testTheLevelRoutes();
     testThisPcRunsItsStream();

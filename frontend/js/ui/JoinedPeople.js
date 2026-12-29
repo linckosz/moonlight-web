@@ -26,12 +26,12 @@
  * browser's key, as a join is.
  *
  * Where each stream has a PIN of its own (multi_session_pin_mode "stream"), the
- * window is for whoever runs the stream, who may be a device that joined it: the
- * PIN, shown on a click, copied, drawn again; who else sees it; each device's
- * level; and sending one away. A device that was only given sight of the PIN has
- * the PIN alone. The server says at each look what this browser may do, and the
- * button comes and goes with it. The PIN stays in this object while the window
- * is open and nowhere else: never stored, never logged.
+ * window is for the owners of the stream, who may be devices that joined it: the
+ * PIN, shown on a click, copied, drawn again; and of each other device, the one
+ * that started the stream included, whether it is an owner too, its level, and a
+ * button that stops its stream. The server says at each look what this browser
+ * may do, and the button comes and goes with it. The PIN stays in this object
+ * while the window is open and nowhere else: never stored, never logged.
  *
  * A device's name comes from somebody else's machine: always set as text.
  */
@@ -48,14 +48,14 @@ const ROLE_TOAST_MS = 7000;
 
 /**
  * What a browser may do on a stream it is on.
- * @typedef {{readPin: boolean, newPin: boolean, delegate: boolean, remove: boolean, lower: boolean, giveLink: boolean}} StreamRights
+ * @typedef {{readPin: boolean, newPin: boolean, nameOwner: boolean, remove: boolean, lower: boolean, giveLink: boolean}} StreamRights
  */
 
 /** @type {Readonly<StreamRights>} */
 const NO_RIGHTS = Object.freeze({
     readPin: false,
     newPin: false,
-    delegate: false,
+    nameOwner: false,
     remove: false,
     lower: false,
     giveLink: false,
@@ -119,8 +119,9 @@ export function streamErrorText(err, otherwise) {
  * The answer of a server where each stream has a PIN of its own, every field
  * checked: readLevels, and what this browser may do, the stream's number, its
  * PIN's generation, whether a PIN is asked at all, and of each device its
- * number, the highest level it may be given, whether it is the host's own PC
- * and whether it sees the PIN. No right holds without a stream to use it on.
+ * number, the highest level it may be given, whether it is the host's own PC,
+ * whether it started the stream, whether it is an owner and whether it may be
+ * one. No right holds without a stream to use it on.
  * @param {any} data
  */
 export function readStream(data) {
@@ -137,7 +138,7 @@ export function readStream(data) {
         rights: {
             readPin: may('read_pin'),
             newPin: may('new_pin'),
-            delegate: may('delegate'),
+            nameOwner: may('name_owner'),
             remove: may('remove'),
             lower: may('lower'),
             giveLink: may('give_link'),
@@ -150,7 +151,9 @@ export function readStream(data) {
                     seat: numberText(row.seat),
                     highestLevel: LEVELS.includes(row.highest_level) ? row.highest_level : 'viewer',
                     thisPc: row.this_pc === true,
-                    seesPin: row.sees_pin === true,
+                    starter: row.starter === true,
+                    owner: row.owner === true,
+                    mayOwn: row.may_own === true,
                 };
             })
             .filter((seat) => seat.seat !== ''),
@@ -227,6 +230,8 @@ export class JoinedPeople {
         this._ownShare = false;
         /** How many are on the stream, as GuestPresence counts them (setCount). */
         this._onStream = 0;
+        /** The stream this browser was an owner of at the last look that said so. */
+        this._owned = '';
         /** Whether the server ever told this window of a stream. */
         this._hadStream = false;
         this._destroyed = false;
@@ -321,27 +326,27 @@ export class JoinedPeople {
         const changed =
             !before || Object.keys(NO_RIGHTS).some((name) => before[name] !== now[name]);
         this._sayRights(before, now);
-        // With no PIN asked, one that only sees the PIN has nothing to open.
-        if (now.remove || (now.readPin && this._levels.pinAsked)) this._addButton();
+        if (now.remove) this._addButton();
         else this._removeButton();
         if (changed && this.onRights) this.onRights(now);
     }
 
-    /** A toast for the role, or the sight of the PIN, given or taken back. */
+    /** A toast once this device is an owner of the stream, or is one no more. */
     _sayRights(before, now) {
         const say = (key) => Toast.info(t(key), { durationMs: ROLE_TOAST_MS });
-        const { stream, pinAsked } = this._levels;
+        const { stream } = this._levels;
         if (now.remove) {
+            this._owned = stream;
             // The one who started the stream knows; a device that joined may
-            // have got the role before its first look.
+            // have been made an owner before its first look.
             if (toldRunning.has(stream)) return;
             if (before ? !before.remove : this.joined) say('multiSession.youRunStream');
             toldRunning.add(stream);
             return;
         }
-        if (!before || !pinAsked || before.remove) return;
-        if (!before.readPin && now.readPin) say('multiSession.youSeePin');
-        else if (before.readPin && !now.readPin) say('multiSession.youSeePinNoMore');
+        if (!before || !before.remove) return;
+        say('multiSession.youRunStreamNoMore');
+        toldRunning.delete(this._owned);
     }
 
     _addButton() {
@@ -401,6 +406,12 @@ export class JoinedPeople {
 
     /** A toast for each device that came onto the stream since the last look. */
     _announceArrivals() {
+        // An owner alone is told of the devices: the first look since it is one
+        // only sets the scene.
+        if (this._perStream && !this._levels?.rights.remove) {
+            this._people = null;
+            return;
+        }
         const people = streamingSeats(this._levels);
         // A device that joined hears of the others from GuestPresence.
         if (this._people && this.btn && !this.joined) {
@@ -448,8 +459,7 @@ export class JoinedPeople {
 
     /**
      * How many are on the stream, for a device that joined it: the same number
-     * whatever it may do there, a device that only sees the PIN being told of
-     * no other.
+     * whatever it may do there.
      * @param {number} count
      */
     setCount(count) {
@@ -465,16 +475,9 @@ export class JoinedPeople {
         // Everyone on the stream, this device too, as a joined device counts
         // them: alone, no number. A device that joined has the guests' count.
         count.textContent = people > 0 ? String(people) : '';
-        const title = this._title();
+        const title = t('multiSession.peopleTitle');
         this.btn.title = title;
         this.btn.setAttribute('aria-label', title);
-    }
-
-    /** The window's title: the devices, or the PIN alone where that is all. */
-    _title() {
-        return this._perStream && !this._levels?.rights.remove
-            ? t('multiSession.streamPinTitle')
-            : t('multiSession.peopleTitle');
     }
 
     /**
@@ -530,7 +533,7 @@ export class JoinedPeople {
         dialog.setAttribute('aria-modal', 'true');
 
         const title = document.createElement('h3');
-        title.textContent = this._title();
+        title.textContent = t('multiSession.peopleTitle');
 
         if (this._perStream) {
             dialog.append(title, ...this._streamParts(), ...this._endParts());
@@ -643,8 +646,6 @@ export class JoinedPeople {
         const s = this._levels || readStream(null);
         /** @type {HTMLElement[]} */
         const parts = [this._pinBlock(s)];
-        if (!s.rights.remove) return parts;
-
         if (s.booth && s.rights.lower) {
             const label = t('multiSession.peopleNext');
             const row = document.createElement('label');
@@ -718,9 +719,10 @@ export class JoinedPeople {
         return block;
     }
 
-    /** One device on the stream: its level, the sight of the PIN, and the end of its stream. */
+    /** One device on the stream: its level, the end of its stream, whether it is an owner. */
     _deviceRow(s, seat, index) {
-        const name = seat.label || t('sharing.playerN', { n: index + 1 });
+        const host = seat.thisPc && seat.starter ? t('sharing.presenceHost') : '';
+        const name = seat.label || host || t('sharing.playerN', { n: index + 1 });
         const row = document.createElement('div');
         row.className = 'ms-people-row ms-people-device';
         row.dataset.slot = String(seat.slot);
@@ -729,7 +731,8 @@ export class JoinedPeople {
         text.textContent = name;
         if (seat.plainHttp) text.append(' ', this._plainHttpTag());
         row.append(text);
-        if (s.rights.lower)
+        // The streams of the one who started it have no level.
+        if (s.rights.lower && !seat.starter)
             row.append(
                 this._picker(seat.level, seat.highestLevel, name, (level) =>
                     this._change(
@@ -748,30 +751,29 @@ export class JoinedPeople {
         away.setAttribute('aria-label', t('multiSession.peopleSendAwayNamed', { name }));
         row.append(away);
 
-        // The host's own PC and a TV on plain HTTP join without the PIN, and
-        // are never shown it.
-        if (seat.thisPc) {
+        // The host's own PC that joined and a TV on plain HTTP own no stream.
+        if (seat.thisPc && !seat.mayOwn) {
             const note = document.createElement('p');
             note.className = 'ms-people-none ms-people-note';
             note.textContent = t('multiSession.peopleThisPc');
             row.append(note);
-        } else if (s.rights.delegate && s.pinAsked && !seat.plainHttp) {
-            const sees = document.createElement('label');
-            sees.className = 'ms-people-note ms-people-sees';
+        } else if (s.rights.nameOwner && seat.mayOwn) {
+            const owns = document.createElement('label');
+            owns.className = 'ms-people-note ms-people-owns';
             const box = document.createElement('input');
             box.type = 'checkbox';
-            box.checked = seat.seesPin;
+            box.checked = seat.owner;
             box.disabled = this._busy;
-            box.setAttribute('aria-label', t('multiSession.peopleSeesPinNamed', { name }));
+            box.setAttribute('aria-label', t('multiSession.peopleOwnerNamed', { name }));
             box.addEventListener('change', () => {
-                const allowed = box.checked;
+                const owner = box.checked;
                 this._change(
-                    () => BackendClient.setPinRight(this.hostUuid, s.stream, seat, allowed),
-                    t('multiSession.peopleSeesPinRefused'),
+                    () => BackendClient.setStreamOwner(this.hostUuid, s.stream, seat, owner),
+                    t('multiSession.peopleOwnerRefused'),
                 );
             });
-            sees.append(box, ' ', t('multiSession.peopleSeesPin'));
-            row.append(sees);
+            owns.append(box, ' ', t('multiSession.peopleOwner'));
+            row.append(owns);
         }
         return row;
     }

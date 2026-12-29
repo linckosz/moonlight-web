@@ -1028,8 +1028,8 @@ export class BackendClient {
      * → {booth, default_level, ceiling, seats: [{slot, label, level, entry_level, streaming, plain_http}]}
      * Where each stream has a PIN of its own, any device on the stream is
      * answered: {booth, per_stream, rights}, with {stream, generation,
-     * pin_asked} for one that may see the PIN, and {ceiling, default_level,
-     * seats} for the one that runs it. Never the PIN.
+     * pin_asked, ceiling, default_level, seats} for an owner of the stream,
+     * seats being the other devices on it. Never the PIN.
      * @param {string} hostUuid
      * @param {number} [appId] the app this browser streams there, when known
      */
@@ -1076,32 +1076,33 @@ export class BackendClient {
     }
 
     /**
-     * Let the device of @p seat see the stream's PIN, or take that back.
+     * Make the device of @p seat an owner of the stream, or take that back.
      * -> what joinedLevels says.
      * @param {string} hostUuid
      * @param {string} stream
-     * @param {{slot: number, seat: string}} seat
-     * @param {boolean} allowed
+     * @param {{seat: string}} seat
+     * @param {boolean} owner
      */
-    static async setPinRight(hostUuid, stream, seat, allowed) {
+    static async setStreamOwner(hostUuid, stream, seat, owner) {
         const act = {
-            action: allowed ? 'stream_pin_allow' : 'stream_pin_take_back',
+            action: owner ? 'stream_owner_name' : 'stream_owner_withdraw',
             hostUuid,
             stream,
             seat: seat.seat,
         };
-        return this._streamPost(`joined/${seat.slot}/pin-right`, act, { allowed });
+        return this._streamPost('stream-owner', act, { owner });
     }
 
     /**
-     * Send the device of @p seat away from the stream. -> what joinedLevels says.
+     * Stop the stream of the device of @p seat, the one that started it all
+     * included: it is off the stream. -> what joinedLevels says.
      * @param {string} hostUuid
      * @param {string} stream
-     * @param {{slot: number, seat: string}} seat
+     * @param {{seat: string}} seat
      */
     static async removeFromStream(hostUuid, stream, seat) {
         const act = { action: 'stream_remove', hostUuid, stream, seat: seat.seat };
-        return this._streamPost(`joined/${seat.slot}/send-away`, act, {});
+        return this._streamPost('stream-stop', act, {});
     }
 
     /**

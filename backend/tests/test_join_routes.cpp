@@ -1560,19 +1560,18 @@ void testWhoSendsADeviceAway()
 
 void testNoPinOfItsOwn()
 {
-    SECTION("people: with one PIN for the server, a stream has none to see or to let see");
+    SECTION("people: with one PIN for the server, a stream has none to see, nor owners to name");
     for (const bool booth : {false, true}) {
         Outside o;
         o.s.booth = booth;
         const int slot = o.samJoins();
         CHECK(slot >= 0);
         const QString host = QStringLiteral("/api/hosts/") + kHost;
-        const QString right = host + QStringLiteral("/joined/") + QString::number(slot) +
-                              QStringLiteral("/pin-right");
-        for (const QString& path : {QString(host + QStringLiteral("/stream-pin")), right}) {
+        for (const char* name : {"/stream-pin", "/stream-owner", "/stream-stop"}) {
+            const QString path = host + QLatin1String(name);
             const QJsonObject body{
                 {QStringLiteral("action"), QStringLiteral("read")},
-                {QStringLiteral("allowed"), true},
+                {QStringLiteral("owner"), true},
                 {QStringLiteral("stream"), QStringLiteral("7")},
                 {QStringLiteral("seat"), QStringLiteral("9")},
                 {QStringLiteral("owner_proof"), o.s.proof(o.owner, o.ownerToken)}};
