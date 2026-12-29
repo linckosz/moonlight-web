@@ -225,6 +225,8 @@ export class JoinedPeople {
         this._rights = null;
         /** Whether this browser shares a host of separate sessions (_offStream). */
         this._ownShare = false;
+        /** How many are on the stream, as GuestPresence counts them (setCount). */
+        this._onStream = 0;
         /** Whether the server ever told this window of a stream. */
         this._hadStream = false;
         this._destroyed = false;
@@ -444,13 +446,25 @@ export class JoinedPeople {
         this._pinGeneration = -1;
     }
 
+    /**
+     * How many are on the stream, for a device that joined it: the same number
+     * whatever it may do there, a device that only sees the PIN being told of
+     * no other.
+     * @param {number} count
+     */
+    setCount(count) {
+        this._onStream = count > 0 ? count : 0;
+        this._paintButton();
+    }
+
     _paintButton() {
         if (!this.btn) return;
         const joined = this._levels ? this._levels.seats.length : 0;
+        const people = this._onStream || (joined > 0 ? joined + 1 : 0);
         const count = /** @type {HTMLElement} */ (this.btn.querySelector('.stream-presence-count'));
         // Everyone on the stream, this device too, as a joined device counts
-        // them: alone, no number.
-        count.textContent = joined > 0 ? String(joined + 1) : '';
+        // them: alone, no number. A device that joined has the guests' count.
+        count.textContent = people > 0 ? String(people) : '';
         const title = this._title();
         this.btn.title = title;
         this.btn.setAttribute('aria-label', title);
@@ -556,7 +570,7 @@ export class JoinedPeople {
             // Outside a booth the row also holds a button: a label would hand
             // its clicks to the picker.
             const row = document.createElement(levels.booth ? 'label' : 'div');
-            row.className = 'ms-people-row';
+            row.className = levels.booth ? 'ms-people-row' : 'ms-people-row ms-people-device';
             row.dataset.slot = String(seat.slot);
             const text = document.createElement('span');
             text.className = 'ms-people-name';
@@ -576,7 +590,7 @@ export class JoinedPeople {
                 const away = document.createElement('button');
                 away.type = 'button';
                 away.className = 'btn btn-secondary ms-people-away';
-                away.textContent = t('multiSession.peopleSendAway');
+                away.textContent = t('sharing.stop');
                 away.setAttribute('aria-label', t('multiSession.peopleSendAwayNamed', { name }));
                 away.disabled = this._busy;
                 away.addEventListener('click', () => this._sendAway(seat.slot));
@@ -704,7 +718,7 @@ export class JoinedPeople {
         return block;
     }
 
-    /** One device on the stream: its level, the sight of the PIN, Send away. */
+    /** One device on the stream: its level, the sight of the PIN, and the end of its stream. */
     _deviceRow(s, seat, index) {
         const name = seat.label || t('sharing.playerN', { n: index + 1 });
         const row = document.createElement('div');
@@ -724,13 +738,13 @@ export class JoinedPeople {
                     ),
                 ),
             );
-        const away = this._button(t('multiSession.peopleSendAway'), () =>
+        const away = this._button(t('sharing.stop'), () =>
             this._change(
                 () => BackendClient.removeFromStream(this.hostUuid, s.stream, seat),
                 t('multiSession.peopleSendAwayRefused'),
             ),
         );
-        away.classList.add('ms-people-away');
+        away.className = 'btn btn-secondary ms-people-away';
         away.setAttribute('aria-label', t('multiSession.peopleSendAwayNamed', { name }));
         row.append(away);
 

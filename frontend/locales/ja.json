@@ -1455,7 +1455,6 @@
         "peopleRefused": "レベルを変更できませんでした。",
         "peopleJoinedToast": "{{name}} がストリームに参加しました",
         "peopleNeedsPairing": "レベルを変更するには、このデバイスをもう一度ペアリングする必要があります。",
-        "peopleSendAway": "退出させる",
         "peopleSendAwayNamed": "{{name}} を退出させる",
         "peopleSendAwayRefused": "このデバイスを退出させられませんでした。"
     },

@@ -750,6 +750,28 @@ describe('the stream view', () => {
         expect(() => v._joinedPeople.destroy()).not.toThrow();
     });
 
+    it('keeps the number of people on that button, whatever the device may do', async () => {
+        const presence = { standAside: vi.fn(), count: 3 };
+        const seesPin = holder({
+            seats: [],
+            rights: { ...onlyOnIt().rights, read_pin: true },
+        });
+        const look = vi.spyOn(BackendClient, 'joinedLevels').mockResolvedValue(seesPin);
+        const v = await mount(view({ _playerMode: true, _joined: true, _presence: presence }));
+        const number = () =>
+            v._joinedPeople.btn.querySelector('.stream-presence-count').textContent;
+        expect(number()).toBe('3');
+        v._joinedPeople.setCount(4);
+        expect(number()).toBe('4');
+        look.mockResolvedValue(holder());
+        await v._joinedPeople.refresh();
+        expect(number()).toBe('4');
+        look.mockResolvedValue(seesPin);
+        await v._joinedPeople.refresh();
+        expect(number()).toBe('4');
+        v._joinedPeople.destroy();
+    });
+
     it('has the Share button for as long as this browser may share', async () => {
         const look = vi.spyOn(BackendClient, 'joinedLevels').mockResolvedValue(holder());
         const v = await mount(view());

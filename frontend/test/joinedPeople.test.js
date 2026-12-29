@@ -433,7 +433,7 @@ describe('the People button and its window', () => {
         expect(greyed(rows[1])).toEqual([]);
         expect(rows[1].querySelector('.ms-plain-http-tag')).not.toBeNull();
         const away = /** @type {HTMLButtonElement} */ (rows[0].querySelector('.ms-people-away'));
-        expect(away.textContent).toBe('multiSession.peopleSendAway');
+        expect(away.textContent).toBe('sharing.stop');
         expect(away.getAttribute('aria-label')).toBe(
             'multiSession.peopleSendAwayNamed {"name":"LAPTOP-SAM"}',
         );

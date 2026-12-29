@@ -1478,9 +1478,8 @@
         "youRunStream": "You now run this stream: you give its PIN and manage its devices.",
         "youSeePin": "You can now see the PIN of this stream.",
         "youSeePinNoMore": "You can no longer see the PIN of this stream.",
-        "peopleSendAway": "Send away",
-        "peopleSendAwayNamed": "Send {{name}} away",
-        "peopleSendAwayRefused": "This device could not be sent away."
+        "peopleSendAwayNamed": "Stop the stream of {{name}}",
+        "peopleSendAwayRefused": "Their stream could not be stopped."
     },
     "player": {
         "loading": "Loading...",

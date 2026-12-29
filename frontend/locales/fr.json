@@ -1478,9 +1478,8 @@
         "youRunStream": "Vous gérez maintenant ce stream : vous donnez son PIN et gérez ses appareils.",
         "youSeePin": "Vous pouvez maintenant voir le PIN de ce stream.",
         "youSeePinNoMore": "Vous ne pouvez plus voir le PIN de ce stream.",
-        "peopleSendAway": "Renvoyer",
-        "peopleSendAwayNamed": "Renvoyer {{name}}",
-        "peopleSendAwayRefused": "Cet appareil n'a pas pu être renvoyé."
+        "peopleSendAwayNamed": "Arrêter le stream de {{name}}",
+        "peopleSendAwayRefused": "Son stream n'a pas pu être arrêté."
     },
     "player": {
         "loading": "Chargement...",

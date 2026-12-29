@@ -129,10 +129,10 @@
     flex: none;
 }
 
-/* Outside a booth: sends this device away from the stream. */
+/* Outside a booth: stops this device's stream, as the sharing board's Stop. */
 .ms-people-away.btn {
     flex: none;
-    padding: 6px 10px;
+    padding: 7px 14px;
     font-size: 12px;
 }
 
@@ -176,9 +176,27 @@
     font-size: 12px;
 }
 
-/* A device's row there: its sight of the PIN goes on a line of its own. */
+/* A device's row with a button: the name has a line of its own, then its level and
+   the button, one under the other where they do not fit; then its sight of the
+   PIN. */
 .ms-people-device {
     flex-wrap: wrap;
+    row-gap: 6px;
+}
+
+.ms-people-device .ms-people-name {
+    flex-basis: 100%;
+}
+
+.ms-people-device .ms-people-level.settings-select {
+    flex: 1 1 130px;
+    width: auto;
+    min-width: 0;
+}
+
+.ms-people-device .ms-people-away.btn {
+    max-width: 100%;
+    white-space: normal;
 }
 
 .ms-people-note {

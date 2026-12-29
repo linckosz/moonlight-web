@@ -1455,7 +1455,6 @@
         "peopleRefused": "Die Stufe konnte nicht geändert werden.",
         "peopleJoinedToast": "{{name}} ist deinem Stream beigetreten",
         "peopleNeedsPairing": "Dieses Gerät muss erneut gekoppelt werden, bevor es die Stufen ändern kann.",
-        "peopleSendAway": "Entfernen",
         "peopleSendAwayNamed": "{{name}} entfernen",
         "peopleSendAwayRefused": "Dieses Gerät konnte nicht entfernt werden."
     },

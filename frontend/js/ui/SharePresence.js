@@ -161,7 +161,7 @@ export function presenceTitle(names) {
  * A guest's view of it: a count in the stream's header (everyone, the guest
  * included), the names on hover or on a tap, and a toast for each change. The
  * count stands aside while this device has a People button of its own
- * (JoinedPeople), which names the same devices; the toasts go on.
+ * (JoinedPeople), which shows the same number (onCount); the toasts go on.
  */
 export class GuestPresence {
     /**
@@ -177,6 +177,13 @@ export class GuestPresence {
         this._timer = null;
         this.btn = null;
         this._aside = false;
+        /** @type {((count: number) => void)|null} told how many are there at each look */
+        this.onCount = null;
+    }
+
+    /** How many are on the stream, this guest included; 0 before the first look. */
+    get count() {
+        return this._people ? this._people.size : 0;
     }
 
     /** Hide the count, or show it: @p aside while another button names them. */
@@ -226,6 +233,7 @@ export class GuestPresence {
         if (this._people) announceChanges(presenceChanges(this._people, people, this._self));
         this._people = people;
         this._paint();
+        if (this.onCount) this.onCount(people.size);
     }
 
     /** Everyone, this guest marked as such. */

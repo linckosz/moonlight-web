@@ -4913,6 +4913,7 @@ export class StreamView {
             },
         });
         this._joinedPeople = people;
+        if (this._presence) people.setCount(this._presence.count);
         people.mount().then((mounted) => {
             if (!mounted && this._joinedPeople === people) this._joinedPeople = null;
             // The People button comes later than the others: fit the mark again.
@@ -4931,6 +4932,8 @@ export class StreamView {
         if (!header) return;
         const quitBtn = /** @type {HTMLElement} */ (this._rootEl.querySelector('#btn-stream-quit'));
         this._presence = new GuestPresence(header, quitBtn);
+        // The People button of a device that joined shows the same number.
+        this._presence.onCount = (count) => this._joinedPeople?.setCount(count);
         this._presence.mount();
     }
 

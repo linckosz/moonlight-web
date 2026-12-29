@@ -143,6 +143,9 @@ describe('GuestPresence, a guest’s header', () => {
             players: slots.map((slot) => ({ slot })),
         });
         const p = new GuestPresence(header, quit);
+        const counts = [];
+        p.onCount = (n) => counts.push(n);
+        expect(p.count).toBe(0);
         BackendClient.playerPresence.mockResolvedValueOnce(look(2));
         p.mount();
         const btn = header.querySelector('.stream-presence');
@@ -157,6 +160,8 @@ describe('GuestPresence, a guest’s header', () => {
         await vi.advanceTimersByTimeAsync(5000);
         expect(btn.hidden).toBe(true);
         expect(toasts()).toHaveLength(1);
+        expect(p.count).toBe(3);
+        expect(counts).toEqual([2, 3]);
         p.standAside(false);
         expect(btn.hidden).toBe(false);
         expect(btn.querySelector('.stream-presence-count').textContent).toBe('3');

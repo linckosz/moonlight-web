@@ -1455,7 +1455,6 @@
         "peopleRefused": "Seviye değiştirilemedi.",
         "peopleJoinedToast": "{{name}} yayınınıza katıldı",
         "peopleNeedsPairing": "Bu cihazın seviyeleri değiştirebilmesi için yeniden eşleştirilmesi gerekiyor.",
-        "peopleSendAway": "Çıkar",
         "peopleSendAwayNamed": "{{name}} cihazını çıkar",
         "peopleSendAwayRefused": "Bu cihaz çıkarılamadı."
     },
