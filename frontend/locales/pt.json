@@ -776,9 +776,11 @@
         "accessPinDesc": "Compartilhe este PIN com usuários remotos para dar a eles acesso a este servidor. O PIN vale para uma única sessão.",
         "joinPinTitle": "PIN de transmissão",
         "joinPinDesc": "Pedido a todo dispositivo que inicia uma nova transmissão ou entra em uma, incluindo este PC. Um fallback ou a retomada da mesma transmissão pouco depois não o pede de novo. Convidados de um link de compartilhamento e TVs em HTTP sem criptografia não precisam digitá-lo.",
+        "joinPinDescPerStream": "Cada transmissão tem seu próprio PIN, pedido a todo dispositivo que entra nela. Quem gerencia uma transmissão lê o PIN na lista de dispositivos dela. Iniciar uma transmissão não pede PIN, nem entrar a partir deste PC, de uma TV em HTTP sem criptografia ou por um link de compartilhamento.",
         "joinPinAsk": "Pedir o PIN",
         "joinPinRegenerate": "Gerar novo",
         "joinPinHint": "As transmissões em andamento continuam: um novo PIN vale a partir da próxima transmissão.",
+        "joinPinHintPerStream": "Quando ele é ativado de novo, cada transmissão em andamento recebe um novo PIN.",
         "joinPinNotSaved": "Não foi possível alterar o PIN de transmissão.",
         "copyPinTitle": "Copiar o PIN para a área de transferência",
         "pinConsumedHint": "O PIN anterior foi usado por um usuário remoto. Gere um novo PIN para permitir outra sessão.",
@@ -1386,7 +1388,7 @@
         },
         "warning": {
             "desktop": "A pessoa pode usar o teclado e o mouse deste PC, mas não um controle.",
-            "full": "A pessoa controla o teclado e o mouse deste PC. Só compartilhe isto com alguém em quem você confia totalmente."
+            "full": "A pessoa controla o teclado e o mouse deste PC e recebe os textos copiados nele. Só compartilhe isto com alguém em quem você confia totalmente."
         },
         "hint": {
             "off": "Não compartilhado",
@@ -1408,7 +1410,13 @@
         "startTarget": "Compartilha: {{app}}",
         "noApps": "Este host ainda não tem apps para compartilhar.",
         "unavailable": "O compartilhamento de sessão não está disponível neste servidor.",
-        "openFailed": "Não foi possível abrir este convite."
+        "openFailed": "Não foi possível abrir este convite.",
+        "addLink": "Adicionar outro link de compartilhamento",
+        "deleteLink": "Excluir este link",
+        "seatsTaken": "{{taken}} de {{total}} lugares de convidados em uso",
+        "seatsFull": "Todos os {{total}} lugares de convidados estão em uso: pare ou exclua um link para liberar um.",
+        "onlyRunner": "Somente o dispositivo que gerencia esta transmissão pode compartilhá-la.",
+        "slotTaken": "Outra pessoa acabou de ocupar esta linha. Adicione outro link para compartilhar."
     },
     "multiSession": {
         "otherDeviceWatching": "1 outro dispositivo está assistindo a este PC",
@@ -1416,6 +1424,7 @@
         "inUseTitle": "{{host}} está em uso",
         "inUsePlaying": "{{owner}} está jogando {{app}}. Entre nessa transmissão para jogar junto.",
         "inUsePin": "{{owner}} está jogando {{app}}. Para entrar, digite o PIN que a pessoa que administra este MoonlightWeb deu a você.",
+        "inUseStreamPin": "{{owner}} está jogando {{app}}. Para entrar, digite o PIN dessa transmissão: a pessoa que a gerencia pode informá-lo a você.",
         "inUseSignIn": "{{owner}} está jogando {{app}}. Para entrar nessa transmissão a partir deste PC, inicie a sessão neste PC primeiro.",
         "pin": "PIN",
         "join": "Entrar nessa transmissão",
@@ -1426,6 +1435,7 @@
         "unlock": "Desbloquear",
         "start": "Iniciar",
         "pinRequired": "Digite o PIN de transmissão.",
+        "pinChanged": "O PIN acabou de mudar: peça o novo.",
         "pinAgain": "A transmissão parou: o PIN dela é pedido de novo. Inicie-a pelo cartão dela.",
         "someone": "Alguém",
         "wrongPin": "PIN incorreto. Restam {{n}} tentativas.",
@@ -1452,11 +1462,25 @@
         "peopleNone": "Nenhum dispositivo entrou na sua transmissão ainda.",
         "plainHttpTag": "HTTP simples",
         "peopleAboveCeiling": "{{level}} (acima do limite deste servidor)",
+        "peopleAboveYours": "{{level}} (acima do que você pode conceder)",
         "peopleRefused": "Não foi possível alterar o nível.",
-        "peopleJoinedToast": "{{name}} entrou no seu stream",
+        "peopleJoinedToast": "{{name}} entrou na sua transmissão",
         "peopleNeedsPairing": "Este dispositivo precisa ser pareado de novo antes de poder alterar os níveis.",
-        "peopleSendAwayNamed": "Remover {{name}}",
-        "peopleSendAwayRefused": "Não foi possível remover este dispositivo."
+        "streamPinTitle": "PIN da transmissão",
+        "streamPinShow": "Mostrar o PIN",
+        "streamPinHint": "Ele muda sempre que um dispositivo entra.",
+        "streamPinOff": "Nenhum PIN é pedido para entrar nesta transmissão.",
+        "streamPinRefused": "Não foi possível ler o PIN. Tente de novo.",
+        "streamNeedsPairing": "Este dispositivo precisa ser pareado de novo antes de poder gerenciar esta transmissão.",
+        "peopleOwner": "Proprietário da transmissão",
+        "peopleOwnerNamed": "{{name}} é proprietário desta transmissão",
+        "peopleOwnerRefused": "Não foi possível alterar esta configuração.",
+        "peopleThisPc": "O PC host: ele pode voltar sem PIN.",
+        "youRunStream": "Agora você é proprietário desta transmissão: você informa o PIN e gerencia os dispositivos dela.",
+        "youRunStreamNoMore": "Você não é mais proprietário desta transmissão.",
+        "stoppedByOwner": "Outro proprietário desta transmissão a interrompeu neste dispositivo.",
+        "peopleSendAwayNamed": "Parar a transmissão de {{name}}",
+        "peopleSendAwayRefused": "Não foi possível parar a transmissão dessa pessoa."
     },
     "player": {
         "loading": "Carregando...",

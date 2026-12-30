@@ -776,9 +776,11 @@
         "accessPinDesc": "Bu sunucuya erişim vermek için bu PIN'i uzak kullanıcılarla paylaşın. PIN yalnızca bir oturum için geçerlidir.",
         "joinPinTitle": "Yayın PIN'i",
         "joinPinDesc": "Yeni bir yayın başlatan veya bir yayına katılan her cihazdan istenir, bu bilgisayar dahil. Aynı yayının kısa süre sonra yedeğe geçişi veya devamı onu yeniden istemez. Paylaşım bağlantısının konuklarından ve şifresiz HTTP kullanan TV'lerden istenmez.",
+        "joinPinDescPerStream": "Her yayının kendi PIN'i vardır ve bu PIN yayına katılan her cihazdan istenir. Yayını yöneten kişi PIN'i yayının cihaz listesinde görür. Yayın başlatmak için PIN istenmez; bu bilgisayardan, şifresiz HTTP kullanan bir TV'den veya paylaşım bağlantısıyla katılmak için de istenmez.",
         "joinPinAsk": "PIN iste",
         "joinPinRegenerate": "Yeniden oluştur",
         "joinPinHint": "Devam eden yayınlar sürer: yeni PIN bir sonraki yayından itibaren geçerlidir.",
+        "joinPinHintPerStream": "Yeniden açıldığında, devam eden her yayın yeni bir PIN alır.",
         "joinPinNotSaved": "Yayın PIN'i değiştirilemedi.",
         "copyPinTitle": "PIN'i panoya kopyala",
         "pinConsumedHint": "Önceki PIN bir uzak kullanıcı tarafından kullanıldı. Başka bir oturuma izin vermek için yeni bir PIN oluşturun.",
@@ -1386,7 +1388,7 @@
         },
         "warning": {
             "desktop": "Bu bilgisayarın klavyesini ve faresini kullanabilirler, oyun kolu kullanamazlar.",
-            "full": "Bu bilgisayarın klavyesini ve faresini denetlerler. Bunu yalnızca tamamen güvendiğiniz biriyle paylaşın."
+            "full": "Bu bilgisayarın klavyesini ve faresini denetlerler ve bu bilgisayarda kopyalanan metinleri alırlar. Bunu yalnızca tamamen güvendiğiniz biriyle paylaşın."
         },
         "hint": {
             "off": "Paylaşılmadı",
@@ -1408,7 +1410,13 @@
         "startTarget": "Paylaşılan: {{app}}",
         "noApps": "Bu ana bilgisayarda henüz paylaşılacak uygulama yok.",
         "unavailable": "Oturum paylaşımı bu sunucuda kullanılamıyor.",
-        "openFailed": "Bu davet açılamadı."
+        "openFailed": "Bu davet açılamadı.",
+        "addLink": "Başka bir paylaşım bağlantısı ekle",
+        "deleteLink": "Bu bağlantıyı sil",
+        "seatsTaken": "{{total}} konuk yerinden {{taken}} tanesi kullanımda",
+        "seatsFull": "{{total}} konuk yerinin tümü kullanımda: yer açmak için bir bağlantıyı durdurun veya silin.",
+        "onlyRunner": "Bu yayını yalnızca onu yöneten cihaz paylaşabilir.",
+        "slotTaken": "Bu satırı az önce başka biri aldı. Paylaşmak için başka bir bağlantı ekleyin."
     },
     "multiSession": {
         "otherDeviceWatching": "Bu bilgisayarı 1 başka cihaz izliyor",
@@ -1416,6 +1424,7 @@
         "inUseTitle": "{{host}} kullanımda",
         "inUsePlaying": "{{owner}} şu an {{app}} oynuyor. Birlikte oynamak için yayınına katılın.",
         "inUsePin": "{{owner}} şu an {{app}} oynuyor. Katılmak için bu MoonlightWeb'i yöneten kişinin verdiği PIN'i girin.",
+        "inUseStreamPin": "{{owner}} şu an {{app}} oynuyor. Katılmak için yayınının PIN'ini girin: yayını yöneten kişi size verebilir.",
         "inUseSignIn": "{{owner}} şu an {{app}} oynuyor. Yayınına bu bilgisayardan katılmak için önce bu bilgisayarda oturum açın.",
         "pin": "PIN",
         "join": "Yayınına katıl",
@@ -1426,6 +1435,7 @@
         "unlock": "Kilidi aç",
         "start": "Başlat",
         "pinRequired": "Yayın PIN'ini girin.",
+        "pinChanged": "PIN az önce değişti: yenisini isteyin.",
         "pinAgain": "Yayın durdu: PIN'i yeniden isteniyor. Kartından yeniden başlatın.",
         "someone": "Biri",
         "wrongPin": "Yanlış PIN. {{n}} deneme hakkı kaldı.",
@@ -1452,11 +1462,25 @@
         "peopleNone": "Yayınınıza henüz hiçbir cihaz katılmadı.",
         "plainHttpTag": "Düz HTTP",
         "peopleAboveCeiling": "{{level}} (bu sunucunun sınırının üstünde)",
+        "peopleAboveYours": "{{level}} (verebileceğiniz seviyenin üstünde)",
         "peopleRefused": "Seviye değiştirilemedi.",
         "peopleJoinedToast": "{{name}} yayınınıza katıldı",
         "peopleNeedsPairing": "Bu cihazın seviyeleri değiştirebilmesi için yeniden eşleştirilmesi gerekiyor.",
-        "peopleSendAwayNamed": "{{name}} cihazını çıkar",
-        "peopleSendAwayRefused": "Bu cihaz çıkarılamadı."
+        "streamPinTitle": "Bu yayının PIN'i",
+        "streamPinShow": "PIN'i göster",
+        "streamPinHint": "Bir cihaz her katıldığında değişir.",
+        "streamPinOff": "Bu yayına katılmak için PIN istenmez.",
+        "streamPinRefused": "PIN okunamadı. Yeniden deneyin.",
+        "streamNeedsPairing": "Bu cihazın bu yayını yönetebilmesi için yeniden eşleştirilmesi gerekiyor.",
+        "peopleOwner": "Yayın sahibi",
+        "peopleOwnerNamed": "{{name}} bu yayının sahibi",
+        "peopleOwnerRefused": "Bu ayar değiştirilemedi.",
+        "peopleThisPc": "Ana bilgisayar: PIN olmadan geri dönebilir.",
+        "youRunStream": "Artık bu yayının sahiplerindensiniz: PIN'ini siz verir, cihazlarını siz yönetirsiniz.",
+        "youRunStreamNoMore": "Artık bu yayının sahiplerinden değilsiniz.",
+        "stoppedByOwner": "Bu yayının başka bir sahibi, yayını bu cihazda durdurdu.",
+        "peopleSendAwayNamed": "{{name}} yayınını durdur",
+        "peopleSendAwayRefused": "Bu cihazın yayını durdurulamadı."
     },
     "player": {
         "loading": "Yükleniyor...",

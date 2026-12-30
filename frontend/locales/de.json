@@ -776,9 +776,11 @@
         "accessPinDesc": "Teile diese PIN mit Remote-Nutzern, um ihnen Zugriff auf diesen Server zu geben. Die PIN gilt nur für eine einzige Sitzung.",
         "joinPinTitle": "Stream-PIN",
         "joinPinDesc": "Wird von jedem Gerät verlangt, das einen neuen Stream startet oder einem beitritt, auch von diesem PC. Ein Fallback oder eine Wiederaufnahme desselben Streams kurz danach verlangt sie nicht erneut. Gäste eines Freigabelinks und Fernseher über unverschlüsseltes HTTP werden nicht gefragt.",
+        "joinPinDescPerStream": "Jeder Stream hat seine eigene PIN. Sie wird von jedem Gerät verlangt, das ihm beitritt. Wer einen Stream verwaltet, liest dessen PIN in der Geräteliste des Streams. Zum Starten eines Streams wird keine PIN verlangt, ebenso wenig beim Beitritt von diesem PC, von einem Fernseher über unverschlüsseltes HTTP oder über einen Freigabelink.",
         "joinPinAsk": "PIN verlangen",
         "joinPinRegenerate": "Neu erzeugen",
         "joinPinHint": "Laufende Streams laufen weiter: Eine neue PIN gilt ab dem nächsten Stream.",
+        "joinPinHintPerStream": "Wenn sie wieder eingeschaltet wird, erhält jeder laufende Stream eine neue PIN.",
         "joinPinNotSaved": "Die Stream-PIN konnte nicht geändert werden.",
         "copyPinTitle": "PIN in die Zwischenablage kopieren",
         "pinConsumedHint": "Die vorherige PIN wurde von einem Remote-Nutzer verwendet. Generiere eine neue PIN, um eine weitere Sitzung zu erlauben.",
@@ -1386,7 +1388,7 @@
         },
         "warning": {
             "desktop": "Sie können Tastatur und Maus dieses PCs verwenden, aber kein Gamepad.",
-            "full": "Sie steuern Tastatur und Maus dieses PCs. Teile das nur mit jemandem, dem du voll und ganz vertraust."
+            "full": "Sie steuern Tastatur und Maus dieses PCs und erhalten den Text, der darauf kopiert wird. Teile das nur mit jemandem, dem du voll und ganz vertraust."
         },
         "hint": {
             "off": "Nicht geteilt",
@@ -1408,7 +1410,13 @@
         "startTarget": "Teilt: {{app}}",
         "noApps": "Dieser Host hat noch keine Apps zum Teilen.",
         "unavailable": "Das Teilen von Sitzungen ist auf diesem Server nicht verfügbar.",
-        "openFailed": "Diese Einladung konnte nicht geöffnet werden."
+        "openFailed": "Diese Einladung konnte nicht geöffnet werden.",
+        "addLink": "Weiteren Freigabelink hinzufügen",
+        "deleteLink": "Diesen Link löschen",
+        "seatsTaken": "{{taken}} von {{total}} Gastplätzen belegt",
+        "seatsFull": "Alle {{total}} Gastplätze sind belegt: Stoppe oder lösche einen Link, um einen frei zu machen.",
+        "onlyRunner": "Nur das Gerät, das diesen Stream verwaltet, kann ihn teilen.",
+        "slotTaken": "Jemand anderes hat diese Zeile gerade belegt. Füge zum Teilen einen weiteren Link hinzu."
     },
     "multiSession": {
         "otherDeviceWatching": "1 weiteres Gerät schaut diesen PC an",
@@ -1416,6 +1424,7 @@
         "inUseTitle": "{{host}} wird verwendet",
         "inUsePlaying": "{{owner}} spielt {{app}}. Tritt dem Stream bei, um mitzuspielen.",
         "inUsePin": "{{owner}} spielt {{app}}. Gib zum Beitreten die PIN ein, die dir die Person gegeben hat, die dieses MoonlightWeb betreibt.",
+        "inUseStreamPin": "{{owner}} spielt {{app}}. Gib zum Beitreten die PIN dieses Streams ein: Die Person, die ihn verwaltet, kann sie dir geben.",
         "inUseSignIn": "{{owner}} spielt {{app}}. Um von diesem PC aus dem Stream beizutreten, melde dich zuerst an diesem PC an.",
         "pin": "PIN",
         "join": "Dem Stream beitreten",
@@ -1426,6 +1435,7 @@
         "unlock": "Entsperren",
         "start": "Starten",
         "pinRequired": "Gib die Stream-PIN ein.",
+        "pinChanged": "Die PIN hat sich gerade geändert: Frage nach der neuen.",
         "pinAgain": "Der Stream wurde beendet: Seine PIN wird erneut verlangt. Starte ihn über seine Karte.",
         "someone": "Jemand",
         "wrongPin": "Falsche PIN. Noch {{n}} Versuche.",
@@ -1452,11 +1462,25 @@
         "peopleNone": "Noch ist kein Gerät deinem Stream beigetreten.",
         "plainHttpTag": "Einfaches HTTP",
         "peopleAboveCeiling": "{{level}} (über der Grenze dieses Servers)",
+        "peopleAboveYours": "{{level}} (über dem, was du vergeben kannst)",
         "peopleRefused": "Die Stufe konnte nicht geändert werden.",
         "peopleJoinedToast": "{{name}} ist deinem Stream beigetreten",
         "peopleNeedsPairing": "Dieses Gerät muss erneut gekoppelt werden, bevor es die Stufen ändern kann.",
-        "peopleSendAwayNamed": "{{name}} entfernen",
-        "peopleSendAwayRefused": "Dieses Gerät konnte nicht entfernt werden."
+        "streamPinTitle": "PIN des Streams",
+        "streamPinShow": "PIN anzeigen",
+        "streamPinHint": "Sie ändert sich jedes Mal, wenn ein Gerät beitritt.",
+        "streamPinOff": "Für den Beitritt zu diesem Stream wird keine PIN verlangt.",
+        "streamPinRefused": "Die PIN konnte nicht gelesen werden. Versuche es erneut.",
+        "streamNeedsPairing": "Dieses Gerät muss erneut gekoppelt werden, bevor es diesen Stream verwalten kann.",
+        "peopleOwner": "Eigentümer des Streams",
+        "peopleOwnerNamed": "{{name}} ist Eigentümer dieses Streams",
+        "peopleOwnerRefused": "Diese Einstellung konnte nicht geändert werden.",
+        "peopleThisPc": "Der Host-PC: Er kann ohne PIN zurückkehren.",
+        "youRunStream": "Du bist jetzt Eigentümer dieses Streams: Du gibst seine PIN weiter und verwaltest seine Geräte.",
+        "youRunStreamNoMore": "Du bist nicht mehr Eigentümer dieses Streams.",
+        "stoppedByOwner": "Ein anderer Eigentümer dieses Streams hat ihn auf diesem Gerät gestoppt.",
+        "peopleSendAwayNamed": "Stream von {{name}} stoppen",
+        "peopleSendAwayRefused": "Der Stream dieses Geräts konnte nicht gestoppt werden."
     },
     "player": {
         "loading": "Laden...",
