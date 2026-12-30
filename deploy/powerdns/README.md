@@ -422,6 +422,17 @@ next host that needs the same three steps): add the A record
 `caddy/Caddyfile.tmpl`, add the `/root/mw-packages:/srv/packages:ro` mount to
 `docker-compose.yml`, then `docker compose up -d --build caddy`.
 
+## Extra sites on the same Caddy (optional)
+
+A `*.caddy` file in `/root/mw-extra-sites` (`mkdir -m 0755`, before the deploy
+that mounts it) is served next to the stack's own sites: `caddy/entrypoint.sh`
+adds it at start, when `caddy validate` accepts the whole. A file Caddy refuses
+is left out with a `WARNING` in `docker logs moonlight-caddy`, and the stack
+starts without it. With no file there, nothing changes. Publish the A record of
+a name before its file, and keep each file self-contained. A change in the
+folder is read at the next start of Caddy: same order as in "Production and
+staging on one box", the rendezvous stopped before and started after.
+
 ## Production and staging on one box
 
 Since 0.3.0 every connection — LAN included — goes through `stream.{MW_DOMAIN}`,
