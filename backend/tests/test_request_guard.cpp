@@ -972,6 +972,7 @@ void run_request_guard_tests()
         CHECK(!lockedByNoAdmin("POST", "/api/hosts/uuid-1/stream-pin", share));
         CHECK(!lockedByNoAdmin("POST", "/api/hosts/uuid-1/stream-owner", share));
         CHECK(!lockedByNoAdmin("POST", "/api/hosts/uuid-1/stream-stop", share));
+        CHECK(!lockedByNoAdmin("POST", "/api/hosts/uuid-1/stream-level", share));
         CHECK(!lockedByNoAdmin("POST", "/api/hosts/uuid-1/joined/8/send-away", share));
         for (const char* path :
              {"/api/hosts/stream-pin", "/api/hosts/uuid-1/stream-pin/read",
@@ -979,6 +980,7 @@ void run_request_guard_tests()
               "/api/hosts/uuid-1/joined/8/stream-owner", "/api/hosts/uuid-1/joined/send-away",
               "/api/hosts/uuid-1/stream-owner/8", "/api/hosts/uuid-1/joined/01/send-away",
               "/api/hosts/uuid-1/joined/x/send-away", "/api/hosts/uuid-1/stream-stop/8",
+              "/api/hosts/uuid-1/stream-level/8", "/api/hosts/uuid-1/joined/8/stream-level",
               "/api/hosts/uuid-1/joined/8/send-away/x", "/api/hosts/uuid-1/joined/8/stream-pin",
               "/api/hosts/uuid-1/joined/8/pin-right", "/api/hosts/uuid-1/send-away"})
             CHECK(lockedByNoAdmin("POST", QString::fromUtf8(path), share));

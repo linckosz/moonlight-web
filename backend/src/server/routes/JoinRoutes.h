@@ -160,12 +160,15 @@ std::optional<HttpResponse> joinedLevelRefusal(ShareManager& share, const QStrin
 ///                                           a device's streams there, the
 ///                                           starter's too, and never the app
 ///   POST /api/hosts/:id/joined/:slot/send-away  the same, by its seat
-///   POST /api/hosts/:id/joined/:slot/level  {level, stream, seat, owner_proof}
+///   POST /api/hosts/:id/stream-level        {level, stream, seat, owner_proof}:
+///                                           a device's level, the starter's
+///                                           too while it is no owner
+///   POST /api/hosts/:id/joined/:slot/level  the same, by its seat
 ///   POST /api/hosts/:id/joined/level        {level, stream, owner_proof}
 /// "stream" and "seat" are the numbers the list gave, as strings: the proof
 /// signs them (OwnerProof::StreamAct), and a seat somebody else has since
 /// answers 404. This PC sends no proof for the stream it started itself.
-/// Without a PIN for each stream, stream-pin, stream-owner and stream-stop
-/// answer 404.
+/// Without a PIN for each stream, stream-pin, stream-owner, stream-stop and
+/// stream-level answer 404.
 void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin& pins,
                         OwnerProof& proofs, JoinedLevels& levels, JoinRoutesDeps deps);

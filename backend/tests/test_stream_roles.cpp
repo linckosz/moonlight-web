@@ -297,9 +297,9 @@ void testATvThatStartedDrops()
     CHECK(t.holder() == browser);
     const quint64 generation = t.generation();
     CHECK(!t.roles.joinsAfresh(t.stream, session("tv"))); // its stream runs
-    // Its streams have no level, and it shows as the one who started them.
+    // It shows as the one who started them, and was given no level yet.
     CHECK(t.roles.device(t.stream, screen)->starter);
-    CHECK(t.roles.setLevel(t.stream, asks("b"), screen, kViewer, kFull) == Answer::Ineligible);
+    CHECK(t.roles.levelGiven(t.stream, session("tv")).isEmpty());
     CHECK(t.roles.chooseLevel(t.stream, asks("b"), kGamer, kFull) == Answer::Done);
     CHECK_EQ(t.roles.entryLevel(t.stream, session("tv"), kFull), kFull);
     t.roles.lost(t.stream, screen);
@@ -1006,7 +1006,7 @@ void testLevelsOfOwners()
     CHECK(b.roles.setLevel(b.stream, asks("b"), other, kGamer, kFull) == Answer::Done);
     CHECK_EQ(b.roles.highestLevelOf(b.stream, asks("b"), other, kFull), kGamer);
     CHECK_EQ(b.roles.highestLevelOf(b.stream, asks("a"), other, kFull), kFull);
-    // Not its own, and not the starter's, whose streams have none.
+    // Not its own, and not the starter's, which is an owner.
     CHECK(b.roles.setLevel(b.stream, asks("b"), low, kViewer, kFull) == Answer::Ineligible);
     CHECK(b.roles.setLevel(b.stream, asks("b"), b.a, kViewer, kFull) == Answer::Ineligible);
     // The next devices: no more than the lowest of the owners there.
@@ -1026,6 +1026,185 @@ void testLevelsOfOwners()
     CHECK(b.roles.nameOwner(b.stream, asks("c"), third, true) == Answer::Done);
     CHECK(b.roles.setLevel(b.stream, asks("d"), last, kGamer, kFull) == Answer::AboveLimit);
     CHECK(b.roles.setLevel(b.stream, asks("d"), last, kViewer, kFull) == Answer::Done);
+}
+
+void testLevelOfTheStarter()
+{
+    SECTION("stream roles: the one who started the stream is given a level while no owner");
+    Bench b;
+    const Seat other = b.plays("b");
+    const Seat low = b.plays("c", Kind::Session, kGamer);
+    for (const Seat seat : {other, low})
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), seat, true) == Answer::Done);
+    const auto level = [&b]() { return b.roles.device(b.stream, b.a)->level; };
+    CHECK(b.roles.setLevel(b.stream, asks("b"), b.a, kViewer, kFull) == Answer::Ineligible);
+    CHECK(b.roles.levelGiven(b.stream, session("a")).isEmpty());
+    CHECK(b.roles.nameOwner(b.stream, asks("b"), b.a, false) == Answer::Done);
+    CHECK_EQ(level(), kFull);
+    // Within the limit, and no more than the owner's own.
+    CHECK(b.roles.setLevel(b.stream, asks("b"), b.a, kFull, kGamer) == Answer::AboveLimit);
+    CHECK(b.roles.setLevel(b.stream, asks("c"), b.a, kDesktop, kFull) == Answer::AboveLimit);
+    CHECK(b.roles.setLevel(b.stream, asks("a"), b.a, kViewer, kFull) == Answer::NotAllowed);
+    CHECK(b.roles.levelGiven(b.stream, session("a")).isEmpty());
+    CHECK(b.roles.setLevel(b.stream, asks("b"), b.a, kViewer, kFull) == Answer::Done);
+    CHECK_EQ(b.roles.levelGiven(b.stream, session("a")), kViewer);
+    CHECK(b.roles.levelGiven(b.stream, session("b")).isEmpty());
+    CHECK(b.roles.levelGiven(StreamRoles::Stream(0), session("a")).isEmpty());
+
+    // A drop and a start of its leave it as it is.
+    b.roles.lost(b.stream, b.a);
+    CHECK(b.roles.started(b.stream, {session("a"), Kind::Session, kFull, {}}) == b.a);
+    CHECK_EQ(level(), kViewer);
+    CHECK_EQ(b.roles.levelGiven(b.stream, session("a")), kViewer);
+    // An owner again, by one below "full": all it came in with.
+    CHECK(b.roles.nameOwner(b.stream, asks("c"), b.a, true) == Answer::Done);
+    CHECK_EQ(level(), kFull);
+    CHECK(b.roles.levelGiven(b.stream, session("a")).isEmpty());
+    CHECK(b.roles.setLevel(b.stream, asks("b"), b.a, kViewer, kFull) == Answer::Ineligible);
+    CHECK(b.roles.setLevel(b.stream, asks("a"), low, kGamer, kFull) == Answer::Done);
+    CHECK(b.roles.rights(b.stream, asks("a")).giveLink);
+    CHECK_EQ(b.roles.entryLevel(b.stream, session("d"), kFull), kGamer);
+
+    // Taken back once more: full, until an owner sets it.
+    CHECK(b.roles.nameOwner(b.stream, asks("b"), b.a, false) == Answer::Done);
+    CHECK_EQ(level(), kFull);
+    CHECK(b.roles.levelGiven(b.stream, session("a")).isEmpty());
+    CHECK(b.roles.setLevel(b.stream, asks("b"), b.a, kViewer, kFull) == Answer::Done);
+    CHECK_EQ(level(), kViewer);
+    CHECK(b.roles.setLevel(b.stream, asks("b"), b.a, kFull, kFull) == Answer::Done);
+    CHECK_EQ(level(), kFull);
+    CHECK_EQ(b.roles.levelGiven(b.stream, session("a")), kFull);
+    CHECK(b.roles.setLevel(b.stream, asks("b"), b.a, kGamer, kFull) == Answer::Done);
+    // Off the stream, it joins at that level.
+    CHECK(b.roles.remove(b.stream, asks("b"), b.a) == Answer::Done);
+    CHECK_EQ(b.roles.entryLevel(b.stream, session("a"), kFull), kGamer);
+}
+
+void testTheStarterOwnerAgain()
+{
+    // B owns the stream, and A, who started it, only watches.
+    const auto lowered = [](Bench& b) {
+        const Seat other = b.plays("b");
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), other, true) == Answer::Done);
+        CHECK(b.roles.nameOwner(b.stream, asks("b"), b.a, false) == Answer::Done);
+        CHECK(b.roles.setLevel(b.stream, asks("b"), b.a, kViewer, kFull) == Answer::Done);
+        return other;
+    };
+    const auto level = [](Bench& b) { return b.roles.device(b.stream, b.a)->level; };
+    const auto given = [](Bench& b) { return b.roles.levelGiven(b.stream, session("a")); };
+
+    SECTION("stream roles: named while away, the starter has its level once it is up");
+    for (const qint64 away : {StreamPins::kGraceMs - 1000, StreamPins::kGraceMs + 1000}) {
+        Bench b;
+        lowered(b);
+        b.roles.lost(b.stream, b.a);
+        CHECK(b.roles.nameOwner(b.stream, asks("b"), b.a, true) == Answer::Done);
+        CHECK_EQ(level(b), kViewer);
+        CHECK_EQ(given(b), kViewer);
+        b.wait(away);
+        const bool inTime = away <= StreamPins::kGraceMs;
+        CHECK_EQ(b.roles.up(b.stream, b.a), inTime);
+        CHECK_EQ(b.owns("a"), inTime);
+        CHECK_EQ(given(b), inTime ? QString() : kViewer);
+        if (inTime) CHECK_EQ(level(b), kFull);
+    }
+
+    SECTION("stream roles: named, then taken back before it is up, the starter keeps the level");
+    {
+        Bench b;
+        lowered(b);
+        b.roles.lost(b.stream, b.a);
+        CHECK(b.roles.nameOwner(b.stream, asks("b"), b.a, true) == Answer::Done);
+        CHECK(b.roles.nameOwner(b.stream, asks("b"), b.a, false) == Answer::Done);
+        CHECK(b.roles.up(b.stream, b.a));
+        CHECK_EQ(level(b), kViewer);
+        CHECK_EQ(given(b), kViewer);
+    }
+
+    SECTION("stream roles: the first left, the starter keeps the level until it is named");
+    {
+        Bench b;
+        const Seat other = lowered(b);
+        b.roles.lost(b.stream, other);
+        b.wait(StreamPins::kGraceMs - 1000);
+        CHECK(!b.owns("a"));
+        b.wait(1001);
+        CHECK(b.holder() == b.a);
+        CHECK_EQ(level(b), kViewer);
+        CHECK_EQ(given(b), kViewer);
+        CHECK(!b.roles.rights(b.stream, asks("a")).giveLink);
+        // Its next start, and naming itself, leave it there.
+        CHECK(b.roles.started(b.stream, {session("a"), Kind::Session, kFull, {}}) == b.a);
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), b.a, true) == Answer::Done);
+        CHECK(b.roles.setLevel(b.stream, asks("a"), b.a, kFull, kFull) == Answer::Ineligible);
+        CHECK_EQ(level(b), kViewer);
+        CHECK_EQ(given(b), kViewer);
+
+        // The other one joins again and is an owner: an owner already, the
+        // starter has to be made one anew.
+        const Seat back = b.plays("b", Kind::Session, kViewer);
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), back, true) == Answer::Done);
+        CHECK(b.roles.nameOwner(b.stream, asks("b"), b.a, true) == Answer::Done);
+        CHECK_EQ(level(b), kViewer);
+        CHECK(b.roles.nameOwner(b.stream, asks("b"), b.a, false) == Answer::Done);
+        CHECK_EQ(level(b), kViewer);
+        CHECK(b.roles.nameOwner(b.stream, asks("b"), b.a, true) == Answer::Done);
+        CHECK_EQ(level(b), kFull);
+        CHECK(given(b).isEmpty());
+        CHECK_EQ(b.roles.device(b.stream, back)->level, kViewer);
+    }
+
+    SECTION("stream roles: the first left, a starter given no level has its own");
+    {
+        Bench b;
+        const Seat other = b.plays("b");
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), other, true) == Answer::Done);
+        CHECK(b.roles.nameOwner(b.stream, asks("b"), b.a, false) == Answer::Done);
+        b.roles.left(b.stream, other);
+        CHECK(b.holder() == b.a);
+        CHECK_EQ(level(b), kFull);
+        CHECK(given(b).isEmpty());
+    }
+
+    SECTION("stream roles: no drop, start or PIN gives the starter its level");
+    {
+        Bench b;
+        lowered(b);
+        const StreamRoles::Entry a{session("a"), Kind::Session, kFull, {}};
+        for (int i = 0; i < 2; ++i) {
+            b.roles.lost(b.stream, b.a);
+            b.wait(StreamPins::kGraceMs - 1000);
+            CHECK(b.roles.started(b.stream, a) == b.a);
+            CHECK_EQ(level(b), kViewer);
+            CHECK_EQ(given(b), kViewer);
+        }
+        CHECK(b.roles.entered(b.stream, a) == b.a);
+        CHECK_EQ(level(b), kViewer);
+        b.roles.lost(b.stream, b.a);
+        b.pastGrace();
+        CHECK(!b.on("a"));
+        CHECK_EQ(b.roles.started(b.stream, a), Seat(0));
+        CHECK_EQ(given(b), kViewer);
+        CHECK_EQ(b.roles.entryLevel(b.stream, session("a"), kFull), kViewer);
+        // It joined: an owner again, it keeps its level as the others do.
+        const Seat back = b.plays("a", Kind::Session, kViewer);
+        CHECK(b.roles.nameOwner(b.stream, asks("b"), back, true) == Answer::Done);
+        CHECK_EQ(b.roles.device(b.stream, back)->level, kViewer);
+        CHECK_EQ(given(b), kViewer);
+    }
+
+    SECTION("stream roles: a device that joined keeps its level as an owner");
+    {
+        Bench b;
+        const Seat other = b.plays("b");
+        CHECK(b.roles.setLevel(b.stream, asks("a"), other, kViewer, kFull) == Answer::Done);
+        CHECK(b.roles.nameOwner(b.stream, asks("a"), other, true) == Answer::Done);
+        CHECK_EQ(b.roles.device(b.stream, other)->level, kViewer);
+        b.roles.left(b.stream, b.a);
+        CHECK(b.holder() == other);
+        CHECK_EQ(b.roles.device(b.stream, other)->level, kViewer);
+        CHECK_EQ(b.roles.levelGiven(b.stream, session("b")), kViewer);
+    }
 }
 
 void testTheLowestHolder()
@@ -1189,6 +1368,8 @@ void run_stream_roles_tests()
     testRemoving();
     testLevels();
     testLevelsOfOwners();
+    testLevelOfTheStarter();
+    testTheStarterOwnerAgain();
     testTheLowestHolder();
     testRights();
     testTheEnd();

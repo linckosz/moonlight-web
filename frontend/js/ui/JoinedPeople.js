@@ -733,8 +733,8 @@ export class JoinedPeople {
         text.textContent = name;
         if (seat.plainHttp) text.append(' ', this._plainHttpTag());
         row.append(text);
-        // The streams of the one who started it have no level.
-        if (s.rights.lower && !seat.starter)
+        // The one who started it is given a level while it is no owner.
+        if (s.rights.lower && !(seat.starter && seat.owner))
             row.append(
                 this._picker(seat.level, seat.highestLevel, name, (level) =>
                     this._change(

@@ -221,6 +221,19 @@ describe('the requests', () => {
             { level: 'viewer', stream: '7', seat: '12' },
         ],
         [
+            'sets the level of the one who started the stream',
+            () => BackendClient.setStreamLevel('host A', '7', 'viewer', { ...seat, slot: -1 }),
+            {
+                action: 'stream_level',
+                value: 'viewer',
+                hostUuid: 'host A',
+                stream: '7',
+                seat: '12',
+            },
+            '/api/hosts/host%20A/stream-level',
+            { level: 'viewer', stream: '7', seat: '12' },
+        ],
+        [
             'sets the level of the next ones',
             () => BackendClient.setStreamLevel('host A', '7', 'gamer', null),
             {
@@ -602,13 +615,34 @@ describe('the window of an owner of the stream', () => {
         expect(win().querySelector('.ms-people-away')).not.toBeNull();
     });
 
+    it('sets the level of the one who started the stream while it is no owner', async () => {
+        const away = { ...STARTER, owner: false, highest_level: 'gamer' };
+        await mounted(holder({ seats: [away] }), { joined: true });
+        await open();
+        const pick = () =>
+            /** @type {HTMLSelectElement} */ (win().querySelector('.ms-people-device select'));
+        expect(pick().value).toBe('full');
+        const off = [...pick().options].filter((o) => o.disabled).map((o) => o.value);
+        expect(off).toEqual(expect.arrayContaining(['desktop', 'full']));
+        expect(off).not.toContain('gamer');
+        const level = vi.spyOn(BackendClient, 'setStreamLevel').mockResolvedValue(holder());
+        pick().value = 'viewer';
+        pick().dispatchEvent(new Event('change'));
+        await flush();
+        const starter = expect.objectContaining({ slot: -1, seat: STARTER.seat });
+        expect(level).toHaveBeenCalledWith('host-A', STREAM(), 'viewer', starter);
+        // An owner again: its full level is back, and the list goes.
+        await then(holder({ seats: [STARTER] }));
+        expect(pick()).toBeNull();
+    });
+
     it('lists the one who started the stream for another owner, its equal', async () => {
         const host = { ...STARTER, seat: '31', label: '', this_pc: true, owner: false };
         await mounted(holder({ seats: [STARTER, SAM] }), { joined: true });
         await open();
         const row = () => win().querySelector('.ms-people-device');
         expect(row().querySelector('.ms-people-name').textContent).toBe('PC-A');
-        // Its own streams have no level.
+        // An owner that started it has no level to set.
         expect(row().querySelector('select')).toBeNull();
         const box = () => /** @type {HTMLInputElement} */ (row().querySelector('input'));
         expect(box().checked).toBe(true);

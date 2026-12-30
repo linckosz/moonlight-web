@@ -76,4 +76,17 @@ inline Policy plainHttpPolicyFromConfig(const QJsonObject& cfg)
     return policy;
 }
 
+/// The policy a "setPolicy" command asks of a running stream. A TV on plain
+/// HTTP (@p plainHttp) stays one: no HID device, and the messages
+/// allowedPlainHttp() names.
+inline Policy policyFromCommand(const QJsonObject& msg, bool plainHttp)
+{
+    Policy policy;
+    policy.gamepad = msg.value(QStringLiteral("gamepad")).toBool(false);
+    policy.keyboardMouse = msg.value(QStringLiteral("keyboardMouse")).toBool(false);
+    policy.hid = !plainHttp && msg.value(QStringLiteral("hid")).toBool(false);
+    policy.plainHttp = plainHttp;
+    return policy;
+}
+
 } // namespace InputMsg

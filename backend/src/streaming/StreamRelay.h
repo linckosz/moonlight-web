@@ -60,11 +60,11 @@ public:
     /// stop(). Flushed before returning. @p detail: as RelayBase's.
     void notifyClientSessionEnded(const QJsonObject& detail = QJsonObject());
 
-    /// Restrict what this session's client may send to the host. Set once
-    /// before start(), from the share activation the player joined with; the
-    /// owner's own sessions leave it unrestricted. Mirrors RelayBase's, which
-    /// this legacy relay does not inherit.
-    void setInputPolicy(const InputMsg::Policy& policy) { m_InputPolicy = policy; }
+    /// Restrict what this session's client may send to the host. Set before
+    /// start(), then on the relay's thread each time an owner moves this
+    /// device's level. Mirrors RelayBase's, which this legacy relay does not
+    /// inherit.
+    void setInputPolicy(const InputMsg::Policy& policy);
 
     void setServerHost(const QString& host) { m_ServerHost = host; }
     void setHttpsPort(quint16 port) { m_HttpsPort = port; }
@@ -164,9 +164,10 @@ private:
     // machine). Written once on the main thread before the relay moves to
     // its dedicated thread.
     bool m_ClipboardEnabled = false;
-    // Same lifetime discipline as m_ClipboardEnabled: written before the move
-    // to the relay thread, read-only afterwards.
+    // Written before the move to the relay thread, and on it afterwards.
     InputMsg::Policy m_InputPolicy;
+    /// Whether this session shares the host's clipboard, at its level now.
+    bool clipboardOpen() const { return m_ClipboardEnabled && m_InputPolicy.unrestricted(); }
     /// A page's codec fallback, logged once in the relay's life.
     InputMsg::CodecFallbackLog m_CodecFallbackLog;
     std::shared_ptr<MicUplink> m_Mic;

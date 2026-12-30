@@ -5214,6 +5214,22 @@ int main(int argc, char* argv[])
                     detachWorkerSlot(i, false, true, TakeoverNotice::sentAway());
             ownerTickets.clear();
         };
+        // What the one who started a stream may send, on each of its streams
+        // there, as a seat's level does for its device (permissionsChanged): no
+        // HID device under a level given. With none, what its start grants
+        // (cfg["inputPolicy"] of /start).
+        deskDeps.levelStarter = [&g_Pool, &sharedFeed, isOwnerSlot](StreamDesk::Number stream,
+                                                                    const QString& level) {
+            ShareManager::Permissions may =
+                multiSessionPermissionsFor(level.isEmpty() ? QStringLiteral("full") : level);
+            may.hid = level.isEmpty();
+            for (int i = 0; i < g_Pool.size(); ++i) {
+                if (!isOwnerSlot(i) || g_Pool.at(i).streamNumber != stream) continue;
+                if (auto* worker = g_Pool.workerAs<StreamWorkerHost>(i))
+                    worker->setInputPolicy(may.gamepad, may.keyboardMouse, may.hid);
+                sharedFeed.setRights(i, may.gamepad, may.keyboardMouse);
+            }
+        };
         // Its owner in the three places the gate reads one from: the note of a
         // stream left to its guests, their slots, and (StreamDesk) their seats.
         deskDeps.disowned = [&g_Pool, &heldStreams, isOwnerSlot](StreamDesk::Number stream,
@@ -7255,6 +7271,8 @@ int main(int argc, char* argv[])
                                 own.streamNumber = desk->started(
                                     {hostUuidCopy, own.screenKey, own.appId}, starter);
                             desk->refresh();
+                            // A level given while this slot had no number yet.
+                            desk->holdStarter(own.streamNumber);
                         }
                         authManager.setSessionStreaming(sessionToken, true);
                         if (hostUuidCopy == NativeHostBackend::hostUuid())
@@ -7624,6 +7642,12 @@ int main(int argc, char* argv[])
                             409));
                     return;
                 }
+                // The level an owner gave it on this stream holds for each of its
+                // starts there, until an owner makes it one again.
+                const QString levelGiven =
+                    desk ? desk->roles().levelGiven(onStream.stream, streamOwner) : QString();
+                const ShareManager::Permissions given = multiSessionPermissionsFor(levelGiven);
+                if (!levelGiven.isEmpty()) cfg["inputPolicy"] = given.toJson();
                 // On our virtual display: the display it took the primary role
                 // from, which turning it on (below) has just recorded in this
                 // settings file — a SYSTEM worker does not read it.
@@ -7652,6 +7676,8 @@ int main(int argc, char* argv[])
                                             : sharedFeed.join(hostUuidCopy, appId, reqSlot, ticket,
                                                               ownerFeedH264, ownerFeedPlainHttp);
                     if (joined) {
+                        if (!levelGiven.isEmpty())
+                            sharedFeed.setRights(reqSlot, given.gamepad, given.keyboardMouse);
                         QJsonObject fed = cfg;
                         fed["feedPipe"] = ticket.pipe;
                         fed["feedToken"] = QString::fromLatin1(ticket.token);

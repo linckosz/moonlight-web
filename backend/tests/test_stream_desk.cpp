@@ -102,9 +102,10 @@ struct Server
     LanSeats lanSeats;
     QHash<QString, Browser> browsers;
     QStringList liveTvs;
-    QList<int> ended;    ///< the seats ended at once, in order
-    QList<int> sentAway; ///< those of them whose device was sent away
-    QList<int> legs;     ///< the starter's streams another owner stopped
+    QList<int> ended;          ///< the seats ended at once, in order
+    QList<int> sentAway;       ///< those of them whose device was sent away
+    QList<int> legs;           ///< the starter's streams another owner stopped
+    QHash<int, QString> given; ///< what the starter's streams were given
 
     explicit Server(bool emptyBoard = true)
     {
@@ -131,6 +132,11 @@ struct Server
                 legs.append(slot);
                 stop(slot);
             }
+        };
+        d.levelStarter = [this](Number stream, const QString& level) {
+            for (auto it = pool.cbegin(); it != pool.cend(); ++it)
+                if (!guest(it.key()) && it->live && it->stream == stream)
+                    given.insert(it.key(), level);
         };
         d.disowned = [this](Number stream, const StreamDesk::Place& place) {
             held.forget(place.hostUuid, place.screen);
@@ -375,7 +381,9 @@ struct Server
                 body[QStringLiteral("action")] =
                     is(OwnerProof::kNewPin) ? QStringLiteral("new") : QStringLiteral("read");
         } else if (is(OwnerProof::kLevel)) {
-            path = d.slot >= 0 ? path + QStringLiteral("level") : QStringLiteral("joined/level");
+            path = d.slot >= 0            ? path + QStringLiteral("level")
+                   : d.act.seat.isEmpty() ? QStringLiteral("joined/level")
+                                          : QStringLiteral("stream-level");
             body[QStringLiteral("level")] = d.act.value;
         } else if (is(OwnerProof::kRemove)) {
             path = d.slot >= 0 ? path + QStringLiteral("send-away") : QStringLiteral("stream-stop");
@@ -1119,9 +1127,9 @@ void testATvThatStartedIsStopped()
     CHECK(row.value(QStringLiteral("streaming")).toBool());
     CHECK(!row.value(QStringLiteral("owner")).toBool());
     CHECK(!row.value(QStringLiteral("may_own")).toBool());
-    CHECK(!row.contains(QStringLiteral("highest_level")));
-    CHECK(s.desk->setLevel(n, Server::caller("B"), tv, QStringLiteral("viewer"),
-                           QStringLiteral("full")) == StreamRoles::Answer::Ineligible);
+    CHECK_EQ(row.value(QStringLiteral("highest_level")).toString(), QStringLiteral("desktop"));
+    CHECK_EQ(s.does("B", OwnerProof::kLevel, n, tv, -1, "viewer").statusCode, 200);
+    CHECK_EQ(s.given.value(0), QStringLiteral("viewer"));
 
     const QString pin = s.pin(n, "B");
     CHECK_EQ(s.does("B", OwnerProof::kRemove, n, tv).statusCode, 200);
@@ -2158,9 +2166,148 @@ void testWhatAnOwnerGives()
                            QStringLiteral("full")) == StreamRoles::Answer::Done);
     CHECK_EQ(s.share->entryLevel(s.comeIn(s.n, "B", "C")), QStringLiteral("viewer"));
     CHECK_EQ(s.share->entryLevel(s.comeIn(s.n, "A", "D")), QStringLiteral("viewer"));
-    // The one who started the stream holds no seat, and no level.
+    // The one who started the stream is an owner: no level to set.
     CHECK(s.desk->setLevel(s.n, Server::caller("B"), s.seatOf(s.n, "A"), QStringLiteral("viewer"),
                            QStringLiteral("full")) == StreamRoles::Answer::Ineligible);
+}
+
+void testTheLevelOfTheStarter()
+{
+    for (const bool booth : {false, true}) {
+        SECTION(booth ? "stream routes: the starter, no owner, is given a level, in a booth"
+                      : "stream routes: the starter, no owner, is given a level");
+        TwoOwners s;
+        s.booth = booth;
+        const StreamRoles::Seat a = s.seatOf(s.n, "A");
+        const auto rowOfA = [&s]() {
+            return bodyOf(s.list("B")).value(QStringLiteral("seats")).toArray().at(0).toObject();
+        };
+        CHECK(!rowOfA().contains(QStringLiteral("highest_level")));
+        CHECK_EQ(errorOf(s.does("B", OwnerProof::kLevel, s.n, a, -1, "viewer")),
+                 QStringLiteral("not_eligible"));
+        CHECK(s.given.isEmpty());
+        CHECK_EQ(s.does("B", OwnerProof::kUnnameOwner, s.n, a).statusCode, 200);
+        CHECK(rowOfA().contains(QStringLiteral("highest_level")));
+        CHECK_EQ(errorOf(s.does("A", OwnerProof::kLevel, s.n, a, -1, "viewer")),
+                 QStringLiteral("not_owner"));
+        CHECK_EQ(errorOf(s.does("B", OwnerProof::kLevel, s.n, a, -1, "root")),
+                 QStringLiteral("bad_level"));
+        // Signed for that level, and for that device.
+        Server::Doing other = Server::doing("B", OwnerProof::kLevel, s.n, a, -1, "viewer");
+        other.signedAct = Server::doing("B", OwnerProof::kLevel, s.n, a, -1, "gamer").act;
+        CHECK_EQ(errorOf(s.does(other)), QStringLiteral("owner_proof_refused"));
+        CHECK(s.given.isEmpty());
+
+        // Both its streams follow, and no seat does.
+        CHECK(s.spawn(1, Server::starter(session("A"), Kind::Session)));
+        const QString seatB = s.share->permissions(s.b).accessLevel();
+        const HttpResponse r = s.does("B", OwnerProof::kLevel, s.n, a, -1, "viewer");
+        CHECK_EQ(r.statusCode, 200);
+        CHECK_EQ(s.given.value(0), QStringLiteral("viewer"));
+        CHECK_EQ(s.given.value(1), QStringLiteral("viewer"));
+        CHECK_EQ(s.given.size(), 2);
+        CHECK_EQ(s.share->permissions(s.b).accessLevel(), seatB);
+        CHECK_EQ(rowOfA().value(QStringLiteral("level")).toString(), QStringLiteral("viewer"));
+        CHECK(s.pool.value(0).live && s.pool.value(1).live);
+
+        // Its next start on that stream has it, and nothing is told twice.
+        s.given.clear();
+        s.stop(0);
+        s.ms += kGrace - 1000;
+        CHECK_EQ(s.start(session("A")), s.n);
+        CHECK(s.given.isEmpty());
+        CHECK_EQ(s.desk->roles().levelGiven(s.n, session("A")), QStringLiteral("viewer"));
+        s.desk->holdStarter(s.n);
+        CHECK_EQ(s.given.value(0), QStringLiteral("viewer"));
+        s.given.clear();
+        s.desk->holdStarter(s.n + 1);
+        CHECK(s.given.isEmpty());
+
+        // An owner again: both its streams have all their rights, at once.
+        CHECK_EQ(s.does("B", OwnerProof::kNameOwner, s.n, a).statusCode, 200);
+        CHECK(s.desk->roles().levelGiven(s.n, session("A")).isEmpty());
+        CHECK_EQ(s.given.size(), 2);
+        CHECK(s.given.contains(0) && s.given.value(0).isEmpty());
+        CHECK(s.given.contains(1) && s.given.value(1).isEmpty());
+        CHECK_EQ(rowOfA().value(QStringLiteral("level")).toString(), QStringLiteral("full"));
+        s.given.clear();
+        s.desk->refresh();
+        CHECK(s.given.isEmpty());
+
+        // Taken back once more, it keeps them until its level is set.
+        CHECK_EQ(s.does("B", OwnerProof::kUnnameOwner, s.n, a).statusCode, 200);
+        CHECK(s.given.isEmpty());
+        CHECK_EQ(rowOfA().value(QStringLiteral("level")).toString(), QStringLiteral("full"));
+        CHECK_EQ(s.does("B", OwnerProof::kLevel, s.n, a, -1, "viewer").statusCode, 200);
+        CHECK_EQ(s.given.value(1), QStringLiteral("viewer"));
+    }
+}
+
+void testTheStarterOwnerAgain()
+{
+    using Answer = StreamRoles::Answer;
+    const auto lower = [](TwoOwners& s) {
+        CHECK(s.desk->setLevel(s.n, Server::caller("B"), s.seatOf(s.n, "A"),
+                               QStringLiteral("viewer"), QStringLiteral("full")) == Answer::Done);
+        CHECK_EQ(s.given.value(0), QStringLiteral("viewer"));
+        s.given.clear();
+    };
+
+    SECTION("stream desk: named while away, the starter's stream has its rights once up");
+    {
+        TwoOwners s(true);
+        lower(s);
+        const StreamRoles::Seat a = s.seatOf(s.n, "A");
+        s.stop(0);
+        CHECK(s.desk->nameOwner(s.n, Server::caller("B"), a, true) == Answer::Done);
+        CHECK(s.given.isEmpty());
+        CHECK_EQ(s.desk->roles().levelGiven(s.n, session("A")), QStringLiteral("viewer"));
+        CHECK_EQ(s.start(session("A")), s.n);
+        CHECK(s.given.contains(0) && s.given.value(0).isEmpty());
+        CHECK(s.desk->roles().levelGiven(s.n, session("A")).isEmpty());
+    }
+
+    SECTION("stream desk: the first left, the starter's stream stays at the level given");
+    {
+        TwoOwners s(true);
+        lower(s);
+        s.stop(s.b);
+        s.ms += kGrace;
+        s.desk->refresh();
+        CHECK(s.given.isEmpty());
+        s.ms += 1;
+        CHECK(s.holds(s.n, "A"));
+        s.desk->refresh();
+        CHECK(s.given.isEmpty());
+        s.desk->holdStarter(s.n);
+        CHECK_EQ(s.given.value(0), QStringLiteral("viewer"));
+        // Alone, it stops: the next stream it starts is a new one, with all its
+        // rights.
+        s.given.clear();
+        s.stop(0);
+        s.desk->leave(session("A"), kHost);
+        CHECK(!s.desk->runs(s.n));
+        const Number next = s.start(session("A"));
+        CHECK(next != 0 && next != s.n);
+        CHECK(s.desk->roles().levelGiven(next, session("A")).isEmpty());
+        s.desk->holdStarter(next);
+        CHECK(s.given.isEmpty());
+    }
+
+    SECTION("stream desk: off the stream, the starter joins at the level it was given");
+    {
+        TwoOwners s(true);
+        lower(s);
+        s.stop(0);
+        s.ms += kGrace + 1000;
+        const int slot = s.comeIn(s.n, "B", "A");
+        CHECK(slot >= 0);
+        CHECK_EQ(s.share->permissions(slot).accessLevel(), QStringLiteral("viewer"));
+        CHECK(s.desk->nameOwner(s.n, Server::caller("B"), s.seatOf(s.n, "A"), true) ==
+              Answer::Done);
+        CHECK_EQ(s.share->permissions(slot).accessLevel(), QStringLiteral("viewer"));
+        CHECK(s.given.isEmpty());
+    }
 }
 
 void testTheSendAwayRoute()
@@ -2430,6 +2577,8 @@ void run_stream_desk_tests()
     testAnOwnerStopsAnother();
     testTheLinksOfAnOwner();
     testWhatAnOwnerGives();
+    testTheLevelOfTheStarter();
+    testTheStarterOwnerAgain();
     testTheSendAwayRoute();
     testTheLevelRoutes();
     testThisPcRunsItsStream();

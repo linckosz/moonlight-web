@@ -122,6 +122,14 @@ private:
     void sendMicOff(const QString& why) override;
     void onKeyboardMousePolicyChanged() override { sendInputCaps(); }
 
+    /// Whether this session shares the host's clipboard, at its level now.
+    bool clipboardOpen() const { return m_ClipboardEnabled && m_InputPolicy.unrestricted(); }
+    void sendClipboardCaps();
+    void onClipboardPolicyChanged() override
+    {
+        if (m_ClipboardEnabled) sendClipboardCaps();
+    }
+
     void setupPeerConnection(const rtc::Configuration& config);
     void createTracksAndChannels();
     void onInputMessage(const std::string& message);

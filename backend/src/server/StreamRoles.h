@@ -251,6 +251,12 @@ public:
     /// the grace that began with the drop and while the one who named it is an
     /// owner. Until then it is none, in any right or count (Device::awaited),
     /// and taking that back draws no PIN.
+    ///
+    /// Named, the one who started the stream has the level it came in with from
+    /// the moment it is an owner again. That is no level given (levelGiven),
+    /// and may be above the one of the owner who named it. As the first left,
+    /// which nobody named, it keeps the level it was given, and so does any
+    /// other device either way.
     Answer nameOwner(Stream stream, const StreamCaller& caller, Seat seat, bool owner);
     /// Takes another device off the stream and draws the PIN again, in one
     /// pass; the caller then ends its stream. For an owner, as nameOwner takes
@@ -277,10 +283,14 @@ public:
     Answer chooseLevel(Stream stream, const StreamCaller& caller, const QString& level,
                        const QString& ceiling);
     /// Another device's level, the same way, @p limit being the highest it may
-    /// be given. It keeps it when it leaves and joins again. The starter's own
-    /// streams have none.
+    /// be given. It keeps it when it leaves and joins again. The one who
+    /// started the stream is given one while it is no owner, and has it until
+    /// an owner makes it one again (nameOwner).
     Answer setLevel(Stream stream, const StreamCaller& caller, Seat seat, const QString& level,
                     const QString& limit);
+    /// The last level setLevel gave @p who on @p stream, empty when none was:
+    /// what each start of the one who started it goes by.
+    QString levelGiven(Stream stream, const StreamOwner& who);
     /// The highest level setLevel takes from @p caller for @p seat.
     QString highestLevelOf(Stream stream, const StreamCaller& caller, Seat seat,
                            const QString& limit);
@@ -296,6 +306,10 @@ private:
         bool lowersOnly = false; ///< an owner nobody made so, or one it made
         bool takenBack = false;  ///< an owner took it back from it
         bool began = false;      ///< it came in by starting the stream: no seat
+        /// The level it started the stream with, its own whenever an owner makes
+        /// it one. Empty for a device that joined, a TV on plain HTTP, and one
+        /// that came back to a seat.
+        QString startLevel;
         /// The owner that named it while its link was down, 0 for none.
         Seat awaitedBy = 0;
         bool awaitedLowers = false; ///< lowersOnly, once it is an owner
@@ -324,6 +338,10 @@ private:
     void lapse(Role& role) const;
     /// @p p says who went: the PIN, who the owner is with none left, the word.
     void passed(Stream stream, Passage p);
+    /// The one place where a device becomes an owner.
+    static void makeOwner(Member& m, bool lowersOnly);
+    /// The same, by an owner's doing (nameOwner).
+    static void named(Role& role, Member& m, bool lowersOnly);
     static Member* member(Role& role, Seat seat);
     static Member* member(Role& role, const StreamOwner& who);
     static bool hasOwner(const Role& role);

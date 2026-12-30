@@ -1106,8 +1106,9 @@ export class BackendClient {
     }
 
     /**
-     * Set the level of the device of @p seat, or with null, of the devices
-     * that join next. -> what joinedLevels says.
+     * Set the level of the device of @p seat, the one that started the stream
+     * included (it holds no seat: slot -1), or with null, of the devices that
+     * join next. -> what joinedLevels says.
      * @param {string} hostUuid
      * @param {string} stream
      * @param {string} level viewer, gamer, desktop or full
@@ -1121,7 +1122,8 @@ export class BackendClient {
             stream,
             seat: seat ? seat.seat : '',
         };
-        const path = seat ? `joined/${seat.slot}/level` : 'joined/level';
+        let path = 'joined/level';
+        if (seat) path = seat.slot >= 0 ? `joined/${seat.slot}/level` : 'stream-level';
         return this._streamPost(path, act, { level });
     }
 

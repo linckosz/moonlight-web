@@ -49,7 +49,8 @@ struct Policy
     /// A TV on plain HTTP (issue #42, server/LanHttp.h): whatever the switches
     /// above say, only the messages allowedPlainHttp() names act on the host,
     /// and the session is never unrestricted (no clipboard, no microphone).
-    /// Set by the worker from its config, never by a later setPolicy.
+    /// Set by the worker from its config; a later setPolicy moves the gamepad,
+    /// the keyboard and the mouse, never this (policyFromCommand).
     bool plainHttp = false;
 
     bool unrestricted() const { return gamepad && keyboardMouse && !plainHttp; }

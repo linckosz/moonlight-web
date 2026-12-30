@@ -139,9 +139,11 @@ public:
     {
         const bool hidMoved = m_InputPolicy.hid != policy.hid;
         const bool keyboardMouseMoved = m_InputPolicy.keyboardMouse != policy.keyboardMouse;
+        const bool clipboardMoved = m_InputPolicy.unrestricted() != policy.unrestricted();
         m_InputPolicy = policy;
         if (hidMoved) onHidPolicyChanged();
         if (keyboardMouseMoved) onKeyboardMousePolicyChanged();
+        if (clipboardMoved) onClipboardPolicyChanged();
     }
     const InputMsg::Policy& inputPolicy() const { return m_InputPolicy; }
     /// The signalling fallback logs a page's codec fallback through this one,
@@ -165,6 +167,10 @@ public:
     /// track, so the browser's indicator goes out, and says `why`. StreamRelay
     /// sends it too, on its socket.
     static QByteArray micOffMessage(const QString& why);
+
+    /// The clipboardcaps message every relay sends: whether the page shares the
+    /// host's clipboard, or keeps Ctrl+V a key like any other.
+    static QByteArray clipboardCapsMessage(bool available);
 
     /// Request an IDR frame from Sunshine (keyframe).
     virtual void requestIdrFrame() = 0;
@@ -263,6 +269,11 @@ protected:
     /// picture while its mouse reaches nothing. Same thread as
     /// onHidPolicyChanged().
     virtual void onKeyboardMousePolicyChanged() {}
+
+    /// The clipboard goes with every input (Policy::unrestricted). The relays
+    /// that share it tell the page (clipboardcaps). Same thread as
+    /// onHidPolicyChanged().
+    virtual void onClipboardPolicyChanged() {}
 
     /// The devices one page may have recreated at once (slots 0..7 of
     /// hidattach), mw::native::HidPassthrough::kMaxSlots on the host side.

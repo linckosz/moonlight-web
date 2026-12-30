@@ -242,7 +242,7 @@ void MediaTrackRelay::setClipboardEnabled(bool enabled)
     // send itself is thread-safe. Auto-disconnected when the relay dies.
     connect(ClipboardBridge::instance(), &ClipboardBridge::hostTextChanged, this,
             [this](const QString& text) {
-                if (m_Stopping.load() || !m_Connected || !m_InputDc) return;
+                if (m_Stopping.load() || !m_Connected || !m_InputDc || !clipboardOpen()) return;
                 QJsonObject m;
                 m["type"] = "clipboard";
                 m["text"] = text;
@@ -518,13 +518,10 @@ void MediaTrackRelay::createTracksAndChannels()
                 m_Connected = true;
                 emit dataChannelsOpen();
 
-                if (m_ClipboardEnabled) {
+                if (clipboardOpen()) {
                     // Advertise clipboard sync, then push the current host
                     // clipboard once so copy-before-connect pastes locally.
-                    static const char kCaps[] = "{\"type\":\"clipboardcaps\",\"available\":true}";
-                    try {
-                        m_InputDc->send(std::string(kCaps));
-                    } catch (const std::exception&) {}
+                    sendClipboardCaps();
                     ClipboardBridge::instance()->requestAnnounce();
                 }
 
@@ -975,7 +972,7 @@ void MediaTrackRelay::onInputMessage(const std::string& message)
         // Browser Ctrl/Cmd+V: commit the client text to the host clipboard,
         // then inject the paste chord (main-thread hop keeps that order).
         // Only meaningful when the streamed host is this machine.
-        if (m_ClipboardEnabled) {
+        if (clipboardOpen()) {
             ClipboardBridge::instance()->pasteFromClient(m_Shim, msg["text"].toString(),
                                                          msg["injectCtrl"].toBool(false));
         }
@@ -1234,6 +1231,15 @@ void MediaTrackRelay::sendInputCaps()
 {
     if (!m_InputDc || !m_InputDc->isOpen() || m_Stopping.load()) return;
     const QByteArray j = inputCapsMessage(m_InputPolicy, m_Shim);
+    try {
+        m_InputDc->send(std::string(j.constData(), j.size()));
+    } catch (const std::exception&) {}
+}
+
+void MediaTrackRelay::sendClipboardCaps()
+{
+    if (!m_InputDc || !m_InputDc->isOpen() || m_Stopping.load()) return;
+    const QByteArray j = clipboardCapsMessage(clipboardOpen());
     try {
         m_InputDc->send(std::string(j.constData(), j.size()));
     } catch (const std::exception&) {}

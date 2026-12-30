@@ -99,7 +99,7 @@
 namespace {
 
 /// A TV on plain HTTP (issue #42): set from the config, read by the stdin
-/// pump, which refuses a policy change for such a stream.
+/// pump, which keeps a policy change within what plain HTTP allows.
 std::atomic<bool> g_PlainHttp{false};
 
 /// Who this stream's microphone would come from (MicUplink::senderRefusal):
@@ -1510,7 +1510,8 @@ int runStreamWorker(QCoreApplication& app)
     // device and no microphone, and no clipboard either: such a session is
     // never unrestricted. Its input travels on its stream's data channel only
     // and acts on the user's own desktop only (Session::setPlainHttp). Fixed
-    // here, at the start: no later setPolicy lifts it.
+    // here, at the start: a later setPolicy moves its gamepad, keyboard and
+    // mouse, and lifts none of this (InputMsg::policyFromCommand).
     if (cfg[QStringLiteral("plainHttp")].toBool(false)) {
         const InputMsg::Policy policy = InputMsg::plainHttpPolicyFromConfig(cfg);
         session->setInputPolicy(policy);
@@ -1705,9 +1706,6 @@ int runStreamWorker(QCoreApplication& app)
                         session, [session, ip, port]() { session->lateHole(ip, port); },
                         Qt::QueuedConnection);
                 }
-            } else if (cmd == QLatin1String("setPolicy") && g_PlainHttp.load()) {
-                // A TV on plain HTTP: its policy is fixed at the start.
-                qWarning() << "[StreamWorker] plain HTTP: a policy change refused";
             } else if (cmd == QLatin1String("setPolicy") &&
                        mw::native::NativeHost::signInScreenOnly()) {
                 // The sign-in screen's policy is fixed at the start, and can
@@ -1716,10 +1714,8 @@ int runStreamWorker(QCoreApplication& app)
             } else if (cmd == QLatin1String("setPolicy")) {
                 // The owner moved this player's inputs while they were playing.
                 // Not a teardown: the stream carries on under the new rules.
-                InputMsg::Policy policy;
-                policy.gamepad = msg["gamepad"].toBool(false);
-                policy.keyboardMouse = msg["keyboardMouse"].toBool(false);
-                policy.hid = msg["hid"].toBool(false);
+                const InputMsg::Policy policy =
+                    InputMsg::policyFromCommand(msg, g_PlainHttp.load());
                 qInfo() << "[StreamWorker] Input policy now: gamepad=" << policy.gamepad
                         << "keyboardMouse=" << policy.keyboardMouse << "hid=" << policy.hid;
                 QMetaObject::invokeMethod(

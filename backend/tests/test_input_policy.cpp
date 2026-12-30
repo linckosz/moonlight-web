@@ -65,6 +65,18 @@ void run_input_policy_tests()
             MicUplink::senderRefusal(who, tv.gamepad, tv.keyboardMouse, tv.plainHttp);
         CHECK(!MicUplink::refusal(true, sender, true).empty());
     }
+    // A level moved while it plays: its inputs follow, and nothing else opens.
+    const QJsonObject all{{"gamepad", true}, {"keyboardMouse", true}, {"hid", true}};
+    CHECK(!policyFromCommand(all, true).hid);
+    CHECK(policyFromCommand(all, true).plainHttp);
+    CHECK(!policyFromCommand(all, true).unrestricted());
+    CHECK(!allowed("clipboardpaste", policyFromCommand(all, true)));
+    CHECK(allowed("keydown", policyFromCommand(all, true)));
+    CHECK(!allowed("keydown", policyFromCommand({{"gamepad", true}}, true)));
+    CHECK(!allowed("gamepad", policyFromCommand({}, true)));
+    CHECK(policyFromCommand(all, false).hid && policyFromCommand(all, false).unrestricted());
+    CHECK(!policyFromCommand({{"plainHttp", true}}, false).plainHttp);
+    CHECK(!policyFromCommand({}, false).hid && !policyFromCommand({}, false).keyboardMouse);
     // A TV without a keyboard in its policy still has none.
     Policy padOnly = tv;
     padOnly.keyboardMouse = false;

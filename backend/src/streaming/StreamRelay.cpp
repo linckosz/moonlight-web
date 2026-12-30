@@ -182,6 +182,16 @@ StreamRelay::~StreamRelay()
     stop();
 }
 
+void StreamRelay::setInputPolicy(const InputMsg::Policy& policy)
+{
+    const bool clipboardMoved = m_InputPolicy.unrestricted() != policy.unrestricted();
+    m_InputPolicy = policy;
+    if (clipboardMoved && m_ClipboardEnabled && !m_Stopping && m_WsClient &&
+        m_WsClient->state() == QAbstractSocket::ConnectedState)
+        m_WsClient->sendTextMessage(
+            QString::fromUtf8(RelayBase::clipboardCapsMessage(clipboardOpen())));
+}
+
 void StreamRelay::setClipboardEnabled(bool enabled)
 {
     m_ClipboardEnabled = enabled;
@@ -191,7 +201,7 @@ void StreamRelay::setClipboardEnabled(bool enabled)
     // owns the socket. Auto-disconnected when the relay dies.
     connect(ClipboardBridge::instance(), &ClipboardBridge::hostTextChanged, this,
             [this](const QString& text) {
-                if (m_Stopping || !m_WsClient ||
+                if (m_Stopping || !m_WsClient || !clipboardOpen() ||
                     m_WsClient->state() != QAbstractSocket::ConnectedState)
                     return;
                 QJsonObject m;
@@ -634,11 +644,10 @@ void StreamRelay::onNewWsConnection()
         m_StatsTimer->start();
     }
 
-    if (m_ClipboardEnabled) {
+    if (clipboardOpen()) {
         // Advertise clipboard sync, then push the current host clipboard
         // once so copy-before-connect pastes locally.
-        m_WsClient->sendTextMessage(
-            QStringLiteral("{\"type\":\"clipboardcaps\",\"available\":true}"));
+        m_WsClient->sendTextMessage(QString::fromUtf8(RelayBase::clipboardCapsMessage(true)));
         ClipboardBridge::instance()->requestAnnounce();
     }
 
@@ -778,7 +787,7 @@ void StreamRelay::onWsTextMessage(const QString& message)
         // Browser Ctrl/Cmd+V: commit the client text to the host clipboard,
         // then inject the paste chord (main-thread hop keeps that order).
         // Only meaningful when the streamed host is this machine.
-        if (m_ClipboardEnabled) {
+        if (clipboardOpen()) {
             ClipboardBridge::instance()->pasteFromClient(m_Shim, msg["text"].toString(),
                                                          msg["injectCtrl"].toBool(false));
         }

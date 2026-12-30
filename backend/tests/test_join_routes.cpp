@@ -1567,7 +1567,7 @@ void testNoPinOfItsOwn()
         const int slot = o.samJoins();
         CHECK(slot >= 0);
         const QString host = QStringLiteral("/api/hosts/") + kHost;
-        for (const char* name : {"/stream-pin", "/stream-owner", "/stream-stop"}) {
+        for (const char* name : {"/stream-pin", "/stream-owner", "/stream-stop", "/stream-level"}) {
             const QString path = host + QLatin1String(name);
             const QJsonObject body{
                 {QStringLiteral("action"), QStringLiteral("read")},

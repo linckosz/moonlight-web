@@ -140,6 +140,10 @@ void StreamDesk::look()
             m_Roles.lost(m.stream, m.seat);
     }
     m_Roles.sweep();
+    // Named while it was away, the one who started a stream has its own level.
+    const QList<Number> streams = m_Streams.keys();
+    for (Number n : streams)
+        followStarter(n);
 }
 
 // The one who starts a stream.
@@ -463,7 +467,9 @@ StreamRoles::Answer StreamDesk::nameOwner(Number stream, const StreamCaller& cal
 {
     refresh();
     const StreamRoles::Answer answer = m_Roles.nameOwner(stream, caller, seat, owner);
-    if (answer == StreamRoles::Answer::Done && !owner) dropLinksGiven(stream, seat);
+    if (answer != StreamRoles::Answer::Done) return answer;
+    if (!owner) dropLinksGiven(stream, seat);
+    followStarter(stream);
     return answer;
 }
 
@@ -473,9 +479,30 @@ StreamRoles::Answer StreamDesk::setLevel(Number stream, const StreamCaller& call
 {
     refresh();
     const StreamRoles::Answer answer = m_Roles.setLevel(stream, caller, seat, level, limit);
-    if (answer == StreamRoles::Answer::Done && level != QLatin1String("full"))
-        dropLinksGiven(stream, seat);
+    if (answer != StreamRoles::Answer::Done) return answer;
+    if (level != QLatin1String("full")) dropLinksGiven(stream, seat);
+    // The one who started the stream holds no seat for it to go to.
+    if (const auto device = m_Roles.device(stream, seat); device && device->starter)
+        holdStarter(stream);
     return answer;
+}
+
+void StreamDesk::holdStarter(Number stream)
+{
+    const StreamOwner who = m_Streams.value(stream).starter;
+    const QString level = m_Roles.levelGiven(stream, who);
+    // Found after: the roles settle, which may come here.
+    const auto it = m_Streams.find(stream);
+    if (it == m_Streams.end() || !m_Deps.levelStarter) return;
+    if (level.isEmpty() && !it->held) return; // never given one
+    it->held = level;
+    m_Deps.levelStarter(stream, level);
+}
+
+void StreamDesk::followStarter(Number stream)
+{
+    const Known known = m_Streams.value(stream);
+    if (known.held && m_Roles.levelGiven(stream, known.starter) != *known.held) holdStarter(stream);
 }
 
 bool StreamDesk::ownedByAnother(const StreamOwner& who, const QString& hostUuid)

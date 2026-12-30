@@ -396,6 +396,13 @@ bool RelayBase::firstPublicCopy(uint32_t key)
     return m_CopiesSent.insert(key).second;
 }
 
+QByteArray RelayBase::clipboardCapsMessage(bool available)
+{
+    return QJsonDocument(QJsonObject{{QStringLiteral("type"), QStringLiteral("clipboardcaps")},
+                                     {QStringLiteral("available"), available}})
+        .toJson(QJsonDocument::Compact);
+}
+
 QByteArray RelayBase::micOffMessage(const QString& why)
 {
     return QJsonDocument(QJsonObject{{QStringLiteral("type"), QStringLiteral("micoff")},

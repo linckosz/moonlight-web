@@ -105,6 +105,10 @@ public:
         /// slots that are not a guest's, and tells its page that another owner
         /// did. The host's app stays. Never runs the event loop.
         std::function<void(Number stream)> endStarter;
+        /// Every stream the one who started @p stream has on it, in the slots
+        /// that are not a guest's, takes what @p level allows, at once. Empty:
+        /// all that such a stream starts with, HID devices included.
+        std::function<void(Number stream, const QString& level)> levelStarter;
         /// @p stream is nobody's for the multi-session gate from here on: what
         /// the slots and the notes say of its owner goes.
         std::function<void(Number stream, const Place& place)> disowned;
@@ -212,13 +216,18 @@ public:
     // What an owner decides of another device.
 
     /// StreamRoles::nameOwner. One that is an owner no more loses the links it
-    /// was given and nobody has opened.
+    /// was given and nobody has opened. The streams of the one who started
+    /// @p stream have all their rights again once it is one by this.
     StreamRoles::Answer nameOwner(Number stream, const StreamCaller& caller, StreamRoles::Seat seat,
                                   bool owner);
-    /// StreamRoles::setLevel, for a device that holds a seat. An owner below
-    /// "full" opens no link, and loses those it was given the same way.
+    /// StreamRoles::setLevel. An owner below "full" opens no link, and loses
+    /// those it was given the same way. The streams of the one who started
+    /// @p stream follow in the same pass; a seat's are the caller's to set.
     StreamRoles::Answer setLevel(Number stream, const StreamCaller& caller, StreamRoles::Seat seat,
                                  const QString& level, const QString& limit);
+    /// Has the streams of the one who started @p stream follow the level it was
+    /// given there, if it ever was: for one whose slot has just got its number.
+    void holdStarter(Number stream);
     /// Whether somebody else than @p who is an owner of a stream of
     /// @p hostUuid, up or on its way back: @p who then closes no app there.
     bool ownedByAnother(const StreamOwner& who, const QString& hostUuid);
@@ -286,6 +295,9 @@ private:
     {
         Place place;
         StreamOwner starter;
+        /// The level its starter's streams were last told of (levelStarter):
+        /// none until one is given, empty once it has its own back.
+        std::optional<QString> held{};
     };
     /// Where a link leads, for as long as its opening is the row's.
     struct Tie
@@ -306,6 +318,8 @@ private:
     void gone(const Member& m, bool mayComeBack);
     void passed(const StreamRoles::Passage& passage);
     void disown(Number stream);
+    /// holdStarter, when that level is not the one its streams were told.
+    void followStarter(Number stream);
     void end(Number stream);
     void over(Number stream);
     Number linkStream(int slot);

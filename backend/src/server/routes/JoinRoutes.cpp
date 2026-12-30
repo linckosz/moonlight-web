@@ -478,10 +478,13 @@ std::optional<HttpResponse> roleSaid(StreamRoles::Answer said)
 
 /// The highest level an owner may give the device of seat @p slot, but for
 /// what the roles say: the ceiling, and outside a booth the level it joined at.
+/// The one who started the stream (-1) has the ceiling: it came in with every
+/// input.
 QString seatCeiling(ShareManager& share, const JoinRoutesDeps& deps, const RoleCall& call, int slot)
 {
     const QString ceiling = ceilingOf(deps);
-    return call.caller.booth ? ceiling : JoinedLevels::both(ceiling, share.entryLevel(slot));
+    if (call.caller.booth || slot < 0) return ceiling;
+    return JoinedLevels::both(ceiling, share.entryLevel(slot));
 }
 
 /// What @p call's caller is told of the stream: what it may do there; and, for
@@ -527,10 +530,14 @@ HttpResponse roleAnswer(ShareManager& share, const JoinRoutesDeps& deps, const R
                          {QStringLiteral("present"), s.device.present},
                          {QStringLiteral("may_own"), !plainHttp && (!thisPc || s.device.starter)}};
         if (s.slot < 0) {
-            // The one who started the stream: its own streams have no level.
+            // The one who started the stream: a level to set while it is no
+            // owner.
             seat[QStringLiteral("label")] =
                 thisPc || !deps.machineName ? QString() : deps.machineName(s.who.token);
             seat[QStringLiteral("level")] = s.device.level;
+            if (!s.device.owner)
+                seat[QStringLiteral("highest_level")] = roles.highestLevelOf(
+                    call.stream, call.caller, s.device.seat, seatCeiling(share, deps, call, -1));
             seat[QStringLiteral("streaming")] = s.device.state == StreamRoles::State::Up;
             seats.append(seat);
             continue;
@@ -680,8 +687,10 @@ HttpResponse nextLevelOf(const HttpRequest& req, ShareManager& share, OwnerProof
     return roleAnswer(share, deps, call);
 }
 
-/// POST /api/hosts/:id/joined/:slot/level: the roles first, which keep it for
-/// when the device comes back, then the seat, whose worker hears it at once.
+/// POST /api/hosts/:id/joined/:slot/level, and POST /api/hosts/:id/stream-level,
+/// which names any device of the stream: the roles first, which keep it for when
+/// the device comes back, then the seat, whose worker hears it at once. The
+/// workers of the one who started the stream hear it from StreamDesk::setLevel.
 HttpResponse seatLevelOf(const HttpRequest& req, ShareManager& share, OwnerProof& proofs,
                          const JoinRoutesDeps& deps)
 {
@@ -695,11 +704,10 @@ HttpResponse seatLevelOf(const HttpRequest& req, ShareManager& share, OwnerProof
     if (auto refused = roleSaid(deps.desk->setLevel(call.stream, call.caller, call.seat, level,
                                                     seatCeiling(share, deps, call, call.slot))))
         return *refused;
-    if (!share.setPermissions(call.slot, multiSessionPermissionsFor(level)))
+    if (call.slot >= 0 && !share.setPermissions(call.slot, multiSessionPermissionsFor(level)))
         return refusal(QStringLiteral("not_found"), 404);
-    Logger::info(QStringLiteral("[Join] Slot %1 on host %2 gets %3")
-                     .arg(call.slot)
-                     .arg(call.hostUuid, level));
+    Logger::info(QStringLiteral("[Join] On host %1, %2 gets %3")
+                     .arg(call.hostUuid, inSeat(call.slot), level));
     return roleAnswer(share, deps, call);
 }
 
@@ -980,5 +988,10 @@ void registerJoinRoutes(RestRouter& router, ShareManager& share, MultiSessionPin
                 [&share, &proofs, deps](const HttpRequest& req) {
                     if (!deps.desk) return refusal(QStringLiteral("not_found"), 404);
                     return removeDevice(req, share, proofs, deps);
+                });
+    router.post(QStringLiteral("/api/hosts/:id/stream-level"),
+                [&share, &proofs, deps](const HttpRequest& req) {
+                    if (!deps.desk) return refusal(QStringLiteral("not_found"), 404);
+                    return seatLevelOf(req, share, proofs, deps);
                 });
 }

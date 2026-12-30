@@ -444,7 +444,7 @@ AdminTokenReply adminTokenReply(const Decision& decision, const Context& ctx, bo
 /// so does what its owner does with the devices that join it
 /// (/api/hosts/:id/joined/level, and /api/hosts/:id/joined/:slot/ level and
 /// send-away) and with that stream's own PIN and owners
-/// (/api/hosts/:id/stream-pin, stream-owner and stream-stop): each of those
+/// (/api/hosts/:id/stream-pin, stream-owner, stream-stop and stream-level): each of those
 /// routes says itself whether it answers in a booth.
 bool lockedByNoAdmin(const QString& method, const QString& path, bool shareAllowed = false);
 

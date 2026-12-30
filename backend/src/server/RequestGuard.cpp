@@ -735,8 +735,8 @@ bool lockedByNoAdmin(const QString& method, const QString& path, bool shareAllow
         // What a booth still does with a host it was given: wake it, play on it,
         // join someone's stream on it (it answers only with
         // multi_session_enabled on), see and draw again that stream's own PIN,
-        // make a device its owner and stop a device's stream (these three only
-        // with multi_session_pin_mode "stream"), and sign those for the
+        // make a device its owner, set its level and stop its stream (these four
+        // only with multi_session_pin_mode "stream"), and sign those for the
         // browser its session was paired with (LaunchGate). An allow-list, so a
         // route added later is locked until it says otherwise.
         static const QStringList play = {
@@ -744,7 +744,8 @@ bool lockedByNoAdmin(const QString& method, const QString& path, bool shareAllow
             QStringLiteral("quit"),         QStringLiteral("stop-session"),
             QStringLiteral("launch-proof"), QStringLiteral("quit-ticket"),
             QStringLiteral("join"),         QStringLiteral("stream-pin"),
-            QStringLiteral("stream-owner"), QStringLiteral("stream-stop")};
+            QStringLiteral("stream-owner"), QStringLiteral("stream-stop"),
+            QStringLiteral("stream-level")};
         // What the owner of a booth's stream does with the devices that join
         // it (JoinRoutes): these shapes exactly, nothing else under it. The
         // last one answers there only where each stream has a PIN of its own.
