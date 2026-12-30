@@ -1388,7 +1388,7 @@
         },
         "warning": {
             "desktop": "Cette personne pourra utiliser le clavier et la souris de ce PC, mais pas de manette.",
-            "full": "Cette personne contrôlera le clavier et la souris de ce PC. À ne partager qu'avec quelqu'un en qui tu as entièrement confiance."
+            "full": "Cette personne contrôlera le clavier et la souris de ce PC, et recevra les textes copiés dessus. À ne partager qu'avec quelqu'un en qui vous avez entièrement confiance."
         },
         "hint": {
             "off": "Non partagé",
@@ -1462,6 +1462,7 @@
         "peopleNone": "Aucun appareil n'a encore rejoint votre stream.",
         "plainHttpTag": "HTTP simple",
         "peopleAboveCeiling": "{{level}} (au-dessus de la limite du serveur)",
+        "peopleAboveYours": "{{level}} (au-dessus de ce que vous pouvez donner)",
         "peopleRefused": "Le niveau n'a pas pu être changé.",
         "peopleJoinedToast": "{{name}} a rejoint votre stream",
         "peopleNeedsPairing": "Cet appareil doit être appairé de nouveau pour changer les niveaux.",

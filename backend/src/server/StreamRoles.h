@@ -79,8 +79,9 @@ struct StreamRights
  * The one who starts the stream is its owner, and makes others so. Owners are
  * equals: each sees the PIN and draws it again, makes a device an owner or
  * takes that back, the one who started the stream included, ends a device's
- * stream, lowers its level and opens links; nothing else. Being an owner gives
- * no input: a device keeps the level it joined at, and gives no more than it.
+ * stream, sets its level and opens links; nothing else. Being an owner gives no
+ * input: a device keeps the level it has, and gives no more than it. One that
+ * nobody named, and those it names, only lower a level.
  *
  * An owner that leaves (stopped: a Stop; left: a session that ended) is one no
  * more at once. One whose link dropped, whose stream crashed or whose page

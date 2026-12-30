@@ -17,6 +17,7 @@
 
 #pragma once
 
+#include "ClipboardShare.h"
 #include "FeedCodecNews.h"
 #include "InputPolicy.h"
 
@@ -86,11 +87,12 @@ public:
     /// stopConnection() before cleanup.
     IMediaEngine* mediaEngine() const { return m_Shim; }
 
-    /// Enable bidirectional text clipboard sync. Only called with true when
-    /// the streamed host is this machine (the backend clipboard IS the host
-    /// clipboard) — see ClipboardBridge. Must be called before the relay is
-    /// moved to its dedicated thread (Session does, right after creation).
-    void setClipboardEnabled(bool enabled);
+    /// Share the host's text clipboard, both ways, while the input policy gives
+    /// every input (ClipboardShare). Only called when the streamed host is this
+    /// machine (the backend clipboard IS the host clipboard). After the first
+    /// setInputPolicy, and before the relay is moved to its dedicated thread.
+    /// @p fromStart: no level was given or taken since the session began.
+    void shareClipboard(bool fromStart);
 
     /// The viewer's microphone (MicUplink.h), already started: the page's
     /// binary messages on this socket are its frames. Set before the relay
@@ -160,14 +162,11 @@ private:
     bool m_Stopping = false;
     bool m_StreamStarted = false;
     std::atomic<bool> m_LinkLost{false};
-    // Bidirectional clipboard sync (only when the streamed host is this
-    // machine). Written once on the main thread before the relay moves to
-    // its dedicated thread.
-    bool m_ClipboardEnabled = false;
+    /// This session's share of the host clipboard (shareClipboard), never
+    /// attached when the streamed host is another machine.
+    ClipboardShare m_Clipboard;
     // Written before the move to the relay thread, and on it afterwards.
     InputMsg::Policy m_InputPolicy;
-    /// Whether this session shares the host's clipboard, at its level now.
-    bool clipboardOpen() const { return m_ClipboardEnabled && m_InputPolicy.unrestricted(); }
     /// A page's codec fallback, logged once in the relay's life.
     InputMsg::CodecFallbackLog m_CodecFallbackLog;
     std::shared_ptr<MicUplink> m_Mic;

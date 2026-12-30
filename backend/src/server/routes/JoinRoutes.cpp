@@ -476,17 +476,6 @@ std::optional<HttpResponse> roleSaid(StreamRoles::Answer said)
     return refusal(QStringLiteral("not_owner"), 403);
 }
 
-/// The highest level an owner may give the device of seat @p slot, but for
-/// what the roles say: the ceiling, and outside a booth the level it joined at.
-/// The one who started the stream (-1) has the ceiling: it came in with every
-/// input.
-QString seatCeiling(ShareManager& share, const JoinRoutesDeps& deps, const RoleCall& call, int slot)
-{
-    const QString ceiling = ceilingOf(deps);
-    if (call.caller.booth || slot < 0) return ceiling;
-    return JoinedLevels::both(ceiling, share.entryLevel(slot));
-}
-
 /// What @p call's caller is told of the stream: what it may do there; and, for
 /// an owner, the stream's number, the PIN's generation, never the PIN, and the
 /// other devices on it, the one that started it included.
@@ -536,8 +525,8 @@ HttpResponse roleAnswer(ShareManager& share, const JoinRoutesDeps& deps, const R
                 thisPc || !deps.machineName ? QString() : deps.machineName(s.who.token);
             seat[QStringLiteral("level")] = s.device.level;
             if (!s.device.owner)
-                seat[QStringLiteral("highest_level")] = roles.highestLevelOf(
-                    call.stream, call.caller, s.device.seat, seatCeiling(share, deps, call, -1));
+                seat[QStringLiteral("highest_level")] =
+                    roles.highestLevelOf(call.stream, call.caller, s.device.seat, ceiling);
             seat[QStringLiteral("streaming")] = s.device.state == StreamRoles::State::Up;
             seats.append(seat);
             continue;
@@ -547,8 +536,8 @@ HttpResponse roleAnswer(ShareManager& share, const JoinRoutesDeps& deps, const R
             seat[QStringLiteral("label")] = row.name;
             seat[QStringLiteral("level")] = row.permissions.accessLevel();
             seat[QStringLiteral("entry_level")] = share.entryLevel(s.slot);
-            seat[QStringLiteral("highest_level")] = roles.highestLevelOf(
-                call.stream, call.caller, s.device.seat, seatCeiling(share, deps, call, s.slot));
+            seat[QStringLiteral("highest_level")] =
+                roles.highestLevelOf(call.stream, call.caller, s.device.seat, ceiling);
             seat[QStringLiteral("streaming")] = row.streaming;
             seats.append(seat);
         }
@@ -701,8 +690,8 @@ HttpResponse seatLevelOf(const HttpRequest& req, ShareManager& share, OwnerProof
     if (auto refused = levelRefusal(body, deps, level)) return *refused;
     if (auto refused = roleRefusal(req, proofs, deps, body, OwnerProof::kLevel, level, true, call))
         return *refused;
-    if (auto refused = roleSaid(deps.desk->setLevel(call.stream, call.caller, call.seat, level,
-                                                    seatCeiling(share, deps, call, call.slot))))
+    if (auto refused = roleSaid(
+            deps.desk->setLevel(call.stream, call.caller, call.seat, level, ceilingOf(deps))))
         return *refused;
     if (call.slot >= 0 && !share.setPermissions(call.slot, multiSessionPermissionsFor(level)))
         return refusal(QStringLiteral("not_found"), 404);

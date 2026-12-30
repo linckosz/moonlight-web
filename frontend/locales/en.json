@@ -1388,7 +1388,7 @@
         },
         "warning": {
             "desktop": "They can use the keyboard and mouse of this PC, but not a gamepad.",
-            "full": "They control the keyboard and mouse of this PC. Only share this with someone you trust completely."
+            "full": "They control the keyboard and mouse of this PC, and receive the text copied on it. Only share this with someone you trust completely."
         },
         "hint": {
             "off": "Not shared",
@@ -1462,6 +1462,7 @@
         "peopleNone": "No device has joined your stream yet.",
         "plainHttpTag": "Plain HTTP",
         "peopleAboveCeiling": "{{level}} (above this server's limit)",
+        "peopleAboveYours": "{{level}} (above what you can give)",
         "peopleRefused": "The level could not be changed.",
         "peopleJoinedToast": "{{name}} joined your stream",
         "peopleNeedsPairing": "This device has to be paired again before it can change the levels.",

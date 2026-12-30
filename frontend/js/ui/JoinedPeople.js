@@ -484,7 +484,8 @@ export class JoinedPeople {
 
     /**
      * One level picker: the four levels, those above the server's limit, or
-     * above @p entry when one is given, greyed.
+     * above @p entry when one is given, greyed. Where each stream has a PIN of
+     * its own, @p ceiling is the highest this owner may give.
      * @param {string} current
      * @param {string} ceiling
      * @param {string} label
@@ -504,7 +505,12 @@ export class JoinedPeople {
                 levelWithin(level, ceiling) && (entry === null || levelWithin(level, entry));
             option.textContent = allowed
                 ? name
-                : t('multiSession.peopleAboveCeiling', { level: name });
+                : t(
+                      this._perStream
+                          ? 'multiSession.peopleAboveYours'
+                          : 'multiSession.peopleAboveCeiling',
+                      { level: name },
+                  );
             option.disabled = !allowed;
             option.selected = level === current;
             select.append(option);

@@ -143,6 +143,7 @@ add_executable(run_tests
     test_us_scancode.cpp
     test_input_watchdog.cpp
     test_clipboard_sensitivity.cpp
+    test_clipboard_share.cpp
     test_input_pen.cpp
     test_input_touch.cpp
     test_keyboard_layout.cpp
@@ -264,6 +265,9 @@ add_executable(run_tests
     ${_src}/src/streaming/InputWatchdog.cpp
     # The marks that keep a host copy off the browser (password managers).
     ${_src}/src/streaming/ClipboardSensitivity.cpp
+    # Whose session has the host clipboard, over a scripted one.
+    ${_src}/src/streaming/ClipboardBridge.cpp
+    ${_src}/src/streaming/ClipboardShare.cpp
     # The adapter a stream leaves by and its counter: read-only system calls.
     ${_src}/src/streaming/HostUplinkReader.cpp
     # An invited player's picture (issue #67): pure, from the join request.

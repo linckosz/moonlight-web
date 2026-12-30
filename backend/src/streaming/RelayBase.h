@@ -153,7 +153,7 @@ public:
     /// The viewer's microphone (MicUplink.h), already started: the audio
     /// section is then offered sendrecv and what the browser sends on it is
     /// played into this machine's virtual microphone. Set before prepare(),
-    /// with the same lifetime discipline as m_ClipboardEnabled; the relay
+    /// on the main thread before the relay moves to its own; the relay
     /// stops it with the PeerConnection.
     void setMicUplink(std::shared_ptr<MicUplink> mic) { m_Mic = std::move(mic); }
 
@@ -348,9 +348,8 @@ protected:
     /// below that per quality (MicUplink.js).
     std::string micOpusFmtp() const;
 
-    /// Written once on the main thread before the relay moves to its own
-    /// thread, read-only afterwards — same lifetime discipline as
-    /// m_ClipboardEnabled.
+    /// Written on the main thread before the relay moves to its own thread,
+    /// then on that one (setInputPolicy).
     InputMsg::Policy m_InputPolicy;
 
     /// A page's codec fallback, logged once in the relay's life.

@@ -17,8 +17,13 @@
 
 #pragma once
 
+#include "ClipboardSensitivity.h"
+
 #include <QObject>
 #include <QString>
+
+#include <atomic>
+#include <functional>
 
 class IMediaEngine;
 class QTimer;
@@ -35,7 +40,8 @@ class QTimer;
 /// keystrokes can never overtake the clipboard write.
 ///
 /// Host → local: QClipboard::dataChanged is monitored on the main thread and
-/// re-emitted as hostTextChanged(); relays forward it to the browser, which
+/// re-emitted as hostTextChanged(); relays forward it to the browser (through
+/// ClipboardShare, which knows whether their session may have it), which
 /// mirrors it via navigator.clipboard.writeText(). A copy is read once the
 /// clipboard has been still for kSettleMs, and one marked private by the
 /// program that made it (ClipboardSensitivity) stays on the host.
@@ -59,10 +65,19 @@ public:
     /// Reads retried when the clipboard changed while being read.
     static constexpr int kMaxRereads = 3;
 
+    /// The clipboard it works on: how a copy is read, and how a paste is
+    /// written. The system's own for instance(), a scripted one in the tests.
+    struct Clipboard
+    {
+        ClipboardSensitivity::HostCopySource copy;
+        std::function<void(const QString&)> write;
+    };
+    explicit ClipboardBridge(Clipboard clipboard, QObject* parent = nullptr);
+
     /// Lazily created singleton. The FIRST call must come from the Qt main
     /// thread so the bridge gets main-thread affinity — guaranteed today:
-    /// Session::setClipboardEnabled(true) runs on the main thread before any
-    /// relay-thread code can reach the clipboard paths.
+    /// Session attaches each relay's ClipboardShare on the main thread before
+    /// any relay-thread code can reach the clipboard paths.
     static ClipboardBridge* instance();
 
     /// True when 'address' designates this machine (localhost, loopback IP,
@@ -75,26 +90,45 @@ public:
     /// clipboard, then inject the paste chord (V down/up) through the shim.
     /// wrapCtrl adds Ctrl down/up around the V for clients whose paste
     /// modifier doesn't map to Ctrl on the host (macOS Cmd arrives as Win).
-    void pasteFromClient(IMediaEngine* engine, const QString& text, bool wrapCtrl);
+    /// @p allowed is asked on the main thread, right before: no leaves the
+    /// clipboard and the keyboard as they are.
+    void pasteFromClient(IMediaEngine* engine, const QString& text, bool wrapCtrl,
+                         std::function<bool()> allowed);
 
     /// Thread-safe. Re-emit the current host clipboard text (initial sync
     /// when a client connects), even if unchanged since the last emission,
     /// after the same settle and checks as a change.
     void requestAnnounce();
 
+    /// Thread-safe. The number of the copy on the host clipboard now: the
+    /// system's change counter, or the changes seen here where it has none.
+    quint32 copyNumber() const;
+
+    /// Thread-safe. A session stopped listening: with none left, the text kept
+    /// to tell an echo and the read under way go.
+    void forget();
+
+    /// The host clipboard changed. Main thread only.
+    void onClipboardChanged();
+
 signals:
     /// Host clipboard changed (or an announce was requested). Emitted on the
     /// main thread; relays connect with themselves as context so the slot
-    /// runs on their thread.
-    void hostTextChanged(const QString& text);
+    /// runs on their thread. @p copy: the number (copyNumber) at the
+    /// last change notified.
+    void hostTextChanged(const QString& text, quint32 copy);
 
 private:
-    explicit ClipboardBridge(QObject* parent);
-    void onClipboardChanged();
     /// Read the settled host copy and relay it, unless it is marked private
     /// or changed while being read. Main thread only.
     void relaySettledCopy();
     bool hasListener() const;
+
+    Clipboard m_Clipboard;
+    /// Changes notified, for a system with no counter of its own.
+    std::atomic<quint32> m_Changes{0};
+    /// The number of the last copy notified while a session listened.
+    quint32 m_Copy = 0;
 
     /// Restarted by each change and by requestAnnounce().
     QTimer* m_Settle = nullptr;

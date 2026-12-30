@@ -18,6 +18,7 @@
 #pragma once
 
 #include "RelayBase.h"
+#include "ClipboardShare.h"
 #include "FeedCodecNews.h"
 #include <QByteArray>
 #include <QMutex>
@@ -83,11 +84,12 @@ public:
 
     IMediaEngine* mediaEngine() const override { return m_Shim; }
 
-    /// Enable bidirectional text clipboard sync. Only called with true when
-    /// the streamed host is this machine (the backend clipboard IS the host
-    /// clipboard) — see ClipboardBridge. Must be called before the relay is
-    /// moved to its dedicated thread (Session does, right after creation).
-    void setClipboardEnabled(bool enabled);
+    /// Share the host's text clipboard, both ways, while the input policy gives
+    /// every input (ClipboardShare). Only called when the streamed host is this
+    /// machine (the backend clipboard IS the host clipboard). After the first
+    /// setInputPolicy, and before the relay is moved to its dedicated thread.
+    /// @p fromStart: no level was given or taken since the session began.
+    void shareClipboard(bool fromStart);
 
     // Signals inherited from RelayBase: signalingSdpReady, signalingIceCandidate,
     // dataChannelsOpen, sessionEnded.
@@ -122,12 +124,12 @@ private:
     void sendMicOff(const QString& why) override;
     void onKeyboardMousePolicyChanged() override { sendInputCaps(); }
 
-    /// Whether this session shares the host's clipboard, at its level now.
-    bool clipboardOpen() const { return m_ClipboardEnabled && m_InputPolicy.unrestricted(); }
     void sendClipboardCaps();
     void onClipboardPolicyChanged() override
     {
-        if (m_ClipboardEnabled) sendClipboardCaps();
+        if (!m_Clipboard.attached()) return;
+        m_Clipboard.setOpen(m_InputPolicy.unrestricted());
+        sendClipboardCaps();
     }
 
     void setupPeerConnection(const rtc::Configuration& config);
@@ -189,10 +191,9 @@ private:
 
     std::atomic<bool> m_Connected{false};
     std::atomic<bool> m_Stopping{false};
-    // Bidirectional clipboard sync (only when the streamed host is this
-    // machine). Written once on the main thread before the relay moves to its
-    // dedicated thread, read from relay/libdatachannel threads afterwards.
-    bool m_ClipboardEnabled = false;
+    /// This session's share of the host clipboard (shareClipboard), never
+    /// attached when the streamed host is another machine.
+    ClipboardShare m_Clipboard;
     int m_FrameCount = 0;
 
     // P2-B: when true, onVideoFrame runs on the capture thread (DirectConnection)

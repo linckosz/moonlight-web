@@ -188,7 +188,8 @@ Each player row gives **a link and a 6‑digit PIN**. Send them separately: the 
 |---|---|
 | A **Viewer** just watches and listens. | **Full control** hands over the keyboard and mouse. |
 
-- **The level can change mid‑game**, and keys held by the guest are released. Permissions are enforced by the server, and clipboard sync is off for guests.
+- **The level can change mid‑game**, and keys held by the guest are released. Permissions are enforced by the server.
+- **Clipboard:** a guest at the **Full** level shares the text clipboard of your PC: they receive what is copied on it, and can paste into it. The other levels do not share it.
 - **Administrator windows** of a Windows host (an elevated console, a game run as administrator) stay closed to guests unless you open them in `server.json` ([how, and the risk](docs/wiki/06-Security.md#64c-invited-players-and-administrator-windows)).
 - **One invitation, one machine.** The first device to enter the PIN owns the link; any other attempt is refused and shown on the board.
 - **Regenerate** issues a new link and PIN and disconnects the old one.

@@ -91,6 +91,7 @@ struct Server
     bool concurrent = true; ///< apps side by side, one stream a screen
     bool booth = false;
     bool asked = true;
+    QString ceiling = QStringLiteral("desktop"); ///< multi_session_level
     QMap<int, Slot> pool; ///< 0..1 the owner's, 2.. the guests', 10.. owners' again
     MultiSessionGate::HeldStreams held;
     MultiSessionPin ladder;
@@ -162,7 +163,7 @@ struct Server
         j.ownerStream = [this](const QString& hostUuid, int appId) {
             return joinable(hostUuid, appId);
         };
-        j.ceiling = []() { return QStringLiteral("desktop"); };
+        j.ceiling = [this]() { return ceiling; };
         j.nowMs = []() { return kNow; };
         j.lanHttpToken = [this](const HttpRequest& req) {
             const QString token = req.headers.value(QStringLiteral("x-lan"));
@@ -2310,6 +2311,107 @@ void testTheStarterOwnerAgain()
     }
 }
 
+void testALevelRaisedAfterAJoin()
+{
+    // One that B lowered, that stopped and joined again by the PIN.
+    const auto lowerAndJoinAgain = [](TwoOwners& s, const char* token, int slot) {
+        CHECK_EQ(
+            s.does("B", OwnerProof::kLevel, s.n, s.seatOf(s.n, token), slot, "viewer").statusCode,
+            200);
+        s.stop(qMax(slot, 0));
+        if (slot >= 0)
+            s.share->deactivate(slot, ShareManager::EndReason::GuestLeft);
+        else
+            s.desk->leave(session(token), kHost);
+        const int again = s.comeIn(s.n, "B", token);
+        CHECK(again >= 0);
+        CHECK_EQ(s.share->entryLevel(again), QStringLiteral("viewer"));
+        CHECK_EQ(s.share->permissions(again).accessLevel(), QStringLiteral("viewer"));
+        return again;
+    };
+    const auto highestOf = [](TwoOwners& s, const char* owner, int slot) {
+        const QJsonArray seats = bodyOf(s.list(owner)).value(QStringLiteral("seats")).toArray();
+        for (const QJsonValue& row : seats)
+            if (row.toObject().value(QStringLiteral("slot")).toInt() == slot)
+                return row.toObject().value(QStringLiteral("highest_level")).toString();
+        return QString();
+    };
+
+    for (const bool starter : {true, false}) {
+        SECTION(starter ? "stream routes: the starter lowered, stopped and back is raised to full"
+                        : "stream routes: a device lowered, stopped and back is raised to full");
+        TwoOwners s(true);
+        s.ceiling = QStringLiteral("full");
+        const char* token = starter ? "A" : "C";
+        const int slot = lowerAndJoinAgain(s, token, starter ? -1 : s.comeIn(s.n, "B", token));
+        CHECK_EQ(highestOf(s, "B", slot), QStringLiteral("full"));
+        // The server's limit holds.
+        s.ceiling = QStringLiteral("desktop");
+        CHECK_EQ(highestOf(s, "B", slot), QStringLiteral("desktop"));
+        CHECK_EQ(errorOf(s.does("B", OwnerProof::kLevel, s.n, s.seatOf(s.n, token), slot, "full")),
+                 QStringLiteral("above_ceiling"));
+        s.ceiling = QStringLiteral("full");
+        CHECK_EQ(
+            s.does("B", OwnerProof::kLevel, s.n, s.seatOf(s.n, token), slot, "full").statusCode,
+            200);
+        CHECK_EQ(s.share->permissions(slot).accessLevel(), QStringLiteral("full"));
+        // Out and in once more, it has the level given last.
+        s.stop(slot);
+        s.share->deactivate(slot, ShareManager::EndReason::GuestLeft);
+        const int again = s.comeIn(s.n, "B", token);
+        CHECK_EQ(s.share->permissions(again).accessLevel(), QStringLiteral("full"));
+    }
+
+    SECTION("stream routes: a named owner raises a device no higher than its own level");
+    {
+        TwoOwners s;
+        s.ceiling = QStringLiteral("full");
+        const int c = lowerAndJoinAgain(s, "C", s.comeIn(s.n, "A", "C"));
+        CHECK_EQ(s.does("A", OwnerProof::kLevel, s.n, s.seatOf(s.n, "B"), s.b, "gamer").statusCode,
+                 200);
+        CHECK_EQ(highestOf(s, "B", c), QStringLiteral("gamer"));
+        CHECK_EQ(highestOf(s, "A", c), QStringLiteral("full"));
+        const StreamRoles::Seat seat = s.seatOf(s.n, "C");
+        CHECK_EQ(errorOf(s.does("B", OwnerProof::kLevel, s.n, seat, c, "full")),
+                 QStringLiteral("above_join_level"));
+        CHECK_EQ(s.does("B", OwnerProof::kLevel, s.n, seat, c, "gamer").statusCode, 200);
+        CHECK_EQ(s.share->permissions(c).accessLevel(), QStringLiteral("gamer"));
+    }
+
+    SECTION("stream routes: a device that joined under a lower owner is raised by a higher one");
+    {
+        TwoOwners s;
+        s.ceiling = QStringLiteral("full");
+        CHECK_EQ(s.does("A", OwnerProof::kLevel, s.n, s.seatOf(s.n, "B"), s.b, "gamer").statusCode,
+                 200);
+        const int c = s.comeIn(s.n, "A", "C");
+        CHECK_EQ(s.share->entryLevel(c), QStringLiteral("gamer"));
+        const StreamRoles::Seat seat = s.seatOf(s.n, "C");
+        CHECK_EQ(errorOf(s.does("B", OwnerProof::kLevel, s.n, seat, c, "full")),
+                 QStringLiteral("above_join_level"));
+        CHECK_EQ(s.share->permissions(c).accessLevel(), QStringLiteral("gamer"));
+        CHECK_EQ(s.does("A", OwnerProof::kLevel, s.n, seat, c, "full").statusCode, 200);
+        CHECK_EQ(s.share->permissions(c).accessLevel(), QStringLiteral("full"));
+    }
+
+    SECTION("stream routes: an owner that nobody named raises no device");
+    {
+        Server s;
+        s.ceiling = QStringLiteral("full");
+        const Number n = s.start(session("A"));
+        CHECK(s.comeIn(n, "A", "B") >= 0);
+        const int c = s.comeIn(n, "A", "C");
+        const StreamRoles::Seat seat = s.seatOf(n, "C");
+        CHECK_EQ(s.does("A", OwnerProof::kLevel, n, seat, c, "viewer").statusCode, 200);
+        moveToB(s, How::Stop);
+        CHECK(s.holds(n, "B"));
+        for (const char* level : {"gamer", "desktop", "full"})
+            CHECK_EQ(errorOf(s.does("B", OwnerProof::kLevel, n, seat, c, level)),
+                     QStringLiteral("above_join_level"));
+        CHECK_EQ(s.share->permissions(c).accessLevel(), QStringLiteral("viewer"));
+    }
+}
+
 void testTheSendAwayRoute()
 {
     for (const bool booth : {false, true}) {
@@ -2418,7 +2520,7 @@ void testTheLevelRoutes()
         CHECK_EQ(s.share->permissions(again).accessLevel(), QStringLiteral("viewer"));
     }
 
-    SECTION("stream routes: outside a booth a level only comes down from its join's");
+    SECTION("stream routes: outside a booth an owner that nobody named only lowers a level");
     {
         Server s;
         const Number n = s.start(session("A"));
@@ -2579,6 +2681,7 @@ void run_stream_desk_tests()
     testWhatAnOwnerGives();
     testTheLevelOfTheStarter();
     testTheStarterOwnerAgain();
+    testALevelRaisedAfterAJoin();
     testTheSendAwayRoute();
     testTheLevelRoutes();
     testThisPcRunsItsStream();

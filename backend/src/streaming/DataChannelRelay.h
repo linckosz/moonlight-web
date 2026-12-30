@@ -18,6 +18,7 @@
 #pragma once
 
 #include "RelayBase.h"
+#include "ClipboardShare.h"
 #include "FeedCodecNews.h"
 #include "HostLagTracker.h"
 #include "HostUploadCap.h"
@@ -149,11 +150,12 @@ public:
 
     IMediaEngine* mediaEngine() const override { return m_Shim; }
 
-    /// Enable bidirectional text clipboard sync. Only called with true when
-    /// the streamed host is this machine (the backend clipboard IS the host
-    /// clipboard) — see ClipboardBridge. Must be called before the relay is
-    /// moved to its dedicated thread (Session does, right after creation).
-    void setClipboardEnabled(bool enabled);
+    /// Share the host's text clipboard, both ways, while the input policy gives
+    /// every input (ClipboardShare). Only called when the streamed host is this
+    /// machine (the backend clipboard IS the host clipboard). After the first
+    /// setInputPolicy, and before the relay is moved to its dedicated thread.
+    /// @p fromStart: no level was given or taken since the session began.
+    void shareClipboard(bool fromStart);
 
     /// Stop answering every gap with a keyframe request, and let the picture
     /// repair itself instead.
@@ -241,12 +243,12 @@ private:
     void sendMicOff(const QString& why) override;
     void onKeyboardMousePolicyChanged() override { sendInputCaps(); }
 
-    /// Whether this session shares the host's clipboard, at its level now.
-    bool clipboardOpen() const { return m_ClipboardEnabled && m_InputPolicy.unrestricted(); }
     void sendClipboardCaps();
     void onClipboardPolicyChanged() override
     {
-        if (m_ClipboardEnabled) sendClipboardCaps();
+        if (!m_Clipboard.attached()) return;
+        m_Clipboard.setOpen(m_InputPolicy.unrestricted());
+        sendClipboardCaps();
     }
 
     void setupPeerConnection(const rtc::Configuration& config);
@@ -580,10 +582,9 @@ private:
     void sampleHostUplink(qint64 nowMs);
     /// The [HostUpload] line for @p ev, if it is one.
     void logHostUplink(const mw::hostuplink::Notice::Event& ev);
-    // Bidirectional clipboard sync (only when the streamed host is this
-    // machine). Written once on the main thread before the relay moves to its
-    // dedicated thread, read from relay/libdatachannel threads afterwards.
-    bool m_ClipboardEnabled = false;
+    /// This session's share of the host clipboard (shareClipboard), never
+    /// attached when the streamed host is another machine.
+    ClipboardShare m_Clipboard;
     /// See setRideOutLoss. Written once before the thread move, read on the
     /// relay thread afterwards.
     bool m_RideOutLoss = false;

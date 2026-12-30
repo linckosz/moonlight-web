@@ -411,8 +411,8 @@ public:
 
     /// What this session's client may send to the host. Unrestricted for the
     /// owner; an invited player gets whatever the owner ticked on the sharing
-    /// board. Restricting it also shuts clipboard sync off — the host's
-    /// clipboard is not a guest's to read.
+    /// board. Short of every input, the clipboard is shut too (ClipboardShare):
+    /// the host's is not a guest's to read.
     ///
     /// Call before start() only: this writes the field directly, and the relays
     /// read it from their own thread once they exist.
@@ -633,6 +633,9 @@ private:
 
     /// Input restrictions for a shared session (see setInputPolicy).
     InputMsg::Policy m_InputPolicy;
+    /// Every input was given or taken since the start, before a relay was there
+    /// to hear it (applyInputPolicy, ClipboardShare).
+    bool m_ClipboardMoved = false;
     /// Controller-number offset for a shared session (see setGamepadOffset).
     int m_GamepadOffset = 0;
 

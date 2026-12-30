@@ -186,30 +186,28 @@ void StreamRelay::setInputPolicy(const InputMsg::Policy& policy)
 {
     const bool clipboardMoved = m_InputPolicy.unrestricted() != policy.unrestricted();
     m_InputPolicy = policy;
-    if (clipboardMoved && m_ClipboardEnabled && !m_Stopping && m_WsClient &&
-        m_WsClient->state() == QAbstractSocket::ConnectedState)
+    if (!clipboardMoved || !m_Clipboard.attached()) return;
+    m_Clipboard.setOpen(policy.unrestricted());
+    if (!m_Stopping && m_WsClient && m_WsClient->state() == QAbstractSocket::ConnectedState)
         m_WsClient->sendTextMessage(
-            QString::fromUtf8(RelayBase::clipboardCapsMessage(clipboardOpen())));
+            QString::fromUtf8(RelayBase::clipboardCapsMessage(m_Clipboard.open())));
 }
 
-void StreamRelay::setClipboardEnabled(bool enabled)
+void StreamRelay::shareClipboard(bool fromStart)
 {
-    m_ClipboardEnabled = enabled;
-    if (!enabled) return;
-    // Host clipboard changes → push to the browser over the WebSocket.
-    // Context 'this': the slot runs on the relay's (future) thread, which
-    // owns the socket. Auto-disconnected when the relay dies.
-    connect(ClipboardBridge::instance(), &ClipboardBridge::hostTextChanged, this,
-            [this](const QString& text) {
-                if (m_Stopping || !m_WsClient || !clipboardOpen() ||
-                    m_WsClient->state() != QAbstractSocket::ConnectedState)
-                    return;
-                QJsonObject m;
-                m["type"] = "clipboard";
-                m["text"] = text;
-                m_WsClient->sendTextMessage(
-                    QString::fromUtf8(QJsonDocument(m).toJson(QJsonDocument::Compact)));
-            });
+    // Host clipboard changes: push to the browser over the WebSocket. Runs on
+    // the relay's (future) thread, which owns the socket.
+    m_Clipboard.attach(ClipboardBridge::instance(), this, m_InputPolicy.unrestricted(), fromStart,
+                       [this](const QString& text) {
+                           if (m_Stopping || !m_WsClient ||
+                               m_WsClient->state() != QAbstractSocket::ConnectedState)
+                               return;
+                           QJsonObject m;
+                           m["type"] = "clipboard";
+                           m["text"] = text;
+                           m_WsClient->sendTextMessage(
+                               QString::fromUtf8(QJsonDocument(m).toJson(QJsonDocument::Compact)));
+                       });
 }
 
 bool StreamRelay::start()
@@ -644,11 +642,11 @@ void StreamRelay::onNewWsConnection()
         m_StatsTimer->start();
     }
 
-    if (clipboardOpen()) {
+    if (m_Clipboard.open()) {
         // Advertise clipboard sync, then push the current host clipboard
         // once so copy-before-connect pastes locally.
         m_WsClient->sendTextMessage(QString::fromUtf8(RelayBase::clipboardCapsMessage(true)));
-        ClipboardBridge::instance()->requestAnnounce();
+        m_Clipboard.arrived();
     }
 
     // A microphone taken away before a page was on the socket to hear it.
@@ -787,10 +785,7 @@ void StreamRelay::onWsTextMessage(const QString& message)
         // Browser Ctrl/Cmd+V: commit the client text to the host clipboard,
         // then inject the paste chord (main-thread hop keeps that order).
         // Only meaningful when the streamed host is this machine.
-        if (clipboardOpen()) {
-            ClipboardBridge::instance()->pasteFromClient(m_Shim, msg["text"].toString(),
-                                                         msg["injectCtrl"].toBool(false));
-        }
+        m_Clipboard.paste(m_Shim, msg["text"].toString(), msg["injectCtrl"].toBool(false));
     } else if (type == "unblockinput") {
         // The way out of a closed input gate — native host only, full
         // reasoning in DataChannelRelay's handler.

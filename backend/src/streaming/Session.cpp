@@ -828,13 +828,15 @@ void StreamSession::onLaunchResult(bool ok, const BackendError& err, const Media
     // The native host is this machine by construction, and its entry carries no
     // address for isSelfAddress() to recognise.
     //
-    // A restricted session (an invited player) never gets it either, whatever
-    // the address: the host's clipboard is an exfiltration channel, and it is
-    // not a guest's to read.
+    // A session short of every input (an invited player's, a lowered device's)
+    // has none of it either, whatever the address: the host's clipboard is an
+    // exfiltration channel, and it is not a guest's to read. Given every input
+    // under the running stream, it shares the copies made from then on; moved
+    // down, it stops at once (ClipboardShare).
     const bool hostIsSelf = ClipboardBridge::isSelfAddress(m_Host->activeAddress.address());
     const bool hostIsHere = media.type == MediaType::NativeHost || hostIsSelf;
-    const bool clipboardLocal = hostIsHere && m_InputPolicy.unrestricted();
-    qInfo() << "[Session] Clipboard sync" << (clipboardLocal ? "enabled" : "disabled")
+    qInfo() << "[Session] Clipboard sync"
+            << (hostIsHere && m_InputPolicy.unrestricted() ? "enabled" : "disabled")
             << "(host address:" << m_Host->activeAddress.address()
             << ", restricted:" << !m_InputPolicy.unrestricted() << ")";
     // Same gate for toggle-lock sync: when the streamed host is this machine,
@@ -921,8 +923,8 @@ void StreamSession::onLaunchResult(bool ok, const BackendError& err, const Media
         streamRelay->setServerHost(m_ServerHost);
         streamRelay->setHttpsPort(m_HttpsPort);
         streamRelay->setWsPath(m_WsPath);
-        streamRelay->setClipboardEnabled(clipboardLocal);
         streamRelay->setInputPolicy(m_InputPolicy);
+        if (hostIsHere) streamRelay->shareClipboard(!m_ClipboardMoved);
         streamRelay->setMicUplink(m_Mic);
 
         connect(m_Engine, &IMediaEngine::connectionStarted, this,
@@ -968,8 +970,8 @@ void StreamSession::onLaunchResult(bool ok, const BackendError& err, const Media
         // MediaTrackRelay: owns the libdatachannel PeerConnection + video track + audio/input DCs.
         // No QObject parent: it is moved onto a dedicated thread below.
         auto* relay = new MediaTrackRelay(m_Engine, nullptr);
-        relay->setClipboardEnabled(clipboardLocal);
         relay->setInputPolicy(m_InputPolicy);
+        if (hostIsHere) relay->shareClipboard(!m_ClipboardMoved);
         relay->setMicUplink(m_Mic);
 
         // SignalingServer: WebSocket for SDP/ICE exchange only.
@@ -1042,8 +1044,8 @@ void StreamSession::onLaunchResult(bool ok, const BackendError& err, const Media
         // DataChannelRelay: owns the libdatachannel PeerConnection + DataChannels.
         // No QObject parent: it is moved onto a dedicated thread below.
         auto* relay = new DataChannelRelay(m_Engine, nullptr);
-        relay->setClipboardEnabled(clipboardLocal);
         relay->setInputPolicy(m_InputPolicy);
+        if (hostIsHere) relay->shareClipboard(!m_ClipboardMoved);
         relay->setMicUplink(m_Mic);
         relay->setStreamBitrateKbps(m_StreamBitrateKbps);
 
@@ -1174,6 +1176,7 @@ void StreamSession::lateHole(const QString& publicIp, quint16 externalPort)
 
 void StreamSession::applyInputPolicy(const InputMsg::Policy& policy)
 {
+    if (m_InputPolicy.unrestricted() != policy.unrestricted()) m_ClipboardMoved = true;
     m_InputPolicy = policy;
 
     // A level that no longer lets this viewer send a microphone takes the one

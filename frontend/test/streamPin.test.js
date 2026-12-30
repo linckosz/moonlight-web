@@ -625,6 +625,9 @@ describe('the window of an owner of the stream', () => {
         const off = [...pick().options].filter((o) => o.disabled).map((o) => o.value);
         expect(off).toEqual(expect.arrayContaining(['desktop', 'full']));
         expect(off).not.toContain('gamer');
+        // Greyed by what this owner may give, not by the server's limit alone.
+        expect(pick().textContent).toContain('multiSession.peopleAboveYours');
+        expect(pick().textContent).not.toContain('multiSession.peopleAboveCeiling');
         const level = vi.spyOn(BackendClient, 'setStreamLevel').mockResolvedValue(holder());
         pick().value = 'viewer';
         pick().dispatchEvent(new Event('change'));

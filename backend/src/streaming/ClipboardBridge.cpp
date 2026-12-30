@@ -16,7 +16,6 @@
  */
 
 #include "ClipboardBridge.h"
-#include "ClipboardSensitivity.h"
 #include "IMediaEngine.h"
 
 #include <QClipboard>
@@ -30,6 +29,8 @@
 #include <QPointer>
 #include <QTimer>
 #include <QtDebug>
+
+#include <utility>
 
 #ifdef Q_OS_WIN
 #ifndef WIN32_LEAN_AND_MEAN
@@ -66,20 +67,28 @@ ClipboardBridge* ClipboardBridge::instance()
     // Parented to the app so it dies with the main event loop. Thread-safe
     // static init; first caller's thread becomes the object's thread — see
     // header contract (first call is from Session on the main thread).
-    static ClipboardBridge* s_Instance = new ClipboardBridge(QCoreApplication::instance());
+    static ClipboardBridge* s_Instance = []() {
+        QClipboard* clipboard = QGuiApplication::clipboard();
+        auto* bridge = new ClipboardBridge(
+            {{&clipboardSequence, [clipboard]() { return clipboard->mimeData(); },
+              [clipboard]() { return clipboard->text(); }},
+             [clipboard](const QString& text) { clipboard->setText(text); }},
+            QCoreApplication::instance());
+        connect(clipboard, &QClipboard::dataChanged, bridge, &ClipboardBridge::onClipboardChanged);
+        qInfo() << "[ClipboardBridge] Created (host clipboard monitor active)";
+        return bridge;
+    }();
     return s_Instance;
 }
 
-ClipboardBridge::ClipboardBridge(QObject* parent)
+ClipboardBridge::ClipboardBridge(Clipboard clipboard, QObject* parent)
     : QObject(parent)
+    , m_Clipboard(std::move(clipboard))
     , m_Settle(new QTimer(this))
 {
     m_Settle->setSingleShot(true);
     m_Settle->setInterval(kSettleMs);
     connect(m_Settle, &QTimer::timeout, this, &ClipboardBridge::relaySettledCopy);
-    connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this,
-            &ClipboardBridge::onClipboardChanged);
-    qInfo() << "[ClipboardBridge] Created (host clipboard monitor active)";
 }
 
 bool ClipboardBridge::isSelfAddress(const QString& address)
@@ -99,7 +108,8 @@ bool ClipboardBridge::isSelfAddress(const QString& address)
     return false;
 }
 
-void ClipboardBridge::pasteFromClient(IMediaEngine* engine, const QString& text, bool wrapCtrl)
+void ClipboardBridge::pasteFromClient(IMediaEngine* engine, const QString& text, bool wrapCtrl,
+                                      std::function<bool()> allowed)
 {
     // The shim is Qt-parented to its relay and dies on the relay thread; the
     // lambda runs on the main thread — guard with a QPointer so a teardown
@@ -107,11 +117,13 @@ void ClipboardBridge::pasteFromClient(IMediaEngine* engine, const QString& text,
     QPointer<IMediaEngine> shimGuard(engine);
     QMetaObject::invokeMethod(
         this,
-        [this, shimGuard, text, wrapCtrl]() {
+        [this, shimGuard, text, wrapCtrl, allowed = std::move(allowed)]() {
+            // The session may have lost it since the page asked.
+            if (!allowed()) return;
             const QString t = text.left(kMaxTextChars);
             if (!t.isEmpty() && t != m_LastText) {
                 m_LastText = t;
-                QGuiApplication::clipboard()->setText(t);
+                m_Clipboard.write(t);
             }
             // Inject the chord only AFTER the clipboard is committed — same
             // main-thread hop, so ordering is structural. Li input calls are
@@ -139,6 +151,26 @@ void ClipboardBridge::requestAnnounce()
         Qt::QueuedConnection);
 }
 
+quint32 ClipboardBridge::copyNumber() const
+{
+    const quint32 number = m_Clipboard.copy.sequence();
+    return number != 0 ? number : m_Changes.load();
+}
+
+void ClipboardBridge::forget()
+{
+    QMetaObject::invokeMethod(
+        this,
+        [this]() {
+            if (hasListener()) return;
+            m_Settle->stop();
+            m_AnnounceDue = false;
+            m_Rereads = 0;
+            m_LastText.clear();
+        },
+        Qt::QueuedConnection);
+}
+
 bool ClipboardBridge::hasListener() const
 {
     static const QMetaMethod changedSignal =
@@ -148,8 +180,10 @@ bool ClipboardBridge::hasListener() const
 
 void ClipboardBridge::onClipboardChanged()
 {
+    ++m_Changes;
     // Don't even read the clipboard while no session is listening.
     if (!hasListener()) return;
+    m_Copy = copyNumber();
     // Restarted by every change: the copy is read once it has stopped moving.
     m_Rereads = 0;
     m_Settle->start();
@@ -162,12 +196,8 @@ void ClipboardBridge::relaySettledCopy()
         return;
     }
 
-    QClipboard* clipboard = QGuiApplication::clipboard();
-    const ClipboardSensitivity::HostCopyRead read = ClipboardSensitivity::readHostCopy({
-        &clipboardSequence,
-        [clipboard]() { return clipboard->mimeData(); },
-        [clipboard]() { return clipboard->text(); },
-    });
+    const ClipboardSensitivity::HostCopyRead read =
+        ClipboardSensitivity::readHostCopy(m_Clipboard.copy);
 
     switch (read.kind) {
     case ClipboardSensitivity::HostCopy::Changed:
@@ -201,5 +231,5 @@ void ClipboardBridge::relaySettledCopy()
     if (text.isEmpty() || (!announce && text == m_LastText)) return;
 
     m_LastText = text;
-    emit hostTextChanged(text);
+    emit hostTextChanged(text, m_Copy);
 }
