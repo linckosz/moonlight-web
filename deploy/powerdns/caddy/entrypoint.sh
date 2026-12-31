@@ -47,5 +47,20 @@ sed -e "s|@MW_DOMAIN@|${MW_DOMAIN}|g" \
     -e "s|@SITE_TLS_LINE@|${SITE_TLS_LINE}|g" \
     "$TEMPLATE" > /etc/caddy/Caddyfile
 
+# Extra sites, optional: the *.caddy files of /etc/caddy/extra, a host folder
+# outside the checkout (docker-compose.yml). They go after the stack's own
+# sites, and only when Caddy accepts the whole: a mistake in one of them must
+# not keep the stack from starting. Without a file there, nothing here runs.
+if ls /etc/caddy/extra/*.caddy >/dev/null 2>&1; then
+    { cat /etc/caddy/Caddyfile; printf '\nimport /etc/caddy/extra/*.caddy\n'; } > /etc/caddy/Caddyfile.extra
+    if timeout 30 caddy validate --config /etc/caddy/Caddyfile.extra --adapter caddyfile >/tmp/extra-check.log 2>&1; then
+        mv /etc/caddy/Caddyfile.extra /etc/caddy/Caddyfile
+        echo "[mw-caddy] Extra sites: loaded"
+    else
+        echo "[mw-caddy] WARNING: extra sites LEFT OUT, Caddy refuses them:"
+        tail -n 5 /tmp/extra-check.log
+    fi
+fi
+
 echo "[mw-caddy] Starting Caddy ($TEMPLATE)"
 exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
