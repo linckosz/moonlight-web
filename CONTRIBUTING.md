@@ -6,13 +6,17 @@ the project from source, run the tests, and open a pull request.
 Cross‑platform build via **CMake** — the single, canonical build system (qmake
 removed). CMake also generates `compile_commands.json` for clangd / IDEs.
 
-> **Fastest start for a fork:** [`CLAUDE-LAN-DEV-SETUP.md`](CLAUDE-LAN-DEV-SETUP.md)
-> lets **Claude Code (Opus)** set the whole environment up for you — toolchain,
-> build, a running instance reached by IP, and the pre‑PR gates — **LAN‑only**:
-> no VM, no Docker, no domain, and no contact with the project's rendezvous or
-> DNS servers (`MW_LAN_ONLY=1`). Start Claude Code at the root of your fork and
-> ask: *“Read CLAUDE-LAN-DEV-SETUP.md and set up my LAN-only dev environment.”*
-> The file ends with the short prompts you reuse before every pull request.
+> **Contributing with an AI agent:** this repository ships a harness for
+> **Claude Code (Opus)**. Start `claude` at the root of your fork and say what you
+> want in your own words; it plans with you, writes the change, runs the gates and
+> prepares the pull request. See [Contributing with the harness](README.next.md#contributing-with-the-harness)
+> and [wiki chapter 12](docs/wiki/12-Agentic-Coding.md).
+>
+> **No build environment yet?** Ask it: *“Read CLAUDE-LAN-DEV-SETUP.md and set up
+> my LAN-only dev environment.”* [`CLAUDE-LAN-DEV-SETUP.md`](CLAUDE-LAN-DEV-SETUP.md)
+> sets up the toolchain, the build and a running instance reached by IP,
+> **LAN‑only**: no VM, no Docker, no domain, and no contact with the project's
+> rendezvous or DNS servers (`MW_LAN_ONLY=1`).
 
 ---
 
@@ -103,8 +107,22 @@ bash scripts/run-tests.sh
 - **Branch** from `main`, keep changes focused on one domain (backend **or** frontend **or** config).
 - **Commit messages** follow **[Conventional Commits](https://www.conventionalcommits.org/)** — e.g. `feat(stream): …`, `fix(webrtc): …`, `build:`, `ci:`, `docs:` (see the git history for the style).
 - Make sure `bash scripts/run-tests.sh` and `npm run check` pass.
+- **Your commits publish your name and e-mail address.** To keep your address private, set GitHub's `noreply` address (GitHub → Settings → Emails) with `git config user.email` before your first commit.
 - **README**: edit [`README.next.md`](README.next.md), not `README.md`. `README.md` describes the latest release; the draft replaces it when the next one is tagged (`bash scripts/promote-readme.sh`, checked by CI on the tag). The [wiki](docs/wiki/) follows `main` directly.
-- Open the PR against **`main`** with a short description and, for UI changes, a screenshot.
+- Open the PR against **`main`** and fill in the [template](.github/pull_request_template.md): what, why, how it was tested, a screenshot for UI changes, AI assistance.
+- **Do not touch the agent harness** (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.github/`) in a feature or a fix. A check fails on such a pull request, and only the maintainer can merge over it. A harness change is its own pull request ([wiki §12.13](docs/wiki/12-Agentic-Coding.md#1213-changing-the-harness)).
+
+---
+
+## AI assistance
+
+Using an AI tool to contribute is welcome. Three rules:
+
+1. **Say so.** State in the pull request which tool and model helped, and for what. Add a trailer to the commits it helped write, for example `Assisted-by: Claude Code (Claude Opus)`.
+2. **You answer for the code.** Read and understand every line you propose, and be able to explain it. The author of a pull request is a person, never a tool.
+3. **Tested by you.** Say what you ran and what you saw. “The agent says the tests pass” is not a test report.
+
+If you cannot explain a change yet, ask first: a pull request its author cannot explain will not be merged.
 
 ---
 
