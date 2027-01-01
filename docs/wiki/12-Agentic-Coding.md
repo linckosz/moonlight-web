@@ -132,6 +132,7 @@ A skill is a Markdown playbook in `.claude/skills/<name>/SKILL.md`. There are th
 | `architecture-map` | the components and how data flows between them |
 | `server-api` | HTTP server, authentication, REST API |
 | `frontend-ui` | interface, settings, vanilla ES6 modules |
+| `ui-design` | the look of the interface: colours, buttons, dialogs, phone and TV rules |
 | `streaming-pipeline` | session lifecycle, teardown order, framing |
 | `webrtc` | WebRTC transport, ICE, data channels |
 | `video-codecs` | H.264, HEVC, AV1, encoder and decoder limits |
@@ -149,7 +150,7 @@ A skill is a Markdown playbook in `.claude/skills/<name>/SKILL.md`. There are th
 ## 12.5 Zone rules
 
 `.claude/rules/` holds one short file per zone of the code: `streaming`, `transports`,
-`server-auth`, `network`, `frontend`, `i18n`, `native-host`, `packaging`, `ci-and-scripts`,
+`server-auth`, `network`, `frontend`, `ui-design`, `i18n`, `native-host`, `packaging`, `ci-and-scripts`,
 `docs`, `tests`. Each lists the paths it covers and the few invariants of that zone, stated as
 "never X" or "X before Y". A rule file loads by itself the moment an agent, main or sub, opens
 a file under those paths, so the invariant is in front of it before it edits.

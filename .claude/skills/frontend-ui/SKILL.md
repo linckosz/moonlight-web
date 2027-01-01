@@ -114,5 +114,7 @@ the picture itself lives in `frontend/js/ui/`.
   4.7 Quality tooling.
 - `docs/wiki/07-Settings-Reference.md`: 7.4 Browser-side preferences (every `localStorage`
   key).
+- Skill `ui-design`: colours, type, spacing, which button, dialogs and messages, phone and
+  TV rules. Load it for anything a user sees.
 - Skills: `code-style`, `testing`, `i18n`; `client-rendering`, `audio`, `input`,
   `controllers` and `webrtc` for what happens inside the stream.

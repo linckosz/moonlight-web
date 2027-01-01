@@ -140,6 +140,7 @@ desktop.ini
 !.claude/rules/streaming.md
 !.claude/rules/tests.md
 !.claude/rules/transports.md
+!.claude/rules/ui-design.md
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/architecture-map/
@@ -173,6 +174,7 @@ desktop.ini
 !.claude/skills/source-build/
 !.claude/skills/streaming-pipeline/
 !.claude/skills/testing/
+!.claude/skills/ui-design/
 !.claude/skills/video-codecs/
 !.claude/skills/webrtc/
 !.claude/skills/worktree-flow/

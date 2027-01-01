@@ -25,5 +25,6 @@ paths:
 - Before calling it done: `npm run format:fix`, `npm run check`, `npm test`. What only a
   real phone, tablet or TV can show is reported as tried or "not tested".
 
-For depth, load the `frontend-ui` skill; for style, the `code-style` skill. Inside the
+For depth, load the `frontend-ui` skill; for code style, the `code-style` skill; for what
+the user sees (colours, buttons, dialogs, phone and TV), the `ui-design` skill. Inside the
 stream: `client-rendering`, `audio`, `input`, `controllers`, `webrtc`.
