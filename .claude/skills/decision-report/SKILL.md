@@ -29,6 +29,7 @@ Rules:
 
 ```
 **CODE — the question in a few words**
+Context: one sentence on why this comes up now and what depends on it.
 - A (recommended): the option, then why in one clause.
 - B: the option, then what it costs.
 - C: …
@@ -38,8 +39,9 @@ Rules:
   Never reuse a code for a different question.
 - Two to four options. The recommended one is always A. Each option fits on one or two lines
   and names its cost, not only its benefit.
-- Give the context the user needs to choose without opening a file. One concrete example beats
-  an abstract description.
+- The `Context:` line is one sentence, in the user's language like the rest. It gives what
+  the user needs to choose without opening a file or scrolling back. One concrete example
+  beats an abstract description.
 - Ask only what is the user's to decide: scope, behaviour visible to users, risk, anything
   published. Do not ask about what a convention or the code already settles; pick the obvious
   option and say you did.

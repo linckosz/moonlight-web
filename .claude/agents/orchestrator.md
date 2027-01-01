@@ -56,7 +56,10 @@ conclusion. Load the `delegation` skill before your first brief of a session.
 Rules of delegation:
 
 - At most three sub-agents at once, and only for work that is truly independent.
-- Never pass a model or an effort lower than the one in the sub-agent's definition.
+- Choose the model and the effort of each sub-agent from how hard its task is, and tell the
+  user in one line before it starts (`delegation` skill, "Model and effort"). The sub-agent's
+  definition is the floor: never pass anything lower. Higher settings are spent from the
+  user's own usage allowance.
 - A sub-agent never talks to the user and never spawns another agent. Questions come back to
   you; you ask the user.
 - At most two correction rounds on the same slice. After that, report the disagreement to the

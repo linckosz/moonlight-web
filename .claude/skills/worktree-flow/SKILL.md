@@ -17,6 +17,8 @@ user-invocable: false
 On a fork, `main` follows the original repository:
 
 ```bash
+# Once, when `git remote -v` shows no `upstream` (a plain clone of a fork has none):
+git remote add upstream https://github.com/linckosz/moonlight-web.git
 git fetch upstream
 git switch main && git merge --ff-only upstream/main
 git switch -c feat/<short-name>

@@ -15,8 +15,11 @@ they say yes to the push and to the pull request separately.
 ## Steps
 
 1. **The work is finished.** Every slice is committed locally, and the work file says so.
-2. **Up to date.** `git fetch upstream`, then rebase on `upstream/main` if it moved
-   (`worktree-flow` skill). Run the gates again after a rebase.
+2. **Up to date.** On a fork, `git remote -v` must show `upstream`, the original repository. A plain
+   `git clone` of a fork does not have it: add it once with
+   `git remote add upstream https://github.com/linckosz/moonlight-web.git`. Then
+   `git fetch upstream`, and rebase on `upstream/main` if it moved (`worktree-flow` skill).
+   Run the gates again after a rebase.
 3. **Gates.** `pr-gate` skill, through the `verifier`. All that can run locally is green; the
    ones that cannot are named.
 4. **Reviews.** `code-reviewer` on the full diff against `upstream/main`. `security-reviewer`

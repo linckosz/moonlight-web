@@ -548,7 +548,7 @@ Install on a small Linux VM with `sudo ./install.sh`, open ports 53 (UDP/TCP), 8
 
 You don't need to know the whole code base to contribute. This repository comes with a **harness** for [Claude Code](https://claude.com/claude-code): ready-made instructions that teach an AI agent how MoonlightWeb works, what it must not break, and how to prepare a clean pull request. You describe what you want; it plans with you, writes the code, runs the tests and drafts the pull request. You stay in charge: nothing is published without your yes. Claude Code is optional and has its own terms (age, price). You can contribute without it: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-1. **Fork** this repository, clone **your fork**, and start `claude` at its root.
+1. **Fork** this repository, clone **your fork**, and start `claude` at its root. The agent adds the original repository as the `upstream` remote when it is missing, and fetches the git submodules the first time you build (the build needs them).
 2. Pick **Opus** with `/model` (medium effort or higher).
 3. **Say what you want**, in your own language.
 

@@ -61,8 +61,30 @@ Rules:
 - Point at files instead of pasting them, with paths relative to the repository root.
 - Name the domain skills. Zone rules in `.claude/rules/` load by themselves when the sub-agent
   touches a file of the zone; skills do not.
-- Never set a model or an effort below the sub-agent's definition.
+- Trial scripts and scratch files go to the system temporary folder, and long output to
+  `.claude/handoffs/`; never to the repository root or a source folder: a stray file there
+  ends up in a commit. Say so
+  under `CONSTRAINTS` when the task may need one.
 - A brief you cannot write clearly means the task is not understood well enough to hand off.
+
+## Model and effort
+
+Each sub-agent definition sets a model and an effort. That setting is the floor, and the
+"Model floor" section of `AGENTS.md` holds whatever you choose: never pass anything below it.
+Above it, choose for each launch from how hard the task is, and pass the choice when you
+start the sub-agent.
+
+| The task | Choice |
+|---|---|
+| Scoped, with a known place and a clear check | the definition, unchanged |
+| Shared state, a race, teardown order, security, or a cause nobody has found yet | one effort level above the definition |
+| A wide design, or a task a first attempt failed on | the highest effort, and a stronger model when the session has one |
+
+- Before the launch, tell the user in one line: the role, the model, the effort and why.
+- An explicit request from the user wins over your estimate, down to the floor and no lower.
+- A higher setting is slower and costs more, and it is spent from the usage allowance of the
+  person running the session. Raise it because the task needs it, not to be safe, and come
+  back to the definition for the next scoped task.
 
 ## The report
 

@@ -17,7 +17,16 @@ how the project protects itself against a pull request that tampers with it.
 ## 12.1 Quick start
 
 1. Install [Claude Code](https://claude.com/claude-code), `git` and the GitHub CLI (`gh`).
-2. Fork the repository, clone **your fork**, and start `claude` at its root.
+2. Fork the repository, clone **your fork**, and start `claude` at its root. Two things a
+   plain `git clone` leaves out, which the session does for you when it needs them, or you
+   can run now:
+
+   ```bash
+   git remote add upstream https://github.com/linckosz/moonlight-web.git   # to stay in sync
+   git submodule update --init --recursive                                 # the build needs them
+   ```
+
+   `gh repo fork linckosz/moonlight-web --clone` adds `upstream` by itself.
 3. Pick **Opus** with `/model`, at **medium** effort or higher. The harness is written for that
    level and does not run well below it (§12.9).
 4. Say what you want. Two examples:
@@ -86,8 +95,11 @@ returns a short report. Its searches, builds and logs never enter the main conve
 | `docs-writer` | wiki, README draft, decision log, pull request text | docs only | medium |
 | `translator` | interface text in every language | locale files only | low |
 
-All of them run on Opus. Sub-agents do not start sub-agents of their own, and at most three
-run at the same time.
+All of them run on Opus. The effort shown is the floor of each role: the orchestrator raises
+it, or the model, when a task is harder than usual, and tells you in one line before the
+sub-agent starts. You can ask for a setting yourself. A higher setting is spent from your
+own usage allowance. Sub-agents do not start sub-agents of their own, and at most three run
+at the same time.
 
 ## 12.4 Skills
 
@@ -184,6 +196,7 @@ its evidence, what is blocked, and what comes next. When a choice is yours to ma
 
 ```
 **PAD3 — where the button layout is saved**
+Context: the editor needs a place to keep the layout before the first slice is written.
 - A (recommended): per device, in the browser; nothing changes on the server.
 - B: per account, on the server; the layout follows you, at the cost of a new API route.
 ```

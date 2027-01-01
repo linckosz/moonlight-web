@@ -28,6 +28,21 @@ Start it in the background and note its process id: it is the only process you m
 | Signaling base | `48501` |
 | Log | the `--log` file; the first lines also go to the default log folder of the dev data folder |
 
+The data folder of a `--dev` instance is named after the product with `-dev` added:
+
+| System | Data folder with `--dev` |
+|---|---|
+| Windows | `%APPDATA%\MoonlightWeb\MoonlightWeb-dev\` |
+| macOS | `~/Library/Application Support/MoonlightWeb/MoonlightWeb-dev/` |
+| Linux | `~/.local/share/MoonlightWeb/MoonlightWeb-dev/` |
+
+It holds `server.json`, `logs/` and `cert/`, among others. These files hold secrets
+(sessions, tokens, a password hash, a private key): never print or copy them; for diagnosis
+read only `logs/`. The installed server uses the sibling folder `MoonlightWeb`: never open
+it unless the user allowed it. A binary of the DEV edition
+(`-DMW_EDITION=dev`) uses `MoonlightWebDev-dev` in the same place. The name is set in
+`backend/src/common/Edition.cpp` (`dataNameFor`).
+
 If the log names another port, use that one. The certificate is self-signed: a browser
 warning on the LAN is expected.
 
